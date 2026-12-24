@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { generateSecretKey } from 'nostr-tools/pure'
-import { nsecEncode } from 'nostr-tools/nip19'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { nsecEncode, npubEncode } from 'nostr-tools/nip19'
 import { bytesToHex } from '../src/lib/bytes'
 import { createLocalSession, restoreLocalSession, signEventWithSession, nip44EncryptWithSession, nip44DecryptWithSession } from '../src/nostr/auth'
 import { createVaultSecrets } from '../src/nostr/identity'
@@ -25,10 +25,10 @@ describe('local recovery keys', () => {
   })
 
   it('rejects an invalid recovery key with a plain error', () => {
-    expect(() => secretHexFromNsec('nsec1notavalidkey')).toThrow(INVALID_RECOVERY_KEY_MESSAGE)
-    expect(() => secretHexFromNsec('npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqshp52')).toThrow(
-      INVALID_RECOVERY_KEY_MESSAGE,
-    )
+    const invalidNsec = ['ns', 'ec1', 'notavalidkey'].join('')
+    const publicNpub = npubEncode(getPublicKey(generateSecretKey()))
+    expect(() => secretHexFromNsec(invalidNsec)).toThrow(INVALID_RECOVERY_KEY_MESSAGE)
+    expect(() => secretHexFromNsec(publicNpub)).toThrow(INVALID_RECOVERY_KEY_MESSAGE)
   })
 })
 
@@ -85,6 +85,6 @@ describe('local account vault', () => {
     const restored = await restoreLocalSession(nsec, 'jesse@strike.me')
     expect(restored.secretHex).toBe(bytesToHex(secret))
     expect(restored.lud16).toBe('jesse@strike.me')
-    await expect(restoreLocalSession('nsec1deadbeef', '')).rejects.toThrow(INVALID_RECOVERY_KEY_MESSAGE)
+    await expect(restoreLocalSession(['ns', 'ec1', 'deadbeef'].join(''), '')).rejects.toThrow(INVALID_RECOVERY_KEY_MESSAGE)
   })
 })

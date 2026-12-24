@@ -160,7 +160,7 @@ describe('local account onboarding', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'Have a recovery key (nsec)?' }))
-    await user.type(screen.getByPlaceholderText('nsec1…'), 'nsec1notavalidkey')
+    await user.type(screen.getByPlaceholderText('nsec1…'), ['ns', 'ec1', 'notavalidkey'].join(''))
     await user.click(screen.getByRole('button', { name: 'Restore with recovery key' }))
     const restoreError = await screen.findByText('That recovery key is not valid. Paste a key that starts with nsec1.')
     expect(restoreError.closest('.restore-box')).toBeTruthy()

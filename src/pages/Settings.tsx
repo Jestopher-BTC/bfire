@@ -6,6 +6,7 @@ import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../
 import { launchSignerApp } from '../nostr/auth'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
+import { shortNpub } from '../lib/format'
 import { isLightningAddress } from '../lib/lightning'
 import { SignerPreflightCard } from '../components/SignerPreflightCard'
 import {
@@ -370,7 +371,7 @@ export function SettingsPage() {
               session={session}
               request={{
                 action: 'encrypt',
-                preview: `Encrypt the updated BFire vault for ${session.npub}`,
+                preview: `Encrypt the updated BFire vault for ${shortNpub(session.npub)}`,
                 why: 'The new trade key or passphrase wrap stays readable only by your own account.',
                 recipientPubkey: session.pubkey,
                 plaintext: vaultEnvelopeJson(pendingEnvelope),
@@ -387,7 +388,7 @@ export function SettingsPage() {
               session={session}
               request={{
                 action: 'sign',
-                preview: `Sign the updated BFire identity record as ${session.npub}`,
+                preview: `Sign the updated BFire identity record as ${shortNpub(session.npub)}`,
                 why: 'Other devices need the new trade-key binding and lock setting.',
                 unsignedEvent: buildBfireIdentityUnsignedEvent({
                   tradePubkey: tradePubkeyFromSecrets(pendingSecrets),

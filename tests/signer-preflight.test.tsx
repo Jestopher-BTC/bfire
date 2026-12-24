@@ -222,4 +222,33 @@ describe('Welcome', () => {
     expect(signEventWithSession).not.toHaveBeenCalled()
     expect(fetchBfireIdentity).not.toHaveBeenCalled()
   })
+
+  it('uses a short npub in the signer preview headline', async () => {
+    const session = sessionFor({ method: 'nip46' })
+    mockAppState = {
+      session,
+      signInEphemeral: vi.fn(),
+      signInNip07: vi.fn(),
+      signInNip46: vi.fn(),
+      beginSignerPairing: vi.fn(),
+      finishSignerPairing: vi.fn(),
+      signOut: vi.fn(),
+      setSession: vi.fn(),
+      customRelays: [],
+      trades: [],
+      completeOnboarding: vi.fn(),
+      onboardingNeeded: true,
+    }
+    const { WelcomePage } = await import('../src/pages/Welcome')
+    render(
+      <MemoryRouter>
+        <WelcomePage />
+      </MemoryRouter>,
+    )
+    expect(await screen.findByText(/Encrypt your BFire vault for npub1/)).toBeTruthy()
+    const heading = screen.getByRole('heading', { level: 2, name: /Encrypt your BFire vault for/ })
+    expect(heading.textContent).toContain('…')
+    expect(heading.textContent).not.toContain(session.npub)
+    expect(screen.getAllByText(session.npub).length).toBeGreaterThan(0)
+  })
 })

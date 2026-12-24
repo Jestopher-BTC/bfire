@@ -403,6 +403,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (wrap: NostrEvent) => {
       const currentSession = sessionRef.current
       if (!currentSession || sandboxRef.current) return
+      if (!currentSession.tradePubkey || !currentSession.tradeSecretHex) return
       if (seenWrapIds.current.has(wrap.id) || inFlightWrapIds.current.has(wrap.id)) return
       inFlightWrapIds.current.add(wrap.id)
       try {
@@ -542,9 +543,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [notifyIncomingTrade, rememberWrapId, upsertTrade],
   )
 
+  // Trade wrap sync uses the local Trade Key only. Never query, subscribe to,
+  // or decrypt kind:1059 gift wraps with the user's NIP-46 / session.pubkey.
   const refreshTradeSync = useCallback(async () => {
     const currentSession = sessionRef.current
     if (!currentSession || sandboxRef.current) return
+    if (!currentSession.tradePubkey || !currentSession.tradeSecretHex) return
     setTradeSyncStatus('Checking relays for trade updates…')
     try {
       const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current)
@@ -567,15 +571,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [ingestTradeWrap])
 
   useEffect(() => {
-    if (sandbox || !session?.tradePubkey) return
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
     return onRelayReconnect(() => {
       setRelayEpoch((value) => value + 1)
       void refreshTradeSync()
     })
-  }, [sandbox, session?.tradePubkey, refreshTradeSync])
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, refreshTradeSync])
 
   useEffect(() => {
-    if (sandbox || !session?.tradePubkey) return
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
     let closed = false
     void refreshTradeSync()
     const sub = subscribeTradeWraps(session, customRelays, (wrap) => {

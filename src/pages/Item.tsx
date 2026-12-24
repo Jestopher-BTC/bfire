@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { RebroadcastListing } from '../components/RebroadcastListing'
 import { formatSats } from '../lib/format'
 import { listingSharePath } from '../lib/lightning'
+import { isLocallySavedListing } from '../lib/listingsStore'
+import { canRebroadcastListing } from '../lib/rebroadcast'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
@@ -11,7 +14,7 @@ import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade, customRelays } = useAppState()
+  const { listings, startTrade, customRelays, session } = useAppState()
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -71,6 +74,8 @@ export function ItemPage() {
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
   const share = `${window.location.origin}${listingSharePath(listing)}`
   const current = listing
+  const relays = activeRelays(customRelays)
+  const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, isLocallySavedListing(listing))
 
   async function buy() {
     setBusy(true)
@@ -126,6 +131,7 @@ export function ItemPage() {
             {copied ? 'Link copied' : 'Copy share link'}
           </button>
         </div>
+        {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
       </div>
     </section>
   )

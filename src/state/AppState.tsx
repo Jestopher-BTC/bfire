@@ -16,7 +16,7 @@ import {
   waitForNostrConnect,
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
-import { describeListingPublish, fetchListings, publishEvent, type PublishResult } from '../nostr/relays'
+import { fetchListings } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
@@ -24,7 +24,7 @@ import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/list
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import type { Listing, Role, Session, StoredTrade, Theme, TradeState } from '../types'
-import { DEFAULT_FORFEIT, DEFAULT_RELAYS } from '../protocol/constants'
+import { DEFAULT_FORFEIT } from '../protocol/constants'
 import {
   disposeArkWallet,
   ensureArkWallet,
@@ -422,13 +422,5 @@ export function useAppState(): AppStateValue {
   return value
 }
 
-export async function publishListingEvent(
-  listing: Listing,
-  relays: string[] = DEFAULT_RELAYS,
-): Promise<PublishResult & { live: boolean; message: string }> {
-  const targets = activeRelays(relays)
-  const result = await publishEvent(listing.event, targets)
-  return { ...result, ...describeListingPublish(result, targets.length) }
-}
-
+export { publishListingEvent } from '../lib/publishListing'
 export { DEFAULT_FORFEIT }

@@ -476,7 +476,7 @@ export function TradePage() {
         <article className="panel cancel-banner" role="status">
           <p className="kicker">Partial refund</p>
           <h2>
-            {roleLabel(partialRequest.from)} proposed a {formatSats(partialRequest.delta)} partial refund
+            {roleLabel(partialRequest.from)} proposed a partial refund of {formatSats(partialRequest.delta)}
           </h2>
           {partialRequest.note ? <p className="cancel-note">“{partialRequest.note}”</p> : null}
           <p>
@@ -799,10 +799,6 @@ export function TradePage() {
             </button>
           )}
         </article>
-      ) : null}
-
-      {showLockedFixes && pendingProposal ? (
-        <p className="muted">A proposal is already waiting. Use the banner at the top to answer, withdraw, or wait.</p>
       ) : null}
 
       {step === 1 && !finished && !myPaid && invoice ? (

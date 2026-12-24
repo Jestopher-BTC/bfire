@@ -1,0 +1,73 @@
+import { useAppState } from '../state/AppState'
+import { formatSats } from '../lib/format'
+
+export function Inspector() {
+  const { inspectorOpen, setInspectorOpen, trade, listings } = useAppState()
+  const listing = trade?.listing ?? listings[0]
+  if (!inspectorOpen) return null
+
+  return (
+    <aside className="inspector" aria-label="Protocol inspector">
+      <header>
+        <div>
+          <p className="eyebrow">Protocol inspector</p>
+          <h2>Live trade artifacts</h2>
+        </div>
+        <button type="button" className="ghost" onClick={() => setInspectorOpen(false)}>
+          Close
+        </button>
+      </header>
+
+      <section>
+        <h3>NIP-99 listing</h3>
+        <pre>{JSON.stringify(listing?.event ?? { note: 'No listing selected' }, null, 2)}</pre>
+      </section>
+
+      <section>
+        <h3>NIP-17 handshake</h3>
+        {trade?.handshake.length ? (
+          trade.handshake.map((item) => (
+            <article key={item.id} className="inspect-card">
+              <p>
+                <strong>{item.type}</strong> · {item.from} → {item.to}
+              </p>
+              <p className="muted">Encrypted wrap kind {item.wrap?.kind ?? 1059}</p>
+              <pre>{JSON.stringify({ wrap: item.wrap, rumor: item.rumor, payload: item.payload }, null, 2)}</pre>
+            </article>
+          ))
+        ) : (
+          <p className="muted">Handshake payloads appear here as the trade progresses.</p>
+        )}
+      </section>
+
+      <section>
+        <h3>MadEscrowVtxo</h3>
+        {trade?.escrow ? (
+          <>
+            <pre>{JSON.stringify(trade.escrow, null, 2)}</pre>
+            <div className="payoff-grid">
+              <div>
+                <span>Locked</span>
+                <strong>{formatSats(trade.payoff.totalLocked)}</strong>
+              </div>
+              <div>
+                <span>Happy seller</span>
+                <strong>{formatSats(trade.payoff.happy.seller)}</strong>
+              </div>
+              <div>
+                <span>Happy buyer</span>
+                <strong>{formatSats(trade.payoff.happy.buyer)}</strong>
+              </div>
+              <div>
+                <span>Timeout forfeit</span>
+                <strong>{formatSats(trade.payoff.forfeit.donation)}</strong>
+              </div>
+            </div>
+          </>
+        ) : (
+          <p className="muted">Contract parameters appear after the atomic 3P lock.</p>
+        )}
+      </section>
+    </aside>
+  )
+}

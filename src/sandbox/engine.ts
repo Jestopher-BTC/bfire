@@ -1,0 +1,304 @@
+import { computePayoff } from '../protocol/payoff'
+import { deriveMadEscrow } from '../protocol/madEscrow'
+import type { HandshakePayload } from '../protocol/handshake'
+import { wrapHandshake } from '../nostr/messages'
+import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
+import { FLAKE_SEC } from '../protocol/constants'
+import type { HandoffMode, Listing, Role, TradeState } from '../types'
+import { sampleSecretFor } from './samples'
+
+export interface SandboxActors {
+  buyerSecret: string
+  sellerSecret: string
+  buyerPubkey: string
+  sellerPubkey: string
+  buyerArkSecret: string
+  sellerArkSecret: string
+  buyerArkPk: string
+  sellerArkPk: string
+}
+
+export function createActors(listing: Listing): SandboxActors {
+  const sellerSecret = sampleSecretFor(listing) ?? randomSecretHex()
+  const buyerSecret = randomSecretHex()
+  const buyerArkSecret = randomSecretHex()
+  const sellerArkSecret = randomSecretHex()
+  return {
+    buyerSecret,
+    sellerSecret,
+    buyerPubkey: pubkeyFromSecret(buyerSecret),
+    sellerPubkey: listing.pubkey,
+    buyerArkSecret,
+    sellerArkSecret,
+    buyerArkPk: pubkeyFromSecret(buyerArkSecret),
+    sellerArkPk: pubkeyFromSecret(sellerArkSecret),
+  }
+}
+
+function invoice(role: Role, sats: number, tradeId: string): string {
+  return `lnbc${sats}n1bfire${role}${tradeId.replace(/[^a-z0-9]/gi, '').slice(0, 18)}sandbox`
+}
+
+function pushLog(state: TradeState, line: string): TradeState {
+  return { ...state, log: [...state.log, line] }
+}
+
+async function recordHandshake(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+  payload: HandshakePayload,
+): Promise<TradeState> {
+  const senderSecret = from === 'buyer' ? actors.buyerSecret : actors.sellerSecret
+  const senderPubkey = from === 'buyer' ? actors.buyerPubkey : actors.sellerPubkey
+  const recipient = from === 'buyer' ? actors.sellerPubkey : actors.buyerPubkey
+  const wrapped = wrapHandshake(senderSecret, recipient, senderPubkey, payload)
+  return {
+    ...state,
+    handshake: [
+      ...state.handshake,
+      {
+        id: wrapped.wrap.id,
+        type: payload.type,
+        from,
+        to: from === 'buyer' ? 'seller' : 'buyer',
+        createdAt: wrapped.wrap.created_at,
+        payload,
+        rumor: wrapped.rumor,
+        wrap: wrapped.wrap,
+        wrapForSender: wrapped.wrapForSender,
+      },
+    ],
+  }
+}
+
+export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16: string, sellerLud16: string): TradeState {
+  const now = Math.floor(Date.now() / 1000)
+  return {
+    tradeId: randomId('trade'),
+    listing,
+    stage: 'idle',
+    sandbox: true,
+    buyerLud16,
+    sellerLud16,
+    buyerArkPk: actors.buyerArkPk,
+    sellerArkPk: actors.sellerArkPk,
+    buyerBoarded: false,
+    sellerBoarded: false,
+    flakeDeadline: null,
+    timeoutAt: null,
+    handoffMode: 'meetup',
+    handoffDetails: `${listing.location} public meetup`,
+    partialDelta: Math.round(listing.priceSats * 0.15),
+    escrow: null,
+    payoff: computePayoff(listing.priceSats, listing.bondRatio),
+    handshake: [],
+    log: ['Sandbox trade opened. Both roles are playable in this browser.'],
+    invoices: {},
+    payouts: {},
+    clock: now,
+  }
+}
+
+export async function startBoarding(state: TradeState): Promise<TradeState> {
+  const next = {
+    ...state,
+    stage: 'boarding' as const,
+    invoices: {
+      buyer: invoice('buyer', state.payoff.buyerLock, state.tradeId),
+      seller: invoice('seller', state.payoff.sellerBond, state.tradeId),
+    },
+    flakeDeadline: state.clock + FLAKE_SEC,
+  }
+  return pushLog(next, `Lightning boarding invoices issued. Buyer ${state.payoff.buyerLock} sats (2P), seller ${state.payoff.sellerBond} sats (1P).`)
+}
+
+export async function payBoard(state: TradeState, role: Role): Promise<TradeState> {
+  const boarded = {
+    ...state,
+    buyerBoarded: role === 'buyer' ? true : state.buyerBoarded,
+    sellerBoarded: role === 'seller' ? true : state.sellerBoarded,
+  }
+  const both = boarded.buyerBoarded && boarded.sellerBoarded
+  return pushLog(
+    {
+      ...boarded,
+      stage: both ? 'boarded' : 'boarding',
+    },
+    `${role === 'buyer' ? 'Buyer' : 'Seller'} paid the BOLT11 boarding invoice. Ark VTXOs credited invisibly.`,
+  )
+}
+
+export async function flakeSweep(state: TradeState): Promise<TradeState> {
+  if (state.buyerBoarded && state.sellerBoarded) {
+    throw new Error('Both parties boarded; flake sweep does not apply')
+  }
+  return pushLog(
+    {
+      ...state,
+      stage: 'flake_swept',
+      payouts: {
+        buyer: state.buyerBoarded ? state.buyerLud16 : undefined,
+        seller: state.sellerBoarded ? state.sellerLud16 : undefined,
+      },
+    },
+    '10-minute flake window elapsed. Boarded funds auto-swept back to the funded party’s lud16.',
+  )
+}
+
+export async function proposeTrade(state: TradeState, actors: SandboxActors): Promise<TradeState> {
+  if (!state.buyerBoarded || !state.sellerBoarded) throw new Error('Both parties must board first')
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.propose',
+    d: state.listing.d,
+    tradeId: state.tradeId,
+    buyerArkPk: state.buyerArkPk,
+    buyerVtxoOutpoints: [`sandbox:${state.tradeId}:buyer:0`],
+    buyerChangeAddr: `tark1buyer${state.buyerArkPk.slice(0, 20)}`,
+    buyerLud16: state.buyerLud16,
+  }
+  const next = await recordHandshake({ ...state, stage: 'proposed' }, actors, 'buyer', payload)
+  return pushLog(next, 'Buyer sent NIP-17 trade.propose.')
+}
+
+export async function fundInit(state: TradeState, actors: SandboxActors): Promise<TradeState> {
+  const timeoutAt = state.clock + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
+  const escrow = await deriveMadEscrow({
+    buyerPubkey: state.buyerArkPk,
+    sellerPubkey: state.sellerArkPk,
+    timeoutAt,
+    forfeitDestination: state.listing.forfeit,
+  })
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.fund_init',
+    tradeId: state.tradeId,
+    sellerArkPk: state.sellerArkPk,
+    escrowAddr: escrow.address,
+    timeoutAt,
+    forfeitScript: escrow.forfeitScript,
+    unsignedFundingArkTx: {
+      inputs: ['seller:1P', 'buyer:2P'],
+      outputs: [{ address: escrow.address, sats: state.payoff.totalLocked }],
+      note: 'Atomic 2-input Arkade off-chain funding tx',
+    },
+    sellerFundingSig: `sandbox-sig-${state.sellerArkPk.slice(0, 16)}`,
+  }
+  const next = await recordHandshake(
+    { ...state, stage: 'locked', timeoutAt, escrow },
+    actors,
+    'seller',
+    payload,
+  )
+  return pushLog(next, `Atomic 3P lock confirmed at ${escrow.address}. Timeout T = ${timeoutAt}.`)
+}
+
+export async function fulfill(state: TradeState, actors: SandboxActors, mode: HandoffMode, details: string): Promise<TradeState> {
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.fulfill',
+    tradeId: state.tradeId,
+    handoff: { mode, details },
+  }
+  const next = await recordHandshake(
+    { ...state, stage: 'handoff', handoffMode: mode, handoffDetails: details },
+    actors,
+    'seller',
+    payload,
+  )
+  return pushLog(next, `Seller posted NIP-17 handoff (${mode}).`)
+}
+
+async function settle(
+  state: TradeState,
+  actors: SandboxActors,
+  action: 'close' | 'partial' | 'rollover',
+  from: Role,
+): Promise<TradeState> {
+  const payoff = computePayoff(state.listing.priceSats, state.listing.bondRatio, state.partialDelta)
+  let outputs: Array<{ role: string; sats: number; destination: string }>
+  let stage: TradeState['stage']
+  let payouts = state.payouts
+  let line = ''
+  let escrow = state.escrow
+  let timeoutAt = state.timeoutAt
+
+  if (action === 'close') {
+    outputs = [
+      { role: 'seller', sats: payoff.happy.seller, destination: state.sellerLud16 },
+      { role: 'buyer', sats: payoff.happy.buyer, destination: state.buyerLud16 },
+    ]
+    stage = 'closed'
+    payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
+    line = `Happy close: seller ${payoff.happy.seller} sats (2P) and buyer ${payoff.happy.buyer} sats (1P) auto-swept to lud16.`
+  } else if (action === 'partial') {
+    outputs = [
+      { role: 'seller', sats: payoff.partial!.seller, destination: state.sellerLud16 },
+      { role: 'buyer', sats: payoff.partial!.buyer, destination: state.buyerLud16 },
+    ]
+    stage = 'partial'
+    payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
+    line = `Negotiated partial refund Δ=${payoff.partial!.delta}. Seller ${payoff.partial!.seller}, buyer ${payoff.partial!.buyer}.`
+  } else {
+    const nextTimeout = state.clock + state.listing.timeoutSec
+    escrow = await deriveMadEscrow({
+      buyerPubkey: state.buyerArkPk,
+      sellerPubkey: state.sellerArkPk,
+      timeoutAt: nextTimeout,
+      forfeitDestination: state.listing.forfeit,
+    })
+    timeoutAt = nextTimeout
+    outputs = [{ role: 'escrow', sats: payoff.totalLocked, destination: escrow.address }]
+    stage = 'rolled'
+    line = `Timeout rollover: 3P moved into a fresh MadEscrowVtxo with T'=${nextTimeout}.`
+  }
+
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.settle',
+    tradeId: state.tradeId,
+    action,
+    outputs,
+    unsignedSettleArkTx: { action, outputs },
+    partialSig: `sandbox-sig-${from}-${action}`,
+  }
+  const next = await recordHandshake(
+    { ...state, stage, payouts, escrow, timeoutAt, payoff },
+    actors,
+    from,
+    payload,
+  )
+  return pushLog(next, line)
+}
+
+export async function closeTrade(state: TradeState, actors: SandboxActors): Promise<TradeState> {
+  return settle(state, actors, 'close', 'buyer')
+}
+
+export async function partialRefund(state: TradeState, actors: SandboxActors, delta: number): Promise<TradeState> {
+  return settle({ ...state, partialDelta: delta }, actors, 'partial', 'buyer')
+}
+
+export async function rollover(state: TradeState, actors: SandboxActors): Promise<TradeState> {
+  return settle(state, actors, 'rollover', 'seller')
+}
+
+export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
+  if (!state.escrow) throw new Error('No escrow to forfeit')
+  if (state.timeoutAt && state.clock < state.timeoutAt) {
+    throw new Error('Timeout T has not elapsed')
+  }
+  return pushLog(
+    {
+      ...state,
+      stage: 'forfeit',
+      payouts: { donation: state.listing.forfeit },
+    },
+    `Timeout forfeit: 3P (${state.payoff.totalLocked} sats) pinned to outputs[0] → ${state.listing.forfeit}.`,
+  )
+}
+
+export function advanceClock(state: TradeState, seconds: number): TradeState {
+  return pushLog({ ...state, clock: state.clock + seconds }, `Clock advanced by ${seconds}s.`)
+}

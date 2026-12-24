@@ -1,20 +1,72 @@
+import { RestOperatorProvider, SingleKey, Wallet, sequenceToTimelock } from '@arkade-os/sdk'
+import type { IncomingFunds, WalletBalance } from '@arkade-os/sdk'
+import {
+  ARKADE_NETWORK,
+  addressPrefixFor,
+  minSendAmountFor,
+  operatorUrlFor,
+  type ArkadeNetworkName,
+} from '../protocol/constants'
+
 export interface ArkWalletStatus {
   connected: boolean
   network: string
   operator: string
   address?: string
+  boardingAddress?: string
   balanceSats?: number
+  boardingSats?: number
   serverPubkey?: string
   exitDelay?: string
   error?: string
 }
 
+export interface ArkSendInput {
+  address: string
+  amount: number
+}
+
+export interface ManagedArkWallet {
+  readonly wallet: Wallet
+  readonly network: ArkadeNetworkName
+  readonly operatorUrl: string
+  getAddress(): Promise<string>
+  getBoardingAddress(): Promise<string>
+  getBalance(): Promise<WalletBalance>
+  send(input: ArkSendInput): Promise<string>
+  notifyIncomingFunds(callback: (funds: IncomingFunds) => void): Promise<() => void>
+  refresh(): Promise<ArkWalletStatus>
+  dispose(): Promise<void>
+}
+
+/** Primary spendable balance is `available`, the amount `send` can spend now. */
+export function availableBalanceSats(balance: Pick<WalletBalance, 'available'>): number {
+  return balance.available
+}
+
+export function validateArkadeSend(
+  input: ArkSendInput,
+  network: ArkadeNetworkName = ARKADE_NETWORK,
+): void {
+  const address = input.address.trim()
+  const prefix = addressPrefixFor(network)
+  if (!address.startsWith(prefix)) {
+    throw new Error(`Destination must start with ${prefix} on ${network}.`)
+  }
+  if (!Number.isInteger(input.amount) || input.amount <= 0) {
+    throw new Error('Amount must be a positive whole number of sats.')
+  }
+  const minimum = minSendAmountFor(network)
+  if (input.amount < minimum) {
+    throw new Error(`Amount must be at least ${minimum} sats on ${network}.`)
+  }
+}
+
 export async function probeOperator(): Promise<ArkWalletStatus> {
+  const operator = operatorUrlFor()
   try {
-    const sdk = await import('@arkade-os/sdk')
-    const operator = sdk.OPERATOR_URL.mutinynet
-    const info = await new sdk.RestArkProvider(operator).getInfo()
-    const delay = sdk.sequenceToTimelock(Number(info.unilateralExitDelay))
+    const info = await new RestOperatorProvider(operator).getInfo()
+    const delay = sequenceToTimelock(Number(info.unilateralExitDelay))
     return {
       connected: true,
       network: info.network,
@@ -25,39 +77,110 @@ export async function probeOperator(): Promise<ArkWalletStatus> {
   } catch (error) {
     return {
       connected: false,
-      network: 'mutinynet',
-      operator: 'https://mutinynet.arkade.sh',
+      network: ARKADE_NETWORK,
+      operator,
       error: error instanceof Error ? error.message : 'Operator unreachable',
     }
   }
 }
 
-export async function openEphemeralArkWallet(arkSecretHex: string): Promise<ArkWalletStatus> {
+async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<ArkWalletStatus> {
+  const [address, boardingAddress, balance, info] = await Promise.all([
+    wallet.getAddress(),
+    wallet.getBoardingAddress(),
+    wallet.getBalance(),
+    wallet.getOperatorInfo(),
+  ])
+  return {
+    connected: true,
+    network: info.network,
+    operator: operatorUrl,
+    address,
+    boardingAddress,
+    balanceSats: availableBalanceSats(balance),
+    boardingSats: balance.boarding.total,
+    serverPubkey: info.signerPubkey,
+  }
+}
+
+export async function openArkWallet(arkSecretHex: string): Promise<ManagedArkWallet> {
+  const operatorUrl = operatorUrlFor()
+  const identity = SingleKey.fromHex(arkSecretHex)
+  const wallet = await Wallet.create({
+    identity,
+    service: { operatorUrl },
+  })
   try {
-    const sdk = await import('@arkade-os/sdk')
-    const identity = sdk.SingleKey.fromHex(arkSecretHex)
-    const wallet = await sdk.Wallet.create({
-      identity,
-      service: { operatorUrl: sdk.OPERATOR_URL.mutinynet },
-      settlementConfig: false,
-    })
-    const address = await wallet.getAddress()
-    const balance = await wallet.getBalance()
-    const info = await wallet.getOperatorInfo()
-    await wallet.dispose()
-    return {
-      connected: true,
-      network: info.network,
-      operator: sdk.OPERATOR_URL.mutinynet,
-      address,
-      balanceSats: balance.available ?? balance.settled ?? 0,
-      serverPubkey: info.signerPubkey,
-    }
+    await wallet.finalizePendingTxs()
+  } catch {
+    // Startup recovery is best-effort; a later send or refresh can retry.
+  }
+
+  return {
+    wallet,
+    network: ARKADE_NETWORK,
+    operatorUrl,
+    getAddress: () => wallet.getAddress(),
+    getBoardingAddress: () => wallet.getBoardingAddress(),
+    getBalance: () => wallet.getBalance(),
+    async send(input) {
+      validateArkadeSend(input, ARKADE_NETWORK)
+      return wallet.send({ address: input.address.trim(), amount: input.amount })
+    },
+    notifyIncomingFunds: (callback) => wallet.notifyIncomingFunds(callback),
+    refresh: () => snapshotFromWallet(wallet, operatorUrl),
+    dispose: () => wallet.dispose(),
+  }
+}
+
+/** @deprecated Use {@link openArkWallet}. Kept so developer probes still compile during the transition. */
+export async function openEphemeralArkWallet(arkSecretHex: string): Promise<ArkWalletStatus> {
+  let managed: ManagedArkWallet | null = null
+  try {
+    managed = await openArkWallet(arkSecretHex)
+    return await managed.refresh()
   } catch (error) {
     const probe = await probeOperator()
     return {
       ...probe,
       error: error instanceof Error ? error.message : 'Wallet open failed',
     }
+  } finally {
+    await managed?.dispose()
   }
+}
+
+let activeWallet: ManagedArkWallet | null = null
+let activeSecret: string | null = null
+let opening: Promise<ManagedArkWallet> | null = null
+
+export function getActiveArkWallet(): ManagedArkWallet | null {
+  return activeWallet
+}
+
+export async function ensureArkWallet(arkSecretHex: string): Promise<ManagedArkWallet> {
+  if (activeWallet && activeSecret === arkSecretHex) return activeWallet
+  if (opening) {
+    const pending = await opening
+    if (activeWallet && activeSecret === arkSecretHex) return pending
+  }
+  opening = (async () => {
+    await disposeArkWallet()
+    const next = await openArkWallet(arkSecretHex)
+    activeWallet = next
+    activeSecret = arkSecretHex
+    return next
+  })()
+  try {
+    return await opening
+  } finally {
+    opening = null
+  }
+}
+
+export async function disposeArkWallet(): Promise<void> {
+  const current = activeWallet
+  activeWallet = null
+  activeSecret = null
+  if (current) await current.dispose()
 }

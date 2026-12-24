@@ -93,12 +93,12 @@ export function SettingsPage() {
             Practice
           </button>
           <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
-            Live Nostr
+            Live
           </button>
         </div>
         <p className="muted">
-          Practice is the default. Live Nostr is for real relays and counterparties. Arkade stays on Mutinynet, and
-          Lightning payments in this build are still simulated.
+          Practice is the default. Live mode opens a real Arkade wallet for receive, send, and MAD escrow funding.
+          Lightning payments in this build are still simulated. Two-device escrow settlement is follow-up work.
         </p>
       </article>
 
@@ -216,7 +216,7 @@ export function SettingsPage() {
 
       <details className="panel advanced-box" id="developer">
         <summary>Developer tools</summary>
-        <p className="muted">Protocol inspector and Mutinynet settlement checks. Everyday buying and selling does not need these.</p>
+        <p className="muted">Protocol inspector and Arkade operator checks. Everyday buying and selling does not need these.</p>
         <label className="check">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           Show advanced tools
@@ -243,7 +243,7 @@ export function SettingsPage() {
             </button>
             {ark ? (
               <p className="muted">
-                {ark.connected ? `Mutinynet reachable (${ark.network}).` : ark.error}{' '}
+                {ark.connected ? `Operator reachable (${ark.network}).` : ark.error}{' '}
                 {ark.address ? `Address ${ark.address}` : ''}
               </p>
             ) : null}

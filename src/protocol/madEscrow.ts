@@ -1,5 +1,20 @@
+import {
+  CLTVMultisigTapscript,
+  CSVMultisigTapscript,
+  MultisigTapscript,
+  RestOperatorProvider,
+  VtxoScript,
+  networks,
+  sequenceToTimelock,
+} from '@arkade-os/sdk'
 import { bytesToHex, hexToBytes, utf8 } from '../lib/bytes'
-import { DEFAULT_FORFEIT } from './constants'
+import {
+  ARKADE_NETWORK,
+  DEFAULT_FORFEIT,
+  addressPrefixFor,
+  operatorUrlFor,
+  type ArkadeNetworkName,
+} from './constants'
 import type { MadEscrowContract } from '../types'
 
 export interface DeriveEscrowInput {
@@ -9,6 +24,22 @@ export interface DeriveEscrowInput {
   forfeitDestination?: string
   serverPubkey?: string
   exitDelay?: { type: 'seconds' | 'blocks'; value: bigint }
+}
+
+export interface MadEscrowScript {
+  script: VtxoScript
+  address: string
+  pkScript: string
+  buyerPubkey: string
+  sellerPubkey: string
+  serverPubkey: string
+  timeoutAt: number
+  exitDelay: { type: 'seconds' | 'blocks'; value: bigint }
+  leaves: {
+    settle: { script: string; keys: string[] }
+    forfeit: { script: string; keys: string[] }
+    unilateral: { script: string; keys: string[] }
+  }
 }
 
 function xonly(pubkey: string): string {
@@ -29,6 +60,61 @@ export async function forfeitScriptFor(destination: string): Promise<string> {
   return sha256Hex(`bfire-forfeit:${destination}`)
 }
 
+/**
+ * Shared MAD escrow tapscript builder.
+ * `deriveMadEscrow` and live funding/balance reads must use this so they encode the same address
+ * for `networks[ARKADE_NETWORK].hrp`.
+ *
+ * Two-device co-signing to spend this 2-of-2 escrow is follow-up work and is not implemented here.
+ */
+export function buildMadEscrowScript(input: {
+  buyerPubkey: string
+  sellerPubkey: string
+  serverPubkey: string
+  timeoutAt: number
+  exitDelay: { type: 'seconds' | 'blocks'; value: bigint }
+  network?: ArkadeNetworkName
+}): MadEscrowScript {
+  const network = input.network ?? ARKADE_NETWORK
+  const buyer = hexToBytes(xonly(input.buyerPubkey))
+  const seller = hexToBytes(xonly(input.sellerPubkey))
+  const server = hexToBytes(xonly(input.serverPubkey))
+  const settleLeaf = MultisigTapscript.encode({ pubkeys: [buyer, seller, server] })
+  const forfeitLeaf = CLTVMultisigTapscript.encode({
+    absoluteTimelock: BigInt(input.timeoutAt),
+    pubkeys: [server],
+  })
+  const unilateralLeaf = CSVMultisigTapscript.encode({
+    pubkeys: [buyer, seller],
+    timelock: input.exitDelay,
+  })
+  const script = new VtxoScript([settleLeaf.script, forfeitLeaf.script, unilateralLeaf.script])
+  return {
+    script,
+    address: script.address(networks[network].hrp, server).encode(),
+    pkScript: bytesToHex(script.pkScript),
+    buyerPubkey: bytesToHex(buyer),
+    sellerPubkey: bytesToHex(seller),
+    serverPubkey: bytesToHex(server),
+    timeoutAt: input.timeoutAt,
+    exitDelay: input.exitDelay,
+    leaves: {
+      settle: {
+        script: bytesToHex(settleLeaf.script),
+        keys: [bytesToHex(buyer), bytesToHex(seller), bytesToHex(server)],
+      },
+      forfeit: {
+        script: bytesToHex(forfeitLeaf.script),
+        keys: [bytesToHex(server)],
+      },
+      unilateral: {
+        script: bytesToHex(unilateralLeaf.script),
+        keys: [bytesToHex(buyer), bytesToHex(seller)],
+      },
+    },
+  }
+}
+
 async function fallbackContract(input: DeriveEscrowInput, reason: string): Promise<MadEscrowContract> {
   const buyer = xonly(input.buyerPubkey)
   const seller = xonly(input.sellerPubkey)
@@ -40,7 +126,7 @@ async function fallbackContract(input: DeriveEscrowInput, reason: string): Promi
   const unilateral = await sha256Hex(`unilateral:${buyer}:${seller}`)
   const addressSeed = await sha256Hex(`${settle}${forfeit}${unilateral}`)
   return {
-    address: `tark1fallback${addressSeed.slice(0, 52)}`,
+    address: `${addressPrefixFor()}fallback${addressSeed.slice(0, 52)}`,
     pkScript: `5120${addressSeed}`,
     buyerPubkey: buyer,
     sellerPubkey: seller,
@@ -84,41 +170,32 @@ async function fallbackContract(input: DeriveEscrowInput, reason: string): Promi
 
 export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscrowContract> {
   try {
-    const sdk = await import('@arkade-os/sdk')
     let serverPubkey = input.serverPubkey
     let exitDelay = input.exitDelay
     if (!serverPubkey || !exitDelay) {
-      const provider = new sdk.RestArkProvider(sdk.OPERATOR_URL.mutinynet)
+      const provider = new RestOperatorProvider(operatorUrlFor())
       const info = await provider.getInfo()
       const compressed = hexToBytes(info.signerPubkey)
       serverPubkey = bytesToHex(compressed.length === 33 ? compressed.slice(1) : compressed)
-      exitDelay = sdk.sequenceToTimelock(Number(info.unilateralExitDelay))
+      exitDelay = sequenceToTimelock(Number(info.unilateralExitDelay))
     }
 
-    const buyer = hexToBytes(xonly(input.buyerPubkey))
-    const seller = hexToBytes(xonly(input.sellerPubkey))
-    const server = hexToBytes(xonly(serverPubkey))
+    const built = buildMadEscrowScript({
+      buyerPubkey: input.buyerPubkey,
+      sellerPubkey: input.sellerPubkey,
+      serverPubkey,
+      timeoutAt: input.timeoutAt,
+      exitDelay,
+    })
     const destination = input.forfeitDestination ?? DEFAULT_FORFEIT
     const pin = await forfeitScriptFor(destination)
 
-    const settleLeaf = sdk.MultisigTapscript.encode({ pubkeys: [buyer, seller, server] })
-    const forfeitLeaf = sdk.CLTVMultisigTapscript.encode({
-      absoluteTimelock: BigInt(input.timeoutAt),
-      pubkeys: [server],
-    })
-    const unilateralLeaf = sdk.CSVMultisigTapscript.encode({
-      pubkeys: [buyer, seller],
-      timelock: exitDelay,
-    })
-    const escrow = new sdk.VtxoScript([settleLeaf.script, forfeitLeaf.script, unilateralLeaf.script])
-    const address = escrow.address(sdk.networks.mutinynet.hrp, server).encode()
-
     return {
-      address,
-      pkScript: bytesToHex(escrow.pkScript),
-      buyerPubkey: bytesToHex(buyer),
-      sellerPubkey: bytesToHex(seller),
-      serverPubkey: bytesToHex(server),
+      address: built.address,
+      pkScript: built.pkScript,
+      buyerPubkey: built.buyerPubkey,
+      sellerPubkey: built.sellerPubkey,
+      serverPubkey: built.serverPubkey,
       timeoutAt: input.timeoutAt,
       exitDelay: { type: exitDelay.type, value: String(exitDelay.value) },
       forfeitDestination: destination,
@@ -130,18 +207,18 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
       },
       leaves: {
         settle: {
-          script: bytesToHex(settleLeaf.script),
-          keys: [bytesToHex(buyer), bytesToHex(seller), bytesToHex(server)],
+          script: built.leaves.settle.script,
+          keys: built.leaves.settle.keys,
           asm: 'Buyer + Seller + Server collaborative settle',
         },
         forfeit: {
-          script: bytesToHex(forfeitLeaf.script),
-          keys: [bytesToHex(server)],
+          script: built.leaves.forfeit.script,
+          keys: built.leaves.forfeit.keys,
           asm: `${input.timeoutAt} CLTV + serverSig; client refuses any forfeit whose outputs[0] is not the donation script`,
         },
         unilateral: {
-          script: bytesToHex(unilateralLeaf.script),
-          keys: [bytesToHex(buyer), bytesToHex(seller)],
+          script: built.leaves.unilateral.script,
+          keys: built.leaves.unilateral.keys,
           asm: `CSV ${exitDelay.value} ${exitDelay.type} + Buyer + Seller on-chain exit`,
         },
       },
@@ -150,6 +227,7 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
         'Leaves follow Arkade operator shapes: Multisig, CLTV+server, CSV exit.',
         'Output pinning is enforced by the BFire client and recorded in the contract params. A future Arkade Script covenant can pin outputs[0] on the operator path.',
         'Invariant: timeoutAt <= batchExpiry - 48h.',
+        'Two-device co-signing to spend this 2-of-2 MAD escrow is follow-up work.',
       ],
     }
   } catch (error) {

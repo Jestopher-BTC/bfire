@@ -1,3 +1,5 @@
+import { networks, OPERATOR_URL } from '@arkade-os/sdk'
+
 export const PROTOCOL_VERSION = '0.1'
 export const LISTING_KIND = 30402
 export const HANDLER_KIND = 31990
@@ -7,7 +9,50 @@ export const DEFAULT_TIMEOUT_SEC = 60 * 60 * 48
 export const FLAKE_SEC = 10 * 60
 export const BATCH_SAFETY_SEC = 48 * 60 * 60
 export const DEFAULT_FORFEIT = 'opensats@npub.cash'
-export const DEFAULT_ARK_SERVER = 'https://mutinynet.arkade.sh'
+
+/** Hosted Arkade networks this app supports. */
+export type ArkadeNetworkName = 'bitcoin' | 'mutinynet'
+
+/**
+ * Operator-advertised `vtxoMinAmount` from `/v1/info`.
+ * Mainnet (`https://arkade.computer`) is 330 sats; Mutinynet (`https://mutinynet.arkade.sh`) is 1 sat.
+ */
+export const ARKADE_MIN_SEND_SATS: Record<ArkadeNetworkName, number> = {
+  bitcoin: 330,
+  mutinynet: 1,
+}
+
+export function parseArkadeNetwork(value: string | undefined | null): ArkadeNetworkName {
+  return value === 'bitcoin' ? 'bitcoin' : 'mutinynet'
+}
+
+export const ARKADE_NETWORK: ArkadeNetworkName = parseArkadeNetwork(
+  typeof import.meta !== 'undefined' ? import.meta.env?.VITE_ARKADE_NETWORK : undefined,
+)
+
+export function operatorUrlFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {
+  return OPERATOR_URL[network]
+}
+
+/** Bech32 Arkade address HRP without the `1` separator: `ark` or `tark`. */
+export function addressHrpFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {
+  return networks[network].hrp
+}
+
+/** Expected Arkade address prefix, including the separator: `ark1` or `tark1`. */
+export function addressPrefixFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {
+  return `${addressHrpFor(network)}1`
+}
+
+export function minSendAmountFor(network: ArkadeNetworkName = ARKADE_NETWORK): number {
+  return ARKADE_MIN_SEND_SATS[network]
+}
+
+export function networkLabelFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {
+  return network === 'bitcoin' ? 'Mainnet' : 'Mutinynet'
+}
+
+export const DEFAULT_ARK_SERVER = operatorUrlFor()
 export const DEFAULT_RELAYS = [
   'wss://relay.primal.net',
   'wss://relay.damus.io',

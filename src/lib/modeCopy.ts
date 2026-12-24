@@ -1,3 +1,5 @@
+import { ARKADE_NETWORK, networkLabelFor } from '../protocol/constants'
+
 export interface ModeCopy {
   kind: 'practice' | 'live'
   label: string
@@ -7,22 +9,25 @@ export interface ModeCopy {
 }
 
 export function modeCopy(sandbox: boolean): ModeCopy {
+  const network = networkLabelFor()
   if (sandbox) {
     return {
       kind: 'practice',
       label: 'Practice mode',
       short: 'Practice · simulated payments · no real sats',
       detail:
-        'Practice mode keeps trades on this phone with simulated Lightning payments. No real sats move. Listings still publish to real Nostr relays.',
+        'Practice mode keeps trades on this phone with simulated Lightning payments. No real sats move, and the Arkade wallet stays closed. Listings still publish to real Nostr relays.',
       switchLabel: 'Switch to Live',
     }
   }
   return {
     kind: 'live',
-    label: 'Live Nostr mode',
-    short: 'Live Nostr · Mutinynet · Lightning still simulated',
+    label: 'Live mode',
+    short: `Live · ${network} Arkade wallet · Lightning still simulated`,
     detail:
-      'Live mode uses real Nostr relays for listings and messages. Arkade settlement is Mutinynet, not Bitcoin mainnet. Lightning boarding in this build is still simulated, so this is not a real-money mainnet wallet.',
+      ARKADE_NETWORK === 'bitcoin'
+        ? 'Live mode opens a real Arkade wallet on Bitcoin mainnet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Lightning swaps, two-device escrow settlement, and cross-device trade sync are still follow-up work.'
+        : 'Live mode opens a real Arkade wallet on Mutinynet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Lightning swaps, two-device escrow settlement, and cross-device trade sync are still follow-up work. Mutinynet sats are not Bitcoin mainnet.',
     switchLabel: 'Switch to Practice',
   }
 }

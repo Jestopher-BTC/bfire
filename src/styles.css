@@ -397,6 +397,17 @@ pre {
   padding: 8px;
 }
 .pairing-box { justify-items: start; }
+.network-badge {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 640;
+  color: var(--ember);
+}
+.ark-address { justify-items: start; }
 .settings-page { width: min(720px, 100%); }
 .settings-jump {
   display: flex;

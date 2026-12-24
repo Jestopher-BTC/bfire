@@ -91,6 +91,7 @@ describe('diagLog privacy and buffering', () => {
     expect(dumped).not.toContain('raw decrypted trade message')
     expect(sanitized?.tradeId).toBe('trade-1')
     expect(sanitized?.pubkey).toBe('aaaaaaaa')
+    expect(sanitizeDiagData({ nip46ClientSecretHex: '33'.repeat(32) })?.nip46ClientSecretHex).toBe('[redacted]')
   })
 
   it('caps the ring buffer at 300 entries', () => {

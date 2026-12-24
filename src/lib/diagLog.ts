@@ -33,20 +33,7 @@ export interface DiagnosticExport {
   entries: DiagEntry[]
 }
 
-const SECRET_FIELD_NAMES = new Set([
-  'secret',
-  'nsec',
-  'arksecrethex',
-  'privkey',
-  'privatekey',
-  'secrethex',
-  'nip46clientsecrethex',
-  'buyersecret',
-  'sellersecret',
-  'buyerarksecret',
-  'sellerarksecret',
-  'nostrsecrethex',
-])
+const SECRET_FIELD_NAMES = new Set(['secret', 'nsec', 'privkey', 'privatekey'])
 
 const MESSAGE_FIELD_NAMES = new Set([
   'content',
@@ -211,7 +198,7 @@ function looksLikeSecretField(key: string | undefined): boolean {
   const name = fieldName(key)
   if (!name) return false
   if (SECRET_FIELD_NAMES.has(name)) return true
-  return name.endsWith('secret') || name.endsWith('privkey') || name.endsWith('privatekey')
+  return name.includes('secret') || name.endsWith('privkey') || name.endsWith('privatekey')
 }
 
 function looksLikeMessageField(key: string | undefined): boolean {

@@ -6,8 +6,10 @@ import {
   currentUserStep,
   defaultHandoffMode,
   isTradeFinished,
+  tradeHasLockedSats,
   whoseTurnLabel,
 } from '../lib/tradeGuide'
+import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import type { HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
@@ -22,8 +24,9 @@ export interface TradeStepperActions {
   onProposeSplit?: (buyerSats: number, sellerSats: number) => void
   onAcceptSplit?: () => void
   onDeclineSplit?: () => void
-  onCancelRequest?: () => void
+  onCancelRequest?: (note?: string) => void
   onCancelApprove?: () => void
+  onCancelDecline?: () => void
 }
 
 function modeLabel(mode: HandoffMode): string {
@@ -51,6 +54,8 @@ export function TradeStepper({
   const listingDefault = defaultHandoffMode(trade.listing)
   const submittedMode = trade.deliveryReady ? trade.deliveryMode ?? listingDefault : listingDefault
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [cancelOpen, setCancelOpen] = useState(false)
+  const [cancelNote, setCancelNote] = useState('')
   const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
   const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
   const [sellerMode, setSellerMode] = useState<HandoffMode | null>(null)
@@ -69,6 +74,24 @@ export function TradeStepper({
   )
   const pendingTheirsCancel = Boolean(trade.cancelRequest && trade.cancelRequest.from !== role)
   const pendingTheirsSplit = Boolean(trade.splitRequest && trade.splitRequest.from !== role)
+  const lockedSats = tradeHasLockedSats(trade)
+  const cancelNoteText = trade.cancelRequest?.note?.trim() ?? ''
+  const exitLabel = step === 3 && role === 'seller' ? "Can't deliver / Cancel trade" : lockedSats ? 'Cancel trade' : 'Exit trade'
+
+  function requestExit(note = '') {
+    actions.onCancelRequest?.(lockedSats ? trimCancelNote(note) : '')
+    setCancelOpen(false)
+    setSheetOpen(false)
+    setCancelNote('')
+  }
+
+  function startExit() {
+    if (!lockedSats) {
+      requestExit()
+      return
+    }
+    setCancelOpen(true)
+  }
 
   const endedCopy = useMemo(() => {
     if (trade.stage === 'closed') {
@@ -324,8 +347,12 @@ export function TradeStepper({
             {pendingTheirsCancel ? (
               <div className="stack">
                 <p>The other person asked to cancel. Approving returns every locked sat.</p>
+                {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
                 <button type="button" className="primary tap" disabled={busy} onClick={actions.onCancelApprove}>
                   Accept
+                </button>
+                <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onCancelDecline}>
+                  Decline
                 </button>
               </div>
             ) : null}
@@ -338,7 +365,13 @@ export function TradeStepper({
             ) : null}
 
             {pendingMine && trade.cancelRequest ? (
-              <p>You asked to cancel. The other person can approve and everyone gets their sats back.</p>
+              <div className="stack">
+                <p>You asked to cancel. The other person can approve and everyone gets their sats back.</p>
+                {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
+                <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onCancelDecline}>
+                  Withdraw request
+                </button>
+              </div>
             ) : null}
 
             {pendingTheirsSplit && trade.splitRequest ? (
@@ -357,9 +390,40 @@ export function TradeStepper({
             ) : null}
 
             {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-              <button type="button" className="quiet-link tap" onClick={() => setSheetOpen(true)}>
-                Something wrong?
-              </button>
+              <div className="stack exit-actions">
+                {cancelOpen ? (
+                  <div className="stack cancel-panel">
+                    <p>Ask to cancel. The other person can approve and everyone gets their sats back.</p>
+                    <label>
+                      Reason (optional)
+                      <input
+                        value={cancelNote}
+                        maxLength={TRADE_CANCEL_NOTE_MAX_LEN}
+                        onChange={(event) => setCancelNote(event.target.value)}
+                        placeholder="Can't ship to that address"
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="ghost tap"
+                      disabled={busy}
+                      onClick={() => requestExit(cancelNote)}
+                    >
+                      Ask to cancel
+                    </button>
+                    <button type="button" className="quiet-link tap" onClick={() => setCancelOpen(false)}>
+                      Keep going
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="quiet-link tap" disabled={busy} onClick={startExit}>
+                    {exitLabel}
+                  </button>
+                )}
+                <button type="button" className="quiet-link tap" onClick={() => setSheetOpen(true)}>
+                  Something wrong?
+                </button>
+              </div>
             ) : null}
           </article>
         )
@@ -411,20 +475,29 @@ export function TradeStepper({
             ) : null}
             <div className="stack">
               <p>
-                {step === 1
-                  ? 'Ask to cancel. Before deposits lock, the seller can approve in one tap.'
-                  : 'Ask for a full refund. The other person can approve and everyone gets their sats back.'}
+                {lockedSats
+                  ? 'Ask for a full refund. The other person can approve and everyone gets their sats back.'
+                  : 'Exit now. No deposits are locked, so this ends the trade immediately.'}
               </p>
+              {lockedSats ? (
+                <label>
+                  Reason (optional)
+                  <input
+                    value={cancelNote}
+                    maxLength={TRADE_CANCEL_NOTE_MAX_LEN}
+                    onChange={(event) => setCancelNote(event.target.value)}
+                    placeholder="Can't ship to that address"
+                    aria-label="Cancel reason"
+                  />
+                </label>
+              ) : null}
               <button
                 type="button"
                 className="ghost tap"
                 disabled={busy}
-                onClick={() => {
-                  actions.onCancelRequest?.()
-                  setSheetOpen(false)
-                }}
+                onClick={() => requestExit(cancelNote)}
               >
-                {step === 1 ? 'Cancel' : 'Ask for full refund'}
+                {lockedSats ? 'Ask for full refund' : 'Cancel'}
               </button>
             </div>
             <button type="button" className="quiet-link tap" onClick={() => setSheetOpen(false)}>

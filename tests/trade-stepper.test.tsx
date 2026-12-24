@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { useState } from 'react'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../src/lib/bytes'
 import { TradeStepper } from '../src/components/TradeStepper'
@@ -54,6 +55,96 @@ function renderStep(trade: TradeState, role: Role) {
       <TradeStepper trade={trade} role={role} actions={{}} />
     </MemoryRouter>,
   )
+}
+
+function PracticeExitHarness({ initial, startRole }: { initial: StoredTrade; startRole: Role }) {
+  const [stored, setStored] = useState(initial)
+  const [role, setRole] = useState<Role>(startRole)
+
+  function act(type: Parameters<typeof applyLocalAction>[3], body: Record<string, unknown> = {}) {
+    setStored((current) => {
+      let next = applyLocalAction(current, null, role, type, body).stored
+      if (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') {
+        const timeoutAt = (next.trade.acceptedAt ?? 1) + next.trade.listing.timeoutSec
+        next = applyLocalAction(next, null, role, 'trade.fund_finalize', { timeoutAt }).stored
+      }
+      return next
+    })
+  }
+
+  return (
+    <MemoryRouter>
+      <div className="role-switch">
+        <button type="button" onClick={() => setRole('buyer')}>
+          Buyer
+        </button>
+        <button type="button" onClick={() => setRole('seller')}>
+          Seller
+        </button>
+      </div>
+      <TradeStepper
+        trade={stored.trade}
+        role={role}
+        actions={{
+          onSendOffer: () => act('trade.offer', offerBodyFor(stored, null)),
+          onAccept: () => act('trade.accept', { sellerArkPk: stored.actors.sellerArkPk }),
+          onDecline: () => act('trade.decline'),
+          onWithdraw: () => act('trade.withdraw'),
+          onLock: () =>
+            act('trade.fund_psbt', {
+              role,
+              sats: role === 'buyer' ? stored.trade.payoff.buyerLock : stored.trade.payoff.sellerBond,
+            }),
+          onDeliveryInfo: (mode, details) => act('trade.delivery_info', { mode, details }),
+          onHandoff: (mode, details) => act('trade.fulfill', { mode, details }),
+          onRelease: () => act('trade.release'),
+          onCancelRequest: (note = '') => {
+            const locked =
+              stored.trade.buyerBoarded ||
+              stored.trade.sellerBoarded ||
+              stored.trade.stage === 'locked' ||
+              stored.trade.stage === 'handoff' ||
+              stored.trade.stage === 'rolled' ||
+              stored.trade.stage === 'boarding' ||
+              stored.trade.stage === 'boarded'
+            if (!locked) {
+              if (role === 'buyer') {
+                act('trade.withdraw')
+                return
+              }
+              if (stored.trade.stage === 'offered' || stored.trade.stage === 'accepted') {
+                act('trade.decline')
+                return
+              }
+              act('trade.cancel_request', { note: '' })
+              return
+            }
+            act('trade.cancel_request', { note })
+          },
+          onCancelApprove: () => act('trade.cancel_approve'),
+          onCancelDecline: () => act('trade.cancel_decline'),
+        }}
+      />
+    </MemoryRouter>
+  )
+}
+
+function acceptedTrade(): StoredTrade {
+  let stored = practice()
+  stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
+  return applyLocalAction(stored, null, 'seller', 'trade.accept', {}).stored
+}
+
+function lockedShippedTrade(): StoredTrade {
+  let stored = acceptedTrade()
+  stored = applyLocalAction(stored, null, 'buyer', 'trade.fund_psbt', { role: 'buyer' }).stored
+  stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
+  const timeoutAt = (stored.trade.acceptedAt ?? 1) + stored.trade.listing.timeoutSec
+  stored = applyLocalAction(stored, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+  return applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', {
+    mode: 'ship',
+    details: '88 Valencia Street',
+  }).stored
 }
 
 function expandedSteps(container: HTMLElement) {
@@ -181,5 +272,52 @@ describe('TradeStepper', () => {
     const review = renderStep(stored.trade, 'seller')
     expect(stepperPrimaryButtons(review.container)).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Accept' })).toBeTruthy()
+  })
+
+  it('lets buyer and seller exit in one tap after accept and before deposits lock', async () => {
+    const user = userEvent.setup()
+    render(<PracticeExitHarness initial={acceptedTrade()} startRole="buyer" />)
+    expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Exit trade' }))
+    expect(screen.getByText('This trade ended. No sats moved.')).toBeTruthy()
+    cleanup()
+
+    render(<PracticeExitHarness initial={acceptedTrade()} startRole="seller" />)
+    expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Exit trade' }))
+    expect(screen.getByText('This trade ended. No sats moved.')).toBeTruthy()
+  })
+
+  it('lets the seller cancel from Step 3 with a reason, then approve or resume', async () => {
+    const user = userEvent.setup()
+    render(<PracticeExitHarness initial={lockedShippedTrade()} startRole="seller" />)
+
+    expect(screen.getByRole('button', { name: "Can't deliver / Cancel trade" })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Something wrong?' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: "Can't deliver / Cancel trade" }))
+    await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
+    await user.click(screen.getByRole('button', { name: 'Ask to cancel' }))
+    expect(screen.getByText('Waiting on the other person')).toBeTruthy()
+    expect(screen.getByText("Reason: Can't ship to that address")).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Buyer' }))
+    expect(screen.getByText('Your turn: review the cancel request')).toBeTruthy()
+    expect(screen.getByText("Reason: Can't ship to that address")).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Decline' }))
+    expect(screen.queryByRole('button', { name: 'Release payment' })).toBeNull()
+    expect(screen.getByText('Waiting on seller')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Seller' }))
+    await user.click(screen.getByRole('button', { name: "Can't deliver / Cancel trade" }))
+    await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
+    await user.click(screen.getByRole('button', { name: 'Ask to cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Withdraw request' }))
+    expect(screen.getByRole('button', { name: 'Confirm & mark shipped' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: "Can't deliver / Cancel trade" }))
+    await user.click(screen.getByRole('button', { name: 'Ask to cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Buyer' }))
+    await user.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(screen.getByText('This trade ended. No sats moved.')).toBeTruthy()
   })
 })

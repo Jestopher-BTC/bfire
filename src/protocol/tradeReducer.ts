@@ -16,6 +16,7 @@ import type { Listing, Role, SplitRequest, TradeChatMessage, TradeStage, TradeSt
 
 export const TRADE_CHAT_MAX_LEN = 2000
 export const TRADE_DELIVERY_MAX_LEN = 2000
+export const TRADE_CANCEL_NOTE_MAX_LEN = 140
 
 export interface VerifiedTradeEvent {
   rumorId: string
@@ -177,6 +178,26 @@ function listingFromOfferBody(body: Record<string, unknown>, fallback?: Listing 
   return fallback ?? null
 }
 
+export function satsAreLocked(state: {
+  buyerBoarded: boolean
+  sellerBoarded: boolean
+  stage: TradeStage
+}): boolean {
+  return (
+    state.buyerBoarded ||
+    state.sellerBoarded ||
+    state.stage === 'boarding' ||
+    state.stage === 'boarded' ||
+    state.stage === 'locked' ||
+    state.stage === 'handoff' ||
+    state.stage === 'rolled'
+  )
+}
+
+export function trimCancelNote(note: string): string {
+  return note.trim().slice(0, TRADE_CANCEL_NOTE_MAX_LEN)
+}
+
 function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): string | null {
   const { envelope } = event
   const role = roleForAuthor(state, event.authorTradePubkey)
@@ -204,11 +225,15 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       if (role !== 'seller') return 'Only the seller can accept'
       return null
     case 'trade.decline':
-      if (state.stage !== 'offered') return 'Decline requires an open offer'
+      if (satsAreLocked(state)) return 'Decline is only available before deposits lock'
+      if (state.stage !== 'offered' && state.stage !== 'accepted') return 'Decline requires an open offer'
       if (role !== 'seller') return 'Only the seller can decline'
       return null
     case 'trade.withdraw':
-      if (state.stage !== 'offered' && state.stage !== 'idle') return 'Withdraw requires an open offer'
+      if (satsAreLocked(state)) return 'Withdraw is only available before deposits lock'
+      if (state.stage !== 'offered' && state.stage !== 'idle' && state.stage !== 'accepted') {
+        return 'Withdraw requires an open offer'
+      }
       if (role && role !== 'buyer') return 'Only the buyer can withdraw an offer'
       return null
     case 'trade.fund_psbt':
@@ -263,6 +288,10 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
     case 'trade.cancel_approve':
       if (!state.cancelRequest) return 'No cancel request to approve'
       if (!role || role === state.cancelRequest.from) return 'The other person must approve cancel'
+      return null
+    case 'trade.cancel_decline':
+      if (!state.cancelRequest) return 'No cancel request to decline'
+      if (!role) return 'Unknown party'
       return null
     case 'trade.split_propose': {
       if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled')) {
@@ -344,12 +373,16 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push('Seller accepted the offer.')
       break
     case 'trade.decline':
-      next.stage = 'declined'
-      next.log.push('Seller declined the offer.')
+      next.stage = state.stage === 'accepted' ? 'canceled' : 'declined'
+      next.cancelRequest = null
+      next.lockDeadline = null
+      next.log.push(state.stage === 'accepted' ? 'Seller exited the trade.' : 'Seller declined the offer.')
       break
     case 'trade.withdraw':
-      next.stage = 'withdrawn'
-      next.log.push('Buyer withdrew the offer.')
+      next.stage = state.stage === 'accepted' ? 'canceled' : 'withdrawn'
+      next.cancelRequest = null
+      next.lockDeadline = null
+      next.log.push(state.stage === 'accepted' ? 'Buyer exited the trade.' : 'Buyer withdrew the offer.')
       break
     case 'trade.fund_psbt':
       if (role === 'buyer') next.buyerBoarded = true
@@ -411,20 +444,36 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.stage = 'closed'
       next.log.push('Buyer released payment.')
       break
-    case 'trade.cancel_request':
+    case 'trade.cancel_request': {
+      const note = trimCancelNote(bodyString(envelope.body, 'note'))
+      if (!satsAreLocked(state)) {
+        next.stage = 'canceled'
+        next.cancelRequest = null
+        next.splitRequest = null
+        next.lockDeadline = null
+        next.log.push(role === 'seller' ? 'Seller exited the trade.' : 'Buyer exited the trade.')
+        break
+      }
       next.cancelRequest = {
         from: role ?? 'buyer',
-        note: bodyString(envelope.body, 'note'),
+        note,
         createdAt: event.createdAt,
       }
       next.log.push('A cancel request is waiting.')
       break
+    }
     case 'trade.cancel_approve':
       next.stage = 'canceled'
       next.cancelRequest = null
       next.splitRequest = null
       next.log.push('Both sides agreed to cancel.')
       break
+    case 'trade.cancel_decline': {
+      const requester = next.cancelRequest?.from
+      next.cancelRequest = null
+      next.log.push(role && requester === role ? 'The cancel request was withdrawn.' : 'The cancel request was declined.')
+      break
+    }
     case 'trade.split_propose':
       next.splitRequest = {
         from: role ?? 'buyer',

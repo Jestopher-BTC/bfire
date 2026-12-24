@@ -50,6 +50,8 @@ const MESSAGE_FIELD_NAMES = new Set([
   'deliverydetails',
   'address',
   'shippingaddress',
+  'note',
+  'cancelnote',
 ])
 
 const PUBKEY_FIELD_NAMES = new Set([

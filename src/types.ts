@@ -126,4 +126,31 @@ export interface TradeState {
   invoices: { buyer?: string; seller?: string }
   payouts: { buyer?: string; seller?: string; donation?: string }
   clock: number
+  detailsReady?: boolean
+  shipped?: boolean
+  chat?: TradeChatMessage[]
+}
+
+export interface TradeChatMessage {
+  id: string
+  from: Role
+  text: string
+  createdAt: number
+}
+
+export interface StoredTrade {
+  id: string
+  demo: boolean
+  userRole: Role
+  trade: TradeState
+  actors: {
+    buyerSecret: string
+    sellerSecret: string
+    buyerPubkey: string
+    sellerPubkey: string
+    buyerArkSecret: string
+    sellerArkSecret: string
+    buyerArkPk: string
+    sellerArkPk: string
+  }
 }

@@ -1,30 +1,46 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { createBackupEvent, restoreBackupEvent } from '../nostr/backup'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
-import { shortKey } from '../lib/format'
 import { createEphemeralSession } from '../nostr/auth'
+import { isLightningAddress } from '../lib/lightning'
 
 export function WalletPage() {
   const {
+    theme,
+    setTheme,
     session,
     lud16Draft,
     setLud16Draft,
-    signInEphemeral,
+    saveLightningAddress,
+    advanced,
+    setAdvanced,
+    inspectorOpen,
+    setInspectorOpen,
+    sandbox,
+    setSandbox,
+    customRelays,
+    setCustomRelays,
     signInNip07,
     signInNip46,
-    signOut,
     setSession,
   } = useAppState()
-  const [bunker, setBunker] = useState('')
   const [status, setStatus] = useState('')
-  const [ark, setArk] = useState<ArkWalletStatus | null>(null)
+  const [bunker, setBunker] = useState('')
+  const [relayText, setRelayText] = useState(customRelays.join('\n'))
   const [backup, setBackup] = useState('')
   const [restoreSecret, setRestoreSecret] = useState('')
+  const [ark, setArk] = useState<ArkWalletStatus | null>(null)
 
-  useEffect(() => {
-    void probeOperator().then(setArk)
-  }, [])
+  async function savePayout() {
+    try {
+      await saveLightningAddress(lud16Draft)
+      setStatus('Saved. Refunds and payments will use this Lightning Address.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save that address.')
+    }
+  }
 
   async function run(label: string, fn: () => Promise<void>) {
     try {
@@ -38,116 +54,158 @@ export function WalletPage() {
 
   return (
     <section className="stack narrow">
-      <p className="eyebrow">Nostr + invisible Ark wallet</p>
-      <h1>Identity and Lightning Address</h1>
+      <p className="kicker">Payout</p>
+      <h1>Your Lightning Address</h1>
+      <p>This is where BFire sends your Bitcoin, like <strong>you@strike.me</strong>.</p>
       <label>
-        lud16 Lightning Address
-        <input value={lud16Draft} onChange={(e) => setLud16Draft(e.target.value)} placeholder="you@wallet.example" />
+        Lightning Address
+        <input
+          value={lud16Draft}
+          onChange={(e) => setLud16Draft(e.target.value)}
+          placeholder="you@strike.me"
+          autoCapitalize="none"
+          autoCorrect="off"
+        />
       </label>
-
-      <div className="hero-actions">
-        <button type="button" className="primary" onClick={() => void run('Ephemeral sign-in', async () => { await signInEphemeral() })}>
-          One-tap ephemeral key
-        </button>
-        <button type="button" className="ghost" onClick={() => void run('NIP-07', signInNip07)}>
-          NIP-07 extension
-        </button>
-      </div>
-
-      <label>
-        NIP-46 bunker URI
-        <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
-      </label>
-      <button type="button" className="ghost" onClick={() => void run('NIP-46', () => signInNip46(bunker))}>
-        Connect bunker
+      <p className="muted">
+        Find yours in Strike, Primal, Wallet of Satoshi, Phoenix, Zeus, or another Lightning wallet. It looks like an
+        email address.
+      </p>
+      <button type="button" className="primary tap" onClick={() => void savePayout()} disabled={!isLightningAddress(lud16Draft)}>
+        Save Lightning Address
       </button>
+      {session?.lud16 ? <p className="muted">Currently saving payouts to {session.lud16}.</p> : null}
 
-      {session ? (
-        <article className="panel">
-          <p>
-            Signed in with {session.method} as {shortKey(session.npub, 12)}
-          </p>
-          <p>lud16 {session.lud16}</p>
-          <p>Ark pubkey {shortKey(session.arkPubkey, 12)}</p>
-          <div className="hero-actions">
-            <button
-              type="button"
-              className="ghost"
-              onClick={() =>
-                void run('Ark wallet', async () => {
-                  setArk(await openEphemeralArkWallet(session.arkSecretHex))
-                })
-              }
-            >
-              Open Mutinynet Ark wallet
+      <article className="panel stack">
+        <h2>Appearance</h2>
+        <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          Switch to {theme === 'dark' ? 'light' : 'dark'} mode
+        </button>
+        <Link className="text-link tap" to="/about">
+          How BFire works
+        </Link>
+      </article>
+
+      <details className="panel advanced-box">
+        <summary>Advanced / Developer</summary>
+        <p className="muted">Most people can ignore this. Extra tools live here if you already know you need them.</p>
+        <label className="check">
+          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+          Show advanced tools
+        </label>
+
+        {advanced ? (
+          <div className="stack">
+            <label className="check">
+              <input type="checkbox" checked={!sandbox} onChange={(e) => setSandbox(!e.target.checked)} />
+              Use live payments when a real counterparty is online
+            </label>
+            <p className="muted">Leave this off to keep practicing with pretend payments.</p>
+
+            <h3>Nostr Signer (NIP-07 / NIP-46)</h3>
+            <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
+              Connect browser extension (NIP-07)
             </button>
+            <label>
+              Remote signer URI (NIP-46)
+              <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
+            </label>
+            <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
+              Connect remote signer
+            </button>
+
+            <h3>Custom Relays</h3>
+            <label>
+              One relay URL per line
+              <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
+            </label>
             <button
               type="button"
-              className="ghost"
+              className="ghost tap"
+              onClick={() => {
+                setCustomRelays(relayText.split('\n'))
+                setStatus('Custom relays saved.')
+              }}
+            >
+              Save relays
+            </button>
+
+            <h3>Key Backup</h3>
+            <button
+              type="button"
+              className="ghost tap"
               onClick={() =>
                 void run('Backup', async () => {
+                  if (!session) throw new Error('No local session yet.')
                   const event = createBackupEvent(session)
                   setBackup(JSON.stringify(event, null, 2))
                 })
               }
             >
-              Create NIP-44 backup
+              Create backup
             </button>
-            <button type="button" className="ghost" onClick={signOut}>
-              Sign out
+            {backup ? (
+              <label>
+                Backup file
+                <textarea readOnly rows={8} value={backup} />
+              </label>
+            ) : null}
+            <label>
+              Restore backup JSON
+              <textarea rows={5} value={backup} onChange={(e) => setBackup(e.target.value)} />
+            </label>
+            <label>
+              Secret hex for restore
+              <input value={restoreSecret} onChange={(e) => setRestoreSecret(e.target.value)} />
+            </label>
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() =>
+                void run('Restore', async () => {
+                  const event = JSON.parse(backup)
+                  const plain = restoreBackupEvent(event, restoreSecret)
+                  const next = await createEphemeralSession(plain.lud16)
+                  setSession({
+                    ...next,
+                    secretHex: plain.nostrSecretHex ?? restoreSecret,
+                    arkSecretHex: plain.arkSecretHex,
+                    lud16: plain.lud16,
+                  })
+                })
+              }
+            >
+              Restore backup
             </button>
+
+            <h3>Protocol Inspector</h3>
+            <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
+              {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
+            </button>
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() =>
+                void run('Wallet check', async () => {
+                  if (!session) throw new Error('No local session yet.')
+                  setArk(await openEphemeralArkWallet(session.arkSecretHex))
+                })
+              }
+            >
+              Check settlement wallet
+            </button>
+            <button type="button" className="ghost tap" onClick={() => void probeOperator().then(setArk)}>
+              Check settlement network
+            </button>
+            {ark ? (
+              <p className="muted">
+                {ark.connected ? 'Settlement network reachable.' : ark.error} {ark.address ? `Address ${ark.address}` : ''}
+              </p>
+            ) : null}
           </div>
-        </article>
-      ) : (
-        <p className="muted">No seed phrase is shown. The Ark key stays in this browser and can be backed up as a NIP-44 self-encrypted event.</p>
-      )}
+        ) : null}
+      </details>
 
-      {ark ? (
-        <article className="panel">
-          <h2>Arkade operator</h2>
-          <p>
-            {ark.network} · {ark.operator}
-          </p>
-          <p>{ark.connected ? 'Reachable' : ark.error}</p>
-          {ark.address ? <p className="break">Address {ark.address}</p> : null}
-          {typeof ark.balanceSats === 'number' ? <p>Available {ark.balanceSats} sats</p> : null}
-        </article>
-      ) : null}
-
-      {backup ? (
-        <label>
-          Backup event
-          <textarea readOnly rows={10} value={backup} />
-        </label>
-      ) : null}
-
-      <label>
-        Restore backup JSON
-        <textarea rows={6} value={backup && !restoreSecret ? backup : undefined} onChange={(e) => setBackup(e.target.value)} />
-      </label>
-      <label>
-        Nostr secret hex for restore
-        <input value={restoreSecret} onChange={(e) => setRestoreSecret(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        className="ghost"
-        onClick={() =>
-          void run('Restore', async () => {
-            const event = JSON.parse(backup)
-            const plain = restoreBackupEvent(event, restoreSecret)
-            const next = await createEphemeralSession(plain.lud16)
-            setSession({
-              ...next,
-              secretHex: plain.nostrSecretHex ?? restoreSecret,
-              arkSecretHex: plain.arkSecretHex,
-              lud16: plain.lud16,
-            })
-          })
-        }
-      >
-        Restore wallet backup
-      </button>
       {status ? <p>{status}</p> : null}
     </section>
   )

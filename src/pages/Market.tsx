@@ -1,90 +1,118 @@
-import { useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useMemo, useState, type FormEvent } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { formatDuration, formatSats } from '../lib/format'
-import { nearbyPrefix } from '../lib/geohash'
+import { formatSats } from '../lib/format'
+import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 
 export function MarketPage() {
-  const { listings, relayNote, refreshListings } = useAppState()
+  const { listings, refreshListings, startTrade } = useAppState()
+  const navigate = useNavigate()
   const [query, setQuery] = useState('')
-  const [geo, setGeo] = useState('')
-  const [category, setCategory] = useState('all')
+  const [shareLink, setShareLink] = useState('')
+  const [linkError, setLinkError] = useState('')
+  const [demoBusy, setDemoBusy] = useState(false)
 
-  const categories = useMemo(() => ['all', ...new Set(listings.map((item) => item.category))], [listings])
+  const visible = useMemo(() => {
+    return listings.filter((item) => {
+      const hay = `${item.title} ${item.summary} ${item.location}`.toLowerCase()
+      if (query && !hay.includes(query.toLowerCase())) return false
+      return item.status !== 'sold'
+    })
+  }, [listings, query])
 
-  const visible = listings.filter((item) => {
-    const hay = `${item.title} ${item.summary} ${item.location}`.toLowerCase()
-    if (query && !hay.includes(query.toLowerCase())) return false
-    if (category !== 'all' && item.category !== category) return false
-    if (geo && !item.geohash.startsWith(nearbyPrefix(geo, Math.min(geo.length, 3)))) return false
-    return item.status !== 'sold'
-  })
+  function openShareLink(event: FormEvent) {
+    event.preventDefault()
+    const id = listingIdFromShareInput(shareLink)
+    if (!id) {
+      setLinkError('Paste a BFire link first.')
+      return
+    }
+    setLinkError('')
+    navigate(`/item/${encodeURIComponent(id)}`)
+  }
+
+  async function startDemo() {
+    const listing = listings[0]
+    if (!listing) return
+    setDemoBusy(true)
+    try {
+      const stored = await startTrade(listing, { demo: true, userRole: 'buyer' })
+      navigate(`/trades/${stored.id}`)
+    } finally {
+      setDemoBusy(false)
+    }
+  }
 
   return (
     <section className="stack">
       <div className="hero-panel">
-        <p className="eyebrow">Zero-server physical commerce</p>
-        <h1>Buy nearby. Both sides post a bond. Honest trades settle free.</h1>
-        <p>
-          Listings live on Nostr. Escrow locks on Arkade. You only ever see Lightning invoices and a Lightning Address.
-        </p>
+        <h1>Buy and sell physical stuff with Bitcoin—no middleman.</h1>
+        <p>Both buyer and seller lock a refundable deposit so nobody gets scammed.</p>
         <div className="hero-actions">
-          <Link className="primary" to="/sandbox">
-            Run the sandbox trade
+          <Link className="primary tap" to="/sell">
+            Sell an Item
           </Link>
-          <Link className="ghost" to="/sell">
-            Post an item
-          </Link>
+          <a className="ghost tap" href="#listings">
+            Browse Listings
+          </a>
         </div>
       </div>
 
-      <div className="filters">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search items or cities" />
-        <input value={geo} onChange={(e) => setGeo(e.target.value)} placeholder="Geohash prefix, e.g. 9q8" />
-        <select value={category} onChange={(e) => setCategory(e.target.value)}>
-          {categories.map((item) => (
-            <option key={item} value={item}>
-              {item}
-            </option>
-          ))}
-        </select>
-        <button type="button" className="ghost" onClick={() => void refreshListings()}>
-          Refresh relays
+      <form className="panel share-box" onSubmit={openShareLink}>
+        <label>
+          Have a BFire link?
+          <input
+            value={shareLink}
+            onChange={(e) => setShareLink(e.target.value)}
+            placeholder="Paste the link here"
+            inputMode="url"
+          />
+        </label>
+        <button className="ghost tap" type="submit">
+          Open listing
         </button>
-      </div>
-      {visible.length === 0 ? (
-        <p>No listings match these filters. Clear search, geohash, or category to see the market again.</p>
-      ) : (
-        <p className="muted">{relayNote}</p>
-      )}
+        {linkError ? <p className="error">{linkError}</p> : null}
+      </form>
 
-      <div className="listing-grid">
-        {visible.map((item) => (
-          <Link key={item.id} to={`/item/${item.naddr}`} className="listing-card">
-            <img src={item.image || '/listings/camera.svg'} alt="" />
-            <div>
-              <p className="eyebrow">
-                {item.location || item.geohash} · {item.sample ? 'Sample' : 'Live'}
-              </p>
-              <h2>{item.title}</h2>
-              <p>{item.summary}</p>
-              <dl>
+      <article className="panel demo-card">
+        <p className="kicker">New here?</p>
+        <h2>Try the 60-Second Interactive Demo</h2>
+        <p>Click through a pretend trade step by step. No real sats needed.</p>
+        <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={demoBusy}>
+          {demoBusy ? 'Starting demo…' : 'Start the demo'}
+        </button>
+      </article>
+
+      <div id="listings" className="stack">
+        <div className="section-head">
+          <h2>Browse listings</h2>
+          <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
+            Refresh
+          </button>
+        </div>
+        <input
+          className="search"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search items or cities"
+        />
+        {visible.length === 0 ? (
+          <p>No listings match that search. Try another word, or sell something yourself.</p>
+        ) : (
+          <div className="listing-grid">
+            {visible.map((item) => (
+              <Link key={item.id} to={listingSharePath(item)} className="listing-card">
+                <img src={item.image || '/listings/camera.svg'} alt="" />
                 <div>
-                  <dt>Price</dt>
-                  <dd>{formatSats(item.priceSats)}</dd>
+                  <p className="kicker">{item.location || 'Nearby'}</p>
+                  <h2>{item.title}</h2>
+                  <p>{item.summary}</p>
+                  <p className="price">{formatSats(item.priceSats)}</p>
                 </div>
-                <div>
-                  <dt>Bond</dt>
-                  <dd>{item.bondRatio.toFixed(1)}x</dd>
-                </div>
-                <div>
-                  <dt>Timeout</dt>
-                  <dd>{formatDuration(item.timeoutSec)}</dd>
-                </div>
-              </dl>
-            </div>
-          </Link>
-        ))}
+              </Link>
+            ))}
+          </div>
+        )}
       </div>
     </section>
   )

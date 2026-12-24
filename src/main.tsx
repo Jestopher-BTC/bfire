@@ -15,7 +15,9 @@ window.addEventListener('unhandledrejection', (event) => {
     message.includes('protected') ||
     message.includes('auth-required') ||
     message.includes('timed out') ||
-    message.includes('relay')
+    message.includes('relay') ||
+    message.includes('connection failed') ||
+    message.includes('WebSocket')
   ) {
     event.preventDefault()
   }

@@ -36,7 +36,7 @@ export function createActors(listing: Listing): SandboxActors {
 }
 
 function invoice(role: Role, sats: number, tradeId: string): string {
-  return `lnbc${sats}n1bfire${role}${tradeId.replace(/[^a-z0-9]/gi, '').slice(0, 18)}sandbox`
+  return `lnbc${sats}n1bfire${role}${tradeId.replace(/[^a-z0-9]/gi, '').slice(0, 18)}invoice`
 }
 
 function pushLog(state: TradeState, line: string): TradeState {
@@ -97,6 +97,9 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     invoices: {},
     payouts: {},
     clock: now,
+    detailsReady: false,
+    shipped: false,
+    chat: [],
   }
 }
 

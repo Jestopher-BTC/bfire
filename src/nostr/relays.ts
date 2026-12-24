@@ -4,11 +4,12 @@ import { DEFAULT_RELAYS, LISTING_KIND } from '../protocol/constants'
 
 const pool = new SimplePool()
 
-export async function fetchListings(timeoutMs = 3500): Promise<NostrEvent[]> {
+export async function fetchListings(timeoutMs = 3500, relays: string[] = DEFAULT_RELAYS): Promise<NostrEvent[]> {
   const filter: Filter = { kinds: [LISTING_KIND], '#t': ['bfire'], limit: 80 }
+  const targets = relays.length ? relays : DEFAULT_RELAYS
   try {
     const events = await Promise.race([
-      pool.querySync(DEFAULT_RELAYS, filter),
+      pool.querySync(targets, filter),
       new Promise<NostrEvent[]>((_, reject) => {
         setTimeout(() => reject(new Error('relay timeout')), timeoutMs)
       }),
@@ -27,11 +28,15 @@ export async function fetchListings(timeoutMs = 3500): Promise<NostrEvent[]> {
   }
 }
 
-export async function publishEvent(event: NostrEvent): Promise<{ ok: string[]; failed: string[] }> {
+export async function publishEvent(
+  event: NostrEvent,
+  relays: string[] = DEFAULT_RELAYS,
+): Promise<{ ok: string[]; failed: string[] }> {
   const ok: string[] = []
   const failed: string[] = []
+  const targets = relays.length ? relays : DEFAULT_RELAYS
   await Promise.all(
-    DEFAULT_RELAYS.map(async (relay) => {
+    targets.map(async (relay) => {
       try {
         await pool.publish([relay], event)
         ok.push(relay)

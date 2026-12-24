@@ -1,14 +1,17 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { decode } from 'nostr-tools/nip19'
 import { useAppState } from '../state/AppState'
-import { formatDuration, formatSats, shortKey } from '../lib/format'
+import { formatSats } from '../lib/format'
+import { listingSharePath } from '../lib/lightning'
 import { computePayoff } from '../protocol/payoff'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, sandbox } = useAppState()
+  const { listings, startTrade } = useAppState()
   const navigate = useNavigate()
+  const [copied, setCopied] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   const listing = useMemo(() => {
     const direct = listings.find((item) => item.naddr === id || item.id === id || item.d === id)
@@ -30,22 +33,33 @@ export function ItemPage() {
     return (
       <section className="stack">
         <h1>Listing not found</h1>
-        <p className="muted">This naddr is not in the local cache yet. Refresh the market, or open a sample item.</p>
-        <Link to="/">Back to market</Link>
+        <p className="muted">That link is not on this phone yet. Go home and refresh listings, or paste the link again.</p>
+        <Link className="primary tap" to="/">
+          Back home
+        </Link>
       </section>
     )
   }
 
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
-  const share = `${window.location.origin}/item/${listing.naddr}`
+  const share = `${window.location.origin}${listingSharePath(listing)}`
+  const current = listing
+
+  async function buy() {
+    setBusy(true)
+    try {
+      const stored = await startTrade(current, { userRole: 'buyer' })
+      navigate(`/trades/${stored.id}`)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <section className="item-layout">
       <img className="item-hero" src={listing.image || '/listings/camera.svg'} alt="" />
       <div className="stack">
-        <p className="eyebrow">
-          {listing.location} · {listing.geohash} · {listing.status}
-        </p>
+        <p className="kicker">{listing.location || 'Listed item'}</p>
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
         <dl className="spec-grid">
@@ -54,44 +68,37 @@ export function ItemPage() {
             <dd>{formatSats(listing.priceSats)}</dd>
           </div>
           <div>
-            <dt>Buyer locks</dt>
-            <dd>{formatSats(payoff.buyerLock)} (2P)</dd>
+            <dt>Your refundable deposit</dt>
+            <dd>{formatSats(payoff.buyerBond)}</dd>
           </div>
           <div>
-            <dt>Seller locks</dt>
-            <dd>{formatSats(payoff.sellerBond)} (1P)</dd>
+            <dt>You pay now</dt>
+            <dd>{formatSats(payoff.buyerLock)}</dd>
           </div>
           <div>
-            <dt>Timeout T</dt>
-            <dd>{formatDuration(listing.timeoutSec)}</dd>
-          </div>
-          <div>
-            <dt>Forfeit</dt>
-            <dd>{listing.forfeit}</dd>
-          </div>
-          <div>
-            <dt>Seller</dt>
-            <dd>{shortKey(listing.pubkey, 10)}</dd>
+            <dt>Seller deposit</dt>
+            <dd>{formatSats(payoff.sellerBond)}</dd>
           </div>
         </dl>
+        <p className="muted">
+          You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back
+          to your Lightning Address.
+        </p>
         <div className="hero-actions">
+          <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
+            {busy ? 'Starting…' : 'Buy this item'}
+          </button>
           <button
             type="button"
-            className="primary"
-            onClick={() => navigate(`/sandbox?listing=${encodeURIComponent(listing.naddr)}`)}
+            className="ghost tap"
+            onClick={() => {
+              void navigator.clipboard.writeText(share)
+              setCopied(true)
+            }}
           >
-            {sandbox ? 'Open dual-role sandbox' : 'Start trade in sandbox'}
-          </button>
-          <button type="button" className="ghost" onClick={() => void navigator.clipboard.writeText(share)}>
-            Copy share link
+            {copied ? 'Link copied' : 'Copy share link'}
           </button>
         </div>
-        {!sandbox ? (
-          <p className="muted">
-            Live mode still uses this sandbox for the escrow walkthrough. Funded Mutinynet trades need a counterparty online and test sats.
-          </p>
-        ) : null}
-        <p className="muted break">Shareable path: /item/{listing.naddr}</p>
       </div>
     </section>
   )

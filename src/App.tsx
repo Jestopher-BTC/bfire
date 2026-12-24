@@ -4,7 +4,8 @@ import { Shell } from './components/Shell'
 import { MarketPage } from './pages/Market'
 import { ItemPage } from './pages/Item'
 import { SellPage } from './pages/Sell'
-import { SandboxPage } from './pages/Sandbox'
+import { TradesPage } from './pages/Trades'
+import { TradePage } from './pages/Trade'
 import { WalletPage } from './pages/Wallet'
 import { AboutPage } from './pages/About'
 
@@ -17,8 +18,11 @@ export default function App() {
             <Route path="/" element={<MarketPage />} />
             <Route path="/item/:id" element={<ItemPage />} />
             <Route path="/sell" element={<SellPage />} />
-            <Route path="/sandbox" element={<SandboxPage />} />
-            <Route path="/wallet" element={<WalletPage />} />
+            <Route path="/trades" element={<TradesPage />} />
+            <Route path="/trades/:id" element={<TradePage />} />
+            <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
+            <Route path="/wallet" element={<Navigate to="/payout" replace />} />
+            <Route path="/payout" element={<WalletPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

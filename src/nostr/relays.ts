@@ -15,7 +15,10 @@ const CONNECTION_WAIT_MS = 8_000
 const PUBLISH_ATTEMPT_MS = 8_000
 const PUBLISH_WAIT_MS = 16_000
 const LISTING_LOOKUP_MS = 8_000
+const LISTING_FEED_TIMEOUT_MS = 5_000
 const QUERY_TIMEOUT_BUFFER_MS = 1_500
+const QUERY_EOSE_GRACE_MS = 250
+const LISTING_FEED_GRACE_MS = 1_200
 
 let pool = createPool()
 
@@ -47,6 +50,17 @@ function installRelayResumeHandler(): void {
 
 installRelayResumeHandler()
 
+export interface RelaySubscription {
+  close: (reason?: string) => void
+}
+
+export interface RelaySubscribeParams {
+  maxWait?: number
+  onevent?: (event: NostrEvent) => void
+  oneose?: () => void
+  onclose?: (reasons: { url: string; reason: string }[]) => void
+}
+
 export interface RelayClient {
   publish(
     relays: string[],
@@ -54,7 +68,17 @@ export interface RelayClient {
     params?: { maxWait?: number },
   ): Promise<string>[] | Promise<string[]>
   querySync(relays: string[], filter: Filter, params?: { maxWait?: number }): Promise<NostrEvent[]>
+  subscribeMany?(relays: string[], filter: Filter, params: RelaySubscribeParams): RelaySubscription
   close?(relays: string[]): void
+}
+
+interface QueryRelaysResult {
+  events: NostrEvent[]
+  timedOut: boolean
+}
+
+interface QueryRelaysOptions {
+  graceAfterFirstEventMs?: number
 }
 
 export interface PublishResult {
@@ -154,8 +178,123 @@ function newestListing(events: NostrEvent[], lookup: ListingShareLookup): NostrE
   return best
 }
 
+function dedupeEvents(events: NostrEvent[]): NostrEvent[] {
+  const byId = new Map<string, NostrEvent>()
+  for (const event of events) {
+    if (!event?.id || byId.has(event.id)) continue
+    byId.set(event.id, event)
+  }
+  return [...byId.values()]
+}
+
+function hasSubscribeMany(
+  client: RelayClient,
+): client is RelayClient & { subscribeMany: NonNullable<RelayClient['subscribeMany']> } {
+  return typeof client.subscribeMany === 'function'
+}
+
+async function queryRelaysViaQuerySync(
+  targets: string[],
+  filter: Filter,
+  timeoutMs: number,
+  client: RelayClient,
+): Promise<QueryRelaysResult> {
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (events: NostrEvent[], timedOut: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      resolve({ events: dedupeEvents(events), timedOut })
+    }
+    const timer = setTimeout(() => finish([], true), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
+    void client.querySync(targets, filter, { maxWait: timeoutMs }).then(
+      (events) => finish(events, false),
+      () => finish([], true),
+    )
+  })
+}
+
+async function queryRelaysViaSubscribe(
+  targets: string[],
+  filter: Filter,
+  timeoutMs: number,
+  client: RelayClient & { subscribeMany: NonNullable<RelayClient['subscribeMany']> },
+  options: QueryRelaysOptions,
+): Promise<QueryRelaysResult> {
+  return new Promise((resolve, reject) => {
+    const byId = new Map<string, NostrEvent>()
+    let settled = false
+    let sub: RelaySubscription | undefined
+    let graceTimer: ReturnType<typeof setTimeout> | undefined
+
+    const finish = (timedOut: boolean) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutTimer)
+      clearTimeout(guardTimer)
+      if (graceTimer) clearTimeout(graceTimer)
+      try {
+        sub?.close()
+      } catch {
+        // Closing a finished query subscription is best-effort.
+      }
+      resolve({ events: [...byId.values()], timedOut })
+    }
+
+    const timeoutTimer = setTimeout(() => {
+      if (settled) return
+      if (graceTimer) clearTimeout(graceTimer)
+      graceTimer = setTimeout(() => finish(true), QUERY_EOSE_GRACE_MS)
+    }, timeoutMs)
+
+    const guardTimer = setTimeout(() => finish(true), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
+
+    try {
+      sub = client.subscribeMany(targets, filter, {
+        maxWait: timeoutMs,
+        onevent: (event) => {
+          if (!event?.id || byId.has(event.id)) return
+          byId.set(event.id, event)
+          const graceMs = options.graceAfterFirstEventMs
+          if (graceMs && byId.size === 1 && !graceTimer) {
+            graceTimer = setTimeout(() => finish(false), graceMs)
+          }
+        },
+        oneose: () => finish(false),
+        onclose: () => finish(byId.size === 0),
+      })
+    } catch (error) {
+      if (settled) return
+      settled = true
+      clearTimeout(timeoutTimer)
+      clearTimeout(guardTimer)
+      if (graceTimer) clearTimeout(graceTimer)
+      reject(error)
+    }
+  })
+}
+
+async function queryRelays(
+  targets: string[],
+  filter: Filter,
+  timeoutMs: number,
+  client: RelayClient,
+  options: QueryRelaysOptions = {},
+): Promise<QueryRelaysResult> {
+  if (targets.length === 0) return { events: [], timedOut: false }
+  if (hasSubscribeMany(client)) {
+    try {
+      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
+    } catch {
+      // Fall through to querySync when a subscribe-capable client still fails to open.
+    }
+  }
+  return queryRelaysViaQuerySync(targets, filter, timeoutMs, client)
+}
+
 export async function fetchListings(
-  timeoutMs = 3500,
+  timeoutMs = LISTING_FEED_TIMEOUT_MS,
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
 ): Promise<NostrEvent[]> {
@@ -163,12 +302,9 @@ export async function fetchListings(
   const filter: Filter = { kinds: [LISTING_KIND], '#t': ['bfire'], limit: 80 }
   const targets = relayTargets(relays)
   try {
-    const events = await Promise.race([
-      client.querySync(targets, filter, { maxWait: timeoutMs }),
-      new Promise<NostrEvent[]>((_, reject) => {
-        setTimeout(() => reject(new Error('relay timeout')), timeoutMs)
-      }),
-    ])
+    const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client, {
+      graceAfterFirstEventMs: LISTING_FEED_GRACE_MS,
+    })
     const byAddr = new Map<string, NostrEvent>()
     for (const event of events) {
       const d = event.tags.find((t) => t[0] === 'd')?.[1]
@@ -178,7 +314,17 @@ export async function fetchListings(
       if (!prev || event.created_at > prev.created_at) byAddr.set(key, event)
     }
     const listings = [...byAddr.values()]
-    diagLog('nostr', 'fetchListings', { count: listings.length, durationMs: Date.now() - started })
+    diagLog(
+      'nostr',
+      'fetchListings',
+      {
+        count: listings.length,
+        relays: targets.length,
+        durationMs: Date.now() - started,
+        timedOut,
+      },
+      timedOut && listings.length === 0 ? 'warn' : 'info',
+    )
     return listings
   } catch (error) {
     diagLog(
@@ -186,7 +332,9 @@ export async function fetchListings(
       'fetchListings',
       {
         count: 0,
+        relays: targets.length,
         durationMs: Date.now() - started,
+        timedOut: true,
         error: error instanceof Error ? error.message : 'relay timeout',
       },
       'warn',
@@ -208,12 +356,7 @@ export async function fetchListing(
     : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': ['bfire'] }
   const targets = relayTargets(relays)
   try {
-    const events = await Promise.race([
-      client.querySync(targets, filter, { maxWait: timeoutMs }),
-      new Promise<NostrEvent[]>((_, reject) => {
-        setTimeout(() => reject(new Error('relay timeout')), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
-      }),
-    ])
+    const { events } = await queryRelays(targets, filter, timeoutMs, client)
     const found = newestListing(events, lookup)
     diagLog('nostr', 'fetchListing', {
       found: Boolean(found),
@@ -362,12 +505,8 @@ export async function queryEvents(
 ): Promise<NostrEvent[]> {
   const targets = relayTargets(relays)
   try {
-    return await Promise.race([
-      client.querySync(targets, filter, { maxWait: timeoutMs }),
-      new Promise<NostrEvent[]>((_, reject) => {
-        setTimeout(() => reject(new Error('relay timeout')), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
-      }),
-    ])
+    const { events } = await queryRelays(targets, filter, timeoutMs, client)
+    return events
   } catch {
     return []
   }

@@ -5,8 +5,11 @@ import {
   describeListingPublish,
   fetchListing,
   fetchListingByShareId,
+  fetchListings,
   publishEvent,
+  queryEvents,
   type RelayClient,
+  type RelaySubscribeParams,
 } from '../src/nostr/relays'
 import {
   assertListingFitsRelays,
@@ -19,7 +22,9 @@ import { listingPhotoFits } from '../src/lib/photo'
 import { MAX_LISTING_EVENT_BYTES, MAX_LISTING_PHOTO_BYTES } from '../src/protocol/constants'
 
 const listing = sampleListings()[0]
+const otherListing = sampleListings()[1]
 const event = listing.event
+const otherEvent = otherListing.event
 
 function delayed<T>(value: T, ms: number, fail?: unknown): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -33,6 +38,7 @@ function delayed<T>(value: T, ms: number, fail?: unknown): Promise<T> {
 function mockPool(handlers: {
   publish?: RelayClient['publish']
   querySync?: RelayClient['querySync']
+  subscribeMany?: RelayClient['subscribeMany']
 }): RelayClient {
   return {
     publish:
@@ -41,6 +47,30 @@ function mockPool(handlers: {
         throw new Error('publish should not be called')
       }),
     querySync: handlers.querySync ?? (async () => []),
+    ...(handlers.subscribeMany ? { subscribeMany: handlers.subscribeMany } : {}),
+  }
+}
+
+function subscribeWithEvents(
+  events: NostrEvent[],
+  options: { eoseAfterMs?: number; emitAfterMs?: number } = {},
+): NonNullable<RelayClient['subscribeMany']> {
+  return (_relays, _filter, params: RelaySubscribeParams) => {
+    const emitAfterMs = options.emitAfterMs ?? 5
+    const timers: ReturnType<typeof setTimeout>[] = []
+    timers.push(
+      setTimeout(() => {
+        for (const item of events) params.onevent?.(item)
+        if (options.eoseAfterMs != null) {
+          timers.push(setTimeout(() => params.oneose?.(), options.eoseAfterMs))
+        }
+      }, emitAfterMs),
+    )
+    return {
+      close: () => {
+        for (const timer of timers) clearTimeout(timer)
+      },
+    }
   }
 }
 
@@ -263,6 +293,94 @@ describe('listing lookup', () => {
 
     const found = await fetchListing(parseListingShareId(listing.naddr), timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
     expect(found?.id).toBe(event.id)
+  })
+
+  it('keeps a listing from subscribeMany when a slow relay never sends EOSE', async () => {
+    const timeoutMs = 50
+    const pool = mockPool({
+      querySync: async () => {
+        throw new Error('querySync should not run when subscribeMany is available')
+      },
+      subscribeMany: subscribeWithEvents([event]),
+    })
+
+    const found = await fetchListing(
+      parseListingShareId(listing.naddr),
+      timeoutMs,
+      ['wss://relay.fast', 'wss://relay.slow'],
+      pool,
+    )
+    expect(found?.id).toBe(event.id)
+  })
+})
+
+describe('relay query timeouts', () => {
+  it('returns listings from querySync even when a slow relay resolves at maxWait', async () => {
+    const timeoutMs = 40
+    const pool = mockPool({
+      querySync: async (_relays, _filter, params) => {
+        await delayed(null, params?.maxWait ?? timeoutMs)
+        return [event, otherEvent]
+      },
+    })
+
+    const started = Date.now()
+    const listings = await fetchListings(timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(Date.now() - started).toBeLessThan(timeoutMs + 400)
+    expect(listings.map((item) => item.id).sort()).toEqual([event.id, otherEvent.id].sort())
+  })
+
+  it('returns listings already received from subscribeMany when a slow relay stalls past timeoutMs', async () => {
+    const timeoutMs = 50
+    const pool = mockPool({
+      querySync: async () => {
+        throw new Error('querySync should not run when subscribeMany is available')
+      },
+      subscribeMany: subscribeWithEvents([event, otherEvent]),
+    })
+
+    const listings = await fetchListings(timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(listings.map((item) => item.id).sort()).toEqual([event.id, otherEvent.id].sort())
+  })
+
+  it('settles fetchListings early after subscribeMany EOSE from responsive relays', async () => {
+    const timeoutMs = 400
+    const pool = mockPool({
+      querySync: async () => [],
+      subscribeMany: subscribeWithEvents([event], { eoseAfterMs: 10 }),
+    })
+
+    const started = Date.now()
+    const listings = await fetchListings(timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(Date.now() - started).toBeLessThan(200)
+    expect(listings).toHaveLength(1)
+    expect(listings[0]?.id).toBe(event.id)
+  })
+
+  it('keeps queryEvents results from querySync when a slow relay resolves at maxWait', async () => {
+    const timeoutMs = 40
+    const pool = mockPool({
+      querySync: async (_relays, _filter, params) => {
+        await delayed(null, params?.maxWait ?? timeoutMs)
+        return [event]
+      },
+    })
+
+    const events = await queryEvents({ kinds: [30402] }, timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(events.map((item) => item.id)).toEqual([event.id])
+  })
+
+  it('keeps queryEvents results from subscribeMany when a slow relay stalls past timeoutMs', async () => {
+    const timeoutMs = 50
+    const pool = mockPool({
+      querySync: async () => {
+        throw new Error('querySync should not run when subscribeMany is available')
+      },
+      subscribeMany: subscribeWithEvents([event]),
+    })
+
+    const events = await queryEvents({ kinds: [30402] }, timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(events.map((item) => item.id)).toEqual([event.id])
   })
 })
 

@@ -304,7 +304,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [session, lud16Draft, persistSession])
 
   const refreshListings = useCallback(async () => {
-    const remote = await fetchListings(3500, activeRelays(customRelays))
+    const remote = await fetchListings(undefined, activeRelays(customRelays))
     const parsed = remote
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))

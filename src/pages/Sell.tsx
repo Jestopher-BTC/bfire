@@ -5,7 +5,8 @@ import { publishListingEvent } from '../lib/publishListing'
 import { RebroadcastListing } from '../components/RebroadcastListing'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import type { Listing } from '../types'
-import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_RELAYS, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { formatSats } from '../lib/format'
@@ -128,7 +129,7 @@ export function SellPage() {
       assertListingFitsRelays(signed)
       addLocalListing(listing)
       setSavedListing(listing)
-      const published = await publishListingEvent(listing, customRelays.length ? customRelays : DEFAULT_RELAYS)
+      const published = await publishListingEvent(listing, activeRelays(customRelays))
       const link = `${window.location.origin}${listingSharePath(listing)}`
       setShare(link)
       setStatus(published.message)
@@ -272,7 +273,7 @@ export function SellPage() {
       {savedListing && step === 3 ? (
         <RebroadcastListing
           listing={savedListing}
-          relays={customRelays.length ? customRelays : DEFAULT_RELAYS}
+          relays={activeRelays(customRelays)}
           onResult={(result) => {
             setStatus(result.message)
             if (result.live) clearSellDraft()

@@ -95,7 +95,6 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ['t', 'bfire'],
       ['published_at', String(now)],
       ['expiration', String(expiration)],
-      ['-'],
       ['alt', `BFire listing: ${draft.title}`],
     ],
   }

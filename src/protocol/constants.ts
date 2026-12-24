@@ -9,6 +9,15 @@ export const BATCH_SAFETY_SEC = 48 * 60 * 60
 export const DEFAULT_FORFEIT = 'opensats@npub.cash'
 export const DEFAULT_ARK_SERVER = 'https://mutinynet.arkade.sh'
 export const DEFAULT_RELAYS = [
+  'wss://relay.primal.net',
+  'wss://relay.damus.io',
+  'wss://nos.lol',
+  'wss://relay.ditto.pub',
+  'wss://nostr.bitcoiner.social',
+  'wss://offchain.pub',
+]
+/** Previous app defaults, including the relay that now fails the TLS handshake. */
+export const LEGACY_DEFAULT_RELAYS = [
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://relay.nostr.band',

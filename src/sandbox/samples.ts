@@ -131,7 +131,6 @@ export function sampleListings(): Listing[] {
           ['t', 'bfire'],
           ['published_at', String(now - 3600)],
           ['expiration', String(now + 60 * 60 * 24 * 14)],
-          ['-'],
           ['alt', `BFire sample listing: ${seed.title}`],
         ],
       },

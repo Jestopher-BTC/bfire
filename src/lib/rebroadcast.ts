@@ -1,6 +1,7 @@
 import type { Event as NostrEvent } from 'nostr-tools'
 import type { PublishResult, RelayClient } from '../nostr/relays'
 import { publishListingEvent } from './publishListing'
+import { activeRelays } from '../nostr/relayList'
 import { listingEventByteLength, listingFitsRelays } from '../protocol/listing'
 import { DEFAULT_RELAYS, MAX_LISTING_EVENT_BYTES } from '../protocol/constants'
 import type { Listing } from '../types'
@@ -70,7 +71,7 @@ export async function rebroadcastListingEvent(
       message: oversizedListingRebroadcastMessage(listing.event),
     }
   }
-  const targets = relays.length ? relays : DEFAULT_RELAYS
+  const targets = activeRelays(relays)
   const published = await publishListingEvent(listing, targets, client)
   return { ...published, ...describeListingRebroadcast(published, targets.length), oversized: false }
 }

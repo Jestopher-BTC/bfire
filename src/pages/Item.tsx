@@ -9,7 +9,7 @@ import { canRebroadcastListing } from '../lib/rebroadcast'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
-import { DEFAULT_RELAYS } from '../protocol/constants'
+import { activeRelays } from '../nostr/relayList'
 import type { Listing } from '../types'
 
 export function ItemPage() {
@@ -30,7 +30,7 @@ export function ItemPage() {
     setMissing(false)
     if (cachedId) return
     let cancelled = false
-    const relays = customRelays.length ? customRelays : DEFAULT_RELAYS
+    const relays = activeRelays(customRelays)
     void fetchListingByShareId(id, 8000, relays)
       .then((found) => {
         if (cancelled) return
@@ -74,7 +74,7 @@ export function ItemPage() {
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
   const share = `${window.location.origin}${listingSharePath(listing)}`
   const current = listing
-  const relays = customRelays.length ? customRelays : DEFAULT_RELAYS
+  const relays = activeRelays(customRelays)
   const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, isLocallySavedListing(listing))
 
   async function buy() {

@@ -15,6 +15,7 @@ import {
   createSignerConnectUri,
   waitForNostrConnect,
 } from '../nostr/auth'
+import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
@@ -23,7 +24,7 @@ import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/list
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import type { Listing, Role, Session, StoredTrade, Theme, TradeState } from '../types'
-import { DEFAULT_FORFEIT, DEFAULT_RELAYS } from '../protocol/constants'
+import { DEFAULT_FORFEIT } from '../protocol/constants'
 
 interface AppStateValue {
   theme: Theme
@@ -95,7 +96,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []))
   const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
-  const [customRelays, setCustomRelaysState] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.relays, []))
+  const [customRelays, setCustomRelaysState] = useState<string[]>(() =>
+    migrateStoredRelays(loadJson<string[]>(STORAGE_KEYS.relays, [])),
+  )
   const creatingSession = useRef(false)
   const signedOut = useRef(false)
   const hydrated = useRef(false)
@@ -179,7 +182,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [session, lud16Draft, persistSession])
 
   const refreshListings = useCallback(async () => {
-    const remote = await fetchListings(3500, customRelays.length ? customRelays : DEFAULT_RELAYS)
+    const remote = await fetchListings(3500, activeRelays(customRelays))
     const parsed = remote
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))

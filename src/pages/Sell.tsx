@@ -1,11 +1,22 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState, publishListingEvent } from '../state/AppState'
-import { buildListingEvent, listingFromEvent } from '../protocol/listing'
+import { listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_RELAYS, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
 import { encodeGeohash } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { formatSats } from '../lib/format'
+import { compressListingPhoto } from '../lib/photo'
+import {
+  DEFAULT_LISTING_IMAGE,
+  EMPTY_SELL_DRAFT,
+  clearSellDraft,
+  isSellDraftPresent,
+  loadSellDraft,
+  saveSellDraft,
+  type SellDraft,
+} from '../lib/sellDraft'
+import { signEventWithSession } from '../nostr/auth'
 
 const CITIES: Record<string, { lat: number; lon: number }> = {
   'San Francisco': { lat: 37.77, lon: -122.42 },
@@ -16,35 +27,69 @@ const CITIES: Record<string, { lat: number; lon: number }> = {
   Tokyo: { lat: 35.68, lon: 139.69 },
 }
 
+function initialDraft(sessionLud16: string): SellDraft {
+  const saved = loadSellDraft()
+  if (saved) {
+    return { ...saved, lud16: saved.lud16 || sessionLud16 }
+  }
+  return { ...EMPTY_SELL_DRAFT, lud16: sessionLud16 }
+}
+
 export function SellPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays } = useAppState()
-  const [step, setStep] = useState(1)
-  const [title, setTitle] = useState('')
-  const [description, setDescription] = useState('')
-  const [priceSats, setPriceSats] = useState(50000)
-  const [location, setLocation] = useState('San Francisco')
-  const [image, setImage] = useState('/listings/camera.svg')
-  const [lud16, setLud16] = useState(session?.lud16 ?? '')
+  const restored = initialDraft(session?.lud16 ?? '')
+  const [step, setStep] = useState(restored.step)
+  const [title, setTitle] = useState(restored.title)
+  const [description, setDescription] = useState(restored.description)
+  const [priceSats, setPriceSats] = useState(restored.priceSats)
+  const [location, setLocation] = useState(restored.location)
+  const [image, setImage] = useState(restored.image)
+  const [lud16, setLud16] = useState(restored.lud16)
   const [status, setStatus] = useState('')
   const [share, setShare] = useState('')
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+
+  const draft: SellDraft = { step, title, priceSats, description, location, image, lud16 }
+  const draftPresent = isSellDraftPresent(draft)
+
+  useEffect(() => {
+    if (step === 3) return
+    saveSellDraft({ step, title, priceSats, description, location, image, lud16 })
+  }, [step, title, priceSats, description, location, image, lud16])
 
   const geohash = useMemo(() => {
     const city = CITIES[location] ?? CITIES['San Francisco']
     return encodeGeohash(city.lat, city.lon, 5)
   }, [location])
 
-  function onPhoto(file: File | undefined) {
+  function resetDraft() {
+    clearSellDraft()
+    setStep(1)
+    setTitle('')
+    setDescription('')
+    setPriceSats(EMPTY_SELL_DRAFT.priceSats)
+    setLocation(EMPTY_SELL_DRAFT.location)
+    setImage(DEFAULT_LISTING_IMAGE)
+    setLud16(session?.lud16 ?? '')
+    setStatus('')
+  }
+
+  async function onPhoto(file: File | undefined) {
     if (!file) {
-      setImage('/listings/camera.svg')
+      setImage(DEFAULT_LISTING_IMAGE)
       return
     }
-    const reader = new FileReader()
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setImage(reader.result)
+    setPhotoBusy(true)
+    setStatus('')
+    try {
+      setImage(await compressListingPhoto(file))
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not use that photo.')
+    } finally {
+      setPhotoBusy(false)
     }
-    reader.readAsDataURL(file)
   }
 
   async function publish() {
@@ -53,7 +98,7 @@ export function SellPage() {
     try {
       const active = await saveLightningAddress(lud16)
       const summary = description.trim().slice(0, 90) || title
-      const draft = {
+      const listingDraft = {
         title: title.trim(),
         summary,
         description: description.trim(),
@@ -64,26 +109,12 @@ export function SellPage() {
         timeoutSec: DEFAULT_TIMEOUT_SEC,
         forfeit: DEFAULT_FORFEIT,
         expirationHours: 168,
-        image: image.startsWith('data:') && image.length > 180_000 ? '/listings/camera.svg' : image,
+        image,
         category: 'goods',
       }
 
-      let signed
-      if (active.secretHex) {
-        signed = buildListingEvent(draft, active.secretHex)
-      } else if (window.nostr) {
-        const unsigned = buildListingEvent(draft, '11'.repeat(32))
-        signed = (await window.nostr.signEvent({
-          kind: unsigned.kind,
-          created_at: unsigned.created_at,
-          tags: unsigned.tags,
-          content: unsigned.content,
-        })) as typeof unsigned
-      } else {
-        setStatus('Could not publish from this browser. Open Advanced settings if you use an external signer.')
-        return
-      }
-
+      const unsigned = unsignedListingEvent(listingDraft)
+      const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)
       if (!listing) {
         setStatus('Could not publish that listing. Check the title and price, then try again.')
@@ -92,6 +123,7 @@ export function SellPage() {
       addLocalListing(listing)
       const note = await publishListingEvent(listing, customRelays.length ? customRelays : DEFAULT_RELAYS)
       const link = `${window.location.origin}${listingSharePath(listing)}`
+      clearSellDraft()
       setShare(link)
       setStatus(note)
       setStep(3)
@@ -161,8 +193,9 @@ export function SellPage() {
           </label>
           <label>
             Photo (optional)
-            <input type="file" accept="image/*" onChange={(e) => onPhoto(e.target.files?.[0])} />
+            <input type="file" accept="image/*" onChange={(e) => void onPhoto(e.target.files?.[0])} />
           </label>
+          {photoBusy ? <p className="muted">Preparing photo…</p> : null}
           {image ? <img className="photo-preview" src={image} alt="" /> : null}
           <label>
             Location (optional)
@@ -172,9 +205,14 @@ export function SellPage() {
               ))}
             </select>
           </label>
-          <button className="primary tap" type="submit">
+          <button className="primary tap" type="submit" disabled={photoBusy}>
             Continue
           </button>
+          {draftPresent ? (
+            <button className="ghost tap" type="button" onClick={resetDraft}>
+              Clear draft
+            </button>
+          ) : null}
         </form>
       ) : null}
 

@@ -53,6 +53,7 @@ export interface Session {
   arkSecretHex: string
   arkPubkey: string
   bunkerUri?: string
+  nip46ClientSecretHex?: string
 }
 
 export interface HandshakeRecord {

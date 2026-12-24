@@ -1,4 +1,4 @@
-import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent } from 'nostr-tools/pure'
+import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent, type EventTemplate } from 'nostr-tools/pure'
 import { naddrEncode } from 'nostr-tools/nip19'
 import { hexToBytes } from '../lib/bytes'
 import type { Listing, ListingStatus } from '../types'
@@ -69,39 +69,39 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
   return listing
 }
 
-export function buildListingEvent(draft: ListingDraft, secretHex: string): NostrEvent {
-  const secret = hexToBytes(secretHex)
+export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
   const now = Math.floor(Date.now() / 1000)
   const d = draft.d ?? `bfire-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const expiration = now + Math.max(1, draft.expirationHours) * 3600
-  return finalizeEvent(
-    {
-      kind: LISTING_KIND,
-      created_at: now,
-      content: draft.description,
-      tags: [
-        ['d', d],
-        ['title', draft.title],
-        ['summary', draft.summary],
-        ['price', String(draft.priceSats), 'sat'],
-        ['g', draft.geohash],
-        ['location', draft.location],
-        ['status', draft.status ?? 'active'],
-        ['ark_server', draft.arkServer ?? DEFAULT_ARK_SERVER],
-        ['bond_ratio', String(draft.bondRatio || DEFAULT_BOND_RATIO)],
-        ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
-        ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
-        ['image', draft.image],
-        ['t', draft.category || 'goods'],
-        ['t', 'bfire'],
-        ['published_at', String(now)],
-        ['expiration', String(expiration)],
-        ['-'],
-        ['alt', `BFire listing: ${draft.title}`],
-      ],
-    },
-    secret,
-  )
+  return {
+    kind: LISTING_KIND,
+    created_at: now,
+    content: draft.description,
+    tags: [
+      ['d', d],
+      ['title', draft.title],
+      ['summary', draft.summary],
+      ['price', String(draft.priceSats), 'sat'],
+      ['g', draft.geohash],
+      ['location', draft.location],
+      ['status', draft.status ?? 'active'],
+      ['ark_server', draft.arkServer ?? DEFAULT_ARK_SERVER],
+      ['bond_ratio', String(draft.bondRatio || DEFAULT_BOND_RATIO)],
+      ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
+      ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
+      ['image', draft.image],
+      ['t', draft.category || 'goods'],
+      ['t', 'bfire'],
+      ['published_at', String(now)],
+      ['expiration', String(expiration)],
+      ['-'],
+      ['alt', `BFire listing: ${draft.title}`],
+    ],
+  }
+}
+
+export function buildListingEvent(draft: ListingDraft, secretHex: string): NostrEvent {
+  return finalizeEvent(unsignedListingEvent(draft), hexToBytes(secretHex))
 }
 
 export function signListingWithKey(draft: ListingDraft, secret = generateSecretKey()): NostrEvent {

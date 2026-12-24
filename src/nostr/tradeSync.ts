@@ -13,6 +13,7 @@ import {
 } from './relays'
 import { unwrapTradePayload, wrapTradePayload } from './messages'
 import { pendingResend } from '../protocol/tradeRuntime'
+import { isTradeControlType } from '../protocol/tradeSyncPolicy'
 import type { Listing, Session, StoredTrade } from '../types'
 import { diagLog } from '../lib/diagLog'
 
@@ -107,7 +108,9 @@ export async function publishLiveTrade(
   const selfTrade = sessionTradePubkey(session)
   const envelopes = options?.envelope
     ? [options.envelope]
-    : pendingResend(stored, selfTrade).map((event) => event.envelope)
+    : pendingResend(stored, selfTrade)
+        .filter((event) => !isTradeControlType(event.envelope.type))
+        .map((event) => event.envelope)
   if (!envelopes.length) return { wraps: [], results: [], live: true, message: '' }
   const counterparty =
     stored.userRole === 'buyer'

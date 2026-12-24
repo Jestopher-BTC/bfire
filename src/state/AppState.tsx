@@ -25,6 +25,12 @@ import { createActors, createLiveActors, type SandboxActors } from '../sandbox/e
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
 import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
 import { applyLocalAction, applyVerifiedEvent, createOfferTrade, pendingResend } from '../protocol/tradeRuntime'
+import {
+  TRADE_ACK_DEBOUNCE_MS,
+  createTradeSyncPolicy,
+  decideIncomingTradeSync,
+  shouldSynthesizeFundFinalize,
+} from '../protocol/tradeSyncPolicy'
 import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tradeSync'
 import { verifyTradeEvent } from '../protocol/tradeReducer'
 import { randomId } from '../nostr/keys'
@@ -50,6 +56,7 @@ import {
 } from '../nostr/tradeSync'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
+import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { DEFAULT_FORFEIT } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
@@ -177,6 +184,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
   const listingStatusInFlight = useRef(new Set<string>())
   const localListingsRef = useRef(localListings)
+  const tradeSyncPolicy = useRef(createTradeSyncPolicy())
+  const ackTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const ingestChain = useRef(Promise.resolve())
   const [relayEpoch, setRelayEpoch] = useState(0)
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
   const [setupToast, setSetupToast] = useState('')
@@ -184,6 +194,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     hydrated.current = true
+    const timers = ackTimers.current
+    return () => {
+      for (const timer of timers.values()) clearTimeout(timer)
+      timers.clear()
+    }
   }, [])
 
   useEffect(() => {
@@ -482,14 +497,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [listings, rememberListingStatusAttempt, sandbox, session, setListingStatus, trades])
 
-  const publishStoredTrade = useCallback(
-    async (stored: StoredTrade, created = false) => {
+  const publishTradeEvents = useCallback(
+    async (stored: StoredTrade, events: { rumorId: string; envelope: TradeEnvelope }[], created = false) => {
       const currentSession = sessionRef.current
       if (!currentSession || stored.demo || stored.trade.sandbox || sandboxRef.current) return
       if (!currentSession.tradeSecretHex || !currentSession.tradePubkey) return
+      const policy = tradeSyncPolicy.current
       try {
-        const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, { created })
-        if (result.message) setTradeSyncStatus(result.message)
+        for (const event of events) {
+          if (event.envelope.type === 'trade.ack' || event.envelope.type === 'trade.resync') continue
+          if (!policy.shouldSend(event.rumorId)) continue
+          const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
+            created,
+            envelope: event.envelope,
+          })
+          policy.markPublished(event.rumorId)
+          if (result.message) setTradeSyncStatus(result.message)
+        }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Could not send this trade update.'
         setTradeSyncStatus(message)
@@ -497,6 +521,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
     },
     [],
+  )
+
+  const publishStoredTrade = useCallback(
+    async (stored: StoredTrade, created = false) => {
+      const currentSession = sessionRef.current
+      if (!currentSession?.tradePubkey) return
+      const pending = pendingResend(stored, currentSession.tradePubkey)
+      await publishTradeEvents(stored, pending, created)
+    },
+    [publishTradeEvents],
   )
 
   const upsertTrade = useCallback(
@@ -507,12 +541,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         updatedAt: options?.publish === false ? (stored.updatedAt ?? now) : now,
         userRole: roleForStoredTrade(stored, sessionRef.current),
       }
-      setTrades((prev) => {
-        const next = [stamped, ...prev.filter((item) => item.id !== stamped.id)]
-        persistTrades(next)
-        tradesRef.current = next
-        return next
-      })
+      const next = [stamped, ...tradesRef.current.filter((item) => item.id !== stamped.id)]
+      persistTrades(next)
+      tradesRef.current = next
+      setTrades(next)
       setTrade(stamped.trade)
       if (options?.publish !== false) {
         void publishStoredTrade(stamped, options?.created)
@@ -539,7 +571,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const ingestTradeWrap = useCallback(
+  const flushTradeAck = useCallback(async (tradeId: string) => {
+    const currentSession = sessionRef.current
+    const stored = tradesRef.current.find((item) => item.id === tradeId)
+    if (!currentSession?.tradePubkey || !stored || stored.demo || stored.trade.sandbox || sandboxRef.current) return
+    const peerSeq = tradeSyncPolicy.current.takeAckSeq(tradeId)
+    if (peerSeq == null) return
+    const localRole = roleForStoredTrade(stored, currentSession)
+    const ack = applyLocalAction(stored, currentSession, localRole, 'trade.ack')
+    upsertTrade(ack.stored, { publish: false })
+    try {
+      await publishLiveTrade(ack.stored, currentSession, customRelaysRef.current, { envelope: ack.event.envelope })
+      tradeSyncPolicy.current.markPublished(ack.event.rumorId)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not send this trade update.'
+      setTradeSyncStatus(message)
+      diagLog('trade', 'publish', { tradeId, error: message }, 'error')
+    }
+  }, [upsertTrade])
+
+  const ingestTradeWrapNow = useCallback(
     async (wrap: NostrEvent) => {
       const currentSession = sessionRef.current
       if (!currentSession || sandboxRef.current) return
@@ -634,45 +685,55 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           },
         }
         const incoming = verified.authorTradePubkey !== currentSession.tradePubkey
-        if (
-          next.trade.buyerBoarded &&
-          next.trade.sellerBoarded &&
-          next.trade.stage === 'boarded' &&
-          !next.demo
-        ) {
+        let finalizeEvent: { rumorId: string; envelope: TradeEnvelope } | null = null
+        if (shouldSynthesizeFundFinalize(next)) {
           const timeoutAt =
             (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
             Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
-          next = applyLocalAction(next, currentSession, localRole, 'trade.fund_finalize', { timeoutAt }).stored
+          const finalized = applyLocalAction(next, currentSession, localRole, 'trade.fund_finalize', { timeoutAt })
+          next = finalized.stored
+          finalizeEvent = finalized.event
         }
         upsertTrade(next, { publish: false })
         if (incoming) notifyIncomingTrade(next, !existing)
 
         if (!next.demo && currentSession.tradePubkey) {
-          if (applied.needsResync) {
+          if (finalizeEvent) {
+            await publishTradeEvents(next, [finalizeEvent])
+          }
+          const decision = decideIncomingTradeSync({
+            stored: next,
+            selfTradePubkey: currentSession.tradePubkey,
+            envelope: verified.envelope,
+            authorTradePubkey: verified.authorTradePubkey,
+            applied: applied.applied,
+            duplicate: applied.duplicate,
+            needsResync: applied.needsResync,
+            policy: tradeSyncPolicy.current,
+          })
+          if (decision.resync) {
             diagLog('trade', 'needs-resync', { tradeId: next.id }, 'warn')
             const resync = applyLocalAction(next, currentSession, localRole, 'trade.resync', {
               missingFrom: verified.envelope.seq,
             })
             next = resync.stored
             upsertTrade(next, { publish: false })
+            tradeSyncPolicy.current.markResync(next.id)
             await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: resync.event.envelope })
-          } else if (incoming && verified.envelope.type === 'trade.resync') {
-            const unacked = pendingResend(next, currentSession.tradePubkey)
-            for (const event of unacked) {
-              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
-            }
-          } else if (incoming && verified.envelope.type !== 'trade.ack' && applied.applied) {
-            const ack = applyLocalAction(next, currentSession, localRole, 'trade.ack')
-            next = ack.stored
-            upsertTrade(next, { publish: false })
-            await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: ack.event.envelope })
-          }
-
-          const unacked = pendingResend(next, currentSession.tradePubkey)
-          if (unacked.length && verified.envelope.type !== 'trade.ack') {
-            for (const event of unacked) {
-              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
+            tradeSyncPolicy.current.markPublished(resync.event.rumorId)
+          } else if (decision.respondToResync) {
+            tradeSyncPolicy.current.markResyncResponse(next.id)
+            const unacked = tradeSyncPolicy.current.selectSends(pendingResend(next, currentSession.tradePubkey))
+            await publishTradeEvents(next, unacked)
+          } else if (decision.ack) {
+            tradeSyncPolicy.current.noteAckNeeded(next.id, verified.envelope.seq)
+            if (!ackTimers.current.has(next.id)) {
+              const tradeId = next.id
+              const timer = setTimeout(() => {
+                ackTimers.current.delete(tradeId)
+                void flushTradeAck(tradeId)
+              }, TRADE_ACK_DEBOUNCE_MS)
+              ackTimers.current.set(tradeId, timer)
             }
           }
         }
@@ -680,8 +741,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         inFlightWrapIds.current.delete(wrap.id)
       }
     },
-    [notifyIncomingTrade, rememberWrapId, upsertTrade],
+    [flushTradeAck, notifyIncomingTrade, publishTradeEvents, rememberWrapId, upsertTrade],
   )
+
+  const ingestTradeWrap = useCallback((wrap: NostrEvent) => {
+    const run = ingestChain.current.then(() => ingestTradeWrapNow(wrap))
+    ingestChain.current = run.then(
+      () => undefined,
+      () => undefined,
+    )
+    return run
+  }, [ingestTradeWrapNow])
 
   // Trade wrap sync uses the local Trade Key only. Never query, subscribe to,
   // or decrypt kind:1059 gift wraps with the user's NIP-46 / session.pubkey.
@@ -698,17 +768,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (currentSession.tradePubkey) {
         for (const stored of tradesRef.current) {
           if (stored.demo || stored.trade.sandbox) continue
-          const unacked = pendingResend(stored, currentSession.tradePubkey)
-          for (const event of unacked) {
-            await publishLiveTrade(stored, currentSession, customRelaysRef.current, { envelope: event.envelope })
-          }
+          const unacked = tradeSyncPolicy.current.selectSends(pendingResend(stored, currentSession.tradePubkey))
+          await publishTradeEvents(stored, unacked)
         }
       }
       setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))
     } catch (error) {
       setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
     }
-  }, [ingestTradeWrap])
+  }, [ingestTradeWrap, publishTradeEvents])
 
   useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return

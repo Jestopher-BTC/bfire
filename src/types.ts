@@ -111,6 +111,13 @@ export interface CancelRequest {
   createdAt: number
 }
 
+export interface PartialRefundRequest {
+  from: Role
+  delta: number
+  note: string
+  createdAt: number
+}
+
 export interface TradeState {
   tradeId: string
   listing: Listing
@@ -138,6 +145,7 @@ export interface TradeState {
   shipped?: boolean
   chat?: TradeChatMessage[]
   cancelRequest?: CancelRequest | null
+  partialRequest?: PartialRefundRequest | null
 }
 
 export interface TradeChatMessage {

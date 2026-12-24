@@ -18,7 +18,7 @@ npm run build
 
 The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Practice payments stay on unless you turn on live payments in **Payout → Advanced / Developer**.
 
-If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
+If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
 
 ## What is real vs simulated
 
@@ -28,7 +28,7 @@ If a trade has not locked yet, either person can cancel with one tap and get a f
 
 ### MadEscrowVtxo leaves
 
-1. `settle`: Buyer + Seller + Server. Happy close, partial refund, rollover, and mutual cancel (full refund) all use this leaf.
+1. `settle`: Buyer + Seller + Server. Happy close, two-way partial refund, rollover, and mutual cancel (full refund) all use this leaf.
 2. `forfeit`: CLTV `timeoutAt` + Server. The client refuses a forfeit unless `outputs[0]` pays the configured donation script.
 3. `unilateral`: CSV exit delay + Buyer + Seller
 

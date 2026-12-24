@@ -4,25 +4,31 @@ import { useAppState } from '../state/AppState'
 import {
   advanceClock,
   agreeMutualCancel,
+  agreePartialRefund,
   cancelBoarding,
   closeTrade,
   declineMutualCancel,
+  declinePartialRefund,
   flakeSweep,
   fulfill,
   fundInit,
-  partialRefund,
   payBoard,
   proposeTrade,
   requestMutualCancel,
+  requestPartialRefund,
   rollover,
   timeoutForfeit,
   withdrawMutualCancel,
+  withdrawPartialRefund,
   type SandboxActors,
 } from '../sandbox/engine'
 import { formatSats } from '../lib/format'
 import { currentUserStep, isTradeFinished, otherRole, roleLabel, TRADE_STEPS, waitingOnRole } from '../lib/tradeGuide'
+import { computePayoff, isValidPartialDelta, partialPresetDelta } from '../protocol/payoff'
 import type { Role, StoredTrade, TradeState } from '../types'
 import { randomId } from '../nostr/keys'
+
+const PRESET_PERCENTS = [10, 25, 50] as const
 
 function depositsLocked(trade: TradeState): boolean {
   return Boolean(trade.escrow) && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled')
@@ -38,6 +44,15 @@ function refundAmount(trade: TradeState, role: Role): number {
   return trade.sellerBoarded ? trade.payoff.sellerBond : 0
 }
 
+function partialPayouts(trade: TradeState, delta: number) {
+  return computePayoff(trade.listing.priceSats, trade.listing.bondRatio, delta).partial!
+}
+
+function parseDiscount(value: string): number | null {
+  if (!/^\d+$/.test(value.trim())) return null
+  return Number(value.trim())
+}
+
 export function TradePage() {
   const { id = '' } = useParams()
   const { trades, upsertTrade, setTrade } = useAppState()
@@ -46,6 +61,9 @@ export function TradePage() {
   const [chatDraft, setChatDraft] = useState('')
   const [cancelNote, setCancelNote] = useState('')
   const [cancelFormOpen, setCancelFormOpen] = useState(false)
+  const [refundFormOpen, setRefundFormOpen] = useState(false)
+  const [refundDelta, setRefundDelta] = useState('')
+  const [refundNote, setRefundNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -59,6 +77,9 @@ export function TradePage() {
     if (next) setRole(next.userRole)
     setCancelFormOpen(false)
     setCancelNote('')
+    setRefundFormOpen(false)
+    setRefundDelta('')
+    setRefundNote('')
     // Reset the viewing role only when opening a different trade.
   }, [id])
 
@@ -67,10 +88,16 @@ export function TradePage() {
   const waiting = trade ? waitingOnRole(trade, role) : null
   const locked = trade ? depositsLocked(trade) : false
   const cancelRequest = trade?.cancelRequest ?? null
+  const partialRequest = trade?.partialRequest ?? null
   const other = otherRole(role)
   const myRefund = trade ? refundAmount(trade, role) : 0
   const theirRefund = trade ? refundAmount(trade, other) : 0
   const paidAnyone = Boolean(trade?.payouts.buyer || trade?.payouts.seller)
+  const pendingProposal = Boolean(cancelRequest || partialRequest)
+  const parsedDelta = parseDiscount(refundDelta)
+  const previewDelta = trade && parsedDelta !== null && isValidPartialDelta(trade.listing.priceSats, parsedDelta) ? parsedDelta : null
+  const preview = trade && previewDelta !== null ? partialPayouts(trade, previewDelta) : null
+  const agreedPartial = trade?.stage === 'partial' ? partialPayouts(trade, trade.partialDelta) : null
 
   const nextCopy = useMemo(() => {
     if (!trade) return { title: '', body: '', cta: '' }
@@ -82,9 +109,10 @@ export function TradePage() {
       }
     }
     if (trade.stage === 'partial') {
+      const split = partialPayouts(trade, trade.partialDelta)
       return {
-        title: 'Partial refund sent',
-        body: 'You both agreed on a partial refund. The rest of the payment followed that split.',
+        title: 'Completed — Partial Refund Applied',
+        body: `You both agreed on ${formatSats(split.delta)} off. Buyer gets ${formatSats(split.buyer)} and Seller gets ${formatSats(split.seller)}. Both deposits came back in full.`,
         cta: '',
       }
     }
@@ -116,6 +144,27 @@ export function TradePage() {
       return {
         title: 'Cancel request waiting',
         body: 'Review the cancel request at the top. If you agree, everyone gets a full refund.',
+        cta: '',
+      }
+    }
+    if (cancelRequest && cancelRequest.from === role) {
+      return {
+        title: 'Cancel request sent',
+        body: `Waiting for the ${roleLabel(other).toLowerCase()} to agree. You can withdraw the request at the top.`,
+        cta: '',
+      }
+    }
+    if (partialRequest && partialRequest.from !== role) {
+      return {
+        title: 'Partial refund waiting',
+        body: 'Review the partial refund at the top. If you agree, the trade closes with that split.',
+        cta: '',
+      }
+    }
+    if (partialRequest && partialRequest.from === role) {
+      return {
+        title: 'Partial refund proposal sent',
+        body: `Waiting for the ${roleLabel(other).toLowerCase()} to agree. You can withdraw the proposal at the top.`,
         cta: '',
       }
     }
@@ -170,7 +219,7 @@ export function TradePage() {
       body: 'The buyer confirms once the item is in hand. Then you get paid and your deposit comes back.',
       cta: stored?.demo ? 'Switch to Buyer' : '',
     }
-  }, [trade, role, step, stored?.demo, waiting, cancelRequest])
+  }, [trade, role, step, stored?.demo, waiting, cancelRequest, partialRequest, other])
 
   if (!stored || !trade) {
     return (
@@ -268,19 +317,60 @@ export function TradePage() {
     setCancelNote('')
   }
 
+  function openRefundForm() {
+    setRefundFormOpen(true)
+    setCancelFormOpen(false)
+    if (!refundDelta && trade) {
+      setRefundDelta(String(partialPresetDelta(trade.listing.priceSats, 10)))
+    }
+  }
+
+  async function sendPartialRequest() {
+    if (!trade) return
+    const delta = parseDiscount(refundDelta)
+    if (delta === null || !isValidPartialDelta(trade.listing.priceSats, delta)) {
+      setError(`Enter a discount from 1 to ${trade.listing.priceSats - 1} sats.`)
+      return
+    }
+    const note = refundNote.trim()
+    const next = await run((state, actors) => requestPartialRefund(state, actors, role, delta, note))
+    if (!next) return
+    const verb = role === 'buyer' ? 'Asked for' : 'Offered'
+    const chatText = note
+      ? `${verb} a partial refund of ${formatSats(delta)} off. ${note}`
+      : `${verb} a partial refund of ${formatSats(delta)} off.`
+    await saveWithChat(next, chatText)
+    setRefundFormOpen(false)
+    setRefundDelta('')
+    setRefundNote('')
+  }
+
   const invoice = role === 'buyer' ? trade.invoices.buyer : trade.invoices.seller
   const myPaid = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
   const finished = isTradeFinished(trade)
   const showBoardingCancel = step === 1 && !finished
-  const showMutualCancel = locked && !finished
+  const showLockedFixes = locked && !finished
   const requesterWaiting = Boolean(cancelRequest && cancelRequest.from === role)
   const counterpartyAsked = Boolean(cancelRequest && cancelRequest.from !== role)
+  const refundRequesterWaiting = Boolean(partialRequest && partialRequest.from === role)
+  const refundCounterpartyAsked = Boolean(partialRequest && partialRequest.from !== role)
+  const pendingSplit = partialRequest ? partialPayouts(trade, partialRequest.delta) : null
+  const proposeLabel = role === 'buyer' ? 'Ask for a Partial Refund' : 'Offer a Partial Refund'
+  const proposeHint =
+    role === 'buyer'
+      ? 'Item arrived slightly damaged or missing a piece'
+      : 'Offer a discount for a minor issue or shipping delay'
+  const maxDiscount = trade.listing.priceSats - 1
 
   return (
     <section className="stack">
       <p className="kicker">
         {stored.demo ? 'Step-by-Step Demo' : 'Trade'}
-        {trade.stage === 'canceled' ? ' · Canceled' : ` · Step ${step} of 4`}
+        {trade.stage === 'canceled'
+          ? ' · Canceled'
+          : trade.stage === 'partial'
+            ? ' · Partial Refund Applied'
+            : ` · Step ${step} of 4`}
       </p>
       <h1>{trade.listing.title}</h1>
 
@@ -382,6 +472,113 @@ export function TradePage() {
         </article>
       ) : null}
 
+      {refundCounterpartyAsked && partialRequest && pendingSplit ? (
+        <article className="panel cancel-banner" role="status">
+          <p className="kicker">Partial refund</p>
+          <h2>
+            {roleLabel(partialRequest.from)} proposed a {formatSats(partialRequest.delta)} partial refund
+          </h2>
+          {partialRequest.note ? <p className="cancel-note">“{partialRequest.note}”</p> : null}
+          <p>
+            If you agree, the trade closes right away: <strong>Buyer gets {formatSats(pendingSplit.buyer)}</strong> and{' '}
+            <strong>Seller gets {formatSats(pendingSplit.seller)}</strong> sent to your Lightning Addresses (both deposits
+            returned in full).
+          </p>
+          {stored.demo ? (
+            <p className="muted">Demo tip: you are viewing as {roleLabel(role)}. Tap agree to close with this split.</p>
+          ) : null}
+          <div className="hero-actions">
+            <button
+              type="button"
+              className="primary tap"
+              disabled={busy}
+              onClick={() =>
+                void run(async (state, actors) => {
+                  const next = await agreePartialRefund(state, actors, role)
+                  const split = partialPayouts(next, next.partialDelta)
+                  const chat = [
+                    ...(next.chat ?? []),
+                    {
+                      id: randomId('chat'),
+                      from: role,
+                      text: `Agreed to a partial refund. Buyer gets ${formatSats(split.buyer)} and Seller gets ${formatSats(split.seller)}.`,
+                      createdAt: Math.floor(Date.now() / 1000),
+                    },
+                  ]
+                  return { ...next, chat }
+                })
+              }
+            >
+              Agree & Close Trade
+            </button>
+            <button
+              type="button"
+              className="ghost tap"
+              disabled={busy}
+              onClick={() =>
+                void run(async (state, actors) => {
+                  const next = await declinePartialRefund(state, actors, role)
+                  const chat = [
+                    ...(next.chat ?? []),
+                    {
+                      id: randomId('chat'),
+                      from: role,
+                      text: 'Declined the partial refund. The trade stays open.',
+                      createdAt: Math.floor(Date.now() / 1000),
+                    },
+                  ]
+                  return { ...next, chat }
+                })
+              }
+            >
+              Decline
+            </button>
+          </div>
+        </article>
+      ) : null}
+
+      {refundRequesterWaiting && partialRequest ? (
+        <article className="panel cancel-banner waiting" role="status">
+          <p className="kicker">Partial refund proposal sent</p>
+          <h2>
+            Partial refund proposal sent ({formatSats(partialRequest.delta)} off) — waiting for the{' '}
+            {roleLabel(other).toLowerCase()} to agree.
+          </h2>
+          {pendingSplit ? (
+            <p>
+              If they agree, Buyer gets {formatSats(pendingSplit.buyer)} back (refund + deposit) · Seller gets{' '}
+              {formatSats(pendingSplit.seller)} (adjusted payment + deposit).
+            </p>
+          ) : null}
+          {partialRequest.note ? <p className="muted">Your note: “{partialRequest.note}”</p> : null}
+          {stored.demo ? (
+            <p className="muted">Demo tip: switch to {roleLabel(other)} above to see the approval banner.</p>
+          ) : null}
+          <button
+            type="button"
+            className="ghost tap"
+            disabled={busy}
+            onClick={() =>
+              void run(async (state, actors) => {
+                const next = await withdrawPartialRefund(state, actors, role)
+                const chat = [
+                  ...(next.chat ?? []),
+                  {
+                    id: randomId('chat'),
+                    from: role,
+                    text: 'Withdrew the partial refund proposal.',
+                    createdAt: Math.floor(Date.now() / 1000),
+                  },
+                ]
+                return { ...next, chat }
+              })
+            }
+          >
+            Withdraw Proposal
+          </button>
+        </article>
+      ) : null}
+
       <ol className="progress">
         {TRADE_STEPS.map((item) => (
           <li
@@ -442,6 +639,34 @@ export function TradePage() {
         </article>
       ) : null}
 
+      {trade.stage === 'partial' && agreedPartial ? (
+        <article className="panel refund-card">
+          <h2>Completed — Partial Refund Applied</h2>
+          <p>
+            The item price was reduced by {formatSats(agreedPartial.delta)}. Both deposits came back in full, and the rest
+            of the payment followed that split.
+          </p>
+          <dl className="spec-grid">
+            <div>
+              <dt>Buyer receives</dt>
+              <dd>{formatSats(agreedPartial.buyer)}</dd>
+            </div>
+            <div>
+              <dt>Buyer Lightning Address</dt>
+              <dd>{trade.payouts.buyer ?? trade.buyerLud16}</dd>
+            </div>
+            <div>
+              <dt>Seller receives</dt>
+              <dd>{formatSats(agreedPartial.seller)}</dd>
+            </div>
+            <div>
+              <dt>Seller Lightning Address</dt>
+              <dd>{trade.payouts.seller ?? trade.sellerLud16}</dd>
+            </div>
+          </dl>
+        </article>
+      ) : null}
+
       {showBoardingCancel ? (
         <article className="panel cancel-card">
           <h2>Need to cancel?</h2>
@@ -455,7 +680,86 @@ export function TradePage() {
         </article>
       ) : null}
 
-      {showMutualCancel && !cancelRequest ? (
+      {showLockedFixes && !pendingProposal ? (
+        <article className="panel cancel-card">
+          <h2>{proposeLabel}</h2>
+          <p>
+            {proposeHint}. Both deposits still come back in full. Only the item price is split by the discount you agree
+            on.
+          </p>
+          {refundFormOpen ? (
+            <div className="stack">
+              <div className="preset-row" role="group" aria-label="Discount presets">
+                {PRESET_PERCENTS.map((percent) => {
+                  const amount = partialPresetDelta(trade.listing.priceSats, percent)
+                  return (
+                    <button
+                      key={percent}
+                      type="button"
+                      className={parsedDelta === amount ? 'chip on tap' : 'chip tap'}
+                      onClick={() => setRefundDelta(String(amount))}
+                    >
+                      {percent}% · {formatSats(amount)}
+                    </button>
+                  )
+                })}
+              </div>
+              <label>
+                Discount / refund amount in sats
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={maxDiscount}
+                  step={1}
+                  value={refundDelta}
+                  onChange={(e) => setRefundDelta(e.target.value)}
+                  placeholder={`1 to ${maxDiscount}`}
+                />
+              </label>
+              {preview ? (
+                <p className="payout-preview">
+                  Buyer gets {formatSats(preview.buyer)} back (refund + deposit) · Seller gets {formatSats(preview.seller)}{' '}
+                  (adjusted payment + deposit).
+                </p>
+              ) : (
+                <p className="muted">Enter a whole number from 1 to {formatSats(maxDiscount)}.</p>
+              )}
+              <label>
+                Optional note
+                <input
+                  value={refundNote}
+                  onChange={(e) => setRefundNote(e.target.value)}
+                  maxLength={140}
+                  placeholder="Small scratch on the corner"
+                />
+              </label>
+              <div className="hero-actions">
+                <button type="button" className="primary tap" disabled={busy || !preview} onClick={() => void sendPartialRequest()}>
+                  Send Proposal
+                </button>
+                <button
+                  type="button"
+                  className="ghost tap"
+                  onClick={() => {
+                    setRefundFormOpen(false)
+                    setRefundDelta('')
+                    setRefundNote('')
+                  }}
+                >
+                  Never mind
+                </button>
+              </div>
+            </div>
+          ) : (
+            <button type="button" className="ghost tap" onClick={openRefundForm}>
+              {proposeLabel}
+            </button>
+          )}
+        </article>
+      ) : null}
+
+      {showLockedFixes && !pendingProposal ? (
         <article className="panel cancel-card">
           <h2>Cancel Trade Together (Full Refund)</h2>
           <p>
@@ -483,11 +787,22 @@ export function TradePage() {
               </div>
             </div>
           ) : (
-            <button type="button" className="ghost tap" onClick={() => setCancelFormOpen(true)}>
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => {
+                setCancelFormOpen(true)
+                setRefundFormOpen(false)
+              }}
+            >
               Ask to Cancel (Full Refund)
             </button>
           )}
         </article>
+      ) : null}
+
+      {showLockedFixes && pendingProposal ? (
+        <p className="muted">A proposal is already waiting. Use the banner at the top to answer, withdraw, or wait.</p>
       ) : null}
 
       {step === 1 && !finished && !myPaid && invoice ? (
@@ -538,34 +853,44 @@ export function TradePage() {
         <details className="panel issue-box">
           <summary>Having an issue?</summary>
           <section className="issue-section">
+            <h3>{proposeLabel}</h3>
+            <p className="muted">
+              {proposeHint}. If you both agree, the trade closes with that discount. Both deposits still come back in
+              full.
+            </p>
+            {!pendingProposal ? (
+              <button type="button" className="ghost tap" onClick={openRefundForm}>
+                {proposeLabel}
+              </button>
+            ) : (
+              <p className="muted">A proposal is already open. Use the banner at the top of this trade.</p>
+            )}
+          </section>
+
+          <section className="issue-section">
             <h3>Cancel Trade Together (Full Refund)</h3>
             <p className="muted">
               If you both want to stop, ask to cancel. Once the other person agrees, everyone gets 100% of their Bitcoin
               back. This is the calm way to end a trade.
             </p>
-            {!cancelRequest ? (
-              <button type="button" className="ghost tap" onClick={() => setCancelFormOpen(true)}>
+            {!pendingProposal ? (
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  setCancelFormOpen(true)
+                  setRefundFormOpen(false)
+                }}
+              >
                 Ask to Cancel (Full Refund)
               </button>
             ) : (
-              <p className="muted">A cancel request is already open. Use the banner at the top of this trade.</p>
+              <p className="muted">A proposal is already open. Use the banner at the top of this trade.</p>
             )}
           </section>
 
           <section className="issue-section">
-            <h3>Need more time or a smaller refund?</h3>
-            <label>
-              Partial refund amount in sats
-              <input
-                type="number"
-                value={trade.partialDelta}
-                onChange={(e) => void save({ ...trade, partialDelta: Number(e.target.value) })}
-              />
-            </label>
-            <p className="muted">Offer Partial Refund: if the item isn’t as described, enter how many sats to send back to the buyer.</p>
-            <button type="button" className="ghost tap" onClick={() => void run((state, actors) => partialRefund(state, actors, trade.partialDelta))}>
-              Offer Partial Refund
-            </button>
+            <h3>Need more time?</h3>
             <p className="muted">Extend Timer: give yourselves more time to ship, meet, or confirm.</p>
             <button type="button" className="ghost tap" onClick={() => void run((state, actors) => rollover(state, actors))}>
               Extend Timer
@@ -576,7 +901,7 @@ export function TradePage() {
             <h3>Other person stopped responding?</h3>
             <p className="muted">
               Last resort: uncooperative dispute. Forfeit and donation only apply if the other side refuses to cooperate
-              before the timer expires. This never happens when both sides agree to cancel.
+              before the timer expires. This never happens when both sides agree to cancel or to a partial refund.
             </p>
             {stored.demo ? (
               <button type="button" className="ghost tap" onClick={() => void run((state) => advanceClock(state, trade.listing.timeoutSec + 1))}>

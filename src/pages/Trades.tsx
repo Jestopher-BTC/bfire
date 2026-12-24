@@ -46,7 +46,10 @@ export function TradesPage() {
       <article className="panel demo-card">
         <p className="kicker">Practice</p>
         <h2>Step-by-Step Demo</h2>
-        <p>Play both buyer and seller in one pretend trade. No real sats needed. After both deposits lock, try Ask to Cancel (Full Refund).</p>
+        <p>
+          Play both buyer and seller in one pretend trade. No real sats needed. After both deposits lock, try a partial
+          refund as Buyer or Seller, or Ask to Cancel (Full Refund).
+        </p>
         <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={busy}>
           {busy ? 'Starting demo…' : 'Start the demo'}
         </button>

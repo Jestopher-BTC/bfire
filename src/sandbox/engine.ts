@@ -1,4 +1,4 @@
-import { computePayoff } from '../protocol/payoff'
+import { computePayoff, isValidPartialDelta } from '../protocol/payoff'
 import { deriveMadEscrow } from '../protocol/madEscrow'
 import type { HandshakePayload } from '../protocol/handshake'
 import { wrapHandshake } from '../nostr/messages'
@@ -89,7 +89,7 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     timeoutAt: null,
     handoffMode: 'meetup',
     handoffDetails: `${listing.location} public meetup`,
-    partialDelta: Math.round(listing.priceSats * 0.15),
+    partialDelta: 0,
     escrow: null,
     payoff: computePayoff(listing.priceSats, listing.bondRatio),
     handshake: [],
@@ -101,6 +101,7 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     shipped: false,
     chat: [],
     cancelRequest: null,
+    partialRequest: null,
   }
 }
 
@@ -142,6 +143,7 @@ export async function flakeSweep(state: TradeState): Promise<TradeState> {
       ...state,
       stage: 'flake_swept',
       cancelRequest: null,
+      partialRequest: null,
       payouts: {
         buyer: state.buyerBoarded ? state.buyerLud16 : undefined,
         seller: state.sellerBoarded ? state.sellerLud16 : undefined,
@@ -163,6 +165,7 @@ export async function cancelBoarding(state: TradeState): Promise<TradeState> {
       ...state,
       stage: 'canceled',
       cancelRequest: null,
+      partialRequest: null,
       payouts: {
         buyer: state.buyerBoarded ? state.buyerLud16 : undefined,
         seller: state.sellerBoarded ? state.sellerLud16 : undefined,
@@ -238,7 +241,16 @@ export async function fulfill(state: TradeState, actors: SandboxActors, mode: Ha
 
 function assertEscrowLocked(state: TradeState): void {
   if (!state.escrow || (state.stage !== 'locked' && state.stage !== 'handoff' && state.stage !== 'rolled')) {
-    throw new Error('Both deposits need to be locked before you can cancel together.')
+    throw new Error('Both deposits need to be locked before you can change this trade together.')
+  }
+}
+
+function assertNoPendingProposal(state: TradeState): void {
+  if (state.cancelRequest) {
+    throw new Error('A cancel request is already waiting. Finish that first, then you can propose something else.')
+  }
+  if (state.partialRequest) {
+    throw new Error('A partial refund proposal is already waiting. Finish that first, then you can propose something else.')
   }
 }
 
@@ -273,6 +285,9 @@ async function settle(
     payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
     line = `Mutual cancel settle leaf: buyer ${payoff.cancel.buyer} sats (2P) and seller ${payoff.cancel.seller} sats (1P) returned in full. Zero penalty.`
   } else if (action === 'partial') {
+    if (!isValidPartialDelta(state.listing.priceSats, state.partialDelta)) {
+      throw new Error('A partial refund must be at least 1 sat and less than the item price.')
+    }
     outputs = [
       { role: 'seller', sats: payoff.partial!.seller, destination: state.sellerLud16 },
       { role: 'buyer', sats: payoff.partial!.buyer, destination: state.buyerLud16 },
@@ -304,7 +319,7 @@ async function settle(
     partialSig: `sandbox-sig-${from}-${action}`,
   }
   const next = await recordHandshake(
-    { ...state, stage, payouts, escrow, timeoutAt, payoff, cancelRequest: null },
+    { ...state, stage, payouts, escrow, timeoutAt, payoff, cancelRequest: null, partialRequest: null },
     actors,
     from,
     payload,
@@ -313,10 +328,15 @@ async function settle(
 }
 
 export async function closeTrade(state: TradeState, actors: SandboxActors): Promise<TradeState> {
+  if (state.cancelRequest || state.partialRequest) {
+    throw new Error('Finish the open proposal first, or withdraw it, before releasing payment.')
+  }
   return settle(state, actors, 'close', 'buyer')
 }
 
 export async function partialRefund(state: TradeState, actors: SandboxActors, delta: number): Promise<TradeState> {
+  assertEscrowLocked(state)
+  if (!state.partialRequest) throw new Error('Both people need to agree before a partial refund can close the trade.')
   return settle({ ...state, partialDelta: delta }, actors, 'partial', 'buyer')
 }
 
@@ -331,7 +351,7 @@ export async function requestMutualCancel(
   note = '',
 ): Promise<TradeState> {
   assertEscrowLocked(state)
-  if (state.cancelRequest) throw new Error('A cancel request is already waiting for an answer.')
+  assertNoPendingProposal(state)
   const trimmed = note.trim().slice(0, 140)
   const payload: HandshakePayload = {
     bf: '0.1',
@@ -394,6 +414,82 @@ export async function agreeMutualCancel(
   return settle(state, actors, 'cancel', from)
 }
 
+export async function requestPartialRefund(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+  delta: number,
+  note = '',
+): Promise<TradeState> {
+  assertEscrowLocked(state)
+  assertNoPendingProposal(state)
+  if (!isValidPartialDelta(state.listing.priceSats, delta)) {
+    throw new Error(`Enter a discount from 1 to ${state.listing.priceSats - 1} sats.`)
+  }
+  const trimmed = note.trim().slice(0, 140)
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.partial_request',
+    tradeId: state.tradeId,
+    delta,
+    note: trimmed,
+  }
+  const next = await recordHandshake(
+    {
+      ...state,
+      partialRequest: { from, delta, note: trimmed, createdAt: state.clock },
+    },
+    actors,
+    from,
+    payload,
+  )
+  const who = from === 'buyer' ? 'Buyer' : 'Seller'
+  return pushLog(next, `${who} proposed a partial refund of ${delta} sats off the item price.`)
+}
+
+export async function withdrawPartialRefund(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  if (!state.partialRequest) throw new Error('There is no partial refund proposal to withdraw.')
+  if (state.partialRequest.from !== from) throw new Error('Only the person who proposed can withdraw it.')
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.partial_withdraw',
+    tradeId: state.tradeId,
+  }
+  const next = await recordHandshake({ ...state, partialRequest: null }, actors, from, payload)
+  return pushLog(next, `${from === 'buyer' ? 'Buyer' : 'Seller'} withdrew the partial refund proposal.`)
+}
+
+export async function declinePartialRefund(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  if (!state.partialRequest) throw new Error('There is no partial refund proposal to decline.')
+  if (state.partialRequest.from === from) throw new Error('Wait for the other person to answer, or withdraw your proposal.')
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.partial_decline',
+    tradeId: state.tradeId,
+  }
+  const next = await recordHandshake({ ...state, partialRequest: null }, actors, from, payload)
+  return pushLog(next, `${from === 'buyer' ? 'Buyer' : 'Seller'} declined the partial refund. The trade stays open.`)
+}
+
+export async function agreePartialRefund(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  assertEscrowLocked(state)
+  if (!state.partialRequest) throw new Error('There is no partial refund proposal to agree to.')
+  if (state.partialRequest.from === from) throw new Error('The other person needs to agree before the trade can close.')
+  return settle({ ...state, partialDelta: state.partialRequest.delta }, actors, 'partial', from)
+}
+
 export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
   if (!state.escrow) throw new Error('No escrow to forfeit')
   if (state.timeoutAt && state.clock < state.timeoutAt) {
@@ -404,6 +500,7 @@ export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
       ...state,
       stage: 'forfeit',
       cancelRequest: null,
+      partialRequest: null,
       payouts: { donation: state.listing.forfeit },
     },
     `Timeout forfeit: 3P (${state.payoff.totalLocked} sats) pinned to outputs[0] → ${state.listing.forfeit}.`,

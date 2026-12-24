@@ -3,7 +3,8 @@ import { Link, useLocation } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
-import { launchSignerApp } from '../nostr/auth'
+import { launchSignerApp, sessionUsesLocalKey } from '../nostr/auth'
+import { recoveryKeyFromSession, sealVaultWithLocalKey } from '../nostr/localAccount'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
 import { shortNpub } from '../lib/format'
@@ -157,6 +158,9 @@ export function SettingsPage() {
   const [pendingLock, setPendingLock] = useState<'none' | 'passphrase' | null>(null)
   const [resealEncryptDone, setResealEncryptDone] = useState(false)
   const [showTradeKey, setShowTradeKey] = useState(false)
+  const [showRecoveryKey, setShowRecoveryKey] = useState(false)
+  const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
+  const recoveryKey = recoveryKeyFromSession(session)
 
   useEffect(() => {
     const id = location.hash.replace('#', '')
@@ -206,6 +210,24 @@ export function SettingsPage() {
   }
 
   async function beginReseal(nextLock: 'none' | 'passphrase', nextSecrets: VaultSecrets) {
+    if (session && sessionUsesLocalKey(session)) {
+      try {
+        setStatus('Saving the updated vault…')
+        const sealed = await sealVaultWithLocalKey(
+          session,
+          nextSecrets,
+          relays,
+          nextLock === 'passphrase' ? passphrase : undefined,
+        )
+        setSession(sealed.session)
+        setPassphrase('')
+        setPassphraseConfirm('')
+        setStatus('Vault updated.')
+      } catch (error) {
+        setStatus(error instanceof Error ? error.message : 'Could not update the vault.')
+      }
+      return
+    }
     const envelope =
       nextLock === 'passphrase'
         ? await lockVaultSecrets(nextSecrets, { passphrase })
@@ -276,12 +298,52 @@ export function SettingsPage() {
         </button>
       </article>
 
+      {session?.secretHex ? (
+        <article className="panel stack recovery-backup" id="recovery">
+          <h2>Recovery key (nsec)</h2>
+          <p className="muted">This key is how you recover your account or move it to Primal or Amber later.</p>
+          {showRecoveryKey && recoveryKey ? (
+            <p className="mono recovery-key">{recoveryKey}</p>
+          ) : (
+            <p className="muted">Hidden until you reveal it.</p>
+          )}
+          <div className="role-switch">
+            <button type="button" className="ghost tap" onClick={() => setShowRecoveryKey((value) => !value)}>
+              {showRecoveryKey ? 'Hide recovery key' : 'Reveal recovery key'}
+            </button>
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => {
+                if (!recoveryKey) return
+                void navigator.clipboard.writeText(recoveryKey).then(
+                  () => {
+                    setCopiedRecoveryKey(true)
+                    setStatus('Recovery key copied.')
+                  },
+                  () => {
+                    setCopiedRecoveryKey(false)
+                    setStatus('Could not copy the recovery key. Reveal it and copy it yourself.')
+                  },
+                )
+              }}
+            >
+              {copiedRecoveryKey ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        </article>
+      ) : null}
+
       <article className="panel stack" id="vault">
         <h2>Vault passphrase</h2>
         <p className="muted">
           {session?.vaultLock === 'passphrase'
-            ? 'This vault asks for a passphrase after the signer decrypts it.'
-            : 'Off by default. The signer-encrypted vault is enough for most people.'}
+            ? session.secretHex
+              ? 'This vault asks for a passphrase after it is decrypted on this device.'
+              : 'This vault asks for a passphrase after the signer decrypts it.'
+            : session?.secretHex
+              ? 'Off by default. The encrypted vault on this device is enough for most people.'
+              : 'Off by default. The signer-encrypted vault is enough for most people.'}
         </p>
         {session?.vaultUnlocked ? (
           <>

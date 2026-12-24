@@ -5,7 +5,7 @@ import { hexToBytes } from '../lib/bytes'
 import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { APP_NAME, DEFAULT_RELAYS } from '../protocol/constants'
 import type { Session } from '../types'
-import { npubFromPubkey, pubkeyFromSecret, randomSecretHex } from './keys'
+import { npubFromPubkey, pubkeyFromSecret, randomSecretHex, secretHexFromNsec } from './keys'
 
 declare global {
   interface Window {
@@ -238,17 +238,32 @@ function arkFields(existingArk?: string) {
   }
 }
 
-export async function createEphemeralSession(lud16: string): Promise<Session> {
-  const secretHex = randomSecretHex()
+export function sessionUsesLocalKey(session: Session): boolean {
+  return Boolean(session.secretHex) && (session.method === 'ephemeral' || session.method === 'local')
+}
+
+function localKeySession(method: 'ephemeral' | 'local', secretHex: string, lud16: string, existingArk?: string): Session {
   const pubkey = pubkeyFromSecret(secretHex)
   return {
-    method: 'ephemeral',
+    method,
     pubkey,
     npub: npubFromPubkey(pubkey),
     secretHex,
     lud16,
-    ...arkFields(),
+    ...arkFields(existingArk),
   }
+}
+
+export async function createEphemeralSession(lud16: string): Promise<Session> {
+  return localKeySession('ephemeral', randomSecretHex(), lud16)
+}
+
+export async function createLocalSession(lud16: string): Promise<Session> {
+  return localKeySession('local', randomSecretHex(), lud16)
+}
+
+export async function restoreLocalSession(nsec: string, lud16: string, existingArk?: string): Promise<Session> {
+  return localKeySession('local', secretHexFromNsec(nsec), lud16, existingArk)
 }
 
 export async function connectNip07(lud16: string, existingArk?: string): Promise<Session> {
@@ -414,7 +429,7 @@ export class Nip44UnavailableError extends Error {
 }
 
 export function sessionCanNip44Decrypt(session: Session): boolean {
-  if (session.method === 'ephemeral') return Boolean(session.secretHex)
+  if (sessionUsesLocalKey(session)) return Boolean(session.secretHex)
   if (session.method === 'nip07') return Boolean(typeof window !== 'undefined' && window.nostr?.nip44?.decrypt)
   if (session.method === 'nip46') return Boolean(session.bunkerUri)
   return false
@@ -425,7 +440,7 @@ export async function nip44EncryptWithSession(
   recipientPubkey: string,
   plaintext: string,
 ): Promise<string> {
-  if (session.method === 'ephemeral') {
+  if (sessionUsesLocalKey(session)) {
     if (!session.secretHex) throw new Nip44UnavailableError()
     const { encrypt, getConversationKey } = await import('nostr-tools/nip44')
     return encrypt(plaintext, getConversationKey(hexToBytes(session.secretHex), recipientPubkey))
@@ -456,7 +471,7 @@ export async function nip44DecryptWithSession(
   senderPubkey: string,
   ciphertext: string,
 ): Promise<string> {
-  if (session.method === 'ephemeral') {
+  if (sessionUsesLocalKey(session)) {
     if (!session.secretHex) throw new Nip44UnavailableError()
     const { decrypt, getConversationKey } = await import('nostr-tools/nip44')
     return decrypt(ciphertext, getConversationKey(hexToBytes(session.secretHex), senderPubkey))
@@ -489,7 +504,7 @@ export async function nip44DecryptWithSession(
 }
 
 export async function readSignerPubkey(session: Session): Promise<string> {
-  if (session.method === 'ephemeral') return session.pubkey
+  if (sessionUsesLocalKey(session)) return session.pubkey
   if (session.method === 'nip07') {
     if (!window.nostr) throw new Error('Open BFire in a browser that can reach your signer, then try again.')
     return window.nostr.getPublicKey()
@@ -523,7 +538,7 @@ export async function signEventWithSession(
   unsignedEvent: EventTemplate,
   onStatus?: (message: string) => void,
 ): Promise<NostrEvent> {
-  if (session.method === 'ephemeral') {
+  if (sessionUsesLocalKey(session)) {
     if (!session.secretHex) throw new Error('This phone is missing its local signing key. Refresh and try again.')
     return finalizeEvent(unsignedEvent, hexToBytes(session.secretHex))
   }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { SignerPreflightCard } from '../components/SignerPreflightCard'
@@ -13,6 +13,11 @@ import {
   tradePubkeyFromSecrets,
   type BfireIdentityRecord,
 } from '../nostr/identity'
+import {
+  decryptLocalVaultPlaintext,
+  recoveryKeyFromSession,
+  sealVaultWithLocalKey,
+} from '../nostr/localAccount'
 import { lockVaultSecrets, unlockVaultSecrets, vaultEnvelopeJson, WrongPassphraseError, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
 import { qrDataUrl } from '../lib/qr'
 import { shortNpub } from '../lib/format'
@@ -20,12 +25,19 @@ import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
 
 type Journey = 'A' | 'B'
-type Step = 'connect' | 'create' | 'extras' | 'unlock'
+type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup'
+type LocalIntent = 'create' | 'restore' | null
+
+function isLocalAccount(session: { method?: string; secretHex?: string } | null): boolean {
+  return session?.method === 'local' && Boolean(session.secretHex)
+}
 
 export function WelcomePage() {
   const {
     session,
     signInEphemeral,
+    signInLocal,
+    signInWithNsec,
     signInNip07,
     signInNip46,
     beginSignerPairing,
@@ -58,18 +70,101 @@ export function WelcomePage() {
   const [unlockPlain, setUnlockPlain] = useState('')
   const [tradeReady, setTradeReady] = useState(false)
   const [walletReady, setWalletReady] = useState(false)
+  const [showRestore, setShowRestore] = useState(false)
+  const [recoveryInput, setRecoveryInput] = useState('')
+  const [revealNsec, setRevealNsec] = useState(false)
+  const [copiedNsec, setCopiedNsec] = useState(false)
+  const localIntent = useRef<LocalIntent>(null)
+  const localSetupPubkey = useRef<string | null>(null)
+  const statusRef = useRef<HTMLParagraphElement | null>(null)
+
+  const recoveryKey = recoveryKeyFromSession(session)
+
+  useEffect(() => {
+    if (!status) return
+    statusRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [status])
+
+  function landAfterUnlock() {
+    completeOnboarding()
+    const openTrades = trades.some((item) => !item.demo && item.trade.stage !== 'closed' && item.trade.stage !== 'canceled')
+    navigate(openTrades ? '/trades' : '/')
+  }
+
+  async function finishLocalUnlock(nextSession: typeof session, plaintext: string) {
+    if (!nextSession) return
+    try {
+      const parsed = parseEncryptedVaultPlaintext(plaintext)
+      if (parsed.lock === 'passphrase' && !passphrase) {
+        setUnlockPlain(plaintext)
+        setJourney('B')
+        setStep('unlock')
+        setStatus('Enter your vault passphrase to finish unlocking.')
+        return
+      }
+      const opened = await unlockVaultSecrets(parsed, passphrase)
+      setTradeReady(true)
+      setWalletReady(true)
+      setSession(applyVaultToSession(nextSession, opened, parsed.lock))
+      landAfterUnlock()
+    } catch (error) {
+      if (error instanceof WrongPassphraseError) {
+        setStatus(error.message)
+        return
+      }
+      setStatus(error instanceof Error ? error.message : 'Could not unlock this vault.')
+    }
+  }
+
+  async function setupLocalAccount(nextSession: NonNullable<typeof session>, found: BfireIdentityRecord | null) {
+    if (found) {
+      setIdentity(found)
+      setJourney('B')
+      setStatus('Unlocking your BFire vault…')
+      const plaintext = await decryptLocalVaultPlaintext(nextSession, found)
+      await finishLocalUnlock(nextSession, plaintext)
+      return
+    }
+    const nextSecrets = createVaultSecrets()
+    setSecrets(nextSecrets)
+    setJourney('A')
+    setStatus('Creating your BFire vault…')
+    const sealed = await sealVaultWithLocalKey(nextSession, nextSecrets, relays)
+    setSession(sealed.session)
+    setEnvelope(sealed.envelope)
+    if (localIntent.current === 'restore') {
+      completeOnboarding()
+      navigate('/')
+      return
+    }
+    setStep('backup')
+    setStatus('')
+  }
 
   useEffect(() => {
     if (!session?.pubkey) {
       setJourney(null)
       setStep('connect')
+      localSetupPubkey.current = null
+      return
+    }
+    if (isLocalAccount(session) && session.vaultUnlocked && onboardingNeeded && localIntent.current !== 'restore') {
+      setJourney('A')
+      setStep('backup')
+      setStatus('')
       return
     }
     let cancelled = false
     setStatus('Checking relays for an existing BFire account…')
     void fetchBfireIdentity(session.pubkey, relays)
-      .then((found) => {
+      .then(async (found) => {
         if (cancelled) return
+        if (isLocalAccount(session)) {
+          if (localSetupPubkey.current === session.pubkey) return
+          localSetupPubkey.current = session.pubkey
+          await setupLocalAccount(session, found)
+          return
+        }
         if (found) {
           setIdentity(found)
           setJourney('B')
@@ -85,6 +180,15 @@ export function WelcomePage() {
       })
       .catch((error: unknown) => {
         if (cancelled) return
+        if (isLocalAccount(session)) {
+          if (localSetupPubkey.current === session.pubkey) return
+          localSetupPubkey.current = session.pubkey
+          void setupLocalAccount(session, null).catch((setupError: unknown) => {
+            localSetupPubkey.current = null
+            setStatus(setupError instanceof Error ? setupError.message : 'Could not set up this account.')
+          })
+          return
+        }
         const nextSecrets = createVaultSecrets()
         setSecrets(nextSecrets)
         setJourney('A')
@@ -94,11 +198,14 @@ export function WelcomePage() {
     return () => {
       cancelled = true
     }
-  }, [session?.pubkey, relays])
+    // setupLocalAccount closes over current passphrase/session helpers; pubkey is the identity trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.pubkey, session?.method, session?.vaultUnlocked, relays, onboardingNeeded])
 
   async function connectPractice() {
     setBusy(true)
     setStatus('')
+    localIntent.current = null
     try {
       await signInEphemeral()
     } catch (error) {
@@ -108,9 +215,37 @@ export function WelcomePage() {
     }
   }
 
+  async function createAccount() {
+    setBusy(true)
+    setStatus('')
+    localIntent.current = 'create'
+    try {
+      await signInLocal()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not create a new account.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function restoreAccount() {
+    setBusy(true)
+    setStatus('')
+    localIntent.current = 'restore'
+    try {
+      await signInWithNsec(recoveryInput)
+    } catch (error) {
+      localIntent.current = null
+      setStatus(error instanceof Error ? error.message : 'Could not restore that recovery key.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function connectExtension() {
     setBusy(true)
     setStatus('')
+    localIntent.current = null
     try {
       await signInNip07()
     } catch (error) {
@@ -123,6 +258,7 @@ export function WelcomePage() {
   async function connectBunker() {
     setBusy(true)
     setStatus('')
+    localIntent.current = null
     try {
       await signInNip46(bunker)
     } catch (error) {
@@ -135,6 +271,7 @@ export function WelcomePage() {
   async function openSignerApp() {
     setBusy(true)
     setStatus('Waiting for your signer app to approve…')
+    localIntent.current = null
     try {
       const uri = beginSignerPairing()
       setPairingUri(uri)
@@ -177,9 +314,7 @@ export function WelcomePage() {
       setTradeReady(true)
       setWalletReady(true)
       setSession(applyVaultToSession(session, opened, parsed.lock))
-      completeOnboarding()
-      const openTrades = trades.some((item) => !item.demo && item.trade.stage !== 'closed' && item.trade.stage !== 'canceled')
-      navigate(openTrades ? '/trades' : '/')
+      landAfterUnlock()
     } catch (error) {
       if (error instanceof WrongPassphraseError) {
         setStatus(error.message)
@@ -207,17 +342,72 @@ export function WelcomePage() {
     setStatus('Approve sealing the vault with your passphrase.')
   }
 
+  async function continueFromBackup() {
+    if (!session || !isLocalAccount(session)) return
+    setBusy(true)
+    setStatus('')
+    try {
+      if (wantPassphrase) {
+        if (passphrase.trim().length < 8) {
+          setStatus('Use a passphrase of at least 8 characters.')
+          return
+        }
+        if (passphrase !== passphraseConfirm) {
+          setStatus('Those passphrases do not match.')
+          return
+        }
+        const currentSecrets =
+          secrets ??
+          (session.tradeSecretHex && session.arkSecretHex
+            ? {
+                tradeSecretHex: session.tradeSecretHex,
+                arkSeedHex: session.arkSecretHex,
+                createdAt: Math.floor(Date.now() / 1000),
+              }
+            : null)
+        if (!currentSecrets) {
+          setStatus('Unlock the vault before adding a passphrase.')
+          return
+        }
+        const sealed = await sealVaultWithLocalKey(session, currentSecrets, relays, passphrase)
+        setSession(sealed.session)
+        setEnvelope(sealed.envelope)
+        setSecrets(currentSecrets)
+      }
+      completeOnboarding()
+      navigate('/')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not save the vault passphrase.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   function landOnMarket() {
     completeOnboarding()
     navigate('/')
+  }
+
+  async function copyRecoveryKey() {
+    if (!recoveryKey) return
+    try {
+      await navigator.clipboard.writeText(recoveryKey)
+      setCopiedNsec(true)
+      setStatus('Recovery key copied.')
+    } catch {
+      setCopiedNsec(false)
+      setStatus('Could not copy the recovery key. Reveal it and copy it yourself.')
+    }
   }
 
   if (!onboardingNeeded && session?.vaultUnlocked) {
     return <Navigate to="/" replace />
   }
 
-  const stepLabel =
-    journey === 'B'
+  const localBackup = step === 'backup'
+  const stepLabel = localBackup
+    ? 'Step 2 of 2'
+    : journey === 'B'
       ? step === 'unlock'
         ? 'Step 2 of 2'
         : 'Step 1 of 2'
@@ -230,7 +420,7 @@ export function WelcomePage() {
   return (
     <section className="stack narrow welcome-page">
       <p className="kicker">Welcome</p>
-      <h1>{journey === 'B' ? 'Unlock BFire on this device' : 'Set up BFire'}</h1>
+      <h1>{localBackup ? 'Save your recovery key' : journey === 'B' ? 'Unlock BFire on this device' : 'Set up BFire'}</h1>
       <p className="muted">{stepLabel}</p>
 
       {step === 'connect' ? (
@@ -269,13 +459,39 @@ export function WelcomePage() {
           <button type="button" className="ghost tap" onClick={() => void connectBunker()} disabled={busy || !bunker.trim()}>
             Connect pasted signer
           </button>
+          <button type="button" className="ghost tap" onClick={() => void createAccount()} disabled={busy}>
+            Create a new account
+          </button>
+          <button type="button" className="quiet-link tap" onClick={() => setShowRestore((value) => !value)}>
+            {showRestore ? 'Hide recovery key restore' : 'Have a recovery key (nsec)?'}
+          </button>
+          {showRestore ? (
+            <div className="stack restore-box">
+              <label>
+                Recovery key
+                <input
+                  value={recoveryInput}
+                  onChange={(event) => setRecoveryInput(event.target.value)}
+                  placeholder="nsec1…"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </label>
+              {status ? <p ref={statusRef}>{status}</p> : null}
+              <button type="button" className="ghost tap" onClick={() => void restoreAccount()} disabled={busy || !recoveryInput.trim()}>
+                Restore with recovery key
+              </button>
+            </div>
+          ) : null}
           <button type="button" className="ghost tap" onClick={() => void connectPractice()} disabled={busy}>
             Practice on this device
           </button>
+          <p className="muted">Practice is a demo on this device. It is not a real account.</p>
         </article>
       ) : null}
 
-      {journey === 'A' && step === 'create' && session && secrets ? (
+      {journey === 'A' && step === 'create' && session && secrets && !isLocalAccount(session) ? (
         <article className="stack">
           <div className="panel stack">
             <h2>Create your trade key</h2>
@@ -338,7 +554,7 @@ export function WelcomePage() {
         </article>
       ) : null}
 
-      {journey === 'A' && step === 'extras' && session ? (
+      {journey === 'A' && step === 'extras' && session && !isLocalAccount(session) ? (
         <article className="panel stack">
           <h2>Optional extras</h2>
           <p>You can add a vault passphrase now, or skip and go to the Market.</p>
@@ -415,11 +631,50 @@ export function WelcomePage() {
         </article>
       ) : null}
 
+      {localBackup && session && recoveryKey ? (
+        <article className="panel stack recovery-backup">
+          <h2>Back up this key now</h2>
+          <p>This key is how you recover your account or move it to Primal or Amber later.</p>
+          <p className="mono recovery-key">{revealNsec ? recoveryKey : 'nsec1••••••••••••••••••••••••••••••••••••••••••••••••••••'}</p>
+          <div className="role-switch">
+            <button type="button" className="ghost tap" onClick={() => setRevealNsec((value) => !value)}>
+              {revealNsec ? 'Hide recovery key' : 'Reveal'}
+            </button>
+            <button type="button" className="ghost tap" onClick={() => void copyRecoveryKey()}>
+              {copiedNsec ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+          <label className="check">
+            <input type="checkbox" checked={wantPassphrase} onChange={(event) => setWantPassphrase(event.target.checked)} />
+            Add a vault passphrase
+          </label>
+          {wantPassphrase ? (
+            <>
+              <label>
+                Passphrase
+                <input type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+              </label>
+              <label>
+                Confirm passphrase
+                <input type="password" value={passphraseConfirm} onChange={(event) => setPassphraseConfirm(event.target.value)} />
+              </label>
+            </>
+          ) : null}
+          <button type="button" className="primary tap" onClick={() => void continueFromBackup()} disabled={busy}>
+            Continue to Market
+          </button>
+        </article>
+      ) : null}
+
       {journey === 'B' && step === 'unlock' && session && identity ? (
         <article className="stack">
           <div className="panel stack">
             <h2>Welcome back. We found your BFire account from another device.</h2>
-            <p>Unlock your BFire vault with one signer approval for your own npub.</p>
+            <p>
+              {isLocalAccount(session)
+                ? 'Unlock your BFire vault on this device.'
+                : 'Unlock your BFire vault with one signer approval for your own npub.'}
+            </p>
             <p className="muted">What happens next: BFire opens My Trades if a trade is waiting, otherwise the Market.</p>
             {identity.lock === 'passphrase' ? (
               <label>
@@ -433,7 +688,20 @@ export function WelcomePage() {
               {walletReady ? 'Wallet ✓' : 'Wallet'}
             </p>
           </div>
-          {!unlockPlain ? (
+          {isLocalAccount(session) ? (
+            identity.lock === 'passphrase' ? (
+              <button
+                type="button"
+                className="primary tap"
+                onClick={() => {
+                  if (unlockPlain) void finishLocalUnlock(session, unlockPlain)
+                  else void decryptLocalVaultPlaintext(session, identity).then((plain) => finishLocalUnlock(session, plain))
+                }}
+              >
+                Unlock vault
+              </button>
+            ) : null
+          ) : !unlockPlain ? (
             <SignerPreflightCard
               session={session}
               vaultOwnerPubkey={identity.pubkey}
@@ -459,7 +727,7 @@ export function WelcomePage() {
         </article>
       ) : null}
 
-      {status ? <p>{status}</p> : null}
+      {status && !(step === 'connect' && showRestore) ? <p ref={statusRef}>{status}</p> : null}
     </section>
   )
 }

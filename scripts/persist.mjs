@@ -142,6 +142,15 @@ try {
   assert(stripped.includes('relay='), 'reconnect must keep the bunker relay')
   assert(auth.androidSignerIntent(connectUri).startsWith('intent://'), 'Android launch must use a NIP-55-style intent')
 
+  const local = await auth.createLocalSession('seller@strike.me')
+  assert(local.method === 'local' && local.secretHex, 'local accounts must keep a recovery key on this device')
+  assert(storage.saveJson('session', { ...local, vaultUnlocked: true, tradeSecretHex: '11'.repeat(32), tradePubkey: '22'.repeat(32) }), 'local session should save')
+  snapshotReload(globalThis.localStorage)
+  const restoredLocal = storage.loadJson('session', null)
+  assert(restoredLocal?.method === 'local', 'local account session must survive reload')
+  assert(restoredLocal?.secretHex === local.secretHex, 'local recovery key must survive reload')
+  assert(restoredLocal?.vaultUnlocked === true, 'unlocked local vault must survive reload')
+
   const ephemeral = await auth.createEphemeralSession('seller@strike.me')
   const unsigned = listing.unsignedListingEvent({
     title: 'Signed locally',

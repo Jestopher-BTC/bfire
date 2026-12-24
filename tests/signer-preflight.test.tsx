@@ -199,6 +199,8 @@ describe('Welcome', () => {
     mockAppState = {
       session: null,
       signInEphemeral: vi.fn(),
+      signInLocal: vi.fn(),
+      signInWithNsec: vi.fn(),
       signInNip07: vi.fn(),
       signInNip46: vi.fn(),
       beginSignerPairing: vi.fn(),
@@ -228,6 +230,8 @@ describe('Welcome', () => {
     mockAppState = {
       session,
       signInEphemeral: vi.fn(),
+      signInLocal: vi.fn(),
+      signInWithNsec: vi.fn(),
       signInNip07: vi.fn(),
       signInNip46: vi.fn(),
       beginSignerPairing: vi.fn(),

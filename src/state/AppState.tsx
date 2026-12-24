@@ -12,7 +12,9 @@ import {
   connectNip07,
   connectNip46,
   createEphemeralSession,
+  createLocalSession,
   createSignerConnectUri,
+  restoreLocalSession,
   waitForNostrConnect,
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
@@ -84,6 +86,8 @@ interface AppStateValue {
   customRelays: string[]
   setCustomRelays: (relays: string[]) => void
   signInEphemeral: () => Promise<Session>
+  signInLocal: () => Promise<Session>
+  signInWithNsec: (nsec: string) => Promise<Session>
   signInNip07: () => Promise<void>
   signInNip46: (uri: string) => Promise<void>
   beginSignerPairing: () => string
@@ -307,6 +311,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     persistSession(next)
     return next
   }, [lud16Draft, persistSession])
+
+  const signInLocal = useCallback(async () => {
+    const next = await createLocalSession(lud16Draft)
+    persistSession(next)
+    return next
+  }, [lud16Draft, persistSession])
+
+  const signInWithNsec = useCallback(
+    async (nsec: string) => {
+      const next = await restoreLocalSession(nsec, lud16Draft, session?.arkSecretHex)
+      persistSession(next)
+      return next
+    },
+    [lud16Draft, persistSession, session?.arkSecretHex],
+  )
 
   useEffect(() => {
     if (session) return
@@ -713,6 +732,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       customRelays,
       setCustomRelays: (relays) => setCustomRelaysState(relaysFromText(relays)),
       signInEphemeral,
+      signInLocal,
+      signInWithNsec,
       signInNip07,
       signInNip46,
       beginSignerPairing,
@@ -734,7 +755,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       completeOnboarding: () => {
         if (session?.pubkey) markOnboardingComplete(session.pubkey)
         setOnboardingEpoch((value) => value + 1)
-        setSetupToast("You're set. On another device, just connect the same account.")
+        setSetupToast(
+          session?.method === 'local'
+            ? "You're set. Keep your recovery key safe so you can restore this account later."
+            : "You're set. On another device, just connect the same account.",
+        )
       },
       setupToast,
       dismissSetupToast: () => setSetupToast(''),
@@ -764,6 +789,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       saveLightningAddress,
       customRelays,
       signInEphemeral,
+      signInLocal,
+      signInWithNsec,
       signInNip07,
       signInNip46,
       beginSignerPairing,

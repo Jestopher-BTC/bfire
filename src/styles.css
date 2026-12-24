@@ -534,6 +534,27 @@ pre {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .welcome-page .how-list { margin: 0; }
+.recovery-backup,
+.restore-box,
+.recovery-key,
+.nsec-display {
+  min-width: 0;
+  max-width: 100%;
+}
+.recovery-key,
+.nsec-display,
+.welcome-page .mono,
+.settings-page .mono {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: pre-wrap;
+}
+.welcome-page,
+.settings-page,
+.welcome-page .panel,
+.settings-page .panel {
+  overflow-x: hidden;
+}
 
 @media (min-width: 860px) {
   .mobile-settings { display: none; }

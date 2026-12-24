@@ -347,6 +347,65 @@ export async function waitForNostrConnect(
 export const NIP44_UNAVAILABLE_MESSAGE =
   'This signer cannot decrypt private trade messages. Use a local key, or a NIP-07 / NIP-46 signer that supports NIP-44, to receive trades from the other person.'
 
+export const NIP46_DECRYPT_TIMEOUT_MESSAGE =
+  'Your signer app did not approve decryption in time. Open Primal or Amber and try again.'
+
+const nip46DecryptTail = new Map<string, Promise<void>>()
+
+function nip46DecryptQueueKey(session: Session): string {
+  return `${session.pubkey}:${session.bunkerUri ?? ''}`
+}
+
+async function enqueueNip46Decrypt<T>(session: Session, work: () => Promise<T>): Promise<T> {
+  const key = nip46DecryptQueueKey(session)
+  const previous = nip46DecryptTail.get(key) ?? Promise.resolve()
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  nip46DecryptTail.set(
+    key,
+    previous.then(
+      () => gate,
+      () => gate,
+    ),
+  )
+  await previous.catch(() => undefined)
+  try {
+    return await work()
+  } finally {
+    release()
+  }
+}
+
+export function isNip46DecryptTimeout(error: unknown): boolean {
+  const message = errorMessage(error)
+  return (
+    message === NIP46_DECRYPT_TIMEOUT_MESSAGE ||
+    /did not approve decryption in time|decrypt(?:ion)? timed out|nip46.*timeout|timeout.*nip46/i.test(message)
+  )
+}
+
+export function isNip44MethodUnavailable(error: unknown): boolean {
+  if (error instanceof Nip44UnavailableError) return true
+  if (isNip46DecryptTimeout(error)) return false
+  const message = errorMessage(error)
+  if (!/nip44(?:_decrypt|_encrypt)?/i.test(message)) return false
+  return /not (?:supported|implemented)|unimplemented|unsupported|unknown method|forbidden|permission denied|no permission|not allowed/i.test(
+    message,
+  )
+}
+
+export function isRetryableNip44DecryptError(error: unknown): boolean {
+  if (error instanceof Nip44UnavailableError) return false
+  if (isNip46DecryptTimeout(error)) return true
+  const message = errorMessage(error)
+  if (message === NIP46_RECONNECT_MESSAGE) return true
+  return /reconnect your signer|no longer recognizes this BFire connection|unavailable|disconnected|not connected|connection (?:lost|failed|closed)|websocket|signer app/i.test(
+    message,
+  )
+}
+
 export class Nip44UnavailableError extends Error {
   constructor(message = NIP44_UNAVAILABLE_MESSAGE) {
     super(message)
@@ -407,22 +466,24 @@ export async function nip44DecryptWithSession(
     return window.nostr.nip44.decrypt(senderPubkey, ciphertext)
   }
   if (session.method === 'nip46') {
-    try {
-      const bunker = await liveBunkerForSession(session)
-      return await withTimeout(
-        bunker.nip44Decrypt(senderPubkey, ciphertext),
-        NIP46_SIGN_TIMEOUT_MS,
-        'Your signer app did not approve decryption in time. Open Primal or Amber and try again.',
-      )
-    } catch (error) {
-      if (error instanceof Nip44UnavailableError) throw error
-      if (isLostPairingError(error)) throw new Error(NIP46_RECONNECT_MESSAGE)
-      const message = errorMessage(error)
-      if (/nip44|decrypt|not (?:supported|implemented)|unknown method|permission/i.test(message)) {
-        throw new Nip44UnavailableError()
+    return enqueueNip46Decrypt(session, async () => {
+      try {
+        const bunker = await liveBunkerForSession(session)
+        return await withTimeout(
+          bunker.nip44Decrypt(senderPubkey, ciphertext),
+          NIP46_SIGN_TIMEOUT_MS,
+          NIP46_DECRYPT_TIMEOUT_MESSAGE,
+        )
+      } catch (error) {
+        if (error instanceof Nip44UnavailableError) throw error
+        if (isNip46DecryptTimeout(error)) {
+          throw error instanceof Error ? error : new Error(NIP46_DECRYPT_TIMEOUT_MESSAGE)
+        }
+        if (isLostPairingError(error)) throw new Error(NIP46_RECONNECT_MESSAGE)
+        if (isNip44MethodUnavailable(error)) throw new Nip44UnavailableError()
+        throw error
       }
-      throw error
-    }
+    })
   }
   throw new Nip44UnavailableError()
 }

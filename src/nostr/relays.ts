@@ -21,11 +21,78 @@ const QUERY_EOSE_GRACE_MS = 250
 const LISTING_FEED_GRACE_MS = 1_200
 
 let pool = createPool()
+let inFlightQueries = 0
+let resumeHandlerInstalled = false
+let tabWasHidden = false
+
+interface TrackedSubscription {
+  filter: Filter
+  onEvent: (event: NostrEvent) => void
+  relays: string[]
+  sub: { close: (reason?: string) => void } | null
+  closed: boolean
+}
+
+const trackedSubscriptions = new Set<TrackedSubscription>()
+const reconnectListeners = new Set<(reason: string) => void>()
 
 function createPool(): SimplePool {
   const next = new SimplePool({ enablePing: true })
   next.maxWaitForConnection = CONNECTION_WAIT_MS
   return next
+}
+
+function notifyRelayReconnect(reason: string): void {
+  diagLog('nostr', 'relay-reconnect', {
+    reason,
+    inFlightQueries,
+    subscriptions: trackedSubscriptions.size,
+  })
+  for (const listener of reconnectListeners) {
+    try {
+      listener(reason)
+    } catch {
+      // A reconnect listener must never break relay recovery.
+    }
+  }
+}
+
+function openTrackedSubscription(tracked: TrackedSubscription): void {
+  const targets = relayTargets(tracked.relays)
+  tracked.sub = pool.subscribeMany(targets, tracked.filter, {
+    onevent: tracked.onEvent,
+  })
+}
+
+function reopenTrackedSubscriptions(): void {
+  for (const tracked of trackedSubscriptions) {
+    if (tracked.closed) continue
+    try {
+      tracked.sub?.close()
+    } catch {
+      // Closing a stale subscription is best-effort before reopening.
+    }
+    try {
+      openTrackedSubscription(tracked)
+    } catch {
+      tracked.sub = null
+    }
+  }
+}
+
+export function currentRelayPool(): SimplePool {
+  return pool
+}
+
+export function relayQueriesInFlight(): number {
+  return inFlightQueries
+}
+
+export function onRelayReconnect(listener: (reason: string) => void): () => void {
+  reconnectListeners.add(listener)
+  return () => {
+    reconnectListeners.delete(listener)
+  }
 }
 
 export function resetRelayConnections(): void {
@@ -35,17 +102,32 @@ export function resetRelayConnections(): void {
     // A half-closed pool should not block the next publish.
   }
   pool = createPool()
+  reopenTrackedSubscriptions()
+  notifyRelayReconnect('reset')
 }
 
-function installRelayResumeHandler(): void {
+export function installRelayResumeHandler(): void {
+  if (resumeHandlerInstalled) return
   if (typeof document === 'undefined' || typeof window === 'undefined') return
-  const resume = () => {
-    if (document.visibilityState && document.visibilityState !== 'visible') return
-    resetRelayConnections()
-  }
-  document.addEventListener('visibilitychange', resume)
-  window.addEventListener('pageshow', resume)
-  window.addEventListener('online', resume)
+  resumeHandlerInstalled = true
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState && document.visibilityState !== 'visible') {
+      tabWasHidden = true
+      return
+    }
+    const resumed = tabWasHidden
+    tabWasHidden = false
+    if (resumed) notifyRelayReconnect('visible')
+  })
+  window.addEventListener('pageshow', () => {
+    notifyRelayReconnect('pageshow')
+  })
+  window.addEventListener('online', () => {
+    // SimplePool reconnects sockets on demand. Destroying the pool here would
+    // drop in-flight queries and orphan live subscriptions.
+    notifyRelayReconnect('online')
+  })
 }
 
 installRelayResumeHandler()
@@ -283,14 +365,19 @@ async function queryRelays(
   options: QueryRelaysOptions = {},
 ): Promise<QueryRelaysResult> {
   if (targets.length === 0) return { events: [], timedOut: false }
-  if (hasSubscribeMany(client)) {
-    try {
-      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
-    } catch {
-      // Fall through to querySync when a subscribe-capable client still fails to open.
+  inFlightQueries += 1
+  try {
+    if (hasSubscribeMany(client)) {
+      try {
+        return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
+      } catch {
+        // Fall through to querySync when a subscribe-capable client still fails to open.
+      }
     }
+    return await queryRelaysViaQuerySync(targets, filter, timeoutMs, client)
+  } finally {
+    inFlightQueries = Math.max(0, inFlightQueries - 1)
   }
-  return queryRelaysViaQuerySync(targets, filter, timeoutMs, client)
 }
 
 export async function fetchListings(
@@ -517,17 +604,25 @@ export function subscribeEvents(
   onEvent: (event: NostrEvent) => void,
   relays: string[] = DEFAULT_RELAYS,
 ): { close: () => void } {
-  const targets = relayTargets(relays)
-  const sub = pool.subscribeMany(targets, filter, {
-    onevent: onEvent,
-  })
+  const tracked: TrackedSubscription = {
+    filter,
+    onEvent,
+    relays,
+    sub: null,
+    closed: false,
+  }
+  openTrackedSubscription(tracked)
+  trackedSubscriptions.add(tracked)
   return {
     close: () => {
+      tracked.closed = true
+      trackedSubscriptions.delete(tracked)
       try {
-        sub.close()
+        tracked.sub?.close()
       } catch {
         // Closing a relay subscription is best-effort.
       }
+      tracked.sub = null
     },
   }
 }

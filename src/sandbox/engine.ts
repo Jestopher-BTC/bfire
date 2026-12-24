@@ -6,6 +6,7 @@ import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 import { FLAKE_SEC } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 import { liveNow as readLiveNow, wallNow } from '../lib/timers'
+import { diagLog } from '../lib/diagLog'
 import { sampleSecretFor } from './samples'
 
 export interface SandboxActors {
@@ -172,22 +173,48 @@ export async function startBoarding(state: TradeState): Promise<TradeState> {
 }
 
 export async function payBoard(state: TradeState, role: Role): Promise<TradeState> {
+  const firstPartyBoarding = !state.buyerBoarded && !state.sellerBoarded
+  const now = wallNow()
   const boarded = {
     ...state,
     buyerBoarded: role === 'buyer' ? true : state.buyerBoarded,
     sellerBoarded: role === 'seller' ? true : state.sellerBoarded,
+    ...(firstPartyBoarding
+      ? {
+          clock: now,
+          clockAt: now,
+          flakeDeadline: Math.max(state.flakeDeadline ?? 0, now + FLAKE_SEC),
+        }
+      : {}),
   }
   const both = boarded.buyerBoarded && boarded.sellerBoarded
-  return pushLog(
+  const next = pushLog(
     {
       ...boarded,
       stage: both ? 'boarded' : 'boarding',
     },
     `${role === 'buyer' ? 'Buyer' : 'Seller'} paid the BOLT11 boarding invoice. Ark VTXOs credited invisibly.`,
   )
+  diagLog('trade', 'pay-board', {
+    tradeId: next.tradeId,
+    stage: next.stage,
+    buyerBoarded: next.buyerBoarded,
+    sellerBoarded: next.sellerBoarded,
+    flakeDeadline: next.flakeDeadline,
+    liveNow: liveNow(next),
+  })
+  return next
 }
 
 export async function flakeSweep(state: TradeState): Promise<TradeState> {
+  diagLog('trade', 'flake-sweep', {
+    tradeId: state.tradeId,
+    stage: state.stage,
+    buyerBoarded: state.buyerBoarded,
+    sellerBoarded: state.sellerBoarded,
+    flakeDeadline: state.flakeDeadline,
+    liveNow: liveNow(state),
+  })
   if (state.buyerBoarded && state.sellerBoarded) {
     throw new Error('Both parties boarded; flake sweep does not apply')
   }

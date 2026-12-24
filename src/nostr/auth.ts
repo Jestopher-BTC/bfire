@@ -24,6 +24,10 @@ export const BFIRE_APP_URL = 'https://bfire.org'
 export const NIP46_CLIENT_METADATA = { name: APP_NAME, url: BFIRE_APP_URL }
 export const NIP46_SIGN_TIMEOUT_MS = 90_000
 export const SIGNER_WAIT_MESSAGE = 'Waiting for your signer app to approve…'
+export const NIP46_RECONNECT_MESSAGE =
+  'Your signer app no longer recognizes this BFire connection. Open Advanced settings, connect the signer again, then try again.'
+export const NIP46_FRESH_LINK_MESSAGE =
+  'That signer link was rejected. Copy a fresh bunker:// link from Primal or Amber and try again.'
 
 const HEX_SECRET = /^[0-9a-f]{64}$/i
 
@@ -71,14 +75,69 @@ function relaysFor(pointer?: BunkerPointer | null, customRelays: string[] = []):
   return [...new Set(relays)]
 }
 
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error ?? '')
+}
+
 function isAlreadyConnectedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? '')
-  return /already connected|already authorized|already paired/i.test(message)
+  return /already connected|already authorized|already paired/i.test(errorMessage(error))
 }
 
 function isConsumedSecretError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error ?? '')
-  return /secret|unauthorized|not authorized|invalid|expired|unknown client/i.test(message)
+  return /invalid secret|secret (?:already )?(?:used|consumed|expired|invalid)|unauthorized|not authorized|unknown client/i.test(
+    errorMessage(error),
+  )
+}
+
+function isLostPairingError(error: unknown): boolean {
+  return /invalid secret|unauthorized|not authorized|unknown client|no permission|forbidden|auth(?:entication)? required/i.test(
+    errorMessage(error),
+  )
+}
+
+function nip46SignerParams(pool: SimplePool) {
+  return {
+    pool,
+    timeout: NIP46_SIGN_TIMEOUT_MS,
+    onauth: (url: string) => {
+      if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer')
+    },
+  }
+}
+
+function rememberBunker(clientSecretHex: string, pointer: BunkerPointer, bunker: BunkerSigner, pool: SimplePool): void {
+  cachedBunker = {
+    clientSecretHex,
+    bunkerUri: toBunkerURL({ pubkey: pointer.pubkey, relays: pointer.relays, secret: null }),
+    bunker,
+    pool,
+  }
+}
+
+function openBunker(
+  clientSecretHex: string,
+  pointer: BunkerPointer,
+  secret: string | null,
+  pool: SimplePool,
+): BunkerSigner {
+  return BunkerSigner.fromBunker(hexToBytes(clientSecretHex), { ...pointer, secret }, nip46SignerParams(pool))
+}
+
+async function closeBunkerQuietly(bunker: BunkerSigner | null): Promise<void> {
+  if (!bunker) return
+  try {
+    await bunker.close()
+  } catch {
+    // A failed handshake should not block cleanup.
+  }
+}
+
+function closePoolQuietly(pool: SimplePool, relays: string[]): void {
+  try {
+    pool.close(relays)
+  } catch {
+    // Pool shutdown is best-effort.
+  }
 }
 
 async function withTimeout<T>(promise: Promise<T>, ms: number, message: string): Promise<T> {
@@ -110,56 +169,41 @@ async function closeCachedBunker(): Promise<void> {
   cachedBunker = null
 }
 
-async function connectBunker(
-  clientSecretHex: string,
-  pointer: BunkerPointer,
-  options: { reconnect?: boolean } = {},
-): Promise<BunkerSigner> {
+async function restorePairedBunker(clientSecretHex: string, pointer: BunkerPointer): Promise<BunkerSigner> {
   const pool = new SimplePool()
-  const clientSecret = hexToBytes(clientSecretHex)
-  const params = {
-    pool,
-    timeout: NIP46_SIGN_TIMEOUT_MS,
-    onauth: (url: string) => {
-      if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer')
-    },
-  }
+  // The client key is already paired. nostr-tools can sign immediately; a second
+  // connect() RPC with an empty secret is what many signers reject as "invalid secret".
+  const bunker = openBunker(clientSecretHex, pointer, null, pool)
+  rememberBunker(clientSecretHex, pointer, bunker, pool)
+  return bunker
+}
 
-  const attempt = async (secret: string | null) => {
-    const bunker = BunkerSigner.fromBunker(clientSecret, { ...pointer, secret }, params)
+async function connectBunker(clientSecretHex: string, pointer: BunkerPointer): Promise<BunkerSigner> {
+  const pool = new SimplePool()
+  let bunker = openBunker(clientSecretHex, pointer, pointer.secret, pool)
+  try {
     try {
       await bunker.connect(NIP46_CLIENT_METADATA)
     } catch (error) {
       if (!isAlreadyConnectedError(error)) throw error
     }
-    return bunker
-  }
-
-  try {
-    const bunker = await attempt(options.reconnect ? null : pointer.secret)
-    cachedBunker = {
-      clientSecretHex,
-      bunkerUri: toBunkerURL({ pubkey: pointer.pubkey, relays: pointer.relays, secret: null }),
-      bunker,
-      pool,
-    }
+    rememberBunker(clientSecretHex, pointer, bunker, pool)
     return bunker
   } catch (error) {
-    if (pointer.secret && (options.reconnect || isConsumedSecretError(error) || isAlreadyConnectedError(error))) {
-      const bunker = await attempt(null)
-      cachedBunker = {
-        clientSecretHex,
-        bunkerUri: toBunkerURL({ pubkey: pointer.pubkey, relays: pointer.relays, secret: null }),
-        bunker,
-        pool,
+    await closeBunkerQuietly(bunker)
+    if (isConsumedSecretError(error)) {
+      bunker = openBunker(clientSecretHex, pointer, null, pool)
+      try {
+        await bunker.getPublicKey()
+        rememberBunker(clientSecretHex, pointer, bunker, pool)
+        return bunker
+      } catch {
+        await closeBunkerQuietly(bunker)
+        closePoolQuietly(pool, pointer.relays)
+        throw new Error(pointer.secret ? NIP46_FRESH_LINK_MESSAGE : NIP46_RECONNECT_MESSAGE)
       }
-      return bunker
     }
-    try {
-      pool.close(pointer.relays)
-    } catch {
-      // Ignore pool cleanup after a failed connect.
-    }
+    closePoolQuietly(pool, pointer.relays)
     throw error
   }
 }
@@ -167,19 +211,23 @@ async function connectBunker(
 async function liveBunkerForSession(session: Session): Promise<BunkerSigner> {
   if (!session.bunkerUri) throw new Error('Reconnect your signer app in Advanced settings, then try again.')
   const clientSecretHex = getOrCreateNip46ClientSecretHex(session.nip46ClientSecretHex)
+  const pointer = await parseBunkerInput(session.bunkerUri)
+  if (!pointer) throw new Error('That signer connection is no longer valid. Connect the signer app again.')
   if (
     cachedBunker &&
     cachedBunker.clientSecretHex === clientSecretHex &&
-    cachedBunker.bunkerUri === bunkerUriWithoutSecret(session.bunkerUri)
+    cachedBunker.bunker.bp.pubkey === pointer.pubkey
   ) {
     return cachedBunker.bunker
   }
 
   await closeCachedBunker()
-  const pointer = await parseBunkerInput(session.bunkerUri)
-  if (!pointer) throw new Error('That signer connection is no longer valid. Connect the signer app again.')
   pointer.relays = relaysFor(pointer)
-  return connectBunker(clientSecretHex, pointer, { reconnect: true })
+  return restorePairedBunker(clientSecretHex, pointer)
+}
+
+export async function resetNip46BunkerCache(): Promise<void> {
+  await closeCachedBunker()
 }
 
 function arkFields(existingArk?: string) {
@@ -225,7 +273,7 @@ export async function connectNip46(
   pointer.relays = relaysFor(pointer)
   const nip46ClientSecretHex = getOrCreateNip46ClientSecretHex(existing?.nip46ClientSecretHex)
   await closeCachedBunker()
-  const bunker = await connectBunker(nip46ClientSecretHex, pointer, { reconnect: Boolean(existing?.nip46ClientSecretHex) })
+  const bunker = await connectBunker(nip46ClientSecretHex, pointer)
   const pubkey = await bunker.getPublicKey()
   return {
     method: 'nip46',
@@ -319,12 +367,17 @@ export async function signEventWithSession(
 
   if (session.method === 'nip46') {
     onStatus?.(SIGNER_WAIT_MESSAGE)
-    const bunker = await liveBunkerForSession(session)
-    return withTimeout(
-      bunker.signEvent(unsignedEvent),
-      NIP46_SIGN_TIMEOUT_MS,
-      'Your signer app did not approve in time. Open Primal or Amber and try again.',
-    )
+    try {
+      const bunker = await liveBunkerForSession(session)
+      return await withTimeout(
+        bunker.signEvent(unsignedEvent),
+        NIP46_SIGN_TIMEOUT_MS,
+        'Your signer app did not approve in time. Open Primal or Amber and try again.',
+      )
+    } catch (error) {
+      if (isLostPairingError(error)) throw new Error(NIP46_RECONNECT_MESSAGE)
+      throw error
+    }
   }
 
   throw new Error('Could not publish from this browser. Open Advanced settings if you use an external signer.')

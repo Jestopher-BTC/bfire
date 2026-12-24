@@ -1,0 +1,262 @@
+import { getEventHash } from 'nostr-tools/pure'
+import { RUMOR_KIND } from './constants'
+import {
+  computeTermsHash,
+  termsFromListing,
+  type TradeEnvelope,
+  type TradeEventType,
+} from './tradeEnvelope'
+import {
+  buildEnvelope,
+  contiguousPeerSeq,
+  createReducedTrade,
+  nextAuthorSeq,
+  nextLamport,
+  offerBody,
+  previousRumorId,
+  reduceTradeEvent,
+  reduceTradeEvents,
+  tradeStateHash,
+  unackedEvents,
+  verifyTradeEvent,
+  viewTradeState,
+  type ReducedTrade,
+  type VerifiedTradeEvent,
+} from './tradeReducer'
+import { isTradeFinished } from '../lib/tradeGuide'
+import { roleForStoredTrade } from './tradeSync'
+import type { Listing, Role, Session, StoredTrade } from '../types'
+
+export function localRumorId(authorTradePubkey: string, envelope: TradeEnvelope, createdAt: number): string {
+  return getEventHash({
+    kind: RUMOR_KIND,
+    created_at: createdAt,
+    tags: [
+      ['t', 'bfire'],
+      ['trade', envelope.tradeId],
+    ],
+    content: JSON.stringify(envelope),
+    pubkey: authorTradePubkey,
+  })
+}
+
+export function reducedFromStored(stored: StoredTrade): ReducedTrade {
+  const events = (stored.events ?? [])
+    .map((item) =>
+      verifyTradeEvent({
+        rumorId: item.rumorId,
+        authorTradePubkey: item.authorTradePubkey,
+        createdAt: item.createdAt,
+        payload: item.envelope,
+      }),
+    )
+    .filter((item): item is VerifiedTradeEvent => Boolean(item))
+  if (!events.length) return createReducedTrade(stored.id, stored.trade.listing)
+  return reduceTradeEvents(events, stored.trade.listing, stored.id)
+}
+
+export function storedFromReduced(
+  stored: StoredTrade,
+  reduced: ReducedTrade,
+  session?: Session | null,
+): StoredTrade {
+  let trade = viewTradeState(reduced, stored.trade, stored.demo || stored.trade.sandbox)
+  if (isTradeFinished(stored.trade) && !isTradeFinished(trade)) {
+    trade = {
+      ...trade,
+      stage: stored.trade.stage,
+      log: stored.trade.log.length ? stored.trade.log : trade.log,
+      payouts: stored.trade.payouts,
+    }
+  }
+  const next: StoredTrade = {
+    ...stored,
+    trade,
+    events: reduced.applied.map((event) => ({
+      rumorId: event.rumorId,
+      authorTradePubkey: event.authorTradePubkey,
+      createdAt: event.createdAt,
+      envelope: event.envelope,
+    })),
+    buyerTradePubkey: reduced.buyerTradePubkey,
+    sellerTradePubkey: reduced.sellerTradePubkey,
+    lamport: reduced.lamport,
+    actors: {
+      ...stored.actors,
+      buyerTradePubkey: reduced.buyerTradePubkey || stored.actors.buyerTradePubkey,
+      sellerTradePubkey: reduced.sellerTradePubkey || stored.actors.sellerTradePubkey,
+      buyerPubkey: reduced.buyerPubkey || stored.actors.buyerPubkey,
+      sellerPubkey: reduced.sellerPubkey || stored.actors.sellerPubkey,
+      buyerArkPk: reduced.buyerArkPk || stored.actors.buyerArkPk,
+      sellerArkPk: reduced.sellerArkPk || stored.actors.sellerArkPk,
+    },
+  }
+  next.userRole = stored.demo ? stored.userRole : roleForStoredTrade(next, session ?? null)
+  return next
+}
+
+export function authorTradeKey(stored: StoredTrade, session: Session | null, role: Role): string {
+  if (!stored.demo && session?.tradePubkey) return session.tradePubkey
+  if (role === 'buyer') return stored.actors.buyerTradePubkey || stored.buyerTradePubkey || stored.trade.buyerTradePubkey || ''
+  return stored.actors.sellerTradePubkey || stored.sellerTradePubkey || stored.trade.sellerTradePubkey || ''
+}
+
+export function peerTradeKey(stored: StoredTrade, role: Role): string {
+  if (role === 'buyer') return stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey || ''
+  return stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey || ''
+}
+
+export function currentTermsHash(stored: StoredTrade): string {
+  const timeoutAt = stored.trade.timeoutAt ?? 0
+  return stored.trade.termsHash || computeTermsHash(termsFromListing(stored.trade.listing, timeoutAt))
+}
+
+export function makeLocalEvent(
+  stored: StoredTrade,
+  session: Session | null,
+  role: Role,
+  type: TradeEventType,
+  body: Record<string, unknown> = {},
+  createdAt = Math.floor(Date.now() / 1000),
+): VerifiedTradeEvent {
+  const reduced = reducedFromStored(stored)
+  const author = authorTradeKey(stored, session, role)
+  const peer = peerTradeKey(stored, role)
+  const envelope = buildEnvelope({
+    type,
+    tradeId: stored.id,
+    seq: nextAuthorSeq(reduced, author),
+    lamport: nextLamport(reduced),
+    prev: previousRumorId(reduced, author),
+    ackSeq: contiguousPeerSeq(reduced, peer),
+    termsHash: type === 'trade.fund_finalize'
+      ? computeTermsHash(termsFromListing(stored.trade.listing, Number(body.timeoutAt) || 0))
+      : currentTermsHash(stored),
+    body,
+  })
+  return {
+    rumorId: localRumorId(author, envelope, createdAt),
+    authorTradePubkey: author,
+    createdAt,
+    envelope,
+  }
+}
+
+export function applyVerifiedEvent(stored: StoredTrade, event: VerifiedTradeEvent, session?: Session | null): {
+  stored: StoredTrade
+  applied: boolean
+  duplicate: boolean
+  needsResync: boolean
+} {
+  const reduced = reducedFromStored(stored)
+  const result = reduceTradeEvent(reduced.applied.length ? reduced : null, event, stored.trade.listing)
+  if (!result.state) {
+    return { stored, applied: false, duplicate: result.duplicate, needsResync: result.needsResync }
+  }
+  return {
+    stored: storedFromReduced(stored, result.state, session),
+    applied: result.applied,
+    duplicate: result.duplicate,
+    needsResync: result.needsResync,
+  }
+}
+
+export function applyLocalAction(
+  stored: StoredTrade,
+  session: Session | null,
+  role: Role,
+  type: TradeEventType,
+  body: Record<string, unknown> = {},
+): { stored: StoredTrade; event: VerifiedTradeEvent } {
+  const event = makeLocalEvent(stored, session, role, type, body)
+  const applied = applyVerifiedEvent(stored, event, session)
+  return { stored: applied.stored, event }
+}
+
+export function createOfferTrade(options: {
+  listing: Listing
+  tradeId: string
+  session: Session | null
+  demo: boolean
+  userRole: Role
+  actors: StoredTrade['actors']
+  buyerLud16: string
+  sellerLud16: string
+}): StoredTrade {
+  const now = Math.floor(Date.now() / 1000)
+  const buyerTrade = options.actors.buyerTradePubkey || options.session?.tradePubkey || ''
+  const sellerTrade = options.actors.sellerTradePubkey || options.listing.tradePubkey || ''
+  const stored: StoredTrade = {
+    id: options.tradeId,
+    demo: options.demo,
+    userRole: options.userRole,
+    updatedAt: now,
+    events: [],
+    buyerTradePubkey: buyerTrade,
+    sellerTradePubkey: sellerTrade,
+    actors: {
+      ...options.actors,
+      buyerTradePubkey: buyerTrade,
+      sellerTradePubkey: sellerTrade,
+    },
+    trade: {
+      tradeId: options.tradeId,
+      listing: options.listing,
+      stage: 'idle',
+      sandbox: options.demo,
+      buyerLud16: options.buyerLud16,
+      sellerLud16: options.sellerLud16,
+      buyerArkPk: options.actors.buyerArkPk,
+      sellerArkPk: options.actors.sellerArkPk,
+      buyerBoarded: false,
+      sellerBoarded: false,
+      flakeDeadline: null,
+      timeoutAt: null,
+      handoffMode: 'meetup',
+      handoffDetails: `${options.listing.location} public meetup`,
+      partialDelta: 0,
+      escrow: null,
+      payoff: viewTradeState(createReducedTrade(options.tradeId, options.listing), null, options.demo).payoff,
+      handshake: [],
+      log: [],
+      invoices: {},
+      payouts: {},
+      clock: now,
+      clockAt: now,
+      detailsReady: false,
+      shipped: false,
+      chat: [],
+      cancelRequest: null,
+      partialRequest: null,
+      splitRequest: null,
+      buyerTradePubkey: buyerTrade,
+      sellerTradePubkey: sellerTrade,
+      termsHash: computeTermsHash(termsFromListing(options.listing, 0)),
+    },
+  }
+  return stored
+}
+
+export function offerBodyFor(stored: StoredTrade, session: Session | null): Record<string, unknown> {
+  return offerBody({
+    listing: stored.trade.listing,
+    buyerPubkey: stored.actors.buyerPubkey || session?.pubkey || '',
+    sellerPubkey: stored.actors.sellerPubkey || stored.trade.listing.pubkey,
+    buyerTradePubkey: stored.buyerTradePubkey || stored.actors.buyerTradePubkey || session?.tradePubkey || '',
+    sellerTradePubkey: stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.listing.tradePubkey || '',
+    buyerArkPk: stored.actors.buyerArkPk || session?.arkPubkey || '',
+    buyerLud16: stored.trade.buyerLud16,
+    sellerLud16: stored.trade.sellerLud16,
+  })
+}
+
+export function pendingResend(stored: StoredTrade, authorTradePubkey: string): VerifiedTradeEvent[] {
+  const reduced = reducedFromStored(stored)
+  const peer = authorTradePubkey === reduced.buyerTradePubkey ? reduced.sellerTradePubkey : reduced.buyerTradePubkey
+  const ack = reduced.ackSeqByAuthor[peer] ?? 0
+  return unackedEvents(reduced, authorTradePubkey, ack)
+}
+
+export function hashStoredTrade(stored: StoredTrade): string {
+  return tradeStateHash(reducedFromStored(stored))
+}

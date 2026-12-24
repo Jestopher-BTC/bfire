@@ -41,7 +41,7 @@ export function TradesPage() {
     }
   }
 
-  const finished = ['closed', 'partial', 'forfeit', 'flake_swept', 'canceled']
+  const finished = ['closed', 'partial', 'forfeit', 'flake_swept', 'canceled', 'declined', 'withdrawn']
   const active = trades.filter((item) => !finished.includes(item.trade.stage))
   const past = trades.filter((item) => finished.includes(item.trade.stage))
 
@@ -70,8 +70,8 @@ export function TradesPage() {
         <p className="kicker">Practice</p>
         <h2>Step-by-Step Demo</h2>
         <p>
-          Play both buyer and seller in one pretend trade. No real sats needed. After both deposits lock, try a partial
-          refund as Buyer or Seller, or Ask to Cancel (Full Refund).
+          Play both buyer and seller in one pretend trade. No real sats needed. After both deposits lock, open Something
+          wrong? to propose a split or ask for a full refund.
         </p>
         <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={busy}>
           {busy ? 'Starting demo…' : 'Start the demo'}
@@ -85,7 +85,7 @@ export function TradesPage() {
         ) : (
           active.map((item) => {
             const timer = readTradeTimer(item.trade, now)
-            const role = roleForStoredTrade(item, session?.pubkey)
+            const role = roleForStoredTrade(item, session)
             return (
               <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
                 <div className="trade-row-main">

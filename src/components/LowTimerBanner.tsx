@@ -11,6 +11,16 @@ export function LowTimerBanner({
 }) {
   if (!timer.runningLow || timer.remaining <= 0) return null
 
+  if (timer.kind === 'offer') {
+    return (
+      <article className="panel low-timer-banner warn" role="status">
+        <p className="kicker">Offer ending soon</p>
+        <h2>This offer expires in under an hour</h2>
+        <p>If nobody accepts, the trade ends and nothing moves.</p>
+      </article>
+    )
+  }
+
   if (timer.kind === 'boarding') {
     return (
       <article className="panel low-timer-banner warn" role="status">

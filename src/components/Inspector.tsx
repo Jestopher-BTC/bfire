@@ -27,7 +27,7 @@ export function Inspector() {
       </section>
 
       <section>
-        <h3>NIP-17 handshake</h3>
+        <h3>Trade envelope log</h3>
         {trade?.handshake.length ? (
           trade.handshake.map((item) => (
             <article key={item.id} className="inspect-card">

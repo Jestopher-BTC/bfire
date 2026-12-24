@@ -1,0 +1,709 @@
+import { computePayoff } from './payoff'
+import { FLAKE_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
+import {
+  canonicalJson,
+  computeTermsHash,
+  envelopeHasForbiddenClockFields,
+  isHexPubkey,
+  isTradeEnvelope,
+  sha256Hex,
+  termsFromListing,
+  type TradeEnvelope,
+  type TradeEventType,
+} from './tradeEnvelope'
+import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
+import type { Listing, Role, SplitRequest, TradeStage, TradeState } from '../types'
+
+export interface VerifiedTradeEvent {
+  rumorId: string
+  authorTradePubkey: string
+  createdAt: number
+  envelope: TradeEnvelope
+}
+
+export interface ReducedTrade {
+  tradeId: string
+  listing: Listing
+  stage: TradeStage
+  buyerTradePubkey: string
+  sellerTradePubkey: string
+  buyerPubkey: string
+  sellerPubkey: string
+  buyerArkPk: string
+  sellerArkPk: string
+  buyerLud16: string
+  sellerLud16: string
+  buyerBoarded: boolean
+  sellerBoarded: boolean
+  timeoutAt: number | null
+  acceptedAt: number | null
+  offerAt: number | null
+  offerExpiresAt: number | null
+  lockDeadline: number | null
+  handoffMode: TradeState['handoffMode']
+  handoffDetails: string
+  shipped: boolean
+  detailsReady: boolean
+  splitRequest: SplitRequest | null
+  cancelRequest: TradeState['cancelRequest']
+  partialDelta: number
+  buyerSplitSats: number | null
+  sellerSplitSats: number | null
+  termsHash: string
+  termsTimeoutAt: number
+  lamport: number
+  lastSeqByAuthor: Record<string, number>
+  lastRumorByAuthor: Record<string, string>
+  ackSeqByAuthor: Record<string, number>
+  appliedIds: string[]
+  applied: VerifiedTradeEvent[]
+  buffered: VerifiedTradeEvent[]
+  needsResync: boolean
+  log: string[]
+}
+
+export interface ReduceResult {
+  state: ReducedTrade | null
+  applied: boolean
+  duplicate: boolean
+  buffered: boolean
+  ignored: boolean
+  needsResync: boolean
+  reason?: string
+}
+
+const CONTROL_TYPES = new Set<TradeEventType>(['trade.ack', 'trade.resync'])
+
+function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
+  return {
+    tradeId,
+    listing,
+    stage: 'idle',
+    buyerTradePubkey: '',
+    sellerTradePubkey: listingTradeOrEmpty(listing),
+    buyerPubkey: '',
+    sellerPubkey: listing.pubkey,
+    buyerArkPk: '',
+    sellerArkPk: '',
+    buyerLud16: '',
+    sellerLud16: '',
+    buyerBoarded: false,
+    sellerBoarded: false,
+    timeoutAt: null,
+    acceptedAt: null,
+    offerAt: null,
+    offerExpiresAt: null,
+    lockDeadline: null,
+    handoffMode: 'meetup',
+    handoffDetails: `${listing.location} public meetup`,
+    shipped: false,
+    detailsReady: false,
+    splitRequest: null,
+    cancelRequest: null,
+    partialDelta: 0,
+    buyerSplitSats: null,
+    sellerSplitSats: null,
+    termsHash: computeTermsHash(termsFromListing(listing, 0)),
+    termsTimeoutAt: 0,
+    lamport: 0,
+    lastSeqByAuthor: {},
+    lastRumorByAuthor: {},
+    ackSeqByAuthor: {},
+    appliedIds: [],
+    applied: [],
+    buffered: [],
+    needsResync: false,
+    log: [],
+  }
+}
+
+function listingTradeOrEmpty(listing: Listing): string {
+  return listing.tradePubkey || listing.event.tags.find((tag) => tag[0] === 'tp')?.[1]?.toLowerCase() || ''
+}
+
+function roleForAuthor(state: ReducedTrade, author: string): Role | null {
+  if (author && author === state.buyerTradePubkey) return 'buyer'
+  if (author && author === state.sellerTradePubkey) return 'seller'
+  return null
+}
+
+function cloneState(state: ReducedTrade): ReducedTrade {
+  return {
+    ...state,
+    listing: state.listing,
+    lastSeqByAuthor: { ...state.lastSeqByAuthor },
+    lastRumorByAuthor: { ...state.lastRumorByAuthor },
+    ackSeqByAuthor: { ...state.ackSeqByAuthor },
+    appliedIds: [...state.appliedIds],
+    applied: [...state.applied],
+    buffered: [...state.buffered],
+    log: [...state.log],
+    splitRequest: state.splitRequest ? { ...state.splitRequest } : null,
+    cancelRequest: state.cancelRequest ? { ...state.cancelRequest } : null,
+  }
+}
+
+function expectedTermsHash(state: ReducedTrade, timeoutAt = state.termsTimeoutAt): string {
+  return computeTermsHash(termsFromListing(state.listing, timeoutAt))
+}
+
+function bodyString(body: Record<string, unknown>, key: string): string {
+  const value = body[key]
+  return typeof value === 'string' ? value : ''
+}
+
+function bodyNumber(body: Record<string, unknown>, key: string): number | null {
+  const value = body[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+
+function listingFromOfferBody(body: Record<string, unknown>, fallback?: Listing | null): Listing | null {
+  const meta = body.listing
+  if (meta && typeof meta === 'object') {
+    return listingFromTradeSync(meta as TradeSyncListingMeta, fallback)
+  }
+  return fallback ?? null
+}
+
+function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): string | null {
+  const { envelope } = event
+  const role = roleForAuthor(state, event.authorTradePubkey)
+  if (!CONTROL_TYPES.has(envelope.type) && envelope.type !== 'trade.offer' && !role) {
+    return 'Author is not a party to this trade'
+  }
+  if (envelope.type === 'trade.fund_finalize') {
+    const timeoutAt = bodyNumber(envelope.body, 'timeoutAt') ?? 0
+    const lockedHash = expectedTermsHash(state, timeoutAt)
+    const openHash = expectedTermsHash(state, 0)
+    if (envelope.termsHash !== lockedHash && envelope.termsHash !== openHash) return 'termsHash mismatch'
+  } else if (envelope.termsHash !== expectedTermsHash(state)) {
+    if (!(state.stage === 'idle' && envelope.type === 'trade.offer')) {
+      return 'termsHash mismatch'
+    }
+  }
+
+  switch (envelope.type) {
+    case 'trade.offer':
+      if (state.stage !== 'idle') return 'Offer is only valid on a new trade'
+      if (role && role !== 'buyer') return 'Only the buyer can send an offer'
+      return null
+    case 'trade.accept':
+      if (state.stage !== 'offered') return 'Accept requires an open offer'
+      if (role !== 'seller') return 'Only the seller can accept'
+      return null
+    case 'trade.decline':
+      if (state.stage !== 'offered') return 'Decline requires an open offer'
+      if (role !== 'seller') return 'Only the seller can decline'
+      return null
+    case 'trade.withdraw':
+      if (state.stage !== 'offered' && state.stage !== 'idle') return 'Withdraw requires an open offer'
+      if (role && role !== 'buyer') return 'Only the buyer can withdraw an offer'
+      return null
+    case 'trade.fund_psbt':
+      if (state.stage !== 'accepted' && state.stage !== 'boarding' && state.stage !== 'boarded') {
+        return 'Locking deposits requires an accepted trade'
+      }
+      if (!role) return 'Unknown funder'
+      if (role === 'buyer' && state.buyerBoarded) return 'Buyer already locked'
+      if (role === 'seller' && state.sellerBoarded) return 'Seller already locked'
+      return null
+    case 'trade.fund_finalize':
+      if (!(state.buyerBoarded && state.sellerBoarded)) return 'Both deposits must be locked first'
+      if (state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'closed' || state.stage === 'partial') {
+        return 'Trade is already locked'
+      }
+      return null
+    case 'trade.fulfill':
+      if (state.stage !== 'locked' && state.stage !== 'rolled') return 'Handoff requires locked deposits'
+      if (role !== 'seller') return 'Only the seller can mark handoff'
+      if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
+      return null
+    case 'trade.release':
+      if (state.stage !== 'handoff' && !state.shipped) return 'Release requires handoff'
+      if (role !== 'buyer') return 'Only the buyer can release payment'
+      if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
+      return null
+    case 'trade.cancel_request':
+      if (isTerminal(state.stage)) return 'Trade already ended'
+      if (state.cancelRequest || state.splitRequest) return 'A request is already open'
+      if (!role) return 'Unknown requester'
+      return null
+    case 'trade.cancel_approve':
+      if (!state.cancelRequest) return 'No cancel request to approve'
+      if (!role || role === state.cancelRequest.from) return 'The other person must approve cancel'
+      return null
+    case 'trade.split_propose': {
+      if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled')) {
+        return 'Split requires locked deposits'
+      }
+      if (state.cancelRequest || state.splitRequest) return 'A request is already open'
+      const buyerSats = bodyNumber(envelope.body, 'buyerSats')
+      const sellerSats = bodyNumber(envelope.body, 'sellerSats')
+      const total = computePayoff(state.listing.priceSats, state.listing.bondRatio).totalLocked
+      if (buyerSats === null || sellerSats === null) return 'Split amounts missing'
+      if (!Number.isInteger(buyerSats) || !Number.isInteger(sellerSats)) return 'Split amounts must be whole sats'
+      if (buyerSats < 0 || sellerSats < 0 || buyerSats + sellerSats !== total) return 'Split must add up to the locked total'
+      return null
+    }
+    case 'trade.split_accept':
+      if (!state.splitRequest) return 'No split to accept'
+      if (!role || role === state.splitRequest.from) return 'The other person must accept the split'
+      return null
+    case 'trade.split_decline':
+      if (!state.splitRequest) return 'No split to decline'
+      if (!role || role === state.splitRequest.from) return 'The other person must decline the split'
+      return null
+    case 'trade.ack':
+    case 'trade.resync':
+      return null
+    default:
+      return 'Unknown event type'
+  }
+}
+
+function isTerminal(stage: TradeStage): boolean {
+  return (
+    stage === 'closed' ||
+    stage === 'partial' ||
+    stage === 'canceled' ||
+    stage === 'declined' ||
+    stage === 'withdrawn' ||
+    stage === 'flake_swept' ||
+    stage === 'forfeit'
+  )
+}
+
+function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): ReducedTrade {
+  const next = cloneState(state)
+  const { envelope } = event
+  const role = roleForAuthor(next, event.authorTradePubkey)
+  next.lamport = Math.max(next.lamport, envelope.lamport)
+  next.ackSeqByAuthor[event.authorTradePubkey] = Math.max(
+    next.ackSeqByAuthor[event.authorTradePubkey] ?? 0,
+    envelope.ackSeq,
+  )
+
+  switch (envelope.type) {
+    case 'trade.offer': {
+      const listing = listingFromOfferBody(envelope.body, next.listing) ?? next.listing
+      next.listing = listing
+      next.buyerTradePubkey = event.authorTradePubkey
+      next.sellerTradePubkey =
+        bodyString(envelope.body, 'sellerTradePubkey').toLowerCase() || listingTradeOrEmpty(listing)
+      next.buyerPubkey = bodyString(envelope.body, 'buyerPubkey') || next.buyerPubkey
+      next.sellerPubkey = bodyString(envelope.body, 'sellerPubkey') || listing.pubkey
+      next.buyerArkPk = bodyString(envelope.body, 'buyerArkPk')
+      next.buyerLud16 = bodyString(envelope.body, 'buyerLud16')
+      next.sellerLud16 = bodyString(envelope.body, 'sellerLud16')
+      next.stage = 'offered'
+      next.offerAt = event.createdAt
+      next.offerExpiresAt = event.createdAt + OFFER_EXPIRE_SEC
+      next.termsTimeoutAt = 0
+      next.termsHash = computeTermsHash(termsFromListing(listing, 0))
+      next.log.push('Buyer sent an offer.')
+      break
+    }
+    case 'trade.accept':
+      next.stage = 'accepted'
+      next.acceptedAt = event.createdAt
+      next.lockDeadline = event.createdAt + FLAKE_SEC
+      next.sellerArkPk = bodyString(envelope.body, 'sellerArkPk') || next.sellerArkPk
+      next.sellerLud16 = bodyString(envelope.body, 'sellerLud16') || next.sellerLud16
+      next.log.push('Seller accepted the offer.')
+      break
+    case 'trade.decline':
+      next.stage = 'declined'
+      next.log.push('Seller declined the offer.')
+      break
+    case 'trade.withdraw':
+      next.stage = 'withdrawn'
+      next.log.push('Buyer withdrew the offer.')
+      break
+    case 'trade.fund_psbt':
+      if (role === 'buyer') next.buyerBoarded = true
+      if (role === 'seller') next.sellerBoarded = true
+      next.stage = next.buyerBoarded && next.sellerBoarded ? 'boarded' : 'boarding'
+      next.log.push(`${role === 'buyer' ? 'Buyer' : 'Seller'} locked a deposit.`)
+      break
+    case 'trade.fund_finalize': {
+      const timeoutAt =
+        bodyNumber(envelope.body, 'timeoutAt') ??
+        (next.acceptedAt ?? event.createdAt) + Math.min(next.listing.timeoutSec, 60 * 60 * 24 * 7)
+      next.timeoutAt = timeoutAt
+      next.termsTimeoutAt = timeoutAt
+      next.termsHash = computeTermsHash(termsFromListing(next.listing, timeoutAt))
+      next.stage = 'locked'
+      next.lockDeadline = null
+      next.log.push('Both deposits are locked.')
+      break
+    }
+    case 'trade.fulfill':
+      next.stage = 'handoff'
+      next.shipped = true
+      next.detailsReady = true
+      next.handoffMode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
+      next.handoffDetails = bodyString(envelope.body, 'details') || next.handoffDetails
+      next.log.push('Seller marked the item as handed off.')
+      break
+    case 'trade.release':
+      next.stage = 'closed'
+      next.log.push('Buyer released payment.')
+      break
+    case 'trade.cancel_request':
+      next.cancelRequest = {
+        from: role ?? 'buyer',
+        note: bodyString(envelope.body, 'note'),
+        createdAt: event.createdAt,
+      }
+      next.log.push('A cancel request is waiting.')
+      break
+    case 'trade.cancel_approve':
+      next.stage = 'canceled'
+      next.cancelRequest = null
+      next.splitRequest = null
+      next.log.push('Both sides agreed to cancel.')
+      break
+    case 'trade.split_propose':
+      next.splitRequest = {
+        from: role ?? 'buyer',
+        buyerSats: bodyNumber(envelope.body, 'buyerSats') ?? 0,
+        sellerSats: bodyNumber(envelope.body, 'sellerSats') ?? 0,
+        createdAt: event.createdAt,
+      }
+      next.log.push('A split proposal is waiting.')
+      break
+    case 'trade.split_accept':
+      next.buyerSplitSats = next.splitRequest?.buyerSats ?? null
+      next.sellerSplitSats = next.splitRequest?.sellerSats ?? null
+      next.partialDelta = 0
+      next.stage = 'partial'
+      next.splitRequest = null
+      next.log.push('Both sides agreed to a split.')
+      break
+    case 'trade.split_decline':
+      next.splitRequest = null
+      next.log.push('The split proposal was declined.')
+      break
+    case 'trade.ack':
+    case 'trade.resync':
+      break
+  }
+  return next
+}
+
+function recordApplied(state: ReducedTrade, event: VerifiedTradeEvent): ReducedTrade {
+  const next = cloneState(state)
+  next.appliedIds.push(event.rumorId)
+  next.applied.push(event)
+  next.lastSeqByAuthor[event.authorTradePubkey] = event.envelope.seq
+  next.lastRumorByAuthor[event.authorTradePubkey] = event.rumorId
+  return next
+}
+
+function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult {
+  if (state.appliedIds.includes(event.rumorId)) {
+    return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
+  }
+  const seenSeq = state.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+  if (event.envelope.seq <= seenSeq) {
+    return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
+  }
+  if (event.envelope.seq > seenSeq + 1) {
+    const buffered = cloneState(state)
+    if (!buffered.buffered.some((item) => item.rumorId === event.rumorId)) buffered.buffered.push(event)
+    buffered.needsResync = true
+    return { state: buffered, applied: false, duplicate: false, buffered: true, ignored: false, needsResync: true }
+  }
+  if (
+    event.envelope.seq !== 1 &&
+    event.envelope.prev &&
+    state.lastRumorByAuthor[event.authorTradePubkey] &&
+    event.envelope.prev !== state.lastRumorByAuthor[event.authorTradePubkey] &&
+    event.envelope.seq !== seenSeq + 1
+  ) {
+    const buffered = cloneState(state)
+    if (!buffered.buffered.some((item) => item.rumorId === event.rumorId)) buffered.buffered.push(event)
+    buffered.needsResync = true
+    return { state: buffered, applied: false, duplicate: false, buffered: true, ignored: false, needsResync: true }
+  }
+
+  const invalid = canApplyTransition(state, event)
+  if (invalid) {
+    const ignored = recordApplied(state, event)
+    ignored.log.push(`Ignored ${event.envelope.type}: ${invalid}`)
+    return {
+      state: ignored,
+      applied: false,
+      duplicate: false,
+      buffered: false,
+      ignored: true,
+      needsResync: false,
+      reason: invalid,
+    }
+  }
+
+  const transitioned = applyTransition(state, event)
+  const recorded = recordApplied(transitioned, event)
+  recorded.needsResync = false
+  return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: false }
+}
+
+function drainBuffer(state: ReducedTrade): ReducedTrade {
+  let current = state
+  let progressed = true
+  while (progressed) {
+    progressed = false
+    const ready = current.buffered.filter((event) => {
+      const seen = current.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+      return event.envelope.seq === seen + 1
+    })
+    if (!ready.length) break
+    const remaining = current.buffered.filter((event) => !ready.includes(event))
+    current = { ...cloneState(current), buffered: remaining }
+    ready.sort((a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId))
+    for (const event of ready) {
+      const before = current.appliedIds.length
+      const result = tryApply(current, event)
+      if (result.state) current = result.state
+      if (current.appliedIds.length > before || result.duplicate || result.ignored) progressed = true
+    }
+  }
+  current.needsResync = current.buffered.length > 0
+  return current
+}
+
+export function createReducedTrade(tradeId: string, listing: Listing): ReducedTrade {
+  return emptyReduced(tradeId, listing)
+}
+
+export function verifyTradeEvent(input: {
+  rumorId: string
+  authorTradePubkey: string
+  createdAt: number
+  payload: unknown
+}): VerifiedTradeEvent | null {
+  if (!isHexPubkey(input.authorTradePubkey) || !input.rumorId) return null
+  if (envelopeHasForbiddenClockFields(input.payload)) return null
+  if (!isTradeEnvelope(input.payload)) return null
+  return {
+    rumorId: input.rumorId,
+    authorTradePubkey: input.authorTradePubkey.toLowerCase(),
+    createdAt: input.createdAt,
+    envelope: input.payload,
+  }
+}
+
+export function reduceTradeEvent(state: ReducedTrade | null, event: VerifiedTradeEvent, listing?: Listing | null): ReduceResult {
+  let current = state
+  if (!current) {
+    const offerListing = listingFromOfferBody(event.envelope.body, listing) ?? listing
+    if (!offerListing) {
+      return {
+        state: null,
+        applied: false,
+        duplicate: false,
+        buffered: false,
+        ignored: true,
+        needsResync: false,
+        reason: 'Missing listing for a new trade',
+      }
+    }
+    current = emptyReduced(event.envelope.tradeId, offerListing)
+  }
+  if (event.envelope.tradeId !== current.tradeId) {
+    return {
+      state: current,
+      applied: false,
+      duplicate: false,
+      buffered: false,
+      ignored: true,
+      needsResync: false,
+      reason: 'tradeId mismatch',
+    }
+  }
+  const result = tryApply(current, event)
+  if (!result.state) return result
+  const drained = drainBuffer(result.state)
+  return { ...result, state: drained, needsResync: drained.needsResync }
+}
+
+export function reduceTradeEvents(
+  events: VerifiedTradeEvent[],
+  listing: Listing,
+  tradeId = events[0]?.envelope.tradeId ?? '',
+): ReducedTrade {
+  let state: ReducedTrade | null = createReducedTrade(tradeId, listing)
+  const ordered = [...events].sort(
+    (a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId),
+  )
+  for (const event of ordered) {
+    const result = reduceTradeEvent(state, event, listing)
+    state = result.state
+  }
+  return state ?? createReducedTrade(tradeId, listing)
+}
+
+export function tradeStateHash(state: ReducedTrade): string {
+  return sha256Hex(
+    canonicalJson({
+      tradeId: state.tradeId,
+      stage: state.stage,
+      buyerTradePubkey: state.buyerTradePubkey,
+      sellerTradePubkey: state.sellerTradePubkey,
+      buyerBoarded: state.buyerBoarded,
+      sellerBoarded: state.sellerBoarded,
+      timeoutAt: state.timeoutAt,
+      acceptedAt: state.acceptedAt,
+      shipped: state.shipped,
+      handoffMode: state.handoffMode,
+      handoffDetails: state.handoffDetails,
+      splitRequest: state.splitRequest,
+      cancelRequest: state.cancelRequest,
+      buyerSplitSats: state.buyerSplitSats,
+      sellerSplitSats: state.sellerSplitSats,
+      termsHash: state.termsHash,
+      lastSeqByAuthor: state.lastSeqByAuthor,
+    }),
+  )
+}
+
+export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | null, sandbox = false): TradeState {
+  const payoff = computePayoff(reduced.listing.priceSats, reduced.listing.bondRatio, reduced.partialDelta)
+  const now = previous?.clock ?? reduced.offerAt ?? reduced.acceptedAt ?? 0
+  const finishedPaid =
+    reduced.stage === 'closed' || reduced.stage === 'partial' || (reduced.stage === 'canceled' && (reduced.buyerBoarded || reduced.sellerBoarded) && reduced.timeoutAt)
+  return {
+    tradeId: reduced.tradeId,
+    listing: reduced.listing,
+    stage: reduced.stage,
+    sandbox,
+    buyerLud16: reduced.buyerLud16,
+    sellerLud16: reduced.sellerLud16,
+    buyerArkPk: reduced.buyerArkPk,
+    sellerArkPk: reduced.sellerArkPk,
+    buyerBoarded: reduced.buyerBoarded,
+    sellerBoarded: reduced.sellerBoarded,
+    flakeDeadline: reduced.lockDeadline,
+    timeoutAt: reduced.timeoutAt,
+    handoffMode: reduced.handoffMode,
+    handoffDetails: reduced.handoffDetails,
+    partialDelta: reduced.partialDelta,
+    escrow: previous?.escrow ?? null,
+    payoff:
+      reduced.buyerSplitSats !== null && reduced.sellerSplitSats !== null
+        ? {
+            ...payoff,
+            partial: {
+              delta: Math.max(0, payoff.happy.buyer - reduced.buyerSplitSats + payoff.buyerBond),
+              buyer: reduced.buyerSplitSats,
+              seller: reduced.sellerSplitSats,
+            },
+          }
+        : payoff,
+    handshake: reduced.applied.map((event) => ({
+      id: event.rumorId,
+      type: event.envelope.type,
+      from: event.authorTradePubkey === reduced.buyerTradePubkey ? 'buyer' : 'seller',
+      to: event.authorTradePubkey === reduced.buyerTradePubkey ? 'seller' : 'buyer',
+      createdAt: event.createdAt,
+      payload: event.envelope,
+    })),
+    log: reduced.log,
+    invoices: previous?.invoices ?? {},
+    payouts:
+      reduced.stage === 'closed'
+        ? { buyer: reduced.buyerLud16, seller: reduced.sellerLud16 }
+        : reduced.stage === 'partial'
+          ? { buyer: reduced.buyerLud16, seller: reduced.sellerLud16 }
+          : reduced.stage === 'canceled' && finishedPaid
+            ? { buyer: reduced.buyerLud16, seller: reduced.sellerLud16 }
+            : previous?.payouts ?? {},
+    clock: previous?.clock ?? now,
+    clockAt: previous?.clockAt ?? now,
+    detailsReady: reduced.detailsReady,
+    shipped: reduced.shipped,
+    chat: previous?.chat ?? [],
+    cancelRequest: reduced.cancelRequest ?? null,
+    partialRequest: null,
+    splitRequest: reduced.splitRequest,
+    offerExpiresAt: reduced.offerExpiresAt,
+    lockDeadline: reduced.lockDeadline,
+    acceptedAt: reduced.acceptedAt,
+    buyerTradePubkey: reduced.buyerTradePubkey,
+    sellerTradePubkey: reduced.sellerTradePubkey,
+    termsHash: reduced.termsHash,
+  }
+}
+
+export function nextAuthorSeq(state: ReducedTrade | null, authorTradePubkey: string): number {
+  return (state?.lastSeqByAuthor[authorTradePubkey] ?? 0) + 1
+}
+
+export function nextLamport(state: ReducedTrade | null): number {
+  return (state?.lamport ?? 0) + 1
+}
+
+export function previousRumorId(state: ReducedTrade | null, authorTradePubkey: string): string | null {
+  return state?.lastRumorByAuthor[authorTradePubkey] ?? null
+}
+
+export function contiguousPeerSeq(state: ReducedTrade | null, peerTradePubkey: string): number {
+  return state?.lastSeqByAuthor[peerTradePubkey] ?? 0
+}
+
+export function buildEnvelope(input: {
+  type: TradeEventType
+  tradeId: string
+  seq: number
+  lamport: number
+  prev: string | null
+  ackSeq: number
+  termsHash: string
+  body?: Record<string, unknown>
+}): TradeEnvelope {
+  return {
+    bf: PROTOCOL_VERSION,
+    type: input.type,
+    tradeId: input.tradeId,
+    seq: input.seq,
+    lamport: input.lamport,
+    prev: input.prev,
+    ackSeq: input.ackSeq,
+    termsHash: input.termsHash,
+    body: input.body ?? {},
+  }
+}
+
+export function offerBody(input: {
+  listing: Listing
+  buyerPubkey: string
+  sellerPubkey: string
+  buyerTradePubkey: string
+  sellerTradePubkey: string
+  buyerArkPk: string
+  buyerLud16: string
+  sellerLud16?: string
+}): Record<string, unknown> {
+  return {
+    listing: listingMetaFromListing(input.listing),
+    listingNaddr: input.listing.naddr,
+    priceSats: input.listing.priceSats,
+    buyerPubkey: input.buyerPubkey,
+    sellerPubkey: input.sellerPubkey,
+    buyerTradePubkey: input.buyerTradePubkey,
+    sellerTradePubkey: input.sellerTradePubkey,
+    buyerArkPk: input.buyerArkPk,
+    buyerLud16: input.buyerLud16,
+    sellerLud16: input.sellerLud16 ?? '',
+  }
+}
+
+export function unackedEvents(state: ReducedTrade, authorTradePubkey: string, peerAckSeq: number): VerifiedTradeEvent[] {
+  return state.applied.filter(
+    (event) => event.authorTradePubkey === authorTradePubkey && event.envelope.seq > peerAckSeq,
+  )
+}
+
+export function peerAckSeq(state: ReducedTrade, peerTradePubkey: string): number {
+  return state.ackSeqByAuthor[peerTradePubkey] ?? 0
+}

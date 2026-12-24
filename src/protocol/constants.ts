@@ -12,6 +12,7 @@ export const RUMOR_KIND = 14
 export const DEFAULT_BOND_RATIO = 1
 export const DEFAULT_TIMEOUT_SEC = 60 * 60 * 48
 export const FLAKE_SEC = 10 * 60
+export const OFFER_EXPIRE_SEC = 24 * 60 * 60
 export const BATCH_SAFETY_SEC = 48 * 60 * 60
 
 /** Hosted Arkade networks this app supports. */

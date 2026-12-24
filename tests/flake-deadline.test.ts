@@ -3,8 +3,9 @@ import { FLAKE_SEC } from '../src/protocol/constants'
 import { boardingExpired, liveNow, wallNow } from '../src/lib/timers'
 import { createActors, createTrade, payBoard, startBoarding } from '../src/sandbox/engine'
 import { sampleListings } from '../src/sandbox/samples'
-import { buildTradeSyncPayload, mergeTradeSync } from '../src/protocol/tradeSync'
-import type { StoredTrade } from '../src/types'
+import { envelopeHasForbiddenClockFields } from '../src/protocol/tradeEnvelope'
+import { applyLocalAction, createOfferTrade, hashStoredTrade, offerBodyFor } from '../src/protocol/tradeRuntime'
+import { verifyTradeEvent } from '../src/protocol/tradeReducer'
 
 const listing = sampleListings()[0]
 
@@ -39,34 +40,35 @@ describe('boarding flake deadline', () => {
     expect((paid.flakeDeadline ?? 0) - liveNow(paid, paidAt)).toBeGreaterThanOrEqual(FLAKE_SEC - 1)
   })
 
-  it('keeps mergeTradeSync from jumping liveNow ahead of wall time', async () => {
-    const { actors, trade } = await boardingTrade()
-    const now = wallNow()
-    const stored: StoredTrade = {
-      id: trade.tradeId,
-      demo: false,
-      userRole: 'seller',
-      trade: { ...trade, clock: now, clockAt: now },
+  it('rejects synced envelopes that try to carry peer clocks or flake deadlines', async () => {
+    const actors = createActors(listing)
+    actors.buyerTradePubkey = actors.buyerPubkey
+    actors.sellerTradePubkey = actors.sellerPubkey
+    let stored = createOfferTrade({
+      listing,
+      tradeId: 'trade_clock',
+      session: null,
+      demo: true,
+      userRole: 'buyer',
       actors,
-      updatedAt: now,
-    }
-    const payload = buildTradeSyncPayload(stored, 'trade_update', now + 1)
-    payload.trade = {
-      ...payload.trade,
-      clock: now + 10_000,
-      clockAt: now,
-      flakeDeadline: now + FLAKE_SEC,
-    }
-
-    const merged = mergeTradeSync({
-      existing: stored,
-      payload,
-      rumorPubkey: actors.buyerPubkey,
-      sessionPubkey: actors.sellerPubkey,
+      buyerLud16: 'buyer@wallet.com',
+      sellerLud16: 'seller@wallet.com',
     })
-
-    expect(merged.accepted).toBe(true)
-    expect(liveNow(merged.stored!.trade, now)).toBeLessThanOrEqual(now + 5)
-    expect(merged.stored!.trade.flakeDeadline).toBeGreaterThanOrEqual(now + FLAKE_SEC)
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
+    const before = hashStoredTrade(stored)
+    const poisoned = {
+      ...stored.events![0].envelope,
+      body: { ...stored.events![0].envelope.body, clock: wallNow() + 10_000, flakeDeadline: wallNow() + FLAKE_SEC },
+    }
+    expect(envelopeHasForbiddenClockFields(poisoned)).toBe(true)
+    expect(
+      verifyTradeEvent({
+        rumorId: 'poison',
+        authorTradePubkey: actors.buyerTradePubkey!,
+        createdAt: wallNow(),
+        payload: poisoned,
+      }),
+    ).toBeNull()
+    expect(hashStoredTrade(stored)).toBe(before)
   })
 })

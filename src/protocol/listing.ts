@@ -27,6 +27,7 @@ export interface ListingDraft {
   category: string
   arkServer?: string
   status?: ListingStatus
+  tradePubkey?: string
 }
 
 function tag(event: NostrEvent, name: string): string | undefined {
@@ -59,6 +60,11 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     expiration,
     image: tag(event, 'image') ?? '',
     category: tag(event, 't') ?? 'goods',
+    tradePubkey: (() => {
+      const tp = event.tags.find((item) => item[0] === 'tp')
+      const value = tp?.[1] ?? ''
+      return /^[0-9a-f]{64}$/i.test(value) ? value.toLowerCase() : undefined
+    })(),
     event,
     naddr: naddrEncode({
       identifier: d,
@@ -96,6 +102,9 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ['published_at', String(now)],
       ['expiration', String(expiration)],
       ['alt', `BFire listing: ${draft.title}`],
+      ...(draft.tradePubkey && /^[0-9a-f]{64}$/i.test(draft.tradePubkey)
+        ? ([['tp', draft.tradePubkey.toLowerCase(), 'v1']] as string[][])
+        : []),
     ],
   }
 }

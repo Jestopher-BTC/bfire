@@ -1,17 +1,11 @@
 import { unwrapEvent, wrapEvent } from 'nostr-tools/nip17'
-import { createWrap } from 'nostr-tools/nip59'
-import { getEventHash, verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
+import { getEventHash, type Event as NostrEvent } from 'nostr-tools/pure'
 import { hexToBytes } from '../lib/bytes'
 import { isHandshake, type HandshakePayload } from '../protocol/handshake'
-import { GIFT_WRAP_KIND, RUMOR_KIND, SEAL_KIND } from '../protocol/constants'
-import { isTradeSyncPayload, type TradeSyncPayload } from '../protocol/tradeSync'
+import { GIFT_WRAP_KIND, RUMOR_KIND } from '../protocol/constants'
+import { isTradeEnvelope, type TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Session } from '../types'
-import {
-  Nip44UnavailableError,
-  nip44DecryptWithSession,
-  nip44EncryptWithSession,
-  signEventWithSession,
-} from './auth'
+import { Nip44UnavailableError } from './auth'
 
 export interface WrappedHandshake {
   payload: HandshakePayload
@@ -29,12 +23,7 @@ export interface UnwrappedTradeRumor {
     tags: string[][]
     content: string
   }
-  payload: TradeSyncPayload
-}
-
-function randomNow(): number {
-  const now = Math.round(Date.now() / 1000)
-  return Math.round(now - Math.random() * 2 * 24 * 60 * 60)
+  payload: TradeEnvelope
 }
 
 export function wrapHandshake(
@@ -59,18 +48,23 @@ export function unwrapHandshake(wrap: NostrEvent, recipientSecretHex: string): H
   return parsed
 }
 
-function tradeRumorTemplate(senderPubkey: string, recipientPubkey: string, payload: TradeSyncPayload, createdAt: number) {
+export function tradeRumorTemplate(
+  senderTradePubkey: string,
+  recipientTradePubkey: string,
+  payload: TradeEnvelope,
+  createdAt: number,
+) {
   const rumor = {
     kind: RUMOR_KIND,
     created_at: createdAt,
     tags: [
-      ['p', recipientPubkey],
+      ['p', recipientTradePubkey],
       ['t', 'bfire'],
       ['bfire', payload.type],
       ['trade', payload.tradeId],
     ],
     content: JSON.stringify(payload),
-    pubkey: senderPubkey,
+    pubkey: senderTradePubkey,
   }
   return { ...rumor, id: getEventHash(rumor) }
 }
@@ -78,7 +72,7 @@ function tradeRumorTemplate(senderPubkey: string, recipientPubkey: string, paylo
 export function wrapTradePayloadWithSecret(
   senderSecretHex: string,
   recipientPubkey: string,
-  payload: TradeSyncPayload,
+  payload: TradeEnvelope,
   createdAt = Math.floor(Date.now() / 1000),
 ): NostrEvent {
   const sender = hexToBytes(senderSecretHex)
@@ -88,47 +82,26 @@ export function wrapTradePayloadWithSecret(
 export function unwrapTradePayloadWithSecret(wrap: NostrEvent, recipientSecretHex: string): UnwrappedTradeRumor {
   const rumor = unwrapEvent(wrap, hexToBytes(recipientSecretHex))
   const parsed = JSON.parse(rumor.content) as unknown
-  if (!isTradeSyncPayload(parsed)) throw new Error('Not a BFire trade sync payload')
+  if (!isTradeEnvelope(parsed)) throw new Error('Not a BFire trade envelope')
   return { rumor, payload: parsed }
+}
+
+function requireTradeSecret(session: Session): string {
+  if (!session.tradeSecretHex) throw new Error('Unlock the BFire vault before sending trade messages.')
+  return session.tradeSecretHex
 }
 
 export async function wrapTradePayload(
   session: Session,
-  recipientPubkey: string,
-  payload: TradeSyncPayload,
+  recipientTradePubkey: string,
+  payload: TradeEnvelope,
 ): Promise<NostrEvent> {
-  if (session.method === 'ephemeral' && session.secretHex) {
-    return wrapTradePayloadWithSecret(session.secretHex, recipientPubkey, payload)
-  }
-
-  const createdAt = Math.floor(Date.now() / 1000)
-  const rumor = tradeRumorTemplate(session.pubkey, recipientPubkey, payload, createdAt)
-  const sealContent = await nip44EncryptWithSession(session, recipientPubkey, JSON.stringify(rumor))
-  const seal = await signEventWithSession(session, {
-    kind: SEAL_KIND,
-    created_at: randomNow(),
-    tags: [],
-    content: sealContent,
-  })
-  return createWrap(seal, recipientPubkey)
+  return wrapTradePayloadWithSecret(requireTradeSecret(session), recipientTradePubkey, payload)
 }
 
 export async function unwrapTradePayload(session: Session, wrap: NostrEvent): Promise<UnwrappedTradeRumor> {
   if (wrap.kind !== GIFT_WRAP_KIND) throw new Error('Not a NIP-17 gift wrap')
-  if (session.method === 'ephemeral' && session.secretHex) {
-    return unwrapTradePayloadWithSecret(wrap, session.secretHex)
-  }
-
-  const sealJson = await nip44DecryptWithSession(session, wrap.pubkey, wrap.content)
-  const seal = JSON.parse(sealJson) as NostrEvent
-  if (seal.kind !== SEAL_KIND) throw new Error('Not a NIP-17 seal')
-  if (!verifyEvent(seal)) throw new Error('Trade seal signature is invalid')
-  const rumorJson = await nip44DecryptWithSession(session, seal.pubkey, seal.content)
-  const rumor = JSON.parse(rumorJson) as UnwrappedTradeRumor['rumor']
-  if (rumor.pubkey !== seal.pubkey) throw new Error('Trade rumor sender does not match the seal')
-  const parsed = JSON.parse(rumor.content) as unknown
-  if (!isTradeSyncPayload(parsed)) throw new Error('Not a BFire trade sync payload')
-  return { rumor, payload: parsed }
+  return unwrapTradePayloadWithSecret(wrap, requireTradeSecret(session))
 }
 
 export { Nip44UnavailableError }

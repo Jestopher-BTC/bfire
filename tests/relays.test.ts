@@ -1,0 +1,224 @@
+import { describe, expect, it } from 'vitest'
+import type { Event as NostrEvent, Filter } from 'nostr-tools'
+import { sampleListings } from '../src/sandbox/samples'
+import {
+  describeListingPublish,
+  fetchListing,
+  fetchListingByShareId,
+  publishEvent,
+  type RelayClient,
+} from '../src/nostr/relays'
+import {
+  assertListingFitsRelays,
+  listingEventByteLength,
+  listingFitsRelays,
+  parseListingShareId,
+} from '../src/protocol/listing'
+import { listingSharePath } from '../src/lib/lightning'
+import { listingPhotoFits } from '../src/lib/photo'
+import { MAX_LISTING_EVENT_BYTES, MAX_LISTING_PHOTO_BYTES } from '../src/protocol/constants'
+
+const listing = sampleListings()[0]
+const event = listing.event
+
+function delayed<T>(value: T, ms: number, fail?: unknown): Promise<T> {
+  return new Promise((resolve, reject) => {
+    setTimeout(() => {
+      if (fail !== undefined) reject(fail)
+      else resolve(value)
+    }, ms)
+  })
+}
+
+function mockPool(handlers: {
+  publish?: RelayClient['publish']
+  querySync?: RelayClient['querySync']
+}): RelayClient {
+  return {
+    publish:
+      handlers.publish ??
+      (() => {
+        throw new Error('publish should not be called')
+      }),
+    querySync: handlers.querySync ?? (async () => []),
+  }
+}
+
+describe('publishEvent', () => {
+  it('awaits the promise array returned by pool.publish before reporting success', async () => {
+    let settled = false
+    let resolvePublish: ((reason: string) => void) | undefined
+    const pool = mockPool({
+      publish: () => [
+        new Promise<string>((resolve) => {
+          resolvePublish = resolve
+        }),
+      ],
+    })
+
+    const pending = publishEvent(event, ['wss://relay.example'], pool).then((result) => {
+      settled = true
+      return result
+    })
+
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    expect(settled).toBe(false)
+    expect(resolvePublish).toBeTypeOf('function')
+    resolvePublish?.('stored')
+    const result = await pending
+    expect(settled).toBe(true)
+    expect(result.ok).toEqual(['wss://relay.example'])
+    expect(result.failed).toEqual([])
+  })
+
+  it('does not report a rejecting relay as ok and keeps the rejection reason', async () => {
+    const pool = mockPool({
+      publish: (relays) => relays.map(() => delayed('ok', 10, 'blocked: event too large')),
+    })
+
+    const result = await publishEvent(event, ['wss://relay.damus.io'], pool)
+    expect(result.ok).toEqual([])
+    expect(result.failed).toEqual(['wss://relay.damus.io'])
+    expect(result.reasons['wss://relay.damus.io']).toBe('blocked: event too large')
+  })
+
+  it('separates accepted and rejected relays', async () => {
+    const pool = mockPool({
+      publish: (relays) =>
+        relays.map((relay) =>
+          relay.includes('nos.lol') ? delayed('ok', 15, new Error('rate limited')) : delayed('ok', 15),
+        ),
+    })
+
+    const result = await publishEvent(event, ['wss://relay.damus.io', 'wss://nos.lol'], pool)
+    expect(result.ok).toEqual(['wss://relay.damus.io'])
+    expect(result.failed).toEqual(['wss://nos.lol'])
+    expect(result.reasons['wss://nos.lol']).toBe('rate limited')
+  })
+
+  it('treats a hung publish as a failure instead of a false success', async () => {
+    const pool = mockPool({
+      publish: () => [new Promise<string>(() => {})],
+    })
+    const result = await publishEvent(event, ['wss://relay.example'], pool, 40)
+    expect(result.ok).toEqual([])
+    expect(result.failed).toEqual(['wss://relay.example'])
+    expect(result.reasons['wss://relay.example']).toMatch(/timed out/)
+  })
+
+  it('refuses oversized listing events before contacting relays', async () => {
+    const huge: NostrEvent = {
+      ...event,
+      tags: event.tags.map((tag) =>
+        tag[0] === 'image' ? ['image', `data:image/jpeg;base64,${'A'.repeat(80_000)}`] : tag,
+      ),
+    }
+    expect(listingFitsRelays(huge)).toBe(false)
+    expect(listingEventByteLength(huge)).toBeGreaterThan(MAX_LISTING_EVENT_BYTES)
+    expect(() => assertListingFitsRelays(huge)).toThrow(/too|bytes|photo/i)
+
+    let published = false
+    const pool = mockPool({
+      publish: () => {
+        published = true
+        return [Promise.resolve('ok')]
+      },
+    })
+    await expect(publishEvent(huge, ['wss://relay.example'], pool)).rejects.toThrow(/bytes/)
+    expect(published).toBe(false)
+  })
+})
+
+describe('describeListingPublish', () => {
+  it('never claims a listing is live when every relay failed', () => {
+    const described = describeListingPublish(
+      {
+        ok: [],
+        failed: ['wss://relay.damus.io', 'wss://nos.lol'],
+        reasons: {
+          'wss://relay.damus.io': 'blocked: pow required',
+          'wss://nos.lol': 'connection failure',
+        },
+      },
+      2,
+    )
+    expect(described.live).toBe(false)
+    expect(described.message).not.toMatch(/listing is live/i)
+    expect(described.message).toContain('relay.damus.io: blocked: pow required')
+    expect(described.message).toContain('nos.lol: connection failure')
+  })
+
+  it('reports how many relays accepted the event', () => {
+    const described = describeListingPublish(
+      { ok: ['wss://relay.damus.io', 'wss://nos.lol'], failed: [], reasons: {} },
+      4,
+    )
+    expect(described.live).toBe(true)
+    expect(described.message).toContain('2 of 4 relays')
+  })
+})
+
+describe('listing lookup', () => {
+  it('queries relays by author and d tag from an naddr share id', async () => {
+    const seen: Filter[] = []
+    const pool = mockPool({
+      querySync: async (_relays, filter) => {
+        seen.push(filter)
+        return [event]
+      },
+    })
+
+    const found = await fetchListingByShareId(listing.naddr, 500, ['wss://relay.example'], pool)
+    expect(found?.d).toBe(listing.d)
+    expect(found?.pubkey).toBe(listing.pubkey)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      kinds: [30402],
+      authors: [listing.pubkey],
+      '#d': [listing.d],
+    })
+  })
+
+  it('falls back to a d-tag query for older share links', async () => {
+    const seen: Filter[] = []
+    const pool = mockPool({
+      querySync: async (_relays, filter) => {
+        seen.push(filter)
+        return [event]
+      },
+    })
+
+    const found = await fetchListing(parseListingShareId(listing.d), 500, ['wss://relay.example'], pool)
+    expect(found?.id).toBe(event.id)
+    expect(seen[0]).toMatchObject({
+      kinds: [30402],
+      '#d': [listing.d],
+      '#t': ['bfire'],
+    })
+  })
+
+  it('returns null when relays do not have the listing', async () => {
+    const pool = mockPool({
+      querySync: async () => [],
+    })
+    await expect(fetchListingByShareId(listing.naddr, 200, ['wss://relay.example'], pool)).resolves.toBeNull()
+  })
+})
+
+describe('share links and photo size', () => {
+  it('builds share paths from the listing naddr', () => {
+    expect(listingSharePath(listing)).toBe(`/item/${encodeURIComponent(listing.naddr)}`)
+    expect(parseListingShareId(listing.naddr)).toEqual({
+      pubkey: listing.pubkey,
+      identifier: listing.d,
+    })
+  })
+
+  it('keeps sample listings and the photo budget inside the relay size cap', () => {
+    expect(listingFitsRelays(event)).toBe(true)
+    expect(listingEventByteLength(event)).toBeLessThan(MAX_LISTING_EVENT_BYTES)
+    expect(MAX_LISTING_PHOTO_BYTES).toBeLessThan(MAX_LISTING_EVENT_BYTES)
+    expect(listingPhotoFits('/listings/camera.svg')).toBe(true)
+    expect(listingPhotoFits(`data:image/jpeg;base64,${'A'.repeat(MAX_LISTING_PHOTO_BYTES * 2)}`)).toBe(false)
+  })
+})

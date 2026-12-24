@@ -16,3 +16,7 @@ export const DEFAULT_RELAYS = [
 ]
 export const APP_NAME = 'BFire'
 export const HANDLER_D = 'bfire'
+/** Stay under typical public-relay event caps (~64 KB) with room for JSON overhead. */
+export const MAX_LISTING_EVENT_BYTES = 48_000
+/** Compressed JPEG budget so a listing with a photo still fits in MAX_LISTING_EVENT_BYTES. */
+export const MAX_LISTING_PHOTO_BYTES = 14_000

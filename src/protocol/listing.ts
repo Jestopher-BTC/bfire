@@ -1,5 +1,5 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent, type EventTemplate } from 'nostr-tools/pure'
-import { naddrEncode } from 'nostr-tools/nip19'
+import { decode, naddrEncode } from 'nostr-tools/nip19'
 import { hexToBytes } from '../lib/bytes'
 import type { Listing, ListingStatus } from '../types'
 import {
@@ -8,6 +8,7 @@ import {
   DEFAULT_FORFEIT,
   DEFAULT_TIMEOUT_SEC,
   LISTING_KIND,
+  MAX_LISTING_EVENT_BYTES,
 } from './constants'
 
 export interface ListingDraft {
@@ -110,4 +111,53 @@ export function signListingWithKey(draft: ListingDraft, secret = generateSecretK
 
 export function pubkeyOf(secretHex: string): string {
   return getPublicKey(hexToBytes(secretHex))
+}
+
+export interface ListingShareLookup {
+  pubkey?: string
+  identifier: string
+}
+
+export function parseListingShareId(id: string): ListingShareLookup {
+  const raw = id.trim()
+  try {
+    const decoded = decode(raw)
+    if (decoded.type === 'naddr' && decoded.data.identifier) {
+      return { pubkey: decoded.data.pubkey, identifier: decoded.data.identifier }
+    }
+  } catch {
+    // Fall through to pubkey:d or bare d-tag ids.
+  }
+  const colon = raw.indexOf(':')
+  if (colon === 64 && /^[0-9a-f]{64}$/i.test(raw.slice(0, 64)) && raw.slice(65)) {
+    return { pubkey: raw.slice(0, 64).toLowerCase(), identifier: raw.slice(65) }
+  }
+  return { identifier: raw }
+}
+
+export function findListingByShareId(listings: Listing[], id: string): Listing | undefined {
+  const direct = listings.find((item) => item.naddr === id || item.id === id || item.d === id)
+  if (direct) return direct
+  const lookup = parseListingShareId(id)
+  if (lookup.pubkey) {
+    return listings.find((item) => item.d === lookup.identifier && item.pubkey === lookup.pubkey)
+  }
+  return listings.find((item) => item.d === lookup.identifier)
+}
+
+export function listingEventByteLength(event: NostrEvent): number {
+  return new TextEncoder().encode(JSON.stringify(event)).length
+}
+
+export function listingFitsRelays(event: NostrEvent): boolean {
+  return listingEventByteLength(event) <= MAX_LISTING_EVENT_BYTES
+}
+
+export function assertListingFitsRelays(event: NostrEvent): void {
+  const bytes = listingEventByteLength(event)
+  if (bytes > MAX_LISTING_EVENT_BYTES) {
+    throw new Error(
+      `This listing is ${bytes} bytes. Public relays usually reject events over ${MAX_LISTING_EVENT_BYTES} bytes. Use a smaller photo and try again.`,
+    )
+  }
 }

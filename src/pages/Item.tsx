@@ -1,39 +1,66 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { decode } from 'nostr-tools/nip19'
 import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
 import { listingSharePath } from '../lib/lightning'
+import { fetchListingByShareId } from '../nostr/relays'
+import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
+import { DEFAULT_RELAYS } from '../protocol/constants'
+import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade } = useAppState()
+  const { listings, startTrade, customRelays } = useAppState()
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [fetched, setFetched] = useState<Listing | null>(null)
+  const [missing, setMissing] = useState(false)
 
-  const listing = useMemo(() => {
-    const direct = listings.find((item) => item.naddr === id || item.id === id || item.d === id)
-    if (direct) return direct
-    try {
-      const decoded = decode(id)
-      if (decoded.type === 'naddr') {
-        return listings.find(
-          (item) => item.d === decoded.data.identifier && item.pubkey === decoded.data.pubkey,
-        )
-      }
-    } catch {
-      return undefined
+  const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
+  const listing = cached ?? fetched
+  const cachedId = cached?.id
+
+  useEffect(() => {
+    setFetched(null)
+    setMissing(false)
+    if (cachedId) return
+    let cancelled = false
+    const relays = customRelays.length ? customRelays : DEFAULT_RELAYS
+    void fetchListingByShareId(id, 8000, relays)
+      .then((found) => {
+        if (cancelled) return
+        if (found) {
+          setFetched(found)
+          return
+        }
+        setMissing(true)
+      })
+      .catch(() => {
+        if (!cancelled) setMissing(true)
+      })
+    return () => {
+      cancelled = true
     }
-    return undefined
-  }, [id, listings])
+  }, [cachedId, customRelays, id])
+
+  if (!listing && !missing) {
+    return (
+      <section className="stack">
+        <h1>Looking up this listing</h1>
+        <p className="muted">Checking the relays for this share link…</p>
+      </section>
+    )
+  }
 
   if (!listing) {
     return (
       <section className="stack">
         <h1>Listing not found</h1>
-        <p className="muted">That link is not on this phone yet. Go home and refresh listings, or paste the link again.</p>
+        <p className="muted">
+          No relay returned this listing. Ask the seller to publish it again, then open the link once more.
+        </p>
         <Link className="primary tap" to="/">
           Back home
         </Link>

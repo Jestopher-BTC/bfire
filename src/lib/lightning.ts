@@ -7,8 +7,8 @@ export function isLightningAddress(value: string): boolean {
   return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(next)
 }
 
-export function listingSharePath(listing: { d: string }): string {
-  return `/item/${encodeURIComponent(listing.d)}`
+export function listingSharePath(listing: { d: string; naddr?: string }): string {
+  return `/item/${encodeURIComponent(listing.naddr || listing.d)}`
 }
 
 export function listingIdFromShareInput(value: string): string {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState, publishListingEvent } from '../state/AppState'
-import { listingFromEvent, unsignedListingEvent } from '../protocol/listing'
+import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_RELAYS, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
 import { encodeGeohash } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
@@ -120,12 +120,17 @@ export function SellPage() {
         setStatus('Could not publish that listing. Check the title and price, then try again.')
         return
       }
+      assertListingFitsRelays(signed)
       addLocalListing(listing)
-      const note = await publishListingEvent(listing, customRelays.length ? customRelays : DEFAULT_RELAYS)
+      const published = await publishListingEvent(listing, customRelays.length ? customRelays : DEFAULT_RELAYS)
+      if (!published.live) {
+        setStatus(published.message)
+        return
+      }
       const link = `${window.location.origin}${listingSharePath(listing)}`
       clearSellDraft()
       setShare(link)
-      setStatus(note)
+      setStatus(published.message)
       setStep(3)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not publish.')
@@ -245,7 +250,7 @@ export function SellPage() {
 
       {step === 3 ? (
         <div className="panel stack">
-          <p>Your item is listed. Copy the link and text it or post it anywhere.</p>
+          <p>{status || 'Your item is listed. Copy the link and text it or post it anywhere.'}</p>
           <button
             type="button"
             className="primary tap"

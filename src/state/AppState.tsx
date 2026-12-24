@@ -15,7 +15,7 @@ import {
   createSignerConnectUri,
   waitForNostrConnect,
 } from '../nostr/auth'
-import { fetchListings, publishEvent } from '../nostr/relays'
+import { describeListingPublish, fetchListings, publishEvent, type PublishResult } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
@@ -346,12 +346,13 @@ export function useAppState(): AppStateValue {
   return value
 }
 
-export async function publishListingEvent(listing: Listing, relays: string[] = DEFAULT_RELAYS): Promise<string> {
-  const result = await publishEvent(listing.event, relays)
-  if (result.ok.length === 0) {
-    return 'Saved on this phone. You can still copy the share link and send it to a buyer.'
-  }
-  return 'Your listing is live. Copy the link and share it anywhere.'
+export async function publishListingEvent(
+  listing: Listing,
+  relays: string[] = DEFAULT_RELAYS,
+): Promise<PublishResult & { live: boolean; message: string }> {
+  const targets = relays.length ? relays : DEFAULT_RELAYS
+  const result = await publishEvent(listing.event, targets)
+  return { ...result, ...describeListingPublish(result, targets.length) }
 }
 
 export { DEFAULT_FORFEIT }

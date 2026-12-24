@@ -9,6 +9,7 @@
   --ember: #e39a45;
   --ember-2: #f0d2a4;
   --good: #8fbf88;
+  --warn: #e0b15a;
   --bad: #e07a62;
   --shadow: none;
   color-scheme: dark;
@@ -24,6 +25,7 @@
   --ember: #b86a1d;
   --ember-2: #8a4e12;
   --good: #2f7a45;
+  --warn: #9a6700;
   --bad: #b42318;
   color-scheme: light;
 }
@@ -210,6 +212,44 @@ pre {
 }
 .next-card { border-color: var(--ember); }
 .trade-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.trade-row-main { min-width: 0; flex: 1; display: grid; gap: 6px; }
+.trade-row .trade-timer-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.timer-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 640;
+  line-height: 1.3;
+}
+.timer-pill.warn, .timer-card.warn, .low-timer-banner.warn { border-color: color-mix(in srgb, var(--warn) 70%, var(--line)); }
+.timer-pill.warn, .timer-card.warn .timer-pill { color: var(--warn); }
+.timer-pill.urgent, .timer-pill.expired, .timer-card.urgent, .timer-card.expired, .low-timer-banner.urgent {
+  border-color: color-mix(in srgb, var(--bad) 70%, var(--line));
+}
+.timer-pill.urgent, .timer-pill.expired, .timer-card.urgent .timer-pill, .timer-card.expired .timer-pill { color: var(--bad); }
+.timer-card { display: grid; gap: 10px; }
+.timer-card .timer-pill { width: fit-content; font-size: 22px; padding: 8px 14px; }
+.timer-alert-toggle { display: grid; gap: 8px; }
+.timer-alert-toggle .ghost, .timer-alert-toggle .chip { width: fit-content; max-width: 100%; }
+.running-low {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 4px 10px;
+  background: color-mix(in srgb, var(--warn) 18%, var(--surface));
+  color: var(--warn);
+  font-size: 13px;
+  font-weight: 640;
+}
+.low-timer-banner { display: grid; gap: 8px; }
+.low-timer-banner .primary { width: fit-content; max-width: 100%; }
+.demo-bar { display: grid; gap: 10px; }
+.demo-timer-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.demo-timer-controls .ghost { font-size: 14px; }
 .chat { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
 .chat li { background: var(--bg-2); border-radius: 14px; padding: 10px 12px; display: grid; gap: 4px; }
 .chat li.mine { outline: 1px solid var(--ember); }

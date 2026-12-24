@@ -5,6 +5,7 @@ import { createBackupEvent, restoreBackupEvent } from '../nostr/backup'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
 import { createEphemeralSession } from '../nostr/auth'
 import { isLightningAddress } from '../lib/lightning'
+import { TimerAlertToggle } from '../components/TimerAlertToggle'
 
 export function WalletPage() {
   const {
@@ -75,6 +76,12 @@ export function WalletPage() {
         Save Lightning Address
       </button>
       {session?.lud16 ? <p className="muted">Currently saving payouts to {session.lud16}.</p> : null}
+
+      <article className="panel stack">
+        <h2>Low-timer alerts</h2>
+        <p>Get a warning on this phone when a deposit window or trade deadline is running low.</p>
+        <TimerAlertToggle />
+      </article>
 
       <article className="panel stack">
         <h2>Appearance</h2>

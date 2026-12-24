@@ -5,6 +5,7 @@ import { wrapHandshake } from '../nostr/messages'
 import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 import { FLAKE_SEC } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
+import { liveNow as readLiveNow, wallNow } from '../lib/timers'
 import { sampleSecretFor } from './samples'
 
 export interface SandboxActors {
@@ -41,6 +42,10 @@ function invoice(role: Role, sats: number, tradeId: string): string {
 
 function pushLog(state: TradeState, line: string): TradeState {
   return { ...state, log: [...state.log, line] }
+}
+
+export function liveNow(state: TradeState): number {
+  return readLiveNow(state)
 }
 
 async function recordHandshake(
@@ -97,6 +102,7 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     invoices: {},
     payouts: {},
     clock: now,
+    clockAt: now,
     detailsReady: false,
     shipped: false,
     chat: [],
@@ -113,7 +119,7 @@ export async function startBoarding(state: TradeState): Promise<TradeState> {
       buyer: invoice('buyer', state.payoff.buyerLock, state.tradeId),
       seller: invoice('seller', state.payoff.sellerBond, state.tradeId),
     },
-    flakeDeadline: state.clock + FLAKE_SEC,
+    flakeDeadline: liveNow(state) + FLAKE_SEC,
   }
   return pushLog(next, `Lightning boarding invoices issued. Buyer ${state.payoff.buyerLock} sats (2P), seller ${state.payoff.sellerBond} sats (1P).`)
 }
@@ -137,6 +143,9 @@ export async function payBoard(state: TradeState, role: Role): Promise<TradeStat
 export async function flakeSweep(state: TradeState): Promise<TradeState> {
   if (state.buyerBoarded && state.sellerBoarded) {
     throw new Error('Both parties boarded; flake sweep does not apply')
+  }
+  if (state.flakeDeadline && liveNow(state) < state.flakeDeadline) {
+    throw new Error('The 10-minute window is still open')
   }
   return pushLog(
     {
@@ -192,7 +201,7 @@ export async function proposeTrade(state: TradeState, actors: SandboxActors): Pr
 }
 
 export async function fundInit(state: TradeState, actors: SandboxActors): Promise<TradeState> {
-  const timeoutAt = state.clock + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
+  const timeoutAt = liveNow(state) + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
   const escrow = await deriveMadEscrow({
     buyerPubkey: state.buyerArkPk,
     sellerPubkey: state.sellerArkPk,
@@ -296,7 +305,7 @@ async function settle(
     payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
     line = `Negotiated partial refund Δ=${payoff.partial!.delta}. Seller ${payoff.partial!.seller}, buyer ${payoff.partial!.buyer}.`
   } else {
-    const nextTimeout = state.clock + state.listing.timeoutSec
+    const nextTimeout = liveNow(state) + state.listing.timeoutSec
     escrow = await deriveMadEscrow({
       buyerPubkey: state.buyerArkPk,
       sellerPubkey: state.sellerArkPk,
@@ -492,7 +501,7 @@ export async function agreePartialRefund(
 
 export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
   if (!state.escrow) throw new Error('No escrow to forfeit')
-  if (state.timeoutAt && state.clock < state.timeoutAt) {
+  if (state.timeoutAt && liveNow(state) < state.timeoutAt) {
     throw new Error('Timeout T has not elapsed')
   }
   return pushLog(
@@ -508,5 +517,8 @@ export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
 }
 
 export function advanceClock(state: TradeState, seconds: number): TradeState {
-  return pushLog({ ...state, clock: state.clock + seconds }, `Clock advanced by ${seconds}s.`)
+  return pushLog(
+    { ...state, clock: liveNow(state) + seconds, clockAt: wallNow() },
+    `Clock advanced by ${seconds}s.`,
+  )
 }

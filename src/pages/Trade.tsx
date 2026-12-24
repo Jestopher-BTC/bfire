@@ -24,9 +24,19 @@ import {
 } from '../sandbox/engine'
 import { formatSats } from '../lib/format'
 import { currentUserStep, isTradeFinished, otherRole, roleLabel, TRADE_STEPS, waitingOnRole } from '../lib/tradeGuide'
+import { jumpClockToRemaining, liveNow, readTradeTimer } from '../lib/timers'
 import { computePayoff, isValidPartialDelta, partialPresetDelta } from '../protocol/payoff'
 import type { Role, StoredTrade, TradeState } from '../types'
 import { randomId } from '../nostr/keys'
+import { useNow } from '../hooks/useNow'
+import { TradeTimerCard } from '../components/TradeTimerCard'
+import { LowTimerBanner } from '../components/LowTimerBanner'
+import {
+  alertCopy,
+  requestTimerAlertPermission,
+  setTimerAlertsEnabled,
+  showTimerNotification,
+} from '../lib/notifications'
 
 const PRESET_PERCENTS = [10, 25, 50] as const
 
@@ -66,6 +76,7 @@ export function TradePage() {
   const [refundNote, setRefundNote] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const now = useNow()
 
   useEffect(() => {
     if (!stored) return
@@ -98,6 +109,7 @@ export function TradePage() {
   const previewDelta = trade && parsedDelta !== null && isValidPartialDelta(trade.listing.priceSats, parsedDelta) ? parsedDelta : null
   const preview = trade && previewDelta !== null ? partialPayouts(trade, previewDelta) : null
   const agreedPartial = trade?.stage === 'partial' ? partialPayouts(trade, trade.partialDelta) : null
+  const timer = trade ? readTradeTimer(trade, now) : null
 
   const nextCopy = useMemo(() => {
     if (!trade) return { title: '', body: '', cta: '' }
@@ -361,6 +373,30 @@ export function TradePage() {
       ? 'Item arrived slightly damaged or missing a piece'
       : 'Offer a discount for a minor issue or shipping delay'
   const maxDiscount = trade.listing.priceSats - 1
+  const timerExpired = Boolean(trade.timeoutAt && liveNow(trade, now) >= trade.timeoutAt)
+
+  async function jumpDemoTimer(remaining: number) {
+    if (!trade) return
+    await save(jumpClockToRemaining(trade, remaining))
+  }
+
+  async function testLowTimerAlert() {
+    if (!trade || !timer) return
+    const remaining = timer.kind === 'boarding' ? 90 : 23 * 60 * 60
+    const jumped = jumpClockToRemaining(trade, remaining)
+    await save(jumped)
+    const preview = readTradeTimer(jumped, now)
+    if (!preview) return
+    const permission = await requestTimerAlertPermission()
+    if (permission === 'granted') {
+      setTimerAlertsEnabled(true)
+      const threshold = preview.kind === 'boarding' ? 'boarding-2m' : 'locked-24h'
+      const copy = alertCopy(threshold, preview.label, jumped.listing.title)
+      await showTimerNotification(copy.title, copy.body, `${stored.id}:demo-preview`, `${window.location.origin}/trades/${stored.id}`)
+    } else if (permission !== 'unsupported') {
+      setError('Turn on alerts in this browser to preview the phone notification. The in-app warning is showing now.')
+    }
+  }
 
   return (
     <section className="stack">
@@ -375,14 +411,33 @@ export function TradePage() {
       <h1>{trade.listing.title}</h1>
 
       {stored.demo ? (
-        <div className="role-switch" role="group" aria-label="Viewing as">
-          <span className="muted">Viewing as:</span>
-          <button type="button" className={role === 'buyer' ? 'chip on tap' : 'chip tap'} onClick={() => setRole('buyer')}>
-            Buyer
-          </button>
-          <button type="button" className={role === 'seller' ? 'chip on tap' : 'chip tap'} onClick={() => setRole('seller')}>
-            Seller
-          </button>
+        <div className="demo-bar">
+          <div className="role-switch" role="group" aria-label="Viewing as">
+            <span className="muted">Viewing as:</span>
+            <button type="button" className={role === 'buyer' ? 'chip on tap' : 'chip tap'} onClick={() => setRole('buyer')}>
+              Buyer
+            </button>
+            <button type="button" className={role === 'seller' ? 'chip on tap' : 'chip tap'} onClick={() => setRole('seller')}>
+              Seller
+            </button>
+          </div>
+          {!finished && timer ? (
+            <div className="demo-timer-controls" role="group" aria-label="Demo timer controls">
+              <span className="muted">Demo timer:</span>
+              {timer.kind === 'boarding' ? (
+                <button type="button" className="ghost tap" onClick={() => void jumpDemoTimer(90)}>
+                  Jump to &lt;2 min left
+                </button>
+              ) : (
+                <button type="button" className="ghost tap" onClick={() => void jumpDemoTimer(23 * 60 * 60)}>
+                  Jump to &lt;24h left
+                </button>
+              )}
+              <button type="button" className="ghost tap" onClick={() => void testLowTimerAlert()}>
+                Test low-timer alert
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : (
         <p className="muted">You are the {role}.</p>
@@ -577,6 +632,20 @@ export function TradePage() {
             Withdraw Proposal
           </button>
         </article>
+      ) : null}
+
+      {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} /> : null}
+
+      {timer && !finished ? (
+        <LowTimerBanner
+          timer={timer}
+          busy={busy}
+          onExtend={
+            timer.kind === 'locked' && !pendingProposal
+              ? () => void run((state, actors) => rollover(state, actors))
+              : undefined
+          }
+        />
       ) : null}
 
       <ol className="progress">
@@ -908,7 +977,7 @@ export function TradePage() {
               type="button"
               className="ghost tap"
               onClick={() => void run((state) => timeoutForfeit(state))}
-              disabled={Boolean(trade.timeoutAt && trade.clock < trade.timeoutAt)}
+              disabled={!timerExpired}
             >
               Donate deposits after the timer
             </button>

@@ -13,6 +13,8 @@ try {
   const { computePayoff, isValidPartialDelta, partialPresetDelta } = await server.ssrLoadModule('/src/protocol/payoff.ts')
   const engine = await server.ssrLoadModule('/src/sandbox/engine.ts')
   const { sampleListings } = await server.ssrLoadModule('/src/sandbox/samples.ts')
+  const timers = await server.ssrLoadModule('/src/lib/timers.ts')
+  const { buildDeadlineIcs } = await server.ssrLoadModule('/src/lib/calendar.ts')
 
   const listing = sampleListings()[0]
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
@@ -141,6 +143,51 @@ try {
   assert(trade.payoff.cancel.seller === payoff.sellerBond, 'Seller receives the full deposit back')
   assert(trade.handshake.at(-1)?.type === 'trade.settle', 'Mutual cancel settles on the cooperative leaf')
   assert(trade.handshake.at(-1)?.payload?.action === 'cancel', 'Settle action should be cancel')
+
+  trade = engine.createTrade(listing, actors, 'buyer@wallet.com', 'seller@wallet.com')
+  trade = await engine.startBoarding(trade)
+  const boardingTimer = timers.readTradeTimer(trade, trade.clock)
+  assert(boardingTimer?.kind === 'boarding', 'Boarding trades should show the 10-minute lock timer')
+  assert(boardingTimer.label.endsWith('left to lock deposits'), 'Boarding countdown should use plain lock-deposit copy')
+  assert(boardingTimer.remaining === 600, 'A fresh boarding trade should start with 10 minutes')
+  const boardingLow = timers.readTradeTimer(timers.jumpClockToRemaining(trade, 90), trade.clock)
+  assert(boardingLow?.runningLow, 'Under 2 minutes should mark the boarding timer as running low')
+  assert(timers.dueAlertThresholds(boardingLow).includes('boarding-2m'), 'Boarding should alert under 2 minutes')
+
+  trade = await engine.payBoard(trade, 'buyer')
+  trade = await engine.payBoard(trade, 'seller')
+  trade = await engine.proposeTrade(trade, actors)
+  trade = await engine.fundInit(trade, actors)
+  const lockedTimer = timers.readTradeTimer(trade, trade.clock)
+  assert(lockedTimer?.kind === 'locked', 'Locked trades should show the escrow deadline timer')
+  assert(/left$/.test(lockedTimer.label), 'Locked countdown should end with left')
+  assert(!lockedTimer.runningLow, 'A freshly locked 48-hour trade should not already look like the timer is running low')
+  const lockedLow = timers.readTradeTimer(timers.jumpClockToRemaining(trade, 23 * 3600), trade.clock)
+  assert(lockedLow?.urgency === 'urgent', 'Under 24 hours should use urgent locked-timer styling')
+  assert(lockedLow?.runningLow, 'Under 24 hours should mark a 48-hour locked trade as running low')
+  assert(timers.dueAlertThresholds(lockedLow, timers.lockedWindowSec(trade)).includes('locked-24h'), 'Locked trades should alert under 24 hours')
+  assert(!timers.dueAlertThresholds(lockedTimer, timers.lockedWindowSec(trade)).includes('locked-48h'), 'A 48-hour trade should not fire the 48-hour alert at the start')
+  assert(timers.formatCountdownLabel(90 * 60, 'locked') === '1h 30m left', 'Locked timers under a day should stay compact')
+  assert(timers.formatCountdownLabel(50 * 60, 'locked') === '50:00 left', 'Locked timers under an hour should tick as mm:ss')
+  assert(timers.formatCountdownLabel(2 * 86400 + 3 * 3600, 'locked') === '2d 3h left', 'Locked timers over a day should show days and hours')
+
+  const ics = buildDeadlineIcs(
+    {
+      tradeId: trade.tradeId,
+      title: listing.title,
+      deadline: trade.timeoutAt,
+      url: `https://bfire.org/trades/${trade.tradeId}`,
+    },
+    trade.clock,
+  )
+  assert(ics.includes('BEGIN:VCALENDAR'), 'Calendar reminder should be a valid VCALENDAR')
+  assert(ics.includes('BEGIN:VEVENT'), 'Calendar reminder should include the deadline event')
+  assert(ics.includes('TRIGGER:-PT24H'), 'Calendar reminder should warn 24 hours before')
+  assert(ics.includes('TRIGGER:-PT6H'), 'Calendar reminder should warn 6 hours before')
+  const unfolded = ics.replace(/\r\n[ \t]/g, '')
+  assert(unfolded.includes(listing.title.replace(/,/g, '\\,')), 'Calendar reminder should include the item title')
+  assert(unfolded.includes(`/trades/${trade.tradeId}`), 'Calendar reminder should include the trade URL')
+  assert(ics.includes('\r\n'), 'Calendar reminder should use ICS CRLF line endings')
 
   console.log('smoke ok')
 } finally {

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { Inspector } from './Inspector'
+import { TimerWatcher } from './TimerWatcher'
 
 const links = [
   { to: '/', label: 'Home' },
@@ -49,6 +50,7 @@ export function Shell() {
         ))}
       </nav>
 
+      <TimerWatcher />
       {advanced ? <Inspector /> : null}
     </div>
   )

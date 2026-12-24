@@ -3,12 +3,15 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
 import { tradeStatusLabel } from '../lib/tradeGuide'
+import { readTradeTimer } from '../lib/timers'
+import { useNow } from '../hooks/useNow'
 
 export function TradesPage() {
   const { trades, listings, startTrade } = useAppState()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
+  const now = useNow()
 
   useEffect(() => {
     if (params.get('demo') !== '1' || busy) return
@@ -60,16 +63,25 @@ export function TradesPage() {
         {active.length === 0 ? (
           <p className="muted">No active trades yet. Browse listings or start the demo.</p>
         ) : (
-          active.map((item) => (
-            <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
-              <div>
-                <p className="kicker">{item.demo ? 'Demo' : item.userRole === 'buyer' ? 'Buying' : 'Selling'}</p>
-                <h3>{item.trade.listing.title}</h3>
-                <p>{tradeStatusLabel(item.trade)}</p>
-              </div>
-              <strong>{formatSats(item.trade.listing.priceSats)}</strong>
-            </Link>
-          ))
+          active.map((item) => {
+            const timer = readTradeTimer(item.trade, now)
+            return (
+              <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
+                <div className="trade-row-main">
+                  <p className="kicker">{item.demo ? 'Demo' : item.userRole === 'buyer' ? 'Buying' : 'Selling'}</p>
+                  <h3>{item.trade.listing.title}</h3>
+                  <p>{tradeStatusLabel(item.trade)}</p>
+                  {timer ? (
+                    <p className="trade-timer-row">
+                      <span className={`timer-pill ${timer.urgency}`}>{timer.label}</span>
+                      {timer.runningLow ? <span className="running-low">Running low</span> : null}
+                    </p>
+                  ) : null}
+                </div>
+                <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+              </Link>
+            )
+          })
         )}
       </section>
 

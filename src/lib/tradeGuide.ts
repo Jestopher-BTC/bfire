@@ -25,7 +25,7 @@ export function currentUserStep(trade: TradeState): UserStep {
 
 export function tradeStatusLabel(trade: TradeState): string {
   if (trade.stage === 'closed') return 'Completed'
-  if (trade.stage === 'partial') return 'Partial refund'
+  if (trade.stage === 'partial') return 'Completed — Partial Refund Applied'
   if (trade.stage === 'forfeit') return 'Timed out'
   if (trade.stage === 'flake_swept') return 'Refunded'
   if (trade.stage === 'canceled') {

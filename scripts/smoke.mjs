@@ -10,7 +10,7 @@ const server = await createServer({
 })
 
 try {
-  const { computePayoff } = await server.ssrLoadModule('/src/protocol/payoff.ts')
+  const { computePayoff, isValidPartialDelta, partialPresetDelta } = await server.ssrLoadModule('/src/protocol/payoff.ts')
   const engine = await server.ssrLoadModule('/src/sandbox/engine.ts')
   const { sampleListings } = await server.ssrLoadModule('/src/sandbox/samples.ts')
 
@@ -22,6 +22,15 @@ try {
   assert(payoff.cancel.buyer + payoff.cancel.seller === payoff.totalLocked, 'Mutual cancel must return every locked sat')
   assert(payoff.forfeit.donation === payoff.totalLocked, 'Forfeit still donates the locked total')
   assert(payoff.happy.seller === payoff.sellerBond + payoff.priceSats, 'Happy close still pays the seller')
+
+  const discount = partialPresetDelta(listing.priceSats, 25)
+  const partial = computePayoff(listing.priceSats, listing.bondRatio, discount)
+  assert(isValidPartialDelta(listing.priceSats, discount), '25% preset must be a valid partial refund')
+  assert(!isValidPartialDelta(listing.priceSats, 0), 'Zero is not a partial refund')
+  assert(!isValidPartialDelta(listing.priceSats, listing.priceSats), 'A full item-price refund is not a partial refund')
+  assert(partial.partial.buyer === payoff.buyerBond + discount, 'Buyer partial payout is deposit plus discount')
+  assert(partial.partial.seller === payoff.sellerBond + listing.priceSats - discount, 'Seller partial payout is deposit plus remaining price')
+  assert(partial.partial.buyer + partial.partial.seller === payoff.totalLocked, 'Partial refund must return every locked sat')
 
   const actors = engine.createActors(listing)
   let trade = engine.createTrade(listing, actors, 'buyer@wallet.com', 'seller@wallet.com')
@@ -44,6 +53,14 @@ try {
   assert(trade.cancelRequest?.from === 'buyer', 'Buyer cancel request should be stored')
   assert(trade.handshake.at(-1)?.type === 'trade.cancel_request', 'Cancel request should use the trade message channel')
 
+  let blocked = false
+  try {
+    await engine.requestPartialRefund(trade, actors, 'seller', discount, 'Scratch')
+  } catch {
+    blocked = true
+  }
+  assert(blocked, 'A partial refund cannot be proposed while a cancel request is waiting')
+
   trade = await engine.withdrawMutualCancel(trade, actors, 'buyer')
   assert(!trade.cancelRequest, 'Withdraw should clear the cancel request')
 
@@ -52,6 +69,68 @@ try {
   assert(!trade.cancelRequest, 'Keep Trade Going should clear the cancel request')
   assert(trade.stage === 'locked', 'Declining a cancel should leave the trade active')
 
+  blocked = false
+  try {
+    await engine.requestPartialRefund(trade, actors, 'buyer', 0)
+  } catch {
+    blocked = true
+  }
+  assert(blocked, 'A zero-sat partial refund must be rejected')
+
+  trade = await engine.requestPartialRefund(trade, actors, 'buyer', discount, 'Small scratch on the corner')
+  assert(trade.partialRequest?.from === 'buyer', 'Buyer partial refund proposal should be stored')
+  assert(trade.partialRequest?.delta === discount, 'Proposal should keep the agreed discount')
+  assert(trade.handshake.at(-1)?.type === 'trade.partial_request', 'Partial refund proposal should use the trade message channel')
+  assert(trade.stage === 'locked', 'A proposal must not close the trade yet')
+
+  blocked = false
+  try {
+    await engine.requestMutualCancel(trade, actors, 'seller', 'Changed my mind')
+  } catch {
+    blocked = true
+  }
+  assert(blocked, 'A cancel cannot be proposed while a partial refund is waiting')
+
+  trade = await engine.withdrawPartialRefund(trade, actors, 'buyer')
+  assert(!trade.partialRequest, 'Withdraw should clear the partial refund proposal')
+
+  trade = await engine.requestPartialRefund(trade, actors, 'seller', discount, 'Offer a discount for a delay')
+  trade = await engine.declinePartialRefund(trade, actors, 'buyer')
+  assert(!trade.partialRequest, 'Decline should clear the partial refund proposal')
+  assert(trade.stage === 'locked', 'Declining a partial refund should leave the trade active')
+
+  trade = await engine.requestPartialRefund(trade, actors, 'buyer', discount, 'Small scratch on the corner')
+  trade = await engine.agreePartialRefund(trade, actors, 'seller')
+  assert(trade.stage === 'partial', 'Agreeing should apply the partial refund')
+  assert(trade.partialDelta === discount, 'Settled discount should match the proposal')
+  assert(trade.payouts.buyer === 'buyer@wallet.com', 'Buyer partial payout goes to the buyer Lightning Address')
+  assert(trade.payouts.seller === 'seller@wallet.com', 'Seller partial payout goes to the seller Lightning Address')
+  assert(!trade.payouts.donation, 'Partial refund must not donate funds')
+  assert(trade.payoff.partial.buyer === payoff.buyerBond + discount, 'Buyer receives deposit plus discount')
+  assert(trade.payoff.partial.seller === payoff.sellerBond + listing.priceSats - discount, 'Seller receives deposit plus remaining price')
+  assert(trade.handshake.at(-1)?.type === 'trade.settle', 'Partial refund settles on the cooperative leaf')
+  assert(trade.handshake.at(-1)?.payload?.action === 'partial', 'Settle action should be partial')
+  assert(!trade.partialRequest, 'Agreeing should clear the proposal')
+
+  trade = engine.createTrade(listing, actors, 'buyer@wallet.com', 'seller@wallet.com')
+  trade = await engine.startBoarding(trade)
+  trade = await engine.payBoard(trade, 'buyer')
+  trade = await engine.payBoard(trade, 'seller')
+  trade = await engine.proposeTrade(trade, actors)
+  trade = await engine.fundInit(trade, actors)
+  const sellerDiscount = partialPresetDelta(listing.priceSats, 10)
+  trade = await engine.requestPartialRefund(trade, actors, 'seller', sellerDiscount, 'Shipping delay')
+  trade = await engine.agreePartialRefund(trade, actors, 'buyer')
+  assert(trade.stage === 'partial', 'Seller offer approved by buyer should apply the partial refund')
+  assert(trade.payoff.partial.buyer === payoff.buyerBond + sellerDiscount, 'Buyer still receives deposit plus the seller-offered discount')
+  assert(trade.handshake.at(-1)?.from === 'buyer', 'Buyer agreement should settle the cooperative close')
+
+  trade = engine.createTrade(listing, actors, 'buyer@wallet.com', 'seller@wallet.com')
+  trade = await engine.startBoarding(trade)
+  trade = await engine.payBoard(trade, 'buyer')
+  trade = await engine.payBoard(trade, 'seller')
+  trade = await engine.proposeTrade(trade, actors)
+  trade = await engine.fundInit(trade, actors)
   trade = await engine.requestMutualCancel(trade, actors, 'buyer', "Can't make the meetup")
   trade = await engine.agreeMutualCancel(trade, actors, 'seller')
   assert(trade.stage === 'canceled', 'Agreeing should cancel the trade')

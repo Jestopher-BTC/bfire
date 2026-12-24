@@ -17,6 +17,15 @@ export function bondAmounts(priceSats: number, bondRatio: number): {
   }
 }
 
+export function isValidPartialDelta(priceSats: number, delta: number): boolean {
+  return Number.isInteger(delta) && delta >= 1 && delta <= priceSats - 1
+}
+
+export function partialPresetDelta(priceSats: number, percent: number): number {
+  const raw = Math.round(priceSats * (percent / 100))
+  return Math.max(1, Math.min(priceSats - 1, raw))
+}
+
 export function computePayoff(priceSats: number, bondRatio: number, partialDelta = 0): Payoff {
   const bonds = bondAmounts(priceSats, bondRatio)
   const happySeller = bonds.sellerBond + priceSats
@@ -29,6 +38,7 @@ export function computePayoff(priceSats: number, bondRatio: number, partialDelta
     happy: { seller: happySeller, buyer: happyBuyer },
     partial: {
       delta,
+      // Buyer gets deposit + discount D. Seller gets deposit + (itemPrice - D).
       seller: happySeller - delta,
       buyer: happyBuyer + delta,
     },

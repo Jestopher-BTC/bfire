@@ -1,9 +1,12 @@
 import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
+import { computePayoff } from '../protocol/payoff'
 
 export function Inspector() {
   const { inspectorOpen, setInspectorOpen, trade, listings } = useAppState()
   const listing = trade?.listing ?? listings[0]
+  const partialDelta = trade?.partialRequest?.delta ?? trade?.partialDelta ?? 0
+  const partialPayoff = trade ? computePayoff(trade.listing.priceSats, trade.listing.bondRatio, partialDelta) : null
   if (!inspectorOpen) return null
 
   return (
@@ -65,6 +68,18 @@ export function Inspector() {
               <div>
                 <span>Mutual cancel seller (1P)</span>
                 <strong>{formatSats(trade.payoff.cancel?.seller ?? trade.payoff.sellerBond)}</strong>
+              </div>
+              <div>
+                <span>Partial refund Δ</span>
+                <strong>{formatSats(partialDelta)}</strong>
+              </div>
+              <div>
+                <span>Partial buyer</span>
+                <strong>{formatSats(partialPayoff?.partial?.buyer ?? 0)}</strong>
+              </div>
+              <div>
+                <span>Partial seller</span>
+                <strong>{formatSats(partialPayoff?.partial?.seller ?? 0)}</strong>
               </div>
               <div>
                 <span>Timeout forfeit</span>

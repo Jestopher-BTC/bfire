@@ -12,9 +12,10 @@ export function AboutPage() {
         <li>The buyer confirms the item arrived. The seller gets paid, and both deposits return.</li>
       </ol>
       <p>
-        If the other person never pays their deposit, yours comes back automatically. If you both agree to stop, you
-        can cancel together and everyone gets a full refund. If a trade stalls and nobody agrees on a fix, the deposits
-        are donated so neither side can profit by walking away.
+        If the other person never pays their deposit, yours comes back automatically. If something is a little off, either
+        person can propose a partial refund: both deposits still come back, and the item price is split by the discount
+        you agree on. If you both agree to stop, you can cancel together and everyone gets a full refund. If a trade
+        stalls and nobody agrees on a fix, the deposits are donated so neither side can profit by walking away.
       </p>
       <Link className="primary tap" to="/">
         Back home

@@ -60,6 +60,26 @@ export interface TradeCancelDecline {
   tradeId: string
 }
 
+export interface TradePartialRequest {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.partial_request'
+  tradeId: string
+  delta: number
+  note: string
+}
+
+export interface TradePartialWithdraw {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.partial_withdraw'
+  tradeId: string
+}
+
+export interface TradePartialDecline {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.partial_decline'
+  tradeId: string
+}
+
 export type HandshakePayload =
   | TradePropose
   | TradeFundInit
@@ -68,6 +88,9 @@ export type HandshakePayload =
   | TradeCancelRequest
   | TradeCancelWithdraw
   | TradeCancelDecline
+  | TradePartialRequest
+  | TradePartialWithdraw
+  | TradePartialDecline
 
 export function isHandshake(value: unknown): value is HandshakePayload {
   if (!value || typeof value !== 'object') return false

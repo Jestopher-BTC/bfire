@@ -234,6 +234,13 @@ pre {
 .issue-section + .issue-section { border-top: 1px solid var(--line); padding-top: 14px; }
 .forfeit-section h3 { color: var(--muted); }
 .refund-card dd { overflow-wrap: anywhere; }
+.preset-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.payout-preview {
+  background: var(--bg-2);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0;
+}
 
 @media (max-width: 859px) {
   .brand em { display: none; }

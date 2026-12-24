@@ -1,0 +1,84 @@
+import { loadJson, saveJson } from './storage'
+import { alertStorageKey, type AlertThreshold } from './timers'
+
+const PREF_KEY = 'timerAlerts'
+const FIRED_KEY = 'timerAlertsFired'
+
+export function notificationsSupported(): boolean {
+  return typeof window !== 'undefined' && 'Notification' in window
+}
+
+export function notificationPermission(): NotificationPermission | 'unsupported' {
+  if (!notificationsSupported()) return 'unsupported'
+  return Notification.permission
+}
+
+export function timerAlertsEnabled(): boolean {
+  return loadJson(PREF_KEY, false)
+}
+
+export function setTimerAlertsEnabled(value: boolean): void {
+  saveJson(PREF_KEY, value)
+}
+
+function firedMap(): Record<string, number> {
+  return loadJson<Record<string, number>>(FIRED_KEY, {})
+}
+
+export function hasFiredAlert(tradeId: string, threshold: AlertThreshold, deadline: number): boolean {
+  return Boolean(firedMap()[alertStorageKey(tradeId, threshold, deadline)])
+}
+
+export function markFiredAlert(tradeId: string, threshold: AlertThreshold, deadline: number): void {
+  const next = { ...firedMap(), [alertStorageKey(tradeId, threshold, deadline)]: Math.floor(Date.now() / 1000) }
+  saveJson(FIRED_KEY, next)
+}
+
+export async function requestTimerAlertPermission(): Promise<NotificationPermission | 'unsupported'> {
+  if (!notificationsSupported()) return 'unsupported'
+  if (Notification.permission === 'granted' || Notification.permission === 'denied') {
+    return Notification.permission
+  }
+  return Notification.requestPermission()
+}
+
+export async function showTimerNotification(title: string, body: string, tag: string, url?: string): Promise<void> {
+  if (!notificationsSupported() || Notification.permission !== 'granted') return
+  const options: NotificationOptions = {
+    body,
+    tag,
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
+    data: url ? { url } : undefined,
+  }
+  try {
+    const registration = await navigator.serviceWorker?.ready
+    if (registration?.showNotification) {
+      await registration.showNotification(title, options)
+      return
+    }
+  } catch {
+    // Fall through to the page Notification constructor.
+  }
+  const notice = new Notification(title, options)
+  if (url) {
+    notice.onclick = () => {
+      window.focus()
+      window.location.assign(url)
+      notice.close()
+    }
+  }
+}
+
+export function alertCopy(threshold: AlertThreshold, remainingLabel: string, title: string): { title: string; body: string } {
+  if (threshold === 'boarding-2m') {
+    return {
+      title: 'Less than 2 minutes left',
+      body: `Less than 2 minutes left to lock deposits for ${title}—pay now or this trade will auto-refund.`,
+    }
+  }
+  return {
+    title: 'Timer running low',
+    body: `Timer running low (${remainingLabel}) for ${title}—confirm delivery or extend the timer together before deposits expire.`,
+  }
+}

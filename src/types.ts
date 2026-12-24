@@ -141,6 +141,7 @@ export interface TradeState {
   invoices: { buyer?: string; seller?: string }
   payouts: { buyer?: string; seller?: string; donation?: string }
   clock: number
+  clockAt?: number
   detailsReady?: boolean
   shipped?: boolean
   chat?: TradeChatMessage[]

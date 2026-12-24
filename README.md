@@ -20,6 +20,8 @@ The default screens are written for people who know a Lightning Address and have
 
 If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
 
+Live countdown timers show how long both sides have to lock deposits, then how long remains before the trade deadline. Low-timer warnings stay on this phone: an in-app banner, optional browser alerts, and a calendar reminder file for locked trades. The demo bar can jump the timer so you can preview those warnings without waiting.
+
 ## What is real vs simulated
 
 - Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-70` protected listings, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` `MadEscrowVtxo` tapscript + Mutinynet address derivation.

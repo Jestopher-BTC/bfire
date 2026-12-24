@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
-import { useAppState, publishListingEvent } from '../state/AppState'
+import { useAppState } from '../state/AppState'
+import { publishListingEvent } from '../lib/publishListing'
+import { RebroadcastListing } from '../components/RebroadcastListing'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
+import type { Listing } from '../types'
 import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_RELAYS, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
 import { encodeGeohash } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
@@ -50,6 +53,7 @@ export function SellPage() {
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [photoBusy, setPhotoBusy] = useState(false)
+  const [savedListing, setSavedListing] = useState<Listing | null>(null)
 
   const draft: SellDraft = { step, title, priceSats, description, location, image, lud16 }
   const draftPresent = isSellDraftPresent(draft)
@@ -74,6 +78,7 @@ export function SellPage() {
     setImage(DEFAULT_LISTING_IMAGE)
     setLud16(session?.lud16 ?? '')
     setStatus('')
+    setSavedListing(null)
   }
 
   async function onPhoto(file: File | undefined) {
@@ -122,15 +127,12 @@ export function SellPage() {
       }
       assertListingFitsRelays(signed)
       addLocalListing(listing)
+      setSavedListing(listing)
       const published = await publishListingEvent(listing, customRelays.length ? customRelays : DEFAULT_RELAYS)
-      if (!published.live) {
-        setStatus(published.message)
-        return
-      }
       const link = `${window.location.origin}${listingSharePath(listing)}`
-      clearSellDraft()
       setShare(link)
       setStatus(published.message)
+      if (published.live) clearSellDraft()
       setStep(3)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not publish.')
@@ -265,6 +267,17 @@ export function SellPage() {
             View listing
           </Link>
         </div>
+      ) : null}
+
+      {savedListing && step === 3 ? (
+        <RebroadcastListing
+          listing={savedListing}
+          relays={customRelays.length ? customRelays : DEFAULT_RELAYS}
+          onResult={(result) => {
+            setStatus(result.message)
+            if (result.live) clearSellDraft()
+          }}
+        />
       ) : null}
 
       {status && step !== 3 ? <p>{status}</p> : null}

@@ -7,6 +7,10 @@ export function loadLocalListings(): Listing[] {
   return stored.filter((item) => item && typeof item.id === 'string' && !item.sample)
 }
 
+export function isLocallySavedListing(listing: Pick<Listing, 'id'>): boolean {
+  return loadLocalListings().some((item) => item.id === listing.id)
+}
+
 export function saveLocalListings(listings: Listing[]): boolean {
   const local = listings.filter((item) => item && !item.sample)
   if (saveJson(STORAGE_KEYS.listings, local)) return true

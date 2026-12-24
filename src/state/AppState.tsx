@@ -15,7 +15,7 @@ import {
   createSignerConnectUri,
   waitForNostrConnect,
 } from '../nostr/auth'
-import { describeListingPublish, fetchListings, publishEvent, type PublishResult } from '../nostr/relays'
+import { fetchListings } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
@@ -346,13 +346,5 @@ export function useAppState(): AppStateValue {
   return value
 }
 
-export async function publishListingEvent(
-  listing: Listing,
-  relays: string[] = DEFAULT_RELAYS,
-): Promise<PublishResult & { live: boolean; message: string }> {
-  const targets = relays.length ? relays : DEFAULT_RELAYS
-  const result = await publishEvent(listing.event, targets)
-  return { ...result, ...describeListingPublish(result, targets.length) }
-}
-
+export { publishListingEvent } from '../lib/publishListing'
 export { DEFAULT_FORFEIT }

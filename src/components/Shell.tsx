@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { Inspector } from './Inspector'
+import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
 
 const links = [
@@ -12,7 +13,7 @@ const links = [
 ]
 
 export function Shell() {
-  const { advanced, inspectorOpen, theme } = useAppState()
+  const { inspectorOpen, theme } = useAppState()
   const location = useLocation()
 
   useEffect(() => {
@@ -25,25 +26,32 @@ export function Shell() {
   }, [theme])
 
   return (
-    <div className={advanced && inspectorOpen ? 'app-shell inspector-open' : 'app-shell'}>
-      <header className="topbar">
-        <NavLink to="/" className="brand">
-          <img className="mark" src="/brand-mark.svg" alt="" />
-          <span>
-            <strong className="wordmark">
-              B<i>Fire</i>
-            </strong>
-            <em>Buy and sell with Bitcoin</em>
-          </span>
-        </NavLink>
-        <nav className="desktop-nav">
-          {links.map((link) => (
-            <NavLink key={link.to} to={link.to} end={link.to === '/'}>
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
+    <div className={inspectorOpen ? 'app-shell inspector-open' : 'app-shell'}>
+      <div className="chrome">
+        <ModeBanner />
+        <header className="topbar">
+          <NavLink to="/" className="brand">
+            <img className="mark" src="/brand-mark.svg" alt="" />
+            <span>
+              <strong className="wordmark">
+                B<i>Fire</i>
+              </strong>
+              <em>Buy and sell with Bitcoin</em>
+            </span>
+          </NavLink>
+          <nav className="desktop-nav">
+            {links.map((link) => (
+              <NavLink key={link.to} to={link.to} end={link.to === '/'}>
+                {link.label}
+              </NavLink>
+            ))}
+            <NavLink to="/settings">Settings</NavLink>
+          </nav>
+          <NavLink to="/settings" className="mobile-settings tap">
+            Settings
+          </NavLink>
+        </header>
+      </div>
 
       <main className="page">
         <Outlet />
@@ -58,7 +66,7 @@ export function Shell() {
       </nav>
 
       <TimerWatcher />
-      {advanced ? <Inspector /> : null}
+      {inspectorOpen ? <Inspector /> : null}
     </div>
   )
 }

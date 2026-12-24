@@ -16,7 +16,7 @@ npm run build
 
 ## Beginner demo
 
-The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Practice payments stay on unless you turn on live payments in **Payout → Advanced / Developer**.
+The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. A slim banner on every page shows whether you are in **Practice mode** (simulated payments, no real sats) or **Live Nostr mode** (real relays, Arkade Mutinynet, Lightning still simulated in this build). Practice stays on unless you switch modes from the banner or **Settings**.
 
 If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
 
@@ -26,7 +26,7 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 
 - Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-70` protected listings, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` `MadEscrowVtxo` tapscript + Mutinynet address derivation.
 - Simulated in sandbox: Lightning invoice payment, Ark boarding credit, operator co-signatures, and `lud16` auto-sweep.
-- Live Mutinynet: the Wallet page can open an ephemeral Arkade wallet against `https://mutinynet.arkade.sh`. Unfunded wallets still derive an address.
+- Live Mutinynet: Settings can open an ephemeral Arkade wallet against `https://mutinynet.arkade.sh`. Unfunded wallets still derive an address. Live Nostr mode does not move mainnet sats.
 
 ### MadEscrowVtxo leaves
 

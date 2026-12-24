@@ -293,7 +293,7 @@ export function createSignerConnectUri(clientSecretHex = getOrCreateNip46ClientS
     secret: pairingSecret(),
     name: APP_NAME,
     url: BFIRE_APP_URL,
-    perms: ['sign_event', 'get_public_key', 'nip44_encrypt', 'nip44_decrypt'],
+    perms: ['get_public_key', 'sign_event:30078', 'sign_event:30402', 'nip44_encrypt', 'nip44_decrypt'],
   })
 }
 
@@ -486,6 +486,36 @@ export async function nip44DecryptWithSession(
     })
   }
   throw new Nip44UnavailableError()
+}
+
+export async function readSignerPubkey(session: Session): Promise<string> {
+  if (session.method === 'ephemeral') return session.pubkey
+  if (session.method === 'nip07') {
+    if (!window.nostr) throw new Error('Open BFire in a browser that can reach your signer, then try again.')
+    return window.nostr.getPublicKey()
+  }
+  if (session.method === 'nip46') {
+    const bunker = await liveBunkerForSession(session)
+    return bunker.getPublicKey()
+  }
+  return session.pubkey
+}
+
+export function signerDisplayName(session: Session | null | undefined): string {
+  if (!session) return 'your signer'
+  if (session.method === 'nip46') return 'Primal or Amber'
+  if (session.method === 'nip07') return 'your browser signer'
+  return 'this device'
+}
+
+export function isSignerDeniedError(error: unknown): boolean {
+  const message = errorMessage(error)
+  return /denied|rejected|declined|cancell?ed|user abort|not approved/i.test(message)
+}
+
+export function isSignerTimeoutError(error: unknown): boolean {
+  const message = errorMessage(error)
+  return /timed out|timeout|did not approve|didn't answer/i.test(message)
 }
 
 export async function signEventWithSession(

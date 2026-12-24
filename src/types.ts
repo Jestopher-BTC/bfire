@@ -44,6 +44,8 @@ export interface Listing {
   sample: boolean
 }
 
+export type VaultLock = 'none' | 'passphrase'
+
 export interface Session {
   method: AuthMethod
   pubkey: string
@@ -54,6 +56,10 @@ export interface Session {
   arkPubkey: string
   bunkerUri?: string
   nip46ClientSecretHex?: string
+  tradeSecretHex?: string
+  tradePubkey?: string
+  vaultLock?: VaultLock
+  vaultUnlocked?: boolean
 }
 
 export interface HandshakeRecord {

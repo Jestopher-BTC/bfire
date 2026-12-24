@@ -480,6 +480,23 @@ pre {
   .mode-banner-settings { display: none; }
 }
 
+.signer-preflight .copy-npub { margin-left: 8px; }
+.signer-preflight .approved-line { color: var(--good); }
+.signer-preflight .spinner-line::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid var(--line);
+  border-top-color: var(--ember);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  vertical-align: -1px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.welcome-page .how-list { margin: 0; }
+
 @media (min-width: 860px) {
   .mobile-settings { display: none; }
   .app-shell { padding-bottom: 32px; }

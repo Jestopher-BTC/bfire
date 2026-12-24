@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
@@ -14,8 +14,9 @@ const links = [
 ]
 
 export function Shell() {
-  const { inspectorOpen, theme, unreadTradeCount } = useAppState()
+  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast } = useAppState()
   const location = useLocation()
+  const onWelcome = location.pathname === '/welcome'
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -60,6 +61,15 @@ export function Shell() {
       </div>
 
       <main className="page">
+        {onboardingNeeded && !onWelcome ? <Navigate to="/welcome" replace /> : null}
+        {setupToast ? (
+          <div className="trade-toast" role="status">
+            <p>{setupToast}</p>
+            <button type="button" className="ghost tap" onClick={dismissSetupToast}>
+              Dismiss
+            </button>
+          </div>
+        ) : null}
         <TradeToast />
         <Outlet />
       </main>

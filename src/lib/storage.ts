@@ -13,6 +13,9 @@ export const STORAGE_KEYS = {
   nip46ClientSecret: 'nip46ClientSecret',
   unreadTrades: 'unreadTrades',
   seenTradeWraps: 'seenTradeWraps',
+  schemaVersion: 'schemaVersion',
+  onboarding: 'onboarding',
+  displayName: 'displayName',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([
@@ -20,6 +23,8 @@ const PROTECTED_KEYS = new Set<string>([
   STORAGE_KEYS.lud16,
   STORAGE_KEYS.trades,
   STORAGE_KEYS.nip46ClientSecret,
+  STORAGE_KEYS.schemaVersion,
+  STORAGE_KEYS.onboarding,
 ])
 
 const SACRIFICE_ORDER = [STORAGE_KEYS.sellDraft, STORAGE_KEYS.listings, STORAGE_KEYS.relays, STORAGE_KEYS.theme]

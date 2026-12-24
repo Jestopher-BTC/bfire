@@ -1,9 +1,11 @@
 import { networks, OPERATOR_URL } from '@arkade-os/sdk'
 
-export const PROTOCOL_VERSION = '0.1'
+export const PROTOCOL_VERSION = '0.2'
 export const LISTING_KIND = 30402
 export const HANDLER_KIND = 31990
 export const BACKUP_KIND = 30078
+export const IDENTITY_KIND = 30078
+export const IDENTITY_D = 'bfire:identity'
 export const GIFT_WRAP_KIND = 1059
 export const SEAL_KIND = 13
 export const RUMOR_KIND = 14

@@ -64,7 +64,7 @@ describe('public event tags', () => {
       getPublicKey(hexToBytes(recipientSecret)),
       getPublicKey(hexToBytes(senderSecret)),
       {
-        bf: '0.1',
+        bf: '0.2',
         type: 'trade.propose',
         tradeId: 'trade_1',
       } as never,

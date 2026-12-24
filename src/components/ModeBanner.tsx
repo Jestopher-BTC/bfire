@@ -4,7 +4,7 @@ import { networkLabelFor } from '../protocol/constants'
 import { useAppState } from '../state/AppState'
 
 export function ModeBanner() {
-  const { sandbox, setSandbox } = useAppState()
+  const { sandbox } = useAppState()
   const copy = modeCopy(sandbox)
 
   return (
@@ -21,14 +21,6 @@ export function ModeBanner() {
         </span>
       </p>
       <div className="mode-banner-actions">
-        <button
-          type="button"
-          className="mode-banner-switch"
-          onClick={() => setSandbox(!sandbox)}
-          aria-label={copy.switchLabel}
-        >
-          Switch
-        </button>
         <Link className="mode-banner-settings" to="/settings">
           Settings
         </Link>

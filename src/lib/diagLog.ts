@@ -201,7 +201,13 @@ function looksLikeSecretField(key: string | undefined): boolean {
   const name = fieldName(key)
   if (!name) return false
   if (SECRET_FIELD_NAMES.has(name)) return true
-  return name.includes('secret') || name.endsWith('privkey') || name.endsWith('privatekey')
+  return (
+    name.includes('secret') ||
+    name.includes('seed') ||
+    name.includes('passphrase') ||
+    name.endsWith('privkey') ||
+    name.endsWith('privatekey')
+  )
 }
 
 function looksLikeMessageField(key: string | undefined): boolean {

@@ -26,8 +26,8 @@ export function modeCopy(sandbox: boolean): ModeCopy {
     short: `Live · ${network} Arkade wallet · Lightning still simulated`,
     detail:
       ARKADE_NETWORK === 'bitcoin'
-        ? 'Live mode opens a real Arkade wallet on Bitcoin mainnet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Lightning swaps, two-device escrow settlement, and cross-device trade sync are still follow-up work.'
-        : 'Live mode opens a real Arkade wallet on Mutinynet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Lightning swaps, two-device escrow settlement, and cross-device trade sync are still follow-up work. Mutinynet sats are not Bitcoin mainnet.',
+        ? 'Live mode opens a real Arkade wallet on Bitcoin mainnet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Live trades sync across devices with private Nostr messages. Lightning swaps and two-device escrow settlement are still follow-up work.'
+        : 'Live mode opens a real Arkade wallet on Mutinynet. You can receive to the Arkade or boarding address, send sats, and fund a MAD escrow, then read its live balance. Live trades sync across devices with private Nostr messages. Lightning swaps and two-device escrow settlement are still follow-up work. Mutinynet sats are not Bitcoin mainnet.',
     switchLabel: 'Switch to Practice',
   }
 }

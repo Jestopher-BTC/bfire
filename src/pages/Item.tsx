@@ -20,6 +20,7 @@ export function ItemPage() {
   const [busy, setBusy] = useState(false)
   const [fetched, setFetched] = useState<Listing | null>(null)
   const [missing, setMissing] = useState(false)
+  const [buyError, setBuyError] = useState('')
 
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
@@ -79,9 +80,12 @@ export function ItemPage() {
 
   async function buy() {
     setBusy(true)
+    setBuyError('')
     try {
       const stored = await startTrade(current, { userRole: 'buyer' })
       navigate(`/trades/${stored.id}`)
+    } catch (error) {
+      setBuyError(error instanceof Error ? error.message : 'Could not start this trade.')
     } finally {
       setBusy(false)
     }
@@ -131,6 +135,7 @@ export function ItemPage() {
             {copied ? 'Link copied' : 'Copy share link'}
           </button>
         </div>
+        {buyError ? <p className="error">{buyError}</p> : null}
         {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
       </div>
     </section>

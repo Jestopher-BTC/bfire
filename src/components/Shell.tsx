@@ -4,6 +4,7 @@ import { useAppState } from '../state/AppState'
 import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
+import { TradeToast } from './TradeToast'
 
 const links = [
   { to: '/', label: 'Home' },
@@ -13,7 +14,7 @@ const links = [
 ]
 
 export function Shell() {
-  const { inspectorOpen, theme } = useAppState()
+  const { inspectorOpen, theme, unreadTradeCount } = useAppState()
   const location = useLocation()
 
   useEffect(() => {
@@ -43,6 +44,11 @@ export function Shell() {
             {links.map((link) => (
               <NavLink key={link.to} to={link.to} end={link.to === '/'}>
                 {link.label}
+                {link.to === '/trades' && unreadTradeCount > 0 ? (
+                  <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
+                    {unreadTradeCount}
+                  </span>
+                ) : null}
               </NavLink>
             ))}
             <NavLink to="/settings">Settings</NavLink>
@@ -54,6 +60,7 @@ export function Shell() {
       </div>
 
       <main className="page">
+        <TradeToast />
         <Outlet />
       </main>
 
@@ -61,6 +68,11 @@ export function Shell() {
         {links.map((link) => (
           <NavLink key={link.to} to={link.to} end={link.to === '/'}>
             {link.label}
+            {link.to === '/trades' && unreadTradeCount > 0 ? (
+              <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
+                {unreadTradeCount}
+              </span>
+            ) : null}
           </NavLink>
         ))}
       </nav>

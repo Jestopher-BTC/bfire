@@ -251,6 +251,19 @@ describe('listing lookup', () => {
     })
     await expect(fetchListingByShareId(listing.naddr, 200, ['wss://relay.example'], pool)).resolves.toBeNull()
   })
+
+  it('does not discard a found listing when one relay stays slow until maxWait', async () => {
+    const timeoutMs = 40
+    const pool = mockPool({
+      querySync: async (_relays, _filter, params) => {
+        await delayed(null, params?.maxWait ?? timeoutMs)
+        return [event]
+      },
+    })
+
+    const found = await fetchListing(parseListingShareId(listing.naddr), timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
+    expect(found?.id).toBe(event.id)
+  })
 })
 
 describe('share links and photo size', () => {

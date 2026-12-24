@@ -38,7 +38,8 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 - Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` MAD escrow tapscripts. Public listings stay unprotected so open relays can accept and mirror them.
 - Live mode: a persistent Arkade wallet opens from the local session key. **Payout** shows the Arkade address, boarding address, available balance, real sends, and MAD escrow funding plus a live escrow virtual-output balance check.
 - Simulated in Practice mode: Lightning invoice payment, Ark boarding credit, operator co-signatures, trade settlement, and `lud16` auto-sweep. Practice mode never opens the real wallet or sends sats.
-- Still follow-up work: Lightning swaps (`@arkade-os/swap` Lightning routes are mainnet-only and are not wired here), two-device co-signing to spend the 2-of-2 MAD escrow, and cross-device `NIP-17` trade sync.
+- Live trades publish and receive `NIP-17` gift-wrapped (`kind 1059`) BFire trade updates so a buyer on one device and a seller on another can see the same trade in **My Trades**. Practice / demo trades stay on this device and never publish or subscribe.
+- Still follow-up work: Lightning swaps (`@arkade-os/swap` Lightning routes are mainnet-only and are not wired here) and two-device co-signing to spend the 2-of-2 MAD escrow.
 
 ### MadEscrowVtxo leaves
 

@@ -36,6 +36,26 @@ export function createActors(listing: Listing): SandboxActors {
   }
 }
 
+export function createLiveActors(
+  listing: Listing,
+  session: { pubkey: string; arkPubkey: string; arkSecretHex: string; secretHex?: string },
+  userRole: Role,
+): SandboxActors {
+  const sellerPubkey = listing.pubkey
+  const buyerPubkey = userRole === 'buyer' ? session.pubkey : ''
+  const sellerIsLocal = userRole === 'seller' || session.pubkey === sellerPubkey
+  return {
+    buyerSecret: userRole === 'buyer' ? session.secretHex ?? '' : '',
+    sellerSecret: sellerIsLocal ? session.secretHex ?? '' : '',
+    buyerPubkey: buyerPubkey || session.pubkey,
+    sellerPubkey,
+    buyerArkSecret: userRole === 'buyer' ? session.arkSecretHex : '',
+    sellerArkSecret: sellerIsLocal ? session.arkSecretHex : '',
+    buyerArkPk: userRole === 'buyer' ? session.arkPubkey : '',
+    sellerArkPk: sellerIsLocal ? session.arkPubkey : '',
+  }
+}
+
 function invoice(role: Role, sats: number, tradeId: string): string {
   return `lnbc${sats}n1bfire${role}${tradeId.replace(/[^a-z0-9]/gi, '').slice(0, 18)}invoice`
 }
@@ -57,6 +77,23 @@ async function recordHandshake(
   const senderSecret = from === 'buyer' ? actors.buyerSecret : actors.sellerSecret
   const senderPubkey = from === 'buyer' ? actors.buyerPubkey : actors.sellerPubkey
   const recipient = from === 'buyer' ? actors.sellerPubkey : actors.buyerPubkey
+  const createdAt = Math.floor(Date.now() / 1000)
+  if (!senderSecret || !recipient) {
+    return {
+      ...state,
+      handshake: [
+        ...state.handshake,
+        {
+          id: `${payload.type}:${state.tradeId}:${createdAt}`,
+          type: payload.type,
+          from,
+          to: from === 'buyer' ? 'seller' : 'buyer',
+          createdAt,
+          payload,
+        },
+      ],
+    }
+  }
   const wrapped = wrapHandshake(senderSecret, recipient, senderPubkey, payload)
   return {
     ...state,
@@ -77,13 +114,19 @@ async function recordHandshake(
   }
 }
 
-export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16: string, sellerLud16: string): TradeState {
+export function createTrade(
+  listing: Listing,
+  actors: SandboxActors,
+  buyerLud16: string,
+  sellerLud16: string,
+  sandbox = true,
+): TradeState {
   const now = Math.floor(Date.now() / 1000)
   return {
     tradeId: randomId('trade'),
     listing,
     stage: 'idle',
-    sandbox: true,
+    sandbox,
     buyerLud16,
     sellerLud16,
     buyerArkPk: actors.buyerArkPk,
@@ -98,7 +141,11 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     escrow: null,
     payoff: computePayoff(listing.priceSats, listing.bondRatio),
     handshake: [],
-    log: ['Sandbox trade opened. Both roles are playable in this browser.'],
+    log: [
+      sandbox
+        ? 'Sandbox trade opened. Both roles are playable in this browser.'
+        : 'Live trade opened. The other person will see this trade on their device.',
+    ],
     invoices: {},
     payouts: {},
     clock: now,

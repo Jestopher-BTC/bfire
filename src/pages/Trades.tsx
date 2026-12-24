@@ -1,17 +1,23 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { roleForStoredTrade } from '../protocol/tradeSync'
 import { formatSats } from '../lib/format'
 import { tradeStatusLabel } from '../lib/tradeGuide'
 import { readTradeTimer } from '../lib/timers'
 import { useNow } from '../hooks/useNow'
 
 export function TradesPage() {
-  const { trades, listings, startTrade } = useAppState()
+  const { trades, listings, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus } = useAppState()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const now = useNow()
+
+  useEffect(() => {
+    markTradesRead()
+  }, [markTradesRead])
 
   useEffect(() => {
     if (params.get('demo') !== '1' || busy) return
@@ -44,6 +50,20 @@ export function TradesPage() {
       <div className="hero-panel compact">
         <h1>My Trades</h1>
         <p>See what to do next on every buy or sale. New here? Run the demo first.</p>
+        {!sandbox ? (
+          <button
+            type="button"
+            className="ghost tap"
+            disabled={refreshing}
+            onClick={() => {
+              setRefreshing(true)
+              void refreshTradeSync().finally(() => setRefreshing(false))
+            }}
+          >
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+        ) : null}
+        {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
       </div>
 
       <article className="panel demo-card">
@@ -65,10 +85,11 @@ export function TradesPage() {
         ) : (
           active.map((item) => {
             const timer = readTradeTimer(item.trade, now)
+            const role = roleForStoredTrade(item, session?.pubkey)
             return (
               <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
                 <div className="trade-row-main">
-                  <p className="kicker">{item.demo ? 'Demo' : item.userRole === 'buyer' ? 'Buying' : 'Selling'}</p>
+                  <p className="kicker">{item.demo ? 'Demo' : role === 'buyer' ? 'Buying' : 'Selling'}</p>
                   <h3>{item.trade.listing.title}</h3>
                   <p>{tradeStatusLabel(item.trade)}</p>
                   {timer ? (

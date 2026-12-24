@@ -162,6 +162,7 @@ export interface StoredTrade {
   demo: boolean
   userRole: Role
   trade: TradeState
+  updatedAt?: number
   actors: {
     buyerSecret: string
     sellerSecret: string
@@ -172,4 +173,10 @@ export interface StoredTrade {
     buyerArkPk: string
     sellerArkPk: string
   }
+}
+
+export interface TradeToast {
+  tradeId: string
+  title: string
+  body: string
 }

@@ -342,7 +342,8 @@ export function WelcomePage() {
         <article className="panel stack">
           <h2>Optional extras</h2>
           <p>You can add a vault passphrase now, or skip and go to the Market.</p>
-          <p className="muted">What happens next: Market. On another device, connect the same account.</p>
+          <p className="muted">What happens next: Market.</p>
+          <p className="muted">Recovery tip: To open this account on another device later, connect the same Nostr signer (and enter your vault password if you set one).</p>
           <label className="check">
             <input type="checkbox" checked={wantPassphrase} onChange={(event) => setWantPassphrase(event.target.checked)} />
             Add a vault passphrase

@@ -7,6 +7,7 @@ import { SellPage } from './pages/Sell'
 import { TradesPage } from './pages/Trades'
 import { TradePage } from './pages/Trade'
 import { WalletPage } from './pages/Wallet'
+import { SettingsPage } from './pages/Settings'
 import { AboutPage } from './pages/About'
 
 export default function App() {
@@ -23,6 +24,7 @@ export default function App() {
             <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
             <Route path="/wallet" element={<Navigate to="/payout" replace />} />
             <Route path="/payout" element={<WalletPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>

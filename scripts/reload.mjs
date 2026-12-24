@@ -122,10 +122,12 @@ try {
   await page.goto(`${origin}/payout`, { waitUntil: 'networkidle' })
   assert((await page.getByLabel('Lightning Address').inputValue()) === 'jesse@strike.me', 'saved Lightning Address must survive reload')
   await page.getByText('Currently saving payouts to jesse@strike.me.').waitFor()
-  await page.getByText('Advanced / Developer').click()
-  await page.getByLabel('Show advanced tools').check()
+  await page.getByRole('status').getByText('Practice mode').waitFor()
+  await page.getByRole('link', { name: 'Settings' }).first().click()
+  await page.getByRole('heading', { name: 'Mode, signer, and relays' }).waitFor()
   await page.getByRole('button', { name: 'Open Signer App (Primal / Amber)' }).waitFor()
   await page.getByRole('button', { name: 'Connect pasted signer' }).waitFor()
+  await page.getByRole('button', { name: 'Save relays' }).waitFor()
 
   const stored = await page.evaluate(() => ({
     session: JSON.parse(localStorage.getItem('bfire:session') || 'null'),

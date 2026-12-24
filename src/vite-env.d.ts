@@ -3,4 +3,5 @@
 
 interface ImportMetaEnv {
   readonly VITE_ARKADE_NETWORK?: string
+  readonly VITE_DIAG_ENDPOINT?: string
 }

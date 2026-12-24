@@ -1,6 +1,7 @@
 import { SimplePool } from 'nostr-tools/pool'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
 import { DEFAULT_RELAYS, LISTING_KIND } from '../protocol/constants'
+import { diagLog } from '../lib/diagLog'
 import {
   assertListingFitsRelays,
   listingFromEvent,
@@ -158,6 +159,7 @@ export async function fetchListings(
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
 ): Promise<NostrEvent[]> {
+  const started = Date.now()
   const filter: Filter = { kinds: [LISTING_KIND], '#t': ['bfire'], limit: 80 }
   const targets = relayTargets(relays)
   try {
@@ -175,8 +177,20 @@ export async function fetchListings(
       const prev = byAddr.get(key)
       if (!prev || event.created_at > prev.created_at) byAddr.set(key, event)
     }
-    return [...byAddr.values()]
-  } catch {
+    const listings = [...byAddr.values()]
+    diagLog('nostr', 'fetchListings', { count: listings.length, durationMs: Date.now() - started })
+    return listings
+  } catch (error) {
+    diagLog(
+      'nostr',
+      'fetchListings',
+      {
+        count: 0,
+        durationMs: Date.now() - started,
+        error: error instanceof Error ? error.message : 'relay timeout',
+      },
+      'warn',
+    )
     return []
   }
 }
@@ -188,6 +202,7 @@ export async function fetchListing(
   client: RelayClient = pool,
 ): Promise<NostrEvent | null> {
   if (!lookup.identifier) return null
+  const started = Date.now()
   const filter: Filter = lookup.pubkey
     ? { kinds: [LISTING_KIND], authors: [lookup.pubkey], '#d': [lookup.identifier] }
     : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': ['bfire'] }
@@ -199,8 +214,25 @@ export async function fetchListing(
         setTimeout(() => reject(new Error('relay timeout')), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
       }),
     ])
-    return newestListing(events, lookup)
-  } catch {
+    const found = newestListing(events, lookup)
+    diagLog('nostr', 'fetchListing', {
+      found: Boolean(found),
+      listingD: lookup.identifier,
+      durationMs: Date.now() - started,
+    })
+    return found
+  } catch (error) {
+    diagLog(
+      'nostr',
+      'fetchListing',
+      {
+        found: false,
+        listingD: lookup.identifier,
+        durationMs: Date.now() - started,
+        error: error instanceof Error ? error.message : 'relay timeout',
+      },
+      'warn',
+    )
     return null
   }
 }
@@ -221,6 +253,7 @@ export async function publishEvent(
   client: RelayClient = pool,
   timeoutMs = PUBLISH_WAIT_MS,
 ): Promise<PublishResult> {
+  const started = Date.now()
   if (event.kind === LISTING_KIND) assertListingFitsRelays(event)
   const ok: string[] = []
   const failed: string[] = []
@@ -276,7 +309,20 @@ export async function publishEvent(
     }
   })
 
-  return { ok, failed, reasons }
+  const result = { ok, failed, reasons }
+  diagLog(
+    'nostr',
+    'publishEvent',
+    {
+      kind: event.kind,
+      ok: result.ok.length,
+      failed: result.failed.length,
+      reasons: result.reasons,
+      durationMs: Date.now() - started,
+    },
+    result.ok.length === 0 ? 'warn' : 'info',
+  )
+  return result
 }
 
 export function describeListingPublish(

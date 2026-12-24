@@ -11,10 +11,18 @@ export const DEFAULT_BOND_RATIO = 1
 export const DEFAULT_TIMEOUT_SEC = 60 * 60 * 48
 export const FLAKE_SEC = 10 * 60
 export const BATCH_SAFETY_SEC = 48 * 60 * 60
-export const DEFAULT_FORFEIT = 'opensats@npub.cash'
 
 /** Hosted Arkade networks this app supports. */
 export type ArkadeNetworkName = 'bitcoin' | 'mutinynet'
+
+/** Official Mutinynet faucet return Lightning Address from https://faucet.mutinynet.com */
+export const MUTINYNET_FORFEIT = 'refund@lnurl.mutinynet.com'
+/** Mainnet timeout-forfeit / donation Lightning Address. */
+export const MAINNET_FORFEIT = 'opensats@npub.cash'
+
+export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {
+  return network === 'bitcoin' ? MAINNET_FORFEIT : MUTINYNET_FORFEIT
+}
 
 /**
  * Operator-advertised `vtxoMinAmount` from `/v1/info`.
@@ -32,6 +40,8 @@ export function parseArkadeNetwork(value: string | undefined | null): ArkadeNetw
 export const ARKADE_NETWORK: ArkadeNetworkName = parseArkadeNetwork(
   typeof import.meta !== 'undefined' ? import.meta.env?.VITE_ARKADE_NETWORK : undefined,
 )
+
+export const DEFAULT_FORFEIT = defaultForfeitForNetwork(ARKADE_NETWORK)
 
 export function operatorUrlFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {
   return OPERATOR_URL[network]

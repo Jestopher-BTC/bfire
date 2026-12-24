@@ -18,12 +18,12 @@ npm run build
 
 Set `VITE_ARKADE_NETWORK` before `npm run dev` or `npm run build`:
 
-- `mutinynet` (default): operator `https://mutinynet.arkade.sh`, addresses start with `tark1`, minimum send 1 sat
-- `bitcoin`: operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats
+- `mutinynet` (default): operator `https://mutinynet.arkade.sh`, addresses start with `tark1`, minimum send 1 sat. Timeout forfeit / burn defaults to the Mutinynet faucet return address `refund@lnurl.mutinynet.com`.
+- `bitcoin`: operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats. Timeout forfeit / donation defaults to `opensats@npub.cash`.
 
 These minima match the operator `vtxoMinAmount` advertised at `/v1/info`.
 
-To fund a Mutinynet wallet, send faucet coins from [https://faucet.mutinynet.com](https://faucet.mutinynet.com) to the wallet boarding address shown on **Payout** in Live mode. The running wallet settles confirmed boarding deposits on its own.
+To fund a Mutinynet wallet, send faucet coins from [https://faucet.mutinynet.com](https://faucet.mutinynet.com) to the wallet boarding address shown on **Payout** in Live mode. The running wallet settles confirmed boarding deposits on its own. The faucet publishes `refund@lnurl.mutinynet.com` as its official return Lightning Address; Mutinynet listings use that address as the default forfeit destination.
 
 ## Beginner demo
 
@@ -52,7 +52,7 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 ## Protocol defaults
 
 - Bond ratio `1.0x`
-- Forfeit / donation: `opensats@npub.cash`
+- Forfeit / donation: Mutinynet defaults to the faucet return address `refund@lnurl.mutinynet.com`; mainnet uses `opensats@npub.cash`
 - Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 

@@ -16,6 +16,7 @@ import {
   type ArkadeNetworkName,
 } from './constants'
 import type { MadEscrowContract } from '../types'
+import { diagLog } from '../lib/diagLog'
 
 export interface DeriveEscrowInput {
   buyerPubkey: string
@@ -169,6 +170,7 @@ async function fallbackContract(input: DeriveEscrowInput, reason: string): Promi
 }
 
 export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscrowContract> {
+  const started = Date.now()
   try {
     let serverPubkey = input.serverPubkey
     let exitDelay = input.exitDelay
@@ -190,7 +192,7 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
     const destination = input.forfeitDestination ?? DEFAULT_FORFEIT
     const pin = await forfeitScriptFor(destination)
 
-    return {
+    const contract: MadEscrowContract = {
       address: built.address,
       pkScript: built.pkScript,
       buyerPubkey: built.buyerPubkey,
@@ -230,8 +232,21 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
         'Two-device co-signing to spend this 2-of-2 MAD escrow is follow-up work.',
       ],
     }
+    diagLog('arkade', 'escrow-derive', {
+      source: contract.source,
+      timeoutAt: contract.timeoutAt,
+      durationMs: Date.now() - started,
+    })
+    return contract
   } catch (error) {
     const reason = error instanceof Error ? error.message : 'Arkade SDK unavailable'
-    return fallbackContract(input, reason)
+    const fallback = await fallbackContract(input, reason)
+    diagLog(
+      'arkade',
+      'escrow-derive',
+      { source: fallback.source, error: reason, durationMs: Date.now() - started },
+      'warn',
+    )
+    return fallback
   }
 }

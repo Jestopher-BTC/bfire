@@ -6,6 +6,102 @@ import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../
 import { createEphemeralSession, launchSignerApp } from '../nostr/auth'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
+import {
+  clearDiagnosticLog,
+  exportDiagnosticLog,
+  getDiagSettings,
+  getDiagnosticLogCount,
+  setDiagEnabled,
+  setDiagRemoteEnabled,
+  subscribeDiagLog,
+} from '../lib/diagLog'
+
+function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => void }) {
+  const [settings, setSettings] = useState(() => getDiagSettings())
+  const [count, setCount] = useState(() => getDiagnosticLogCount())
+  const [cardStatus, setCardStatus] = useState('')
+
+  useEffect(() => {
+    return subscribeDiagLog(() => {
+      setSettings(getDiagSettings())
+      setCount(getDiagnosticLogCount())
+    })
+  }, [])
+
+  function note(message: string) {
+    setCardStatus(message)
+    onStatus(message)
+  }
+
+  async function copyJson() {
+    const json = JSON.stringify(exportDiagnosticLog(), null, 2)
+    await navigator.clipboard.writeText(json)
+    note('Diagnostic log copied.')
+  }
+
+  function downloadJson() {
+    const json = JSON.stringify(exportDiagnosticLog(), null, 2)
+    const blob = new Blob([json], { type: 'application/json' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `bfire-diag-${settings.deviceId}.json`
+    link.click()
+    URL.revokeObjectURL(url)
+    note('Diagnostic log downloaded.')
+  }
+
+  return (
+    <article className="stack diag-card">
+      <h3>Diagnostic logging</h3>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.enabled}
+          onChange={(event) => {
+            setCardStatus('')
+            setSettings(setDiagEnabled(event.target.checked))
+          }}
+        />
+        Enable local diagnostic logging
+      </label>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={settings.remoteEnabled}
+          disabled={!settings.enabled}
+          onChange={(event) => setSettings(setDiagRemoteEnabled(event.target.checked))}
+        />
+        Stream logs to bfire.org collector (/api/debug-log)
+      </label>
+      <p className="muted">
+        Device ID <span className="mono">{settings.deviceId}</span>
+        {' · '}
+        {count} stored event{count === 1 ? '' : 's'}
+      </p>
+      <div className="role-switch">
+        <button type="button" className="ghost tap" onClick={() => void copyJson()}>
+          Copy JSON
+        </button>
+        <button type="button" className="ghost tap" onClick={downloadJson}>
+          Download JSON
+        </button>
+        <button
+          type="button"
+          className="ghost tap"
+          onClick={() => {
+            clearDiagnosticLog()
+            note('Diagnostic log cleared.')
+          }}
+        >
+          Clear log
+        </button>
+      </div>
+      <p className="muted">Off by default. Captures relay, trade-sync, and Arkade flow events without private keys or secrets.</p>
+      {cardStatus ? <p>{cardStatus}</p> : null}
+    </article>
+  )
+}
 
 export function SettingsPage() {
   const {
@@ -215,8 +311,9 @@ export function SettingsPage() {
       </article>
 
       <details className="panel advanced-box" id="developer">
-        <summary>Developer tools</summary>
-        <p className="muted">Protocol inspector and Arkade operator checks. Everyday buying and selling does not need these.</p>
+        <summary>Advanced</summary>
+        <p className="muted">Protocol inspector, Arkade operator checks, and optional diagnostic logging. Everyday buying and selling does not need these.</p>
+        <DiagnosticLoggingCard onStatus={setStatus} />
         <label className="check">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
           Show advanced tools

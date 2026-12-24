@@ -220,6 +220,20 @@ pre {
 .issue-box, .advanced-box, .next-card, .trade-row { scroll-margin-bottom: 120px; }
 .issue-box[open], .advanced-box[open] { display: grid; gap: 12px; }
 .demo-card .primary { width: fit-content; }
+.cancel-banner, .cancel-card, .refund-card {
+  border-color: color-mix(in srgb, var(--good) 55%, var(--line));
+}
+.cancel-banner h2, .cancel-card h2, .refund-card h2 { margin-bottom: 8px; }
+.cancel-banner.waiting { border-color: color-mix(in srgb, var(--ember) 55%, var(--line)); }
+.cancel-note {
+  background: var(--bg-2);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.issue-section { display: grid; gap: 10px; padding-top: 4px; }
+.issue-section + .issue-section { border-top: 1px solid var(--line); padding-top: 14px; }
+.forfeit-section h3 { color: var(--muted); }
+.refund-card dd { overflow-wrap: anywhere; }
 
 @media (max-width: 859px) {
   .brand em { display: none; }

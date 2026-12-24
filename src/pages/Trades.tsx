@@ -32,8 +32,9 @@ export function TradesPage() {
     }
   }
 
-  const active = trades.filter((item) => !['closed', 'partial', 'forfeit', 'flake_swept'].includes(item.trade.stage))
-  const past = trades.filter((item) => ['closed', 'partial', 'forfeit', 'flake_swept'].includes(item.trade.stage))
+  const finished = ['closed', 'partial', 'forfeit', 'flake_swept', 'canceled']
+  const active = trades.filter((item) => !finished.includes(item.trade.stage))
+  const past = trades.filter((item) => finished.includes(item.trade.stage))
 
   return (
     <section className="stack">
@@ -45,7 +46,7 @@ export function TradesPage() {
       <article className="panel demo-card">
         <p className="kicker">Practice</p>
         <h2>Step-by-Step Demo</h2>
-        <p>Play both buyer and seller in one pretend trade. No real sats needed.</p>
+        <p>Play both buyer and seller in one pretend trade. No real sats needed. After both deposits lock, try Ask to Cancel (Full Refund).</p>
         <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={busy}>
           {busy ? 'Starting demo…' : 'Start the demo'}
         </button>

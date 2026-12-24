@@ -9,17 +9,17 @@ export const TRADE_STEPS = [
 
 export type UserStep = 1 | 2 | 3 | 4
 
-const DONE_STAGES = new Set(['closed', 'partial', 'forfeit', 'flake_swept'])
+const DONE_STAGES = new Set(['closed', 'partial', 'forfeit', 'flake_swept', 'canceled'])
 
 export function isTradeFinished(trade: TradeState): boolean {
   return DONE_STAGES.has(trade.stage)
 }
 
 export function currentUserStep(trade: TradeState): UserStep {
-  if (isTradeFinished(trade)) return 4
+  if (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'forfeit') return 4
   if (trade.shipped) return 4
   if (trade.stage === 'handoff' || trade.stage === 'rolled' || trade.detailsReady) return 3
-  if (trade.stage === 'locked') return 2
+  if (trade.stage === 'locked' || (trade.stage === 'canceled' && trade.escrow)) return 2
   return 1
 }
 
@@ -28,8 +28,19 @@ export function tradeStatusLabel(trade: TradeState): string {
   if (trade.stage === 'partial') return 'Partial refund'
   if (trade.stage === 'forfeit') return 'Timed out'
   if (trade.stage === 'flake_swept') return 'Refunded'
+  if (trade.stage === 'canceled') {
+    return trade.payouts.buyer || trade.payouts.seller ? 'Canceled — Full Refund Sent' : 'Canceled'
+  }
   const step = currentUserStep(trade)
   return `Step ${step} of 4 · ${TRADE_STEPS[step - 1].label}`
+}
+
+export function otherRole(role: Role): Role {
+  return role === 'buyer' ? 'seller' : 'buyer'
+}
+
+export function roleLabel(role: Role): string {
+  return role === 'buyer' ? 'Buyer' : 'Seller'
 }
 
 export function waitingOnRole(trade: TradeState, role: Role): Role | null {

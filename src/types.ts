@@ -17,6 +17,7 @@ export type TradeStage =
   | 'partial'
   | 'rolled'
   | 'forfeit'
+  | 'canceled'
 
 export type Role = 'buyer' | 'seller'
 
@@ -100,7 +101,14 @@ export interface Payoff {
   totalLocked: number
   happy: { seller: number; buyer: number }
   partial?: { delta: number; seller: number; buyer: number }
+  cancel: { seller: number; buyer: number }
   forfeit: { donation: number; seller: number; buyer: number }
+}
+
+export interface CancelRequest {
+  from: Role
+  note: string
+  createdAt: number
 }
 
 export interface TradeState {
@@ -129,6 +137,7 @@ export interface TradeState {
   detailsReady?: boolean
   shipped?: boolean
   chat?: TradeChatMessage[]
+  cancelRequest?: CancelRequest | null
 }
 
 export interface TradeChatMessage {

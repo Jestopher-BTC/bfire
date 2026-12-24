@@ -35,13 +35,39 @@ export interface TradeSettle {
   bf: typeof PROTOCOL_VERSION
   type: 'trade.settle'
   tradeId: string
-  action: 'close' | 'partial' | 'rollover'
+  action: 'close' | 'partial' | 'rollover' | 'cancel'
   outputs: Array<{ role: string; sats: number; destination: string }>
   unsignedSettleArkTx: unknown
   partialSig: string
 }
 
-export type HandshakePayload = TradePropose | TradeFundInit | TradeFulfill | TradeSettle
+export interface TradeCancelRequest {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.cancel_request'
+  tradeId: string
+  note: string
+}
+
+export interface TradeCancelWithdraw {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.cancel_withdraw'
+  tradeId: string
+}
+
+export interface TradeCancelDecline {
+  bf: typeof PROTOCOL_VERSION
+  type: 'trade.cancel_decline'
+  tradeId: string
+}
+
+export type HandshakePayload =
+  | TradePropose
+  | TradeFundInit
+  | TradeFulfill
+  | TradeSettle
+  | TradeCancelRequest
+  | TradeCancelWithdraw
+  | TradeCancelDecline
 
 export function isHandshake(value: unknown): value is HandshakePayload {
   if (!value || typeof value !== 'object') return false

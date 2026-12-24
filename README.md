@@ -18,6 +18,8 @@ npm run build
 
 The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Practice payments stay on unless you turn on live payments in **Payout → Advanced / Developer**.
 
+If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
+
 ## What is real vs simulated
 
 - Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-70` protected listings, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` `MadEscrowVtxo` tapscript + Mutinynet address derivation.
@@ -26,7 +28,7 @@ The default screens are written for people who know a Lightning Address and have
 
 ### MadEscrowVtxo leaves
 
-1. `settle`: Buyer + Seller + Server
+1. `settle`: Buyer + Seller + Server. Happy close, partial refund, rollover, and mutual cancel (full refund) all use this leaf.
 2. `forfeit`: CLTV `timeoutAt` + Server. The client refuses a forfeit unless `outputs[0]` pays the configured donation script.
 3. `unilateral`: CSV exit delay + Buyer + Seller
 

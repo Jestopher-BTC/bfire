@@ -32,6 +32,10 @@ export function computePayoff(priceSats: number, bondRatio: number, partialDelta
       seller: happySeller - delta,
       buyer: happyBuyer + delta,
     },
+    cancel: {
+      seller: bonds.sellerBond,
+      buyer: bonds.buyerLock,
+    },
     forfeit: {
       donation: bonds.totalLocked,
       seller: 0,

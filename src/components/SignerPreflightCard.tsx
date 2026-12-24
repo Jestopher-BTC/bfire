@@ -9,6 +9,7 @@ import {
   signEventWithSession,
   signerDisplayName,
 } from '../nostr/auth'
+import { shortNpub } from '../lib/format'
 import { npubFromPubkey } from '../nostr/keys'
 import type { Session } from '../types'
 
@@ -43,11 +44,6 @@ export function defaultSignerRuntime(session: Session): SignerRuntime {
     decrypt: (pubkey, ciphertext) => nip44DecryptWithSession(session, pubkey, ciphertext),
     sign: (event) => signEventWithSession(session, event),
   }
-}
-
-function shortNpub(npub: string): string {
-  if (npub.length <= 18) return npub
-  return `${npub.slice(0, 10)}…${npub.slice(-6)}`
 }
 
 function openSignerHint(): string {
@@ -191,8 +187,9 @@ export function SignerPreflightCard({
       {state === 'ready' ? (
         <>
           <h2>{request.preview}</h2>
-          <p>
-            Your account <span className="mono">{npub}</span>
+          <p className="npub-row">
+            <span>Your account</span>
+            <span className="mono">{npub}</span>
             <button type="button" className="ghost tap copy-npub" onClick={() => void copyNpub()}>
               {copied ? 'Copied' : 'Copy'}
             </button>

@@ -15,6 +15,7 @@ import {
 } from '../nostr/identity'
 import { lockVaultSecrets, unlockVaultSecrets, vaultEnvelopeJson, WrongPassphraseError, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
 import { qrDataUrl } from '../lib/qr'
+import { shortNpub } from '../lib/format'
 import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
 
@@ -293,7 +294,7 @@ export function WelcomePage() {
               session={session}
               request={{
                 action: 'encrypt',
-                preview: `Encrypt your BFire vault for ${session.npub}`,
+                preview: `Encrypt your BFire vault for ${shortNpub(session.npub)}`,
                 why: 'This keeps the trade key readable only by you, including on another device.',
                 recipientPubkey: session.pubkey,
                 plaintext: vaultEnvelopeJson(
@@ -317,7 +318,7 @@ export function WelcomePage() {
               session={session}
               request={{
                 action: 'sign',
-                preview: `Sign your BFire identity record as ${session.npub}`,
+                preview: `Sign your BFire identity record as ${shortNpub(session.npub)}`,
                 why: 'This publishes the trade-key binding so another device can find the same vault.',
                 unsignedEvent: buildBfireIdentityUnsignedEvent({
                   tradePubkey: tradePubkeyFromSecrets(secrets),
@@ -366,7 +367,7 @@ export function WelcomePage() {
                   session={session}
                   request={{
                     action: 'encrypt',
-                    preview: `Re-encrypt your BFire vault for ${session.npub}`,
+                    preview: `Re-encrypt your BFire vault for ${shortNpub(session.npub)}`,
                     why: 'The passphrase wraps the trade key before it is stored in your signer-encrypted vault.',
                     recipientPubkey: session.pubkey,
                     plaintext: vaultEnvelopeJson(envelope),
@@ -384,7 +385,7 @@ export function WelcomePage() {
                   session={session}
                   request={{
                     action: 'sign',
-                    preview: `Sign the updated BFire identity record as ${session.npub}`,
+                    preview: `Sign the updated BFire identity record as ${shortNpub(session.npub)}`,
                     why: 'The public lock tag tells a new device to ask for the passphrase.',
                     unsignedEvent: buildBfireIdentityUnsignedEvent({
                       tradePubkey: tradePubkeyFromSecrets(secrets ?? createVaultSecrets()),
@@ -437,7 +438,7 @@ export function WelcomePage() {
               vaultOwnerPubkey={identity.pubkey}
               request={{
                 action: 'decrypt',
-                preview: `Decrypt your BFire vault for ${session.npub}`,
+                preview: `Decrypt your BFire vault for ${shortNpub(session.npub)}`,
                 why: 'This device needs the trade key and wallet seed stored in your encrypted identity record.',
                 senderPubkey: session.pubkey,
                 ciphertext: identity.content,

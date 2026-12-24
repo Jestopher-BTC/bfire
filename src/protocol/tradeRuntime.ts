@@ -25,6 +25,7 @@ import {
 } from './tradeReducer'
 import { isTradeFinished } from '../lib/tradeGuide'
 import { roleForStoredTrade } from './tradeSync'
+import { isTradeControlType } from './tradeSyncPolicy'
 import type { Listing, Role, Session, StoredTrade } from '../types'
 
 export function localRumorId(authorTradePubkey: string, envelope: TradeEnvelope, createdAt: number): string {
@@ -257,7 +258,7 @@ export function pendingResend(stored: StoredTrade, authorTradePubkey: string): V
   const reduced = reducedFromStored(stored)
   const peer = authorTradePubkey === reduced.buyerTradePubkey ? reduced.sellerTradePubkey : reduced.buyerTradePubkey
   const ack = reduced.ackSeqByAuthor[peer] ?? 0
-  return unackedEvents(reduced, authorTradePubkey, ack)
+  return unackedEvents(reduced, authorTradePubkey, ack).filter((event) => !isTradeControlType(event.envelope.type))
 }
 
 export function hashStoredTrade(stored: StoredTrade): string {

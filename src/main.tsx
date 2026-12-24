@@ -1,0 +1,28 @@
+import { Buffer } from 'buffer'
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import { registerSW } from 'virtual:pwa-register'
+import App from './App'
+import './styles.css'
+
+;(globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer
+
+registerSW({ immediate: true })
+
+window.addEventListener('unhandledrejection', (event) => {
+  const message = String(event.reason ?? '')
+  if (
+    message.includes('protected') ||
+    message.includes('auth-required') ||
+    message.includes('timed out') ||
+    message.includes('relay')
+  ) {
+    event.preventDefault()
+  }
+})
+
+createRoot(document.getElementById('root')!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)

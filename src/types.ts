@@ -1,0 +1,129 @@
+import type { Event as NostrEvent } from 'nostr-tools'
+
+export type Theme = 'dark' | 'light'
+export type AuthMethod = 'ephemeral' | 'nip07' | 'nip46'
+export type ListingStatus = 'active' | 'locked' | 'sold'
+export type HandoffMode = 'meetup' | 'ship'
+export type TradeStage =
+  | 'idle'
+  | 'boarding'
+  | 'boarded'
+  | 'flake_swept'
+  | 'proposed'
+  | 'fund_init'
+  | 'locked'
+  | 'handoff'
+  | 'closed'
+  | 'partial'
+  | 'rolled'
+  | 'forfeit'
+
+export type Role = 'buyer' | 'seller'
+
+export interface Listing {
+  id: string
+  d: string
+  pubkey: string
+  title: string
+  summary: string
+  description: string
+  priceSats: number
+  geohash: string
+  location: string
+  status: ListingStatus
+  arkServer: string
+  bondRatio: number
+  timeoutSec: number
+  forfeit: string
+  expiration: number
+  image: string
+  category: string
+  event: NostrEvent
+  naddr: string
+  sample: boolean
+}
+
+export interface Session {
+  method: AuthMethod
+  pubkey: string
+  npub: string
+  secretHex?: string
+  lud16: string
+  arkSecretHex: string
+  arkPubkey: string
+  bunkerUri?: string
+}
+
+export interface HandshakeRecord {
+  id: string
+  type: string
+  from: Role | 'system'
+  to: Role | 'system'
+  createdAt: number
+  payload: unknown
+  rumor?: unknown
+  seal?: unknown
+  wrap?: NostrEvent
+  wrapForSender?: NostrEvent
+}
+
+export interface MadEscrowContract {
+  address: string
+  pkScript: string
+  buyerPubkey: string
+  sellerPubkey: string
+  serverPubkey: string
+  timeoutAt: number
+  exitDelay: { type: 'seconds' | 'blocks'; value: string }
+  forfeitDestination: string
+  forfeitScript: string
+  outputPin: {
+    rule: string
+    outputIndex: number
+    script: string
+  }
+  leaves: {
+    settle: { script: string; keys: string[]; asm: string }
+    forfeit: { script: string; keys: string[]; asm: string }
+    unilateral: { script: string; keys: string[]; asm: string }
+  }
+  source: 'arkade-sdk' | 'fallback'
+  notes: string[]
+}
+
+export interface Payoff {
+  priceSats: number
+  bondRatio: number
+  sellerBond: number
+  buyerBond: number
+  buyerLock: number
+  totalLocked: number
+  happy: { seller: number; buyer: number }
+  partial?: { delta: number; seller: number; buyer: number }
+  forfeit: { donation: number; seller: number; buyer: number }
+}
+
+export interface TradeState {
+  tradeId: string
+  listing: Listing
+  stage: TradeStage
+  sandbox: boolean
+  buyerLud16: string
+  sellerLud16: string
+  buyerArkPk: string
+  sellerArkPk: string
+  buyerBoarded: boolean
+  sellerBoarded: boolean
+  flakeDeadline: number | null
+  timeoutAt: number | null
+  handoffMode: HandoffMode
+  handoffDetails: string
+  partialDelta: number
+  escrow: MadEscrowContract | null
+  payoff: Payoff
+  handshake: HandshakeRecord[]
+  log: string[]
+  invoices: { buyer?: string; seller?: string }
+  payouts: { buyer?: string; seller?: string; donation?: string }
+  clock: number
+}

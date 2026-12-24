@@ -1,0 +1,113 @@
+import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent } from 'nostr-tools/pure'
+import { naddrEncode } from 'nostr-tools/nip19'
+import { hexToBytes } from '../lib/bytes'
+import type { Listing, ListingStatus } from '../types'
+import {
+  DEFAULT_ARK_SERVER,
+  DEFAULT_BOND_RATIO,
+  DEFAULT_FORFEIT,
+  DEFAULT_TIMEOUT_SEC,
+  LISTING_KIND,
+} from './constants'
+
+export interface ListingDraft {
+  d?: string
+  title: string
+  summary: string
+  description: string
+  priceSats: number
+  geohash: string
+  location: string
+  bondRatio: number
+  timeoutSec: number
+  forfeit: string
+  expirationHours: number
+  image: string
+  category: string
+  arkServer?: string
+  status?: ListingStatus
+}
+
+function tag(event: NostrEvent, name: string): string | undefined {
+  return event.tags.find((t) => t[0] === name)?.[1]
+}
+
+export function listingFromEvent(event: NostrEvent, sample = false): Listing | null {
+  if (event.kind !== LISTING_KIND) return null
+  const d = tag(event, 'd')
+  const title = tag(event, 'title')
+  const price = event.tags.find((t) => t[0] === 'price')
+  if (!d || !title || !price?.[1]) return null
+  const expiration = Number(tag(event, 'expiration') ?? 0)
+  if (expiration && expiration < Math.floor(Date.now() / 1000)) return null
+  const listing: Listing = {
+    id: `${event.pubkey}:${d}`,
+    d,
+    pubkey: event.pubkey,
+    title,
+    summary: tag(event, 'summary') ?? '',
+    description: event.content,
+    priceSats: Number(price[1]),
+    geohash: tag(event, 'g') ?? '',
+    location: tag(event, 'location') ?? '',
+    status: (tag(event, 'status') as ListingStatus) || 'active',
+    arkServer: tag(event, 'ark_server') ?? DEFAULT_ARK_SERVER,
+    bondRatio: Number(tag(event, 'bond_ratio') ?? DEFAULT_BOND_RATIO),
+    timeoutSec: Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC),
+    forfeit: tag(event, 'forfeit') ?? DEFAULT_FORFEIT,
+    expiration,
+    image: tag(event, 'image') ?? '',
+    category: tag(event, 't') ?? 'goods',
+    event,
+    naddr: naddrEncode({
+      identifier: d,
+      pubkey: event.pubkey,
+      kind: LISTING_KIND,
+    }),
+    sample,
+  }
+  return listing
+}
+
+export function buildListingEvent(draft: ListingDraft, secretHex: string): NostrEvent {
+  const secret = hexToBytes(secretHex)
+  const now = Math.floor(Date.now() / 1000)
+  const d = draft.d ?? `bfire-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+  const expiration = now + Math.max(1, draft.expirationHours) * 3600
+  return finalizeEvent(
+    {
+      kind: LISTING_KIND,
+      created_at: now,
+      content: draft.description,
+      tags: [
+        ['d', d],
+        ['title', draft.title],
+        ['summary', draft.summary],
+        ['price', String(draft.priceSats), 'sat'],
+        ['g', draft.geohash],
+        ['location', draft.location],
+        ['status', draft.status ?? 'active'],
+        ['ark_server', draft.arkServer ?? DEFAULT_ARK_SERVER],
+        ['bond_ratio', String(draft.bondRatio || DEFAULT_BOND_RATIO)],
+        ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
+        ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
+        ['image', draft.image],
+        ['t', draft.category || 'goods'],
+        ['t', 'bfire'],
+        ['published_at', String(now)],
+        ['expiration', String(expiration)],
+        ['-'],
+        ['alt', `BFire listing: ${draft.title}`],
+      ],
+    },
+    secret,
+  )
+}
+
+export function signListingWithKey(draft: ListingDraft, secret = generateSecretKey()): NostrEvent {
+  return buildListingEvent(draft, Array.from(secret, (b) => b.toString(16).padStart(2, '0')).join(''))
+}
+
+export function pubkeyOf(secretHex: string): string {
+  return getPublicKey(hexToBytes(secretHex))
+}

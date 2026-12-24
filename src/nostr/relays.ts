@@ -14,6 +14,7 @@ const CONNECTION_WAIT_MS = 8_000
 const PUBLISH_ATTEMPT_MS = 8_000
 const PUBLISH_WAIT_MS = 16_000
 const LISTING_LOOKUP_MS = 8_000
+const QUERY_TIMEOUT_BUFFER_MS = 1_500
 
 let pool = createPool()
 
@@ -195,7 +196,7 @@ export async function fetchListing(
     const events = await Promise.race([
       client.querySync(targets, filter, { maxWait: timeoutMs }),
       new Promise<NostrEvent[]>((_, reject) => {
-        setTimeout(() => reject(new Error('relay timeout')), timeoutMs)
+        setTimeout(() => reject(new Error('relay timeout')), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
       }),
     ])
     return newestListing(events, lookup)
@@ -299,6 +300,68 @@ export function describeListingPublish(
   }
 }
 
-export async function publishWraps(wraps: NostrEvent[]): Promise<void> {
-  await Promise.all(wraps.map((wrap) => publishEvent(wrap)))
+export async function publishWraps(
+  wraps: NostrEvent[],
+  relays: string[] = DEFAULT_RELAYS,
+  client: RelayClient = pool,
+): Promise<PublishResult[]> {
+  return Promise.all(wraps.map((wrap) => publishEvent(wrap, relays, client)))
+}
+
+export async function queryEvents(
+  filter: Filter,
+  timeoutMs = 3500,
+  relays: string[] = DEFAULT_RELAYS,
+  client: RelayClient = pool,
+): Promise<NostrEvent[]> {
+  const targets = relayTargets(relays)
+  try {
+    return await Promise.race([
+      client.querySync(targets, filter, { maxWait: timeoutMs }),
+      new Promise<NostrEvent[]>((_, reject) => {
+        setTimeout(() => reject(new Error('relay timeout')), timeoutMs + QUERY_TIMEOUT_BUFFER_MS)
+      }),
+    ])
+  } catch {
+    return []
+  }
+}
+
+export function subscribeEvents(
+  filter: Filter,
+  onEvent: (event: NostrEvent) => void,
+  relays: string[] = DEFAULT_RELAYS,
+): { close: () => void } {
+  const targets = relayTargets(relays)
+  const sub = pool.subscribeMany(targets, filter, {
+    onevent: onEvent,
+  })
+  return {
+    close: () => {
+      try {
+        sub.close()
+      } catch {
+        // Closing a relay subscription is best-effort.
+      }
+    },
+  }
+}
+
+export function describeWrapPublish(results: PublishResult[], relayCount: number): { live: boolean; message: string } {
+  const accepted = new Set(results.flatMap((result) => result.ok))
+  if (accepted.size === 0) {
+    const reasons = results
+      .flatMap((result) => result.failed.map((relay) => `${relay.replace(/^wss:\/\//, '')}: ${result.reasons[relay] || 'rejected'}`))
+      .filter(Boolean)
+    return {
+      live: false,
+      message: reasons.length
+        ? `No relay accepted this trade message, so the other person may not see it yet. ${reasons.join('; ')}`
+        : 'No relay accepted this trade message, so the other person may not see it yet.',
+    }
+  }
+  return {
+    live: true,
+    message: `Trade update sent to ${accepted.size} of ${relayCount} relays.`,
+  }
 }

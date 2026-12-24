@@ -11,6 +11,8 @@ export const STORAGE_KEYS = {
   sellDraft: 'sellDraft',
   relays: 'relays',
   nip46ClientSecret: 'nip46ClientSecret',
+  unreadTrades: 'unreadTrades',
+  seenTradeWraps: 'seenTradeWraps',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

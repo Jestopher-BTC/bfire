@@ -344,6 +344,89 @@ export async function waitForNostrConnect(
   }
 }
 
+export const NIP44_UNAVAILABLE_MESSAGE =
+  'This signer cannot decrypt private trade messages. Use a local key, or a NIP-07 / NIP-46 signer that supports NIP-44, to receive trades from the other person.'
+
+export class Nip44UnavailableError extends Error {
+  constructor(message = NIP44_UNAVAILABLE_MESSAGE) {
+    super(message)
+    this.name = 'Nip44UnavailableError'
+  }
+}
+
+export function sessionCanNip44Decrypt(session: Session): boolean {
+  if (session.method === 'ephemeral') return Boolean(session.secretHex)
+  if (session.method === 'nip07') return Boolean(typeof window !== 'undefined' && window.nostr?.nip44?.decrypt)
+  if (session.method === 'nip46') return Boolean(session.bunkerUri)
+  return false
+}
+
+export async function nip44EncryptWithSession(
+  session: Session,
+  recipientPubkey: string,
+  plaintext: string,
+): Promise<string> {
+  if (session.method === 'ephemeral') {
+    if (!session.secretHex) throw new Nip44UnavailableError()
+    const { encrypt, getConversationKey } = await import('nostr-tools/nip44')
+    return encrypt(plaintext, getConversationKey(hexToBytes(session.secretHex), recipientPubkey))
+  }
+  if (session.method === 'nip07') {
+    if (!window.nostr?.nip44?.encrypt) throw new Nip44UnavailableError()
+    return window.nostr.nip44.encrypt(recipientPubkey, plaintext)
+  }
+  if (session.method === 'nip46') {
+    try {
+      const bunker = await liveBunkerForSession(session)
+      return await withTimeout(
+        bunker.nip44Encrypt(recipientPubkey, plaintext),
+        NIP46_SIGN_TIMEOUT_MS,
+        'Your signer app did not approve encryption in time. Open Primal or Amber and try again.',
+      )
+    } catch (error) {
+      if (error instanceof Nip44UnavailableError) throw error
+      if (isLostPairingError(error)) throw new Error(NIP46_RECONNECT_MESSAGE)
+      throw error
+    }
+  }
+  throw new Nip44UnavailableError()
+}
+
+export async function nip44DecryptWithSession(
+  session: Session,
+  senderPubkey: string,
+  ciphertext: string,
+): Promise<string> {
+  if (session.method === 'ephemeral') {
+    if (!session.secretHex) throw new Nip44UnavailableError()
+    const { decrypt, getConversationKey } = await import('nostr-tools/nip44')
+    return decrypt(ciphertext, getConversationKey(hexToBytes(session.secretHex), senderPubkey))
+  }
+  if (session.method === 'nip07') {
+    if (!window.nostr?.nip44?.decrypt) throw new Nip44UnavailableError()
+    return window.nostr.nip44.decrypt(senderPubkey, ciphertext)
+  }
+  if (session.method === 'nip46') {
+    try {
+      const bunker = await liveBunkerForSession(session)
+      return await withTimeout(
+        bunker.nip44Decrypt(senderPubkey, ciphertext),
+        NIP46_SIGN_TIMEOUT_MS,
+        'Your signer app did not approve decryption in time. Open Primal or Amber and try again.',
+      )
+    } catch (error) {
+      if (error instanceof Nip44UnavailableError) throw error
+      if (isLostPairingError(error)) throw new Error(NIP46_RECONNECT_MESSAGE)
+      const message = errorMessage(error)
+      if (/nip44|decrypt|not (?:supported|implemented)|unknown method|permission/i.test(message)) {
+        throw new Nip44UnavailableError()
+      }
+      throw error
+    }
+  }
+  throw new Nip44UnavailableError()
+}
+
 export async function signEventWithSession(
   session: Session,
   unsignedEvent: EventTemplate,

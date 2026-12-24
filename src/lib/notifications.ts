@@ -42,6 +42,10 @@ export async function requestTimerAlertPermission(): Promise<NotificationPermiss
   return Notification.requestPermission()
 }
 
+export async function showTradeNotification(title: string, body: string, tag: string, url?: string): Promise<void> {
+  await showTimerNotification(title, body, tag, url)
+}
+
 export async function showTimerNotification(title: string, body: string, tag: string, url?: string): Promise<void> {
   if (!notificationsSupported() || Notification.permission !== 'granted') return
   const options: NotificationOptions = {

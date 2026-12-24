@@ -19,11 +19,21 @@ import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
-import { createActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
+import { createActors, createLiveActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
-import type { Listing, Role, Session, StoredTrade, Theme, TradeState } from '../types'
+import { notificationPermission, showTradeNotification } from '../lib/notifications'
+import {
+  applyIncomingTradeWrap,
+  fetchTradeWraps,
+  publishLiveTrade,
+  readTradeWrap,
+  subscribeTradeWraps,
+} from '../nostr/tradeSync'
+import { roleForStoredTrade } from '../protocol/tradeSync'
+import type { Listing, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
+import type { Event as NostrEvent } from 'nostr-tools'
 import { DEFAULT_FORFEIT } from '../protocol/constants'
 import {
   disposeArkWallet,
@@ -52,6 +62,13 @@ interface AppStateValue {
   trades: StoredTrade[]
   upsertTrade: (stored: StoredTrade) => void
   startTrade: (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => Promise<StoredTrade>
+  unreadTradeCount: number
+  unreadTradeIds: string[]
+  markTradesRead: (tradeId?: string) => void
+  refreshTradeSync: () => Promise<void>
+  tradeSyncStatus: string
+  tradeToast: TradeToast | null
+  dismissTradeToast: () => void
   lud16Draft: string
   setLud16Draft: (value: string) => void
   saveLightningAddress: (value: string) => Promise<Session>
@@ -118,6 +135,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [arkStatus, setArkStatus] = useState<ArkWalletStatus | null>(null)
   const [arkError, setArkError] = useState('')
   const [arkOpening, setArkOpening] = useState(false)
+  const [unreadTradeIds, setUnreadTradeIds] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.unreadTrades, []))
+  const [tradeSyncStatus, setTradeSyncStatus] = useState('')
+  const [tradeToast, setTradeToast] = useState<TradeToast | null>(null)
+  const tradesRef = useRef(trades)
+  const listingsRef = useRef(listings)
+  const sessionRef = useRef(session)
+  const sandboxRef = useRef(sandbox)
+  const customRelaysRef = useRef(customRelays)
+  const seenWrapIds = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])))
 
   useEffect(() => {
     hydrated.current = true
@@ -145,7 +171,28 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     persistTrades(trades)
+    tradesRef.current = trades
   }, [trades])
+
+  useEffect(() => {
+    listingsRef.current = listings
+  }, [listings])
+
+  useEffect(() => {
+    sessionRef.current = session
+  }, [session])
+
+  useEffect(() => {
+    sandboxRef.current = sandbox
+  }, [sandbox])
+
+  useEffect(() => {
+    customRelaysRef.current = customRelays
+  }, [customRelays])
+
+  useEffect(() => {
+    saveJson(STORAGE_KEYS.unreadTrades, unreadTradeIds)
+  }, [unreadTradeIds])
 
   useEffect(() => {
     saveJson(STORAGE_KEYS.relays, customRelays)
@@ -267,39 +314,177 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setListings((prev) => [listing, ...prev.filter((item) => item.id !== listing.id)])
   }, [])
 
-  const upsertTrade = useCallback((stored: StoredTrade) => {
-    setTrades((prev) => {
-      const next = [stored, ...prev.filter((item) => item.id !== stored.id)]
-      persistTrades(next)
-      return next
-    })
-    setTrade(stored.trade)
+  const rememberWrapId = useCallback((id: string) => {
+    seenWrapIds.current.add(id)
+    saveJson(STORAGE_KEYS.seenTradeWraps, [...seenWrapIds.current].slice(-400))
   }, [])
+
+  const publishStoredTrade = useCallback(
+    async (stored: StoredTrade, created = false) => {
+      const currentSession = sessionRef.current
+      if (!currentSession || stored.demo || stored.trade.sandbox || sandboxRef.current) return
+      try {
+        const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, { created })
+        if (result.message) setTradeSyncStatus(result.message)
+      } catch (error) {
+        setTradeSyncStatus(error instanceof Error ? error.message : 'Could not send this trade update.')
+      }
+    },
+    [],
+  )
+
+  const upsertTrade = useCallback(
+    (stored: StoredTrade, options?: { publish?: boolean; created?: boolean }) => {
+      const now = Math.floor(Date.now() / 1000)
+      const stamped: StoredTrade = {
+        ...stored,
+        updatedAt: options?.publish === false ? (stored.updatedAt ?? now) : now,
+        userRole: roleForStoredTrade(stored, sessionRef.current?.pubkey),
+      }
+      setTrades((prev) => {
+        const next = [stamped, ...prev.filter((item) => item.id !== stamped.id)]
+        persistTrades(next)
+        tradesRef.current = next
+        return next
+      })
+      setTrade(stamped.trade)
+      if (options?.publish !== false) {
+        void publishStoredTrade(stamped, options?.created)
+      }
+    },
+    [publishStoredTrade],
+  )
+
+  const markTradesRead = useCallback((tradeId?: string) => {
+    setUnreadTradeIds((prev) => (tradeId ? prev.filter((id) => id !== tradeId) : []))
+  }, [])
+
+  const dismissTradeToast = useCallback(() => setTradeToast(null), [])
+
+  const notifyIncomingTrade = useCallback((stored: StoredTrade, created: boolean) => {
+    setUnreadTradeIds((prev) => (prev.includes(stored.id) ? prev : [stored.id, ...prev]))
+    const title = created ? 'New trade' : 'Trade update'
+    const body = created
+      ? `${stored.trade.listing.title} — a buyer started this trade.`
+      : `${stored.trade.listing.title} — the other person updated this trade.`
+    setTradeToast({ tradeId: stored.id, title, body })
+    if (notificationPermission() === 'granted') {
+      void showTradeNotification(title, body, `trade:${stored.id}:${stored.updatedAt ?? 0}`, `${window.location.origin}/trades/${stored.id}`)
+    }
+  }, [])
+
+  const ingestTradeWrap = useCallback(
+    async (wrap: NostrEvent) => {
+      const currentSession = sessionRef.current
+      if (!currentSession || sandboxRef.current) return
+      if (seenWrapIds.current.has(wrap.id)) return
+      const read = await readTradeWrap(currentSession, wrap)
+      rememberWrapId(wrap.id)
+      if ('skipped' in read) {
+        if (read.nip44) setTradeSyncStatus(read.reason)
+        return
+      }
+      const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
+      const cachedListing =
+        listingsRef.current.find((item) => item.d === read.payload.listingD && item.pubkey === read.payload.sellerPubkey) ??
+        existing?.trade.listing
+      const merged = applyIncomingTradeWrap({
+        existing,
+        incoming: read,
+        sessionPubkey: currentSession.pubkey,
+        cachedListing,
+        seenWrapIds: seenWrapIds.current,
+      })
+      if (!merged.accepted || !merged.stored) return
+      let next = merged.stored
+      const localRole = roleForStoredTrade(next, currentSession.pubkey)
+      next = {
+        ...next,
+        userRole: localRole,
+        actors: {
+          ...next.actors,
+          buyerSecret: localRole === 'buyer' ? currentSession.secretHex ?? next.actors.buyerSecret : next.actors.buyerSecret,
+          sellerSecret: localRole === 'seller' ? currentSession.secretHex ?? next.actors.sellerSecret : next.actors.sellerSecret,
+          buyerArkSecret: localRole === 'buyer' ? currentSession.arkSecretHex : next.actors.buyerArkSecret,
+          sellerArkSecret: localRole === 'seller' ? currentSession.arkSecretHex : next.actors.sellerArkSecret,
+          buyerArkPk: next.actors.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : ''),
+          sellerArkPk: next.actors.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : ''),
+        },
+        trade: {
+          ...next.trade,
+          buyerArkPk: next.trade.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : next.trade.buyerArkPk),
+          sellerArkPk: next.trade.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : next.trade.sellerArkPk),
+          sellerLud16:
+            localRole === 'seller' && currentSession.lud16 && isLightningAddress(currentSession.lud16)
+              ? currentSession.lud16
+              : next.trade.sellerLud16,
+        },
+      }
+      const sellerFilled =
+        localRole === 'seller' &&
+        (!existing?.trade.sellerArkPk || existing.trade.sellerLud16 !== next.trade.sellerLud16)
+      upsertTrade(next, { publish: sellerFilled })
+      if (merged.incoming) notifyIncomingTrade(next, !existing)
+    },
+    [notifyIncomingTrade, rememberWrapId, upsertTrade],
+  )
+
+  const refreshTradeSync = useCallback(async () => {
+    const currentSession = sessionRef.current
+    if (!currentSession || sandboxRef.current) return
+    setTradeSyncStatus('Checking relays for trade updates…')
+    try {
+      const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current)
+      for (const wrap of wraps) {
+        await ingestTradeWrap(wrap)
+      }
+      setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))
+    } catch (error) {
+      setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
+    }
+  }, [ingestTradeWrap])
+
+  useEffect(() => {
+    if (sandbox || !session?.pubkey) return
+    let closed = false
+    void refreshTradeSync()
+    const sub = subscribeTradeWraps(session, customRelays, (wrap) => {
+      if (!closed) void ingestTradeWrap(wrap)
+    })
+    return () => {
+      closed = true
+      sub.close()
+    }
+  }, [sandbox, session, customRelays, refreshTradeSync, ingestTradeWrap])
 
   const startTrade = useCallback(
     async (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => {
       const demo = options?.demo ?? sandbox
       const userRole = options?.userRole ?? 'buyer'
-      const actors: SandboxActors = createActors(listing)
+      if (!demo && !session) throw new Error('Sign in before starting a live trade.')
+      if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
+      const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
       const payout = session?.lud16 && isLightningAddress(session.lud16) ? session.lud16 : 'you@wallet.com'
       const created = createTrade(
         listing,
         actors,
         userRole === 'buyer' ? payout : 'buyer@wallet.com',
-        userRole === 'seller' ? payout : listing.sample ? 'seller@wallet.com' : payout,
+        userRole === 'seller' ? payout : demo ? (listing.sample ? 'seller@wallet.com' : payout) : '',
+        demo,
       )
       const boarded = await startBoarding({ ...created, sandbox: demo })
       const stored: StoredTrade = {
         id: boarded.tradeId,
         demo,
-        userRole,
+        userRole: demo ? userRole : roleForStoredTrade({ id: boarded.tradeId, demo, userRole, trade: boarded, actors }, session?.pubkey),
         trade: boarded,
         actors,
+        updatedAt: Math.floor(Date.now() / 1000),
       }
-      upsertTrade(stored)
+      upsertTrade(stored, { created: true })
       return stored
     },
-    [sandbox, session?.lud16, upsertTrade],
+    [sandbox, session, upsertTrade],
   )
 
   const saveLightningAddress = useCallback(
@@ -365,6 +550,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       trades,
       upsertTrade,
       startTrade,
+      unreadTradeCount: unreadTradeIds.length,
+      unreadTradeIds,
+      markTradesRead,
+      refreshTradeSync,
+      tradeSyncStatus,
+      tradeToast,
+      dismissTradeToast,
       lud16Draft,
       setLud16Draft,
       saveLightningAddress,
@@ -396,6 +588,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       trades,
       upsertTrade,
       startTrade,
+      unreadTradeIds,
+      markTradesRead,
+      refreshTradeSync,
+      tradeSyncStatus,
+      tradeToast,
+      dismissTradeToast,
       lud16Draft,
       setLud16Draft,
       saveLightningAddress,

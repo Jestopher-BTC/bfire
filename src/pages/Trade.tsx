@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { roleForStoredTrade } from '../protocol/tradeSync'
 import {
   advanceClock,
   agreeMutualCancel,
@@ -65,9 +66,12 @@ function parseDiscount(value: string): number | null {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, upsertTrade, setTrade } = useAppState()
+  const { trades, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus } = useAppState()
   const stored = trades.find((item) => item.id === id)
-  const [role, setRole] = useState<Role>(stored?.userRole ?? 'buyer')
+  const resolvedRole = stored ? roleForStoredTrade(stored, session?.pubkey) : 'buyer'
+  const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
+  const role = stored?.demo ? demoRole : resolvedRole
+  const setRole = setDemoRole
   const [chatDraft, setChatDraft] = useState('')
   const [cancelNote, setCancelNote] = useState('')
   const [cancelFormOpen, setCancelFormOpen] = useState(false)
@@ -81,11 +85,12 @@ export function TradePage() {
   useEffect(() => {
     if (!stored) return
     setTrade(stored.trade)
-  }, [stored, setTrade])
+    markTradesRead(stored.id)
+  }, [stored, setTrade, markTradesRead])
 
   useEffect(() => {
     const next = trades.find((item) => item.id === id)
-    if (next) setRole(next.userRole)
+    if (next?.demo) setDemoRole(next.userRole)
     setCancelFormOpen(false)
     setCancelNote('')
     setRefundFormOpen(false)
@@ -267,6 +272,7 @@ export function TradePage() {
   async function lockIfReady(state: TradeState) {
     if (!(state.buyerBoarded && state.sellerBoarded)) return state
     if (state.stage === 'locked' || state.escrow) return state
+    if (!state.sandbox && (!state.buyerArkPk || !state.sellerArkPk)) return state
     let next = state
     if (next.stage === 'boarded' || next.stage === 'boarding') {
       next = await proposeTrade(next, stored!.actors)
@@ -1000,6 +1006,7 @@ export function TradePage() {
         </button>
       ) : null}
 
+      {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
       {error ? <p className="error">{error}</p> : null}
       <Link className="text-link tap" to="/trades">
         Back to My Trades

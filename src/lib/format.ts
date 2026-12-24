@@ -14,6 +14,11 @@ export function shortKey(value: string, size = 8): string {
   return `${value.slice(0, size)}…${value.slice(-size)}`
 }
 
+export function shortNpub(npub: string): string {
+  if (npub.length <= 18) return npub
+  return `${npub.slice(0, 10)}…${npub.slice(-6)}`
+}
+
 export function formatWhen(unix: number): string {
   return new Date(unix * 1000).toLocaleString()
 }

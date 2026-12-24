@@ -49,7 +49,7 @@ body {
   font-size: 16px;
   line-height: 1.45;
 }
-.break, .mono, pre, textarea, .panel p, .log, dd {
+.break, .mono, pre, textarea, .panel p, .panel li, .log, dd, h1, h2, h3 {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
@@ -218,8 +218,8 @@ img { max-width: 100%; display: block; }
 .trade-toast p { margin: 4px 0 0; color: var(--muted); }
 .trade-toast-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .page { width: min(1120px, calc(100% - 24px)); margin: 20px auto 0; min-width: 0; }
-.stack, .item-layout, .panel, .listing-card, .hero-panel { min-width: 0; }
-.stack { display: grid; gap: 16px; }
+.stack, .item-layout, .panel, .listing-card, .hero-panel, .signer-preflight { min-width: 0; max-width: 100%; }
+.stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 .narrow { width: min(640px, 100%); }
 .hero-panel, .panel, .listing-card, .inspect-card {
   background: var(--surface);
@@ -480,7 +480,17 @@ pre {
   .mode-banner-settings { display: none; }
 }
 
-.signer-preflight .copy-npub { margin-left: 8px; }
+.signer-preflight .npub-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.signer-preflight .npub-row .mono {
+  min-width: 0;
+  max-width: 100%;
+}
+.signer-preflight .copy-npub { margin-left: 0; }
 .signer-preflight .approved-line { color: var(--good); }
 .signer-preflight .spinner-line::before {
   content: '';

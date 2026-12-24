@@ -18,6 +18,10 @@ export interface SandboxActors {
   sellerArkSecret: string
   buyerArkPk: string
   sellerArkPk: string
+  buyerTradePubkey?: string
+  sellerTradePubkey?: string
+  buyerTradeSecret?: string
+  sellerTradeSecret?: string
 }
 
 export function createActors(listing: Listing): SandboxActors {
@@ -39,12 +43,20 @@ export function createActors(listing: Listing): SandboxActors {
 
 export function createLiveActors(
   listing: Listing,
-  session: { pubkey: string; arkPubkey: string; arkSecretHex: string; secretHex?: string },
+  session: {
+    pubkey: string
+    arkPubkey: string
+    arkSecretHex: string
+    secretHex?: string
+    tradePubkey?: string
+    tradeSecretHex?: string
+  },
   userRole: Role,
 ): SandboxActors {
   const sellerPubkey = listing.pubkey
   const buyerPubkey = userRole === 'buyer' ? session.pubkey : ''
   const sellerIsLocal = userRole === 'seller' || session.pubkey === sellerPubkey
+  const listingTrade = listing.tradePubkey || listing.event.tags.find((tag) => tag[0] === 'tp')?.[1] || ''
   return {
     buyerSecret: userRole === 'buyer' ? session.secretHex ?? '' : '',
     sellerSecret: sellerIsLocal ? session.secretHex ?? '' : '',
@@ -54,6 +66,10 @@ export function createLiveActors(
     sellerArkSecret: sellerIsLocal ? session.arkSecretHex : '',
     buyerArkPk: userRole === 'buyer' ? session.arkPubkey : '',
     sellerArkPk: sellerIsLocal ? session.arkPubkey : '',
+    buyerTradePubkey: userRole === 'buyer' ? session.tradePubkey ?? '' : '',
+    sellerTradePubkey: sellerIsLocal ? session.tradePubkey ?? listingTrade : listingTrade,
+    buyerTradeSecret: userRole === 'buyer' ? session.tradeSecretHex ?? '' : '',
+    sellerTradeSecret: sellerIsLocal ? session.tradeSecretHex ?? '' : '',
   }
 }
 

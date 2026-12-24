@@ -19,7 +19,13 @@ import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
-import { createActors, createLiveActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
+import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
+import { listingTradePubkey } from '../protocol/tradeEnvelope'
+import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
+import { applyLocalAction, applyVerifiedEvent, createOfferTrade, pendingResend } from '../protocol/tradeRuntime'
+import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tradeSync'
+import { verifyTradeEvent } from '../protocol/tradeReducer'
+import { randomId } from '../nostr/keys'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { migrateToV02 } from '../lib/migrate'
@@ -27,7 +33,6 @@ import { markOnboardingComplete, needsOnboarding } from '../lib/onboarding'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { notificationPermission, showTradeNotification } from '../lib/notifications'
 import {
-  applyIncomingTradeWrap,
   fetchTradeWraps,
   publishLiveTrade,
   readTradeWrap,
@@ -341,6 +346,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (stored: StoredTrade, created = false) => {
       const currentSession = sessionRef.current
       if (!currentSession || stored.demo || stored.trade.sandbox || sandboxRef.current) return
+      if (!currentSession.tradeSecretHex || !currentSession.tradePubkey) return
       try {
         const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, { created })
         if (result.message) setTradeSyncStatus(result.message)
@@ -359,7 +365,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const stamped: StoredTrade = {
         ...stored,
         updatedAt: options?.publish === false ? (stored.updatedAt ?? now) : now,
-        userRole: roleForStoredTrade(stored, sessionRef.current?.pubkey),
+        userRole: roleForStoredTrade(stored, sessionRef.current),
       }
       setTrades((prev) => {
         const next = [stamped, ...prev.filter((item) => item.id !== stamped.id)]
@@ -407,31 +413,59 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return
         }
         rememberWrapId(wrap.id)
-        const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
-        const cachedListing =
-          listingsRef.current.find((item) => item.d === read.payload.listingD && item.pubkey === read.payload.sellerPubkey) ??
-          existing?.trade.listing
-        const merged = applyIncomingTradeWrap({
-          existing,
-          incoming: read,
-          sessionPubkey: currentSession.pubkey,
-          cachedListing,
-          seenWrapIds: seenWrapIds.current,
+        const verified = verifyTradeEvent({
+          rumorId: read.rumorId,
+          authorTradePubkey: read.rumorPubkey,
+          createdAt: read.createdAt,
+          payload: read.payload,
         })
-        if (!merged.accepted || !merged.stored) {
-          diagLog('trade', merged.duplicate ? 'merge-duplicate' : 'merge-rejected', {
-            tradeId: read.payload.tradeId,
-            listingD: read.payload.listingD,
-          })
+        if (!verified) {
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'invalid envelope' })
           return
         }
-        diagLog('trade', 'merge', {
-          tradeId: merged.stored.id,
-          listingD: read.payload.listingD,
-          incoming: merged.incoming,
-        })
-        let next = merged.stored
-        const localRole = roleForStoredTrade(next, currentSession.pubkey)
+        const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
+        const listingFromBody = read.payload.body.listing
+        const listingD =
+          listingFromBody && typeof listingFromBody === 'object' && 'd' in listingFromBody
+            ? String((listingFromBody as { d?: string }).d ?? '')
+            : existing?.trade.listing.d ?? ''
+        const sellerPubkey =
+          typeof read.payload.body.sellerPubkey === 'string'
+            ? read.payload.body.sellerPubkey
+            : existing?.actors.sellerPubkey ?? ''
+        const cachedListing =
+          listingsRef.current.find((item) => item.d === listingD && (!sellerPubkey || item.pubkey === sellerPubkey)) ??
+          existing?.trade.listing ??
+          (listingFromBody && typeof listingFromBody === 'object'
+            ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
+            : undefined)
+        if (!existing && read.payload.type !== 'trade.offer') {
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
+          return
+        }
+        const base =
+          existing ??
+          createOfferTrade({
+            listing: cachedListing!,
+            tradeId: read.payload.tradeId,
+            session: currentSession,
+            demo: false,
+            userRole: 'seller',
+            actors: createLiveActors(cachedListing!, currentSession, 'seller'),
+            buyerLud16: typeof read.payload.body.buyerLud16 === 'string' ? read.payload.body.buyerLud16 : '',
+            sellerLud16: currentSession.lud16 || '',
+          })
+        if (!cachedListing && !existing) {
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
+          return
+        }
+        const applied = applyVerifiedEvent(base, verified, currentSession)
+        if (!applied.applied && applied.duplicate) {
+          diagLog('trade', 'merge-duplicate', { tradeId: read.payload.tradeId })
+          return
+        }
+        let next = applied.stored
+        const localRole = roleForStoredTrade(next, currentSession)
         next = {
           ...next,
           userRole: localRole,
@@ -443,6 +477,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             sellerArkSecret: localRole === 'seller' ? currentSession.arkSecretHex : next.actors.sellerArkSecret,
             buyerArkPk: next.actors.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : ''),
             sellerArkPk: next.actors.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : ''),
+            buyerTradePubkey: next.actors.buyerTradePubkey || (localRole === 'buyer' ? currentSession.tradePubkey : ''),
+            sellerTradePubkey: next.actors.sellerTradePubkey || (localRole === 'seller' ? currentSession.tradePubkey : ''),
+            buyerTradeSecret: localRole === 'buyer' ? currentSession.tradeSecretHex : next.actors.buyerTradeSecret,
+            sellerTradeSecret: localRole === 'seller' ? currentSession.tradeSecretHex : next.actors.sellerTradeSecret,
           },
           trade: {
             ...next.trade,
@@ -454,11 +492,49 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
                 : next.trade.sellerLud16,
           },
         }
-        const sellerFilled =
-          localRole === 'seller' &&
-          (!existing?.trade.sellerArkPk || existing.trade.sellerLud16 !== next.trade.sellerLud16)
-        upsertTrade(next, { publish: sellerFilled })
-        if (merged.incoming) notifyIncomingTrade(next, !existing)
+        const incoming = verified.authorTradePubkey !== currentSession.tradePubkey
+        if (
+          next.trade.buyerBoarded &&
+          next.trade.sellerBoarded &&
+          next.trade.stage === 'boarded' &&
+          !next.demo
+        ) {
+          const timeoutAt =
+            (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
+            Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+          next = applyLocalAction(next, currentSession, localRole, 'trade.fund_finalize', { timeoutAt }).stored
+        }
+        upsertTrade(next, { publish: false })
+        if (incoming) notifyIncomingTrade(next, !existing)
+
+        if (!next.demo && currentSession.tradePubkey) {
+          if (applied.needsResync) {
+            diagLog('trade', 'needs-resync', { tradeId: next.id }, 'warn')
+            const resync = applyLocalAction(next, currentSession, localRole, 'trade.resync', {
+              missingFrom: verified.envelope.seq,
+            })
+            next = resync.stored
+            upsertTrade(next, { publish: false })
+            await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: resync.event.envelope })
+          } else if (incoming && verified.envelope.type === 'trade.resync') {
+            const unacked = pendingResend(next, currentSession.tradePubkey)
+            for (const event of unacked) {
+              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
+            }
+          } else if (incoming && verified.envelope.type !== 'trade.ack' && applied.applied) {
+            const ack = applyLocalAction(next, currentSession, localRole, 'trade.ack')
+            next = ack.stored
+            upsertTrade(next, { publish: false })
+            await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: ack.event.envelope })
+          }
+
+          const unacked = pendingResend(next, currentSession.tradePubkey)
+          if (unacked.length && verified.envelope.type !== 'trade.ack') {
+            for (const event of unacked) {
+              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
+            }
+          }
+        }
       } finally {
         inFlightWrapIds.current.delete(wrap.id)
       }
@@ -475,6 +551,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       for (const wrap of wraps) {
         await ingestTradeWrap(wrap)
       }
+      if (currentSession.tradePubkey) {
+        for (const stored of tradesRef.current) {
+          if (stored.demo || stored.trade.sandbox) continue
+          const unacked = pendingResend(stored, currentSession.tradePubkey)
+          for (const event of unacked) {
+            await publishLiveTrade(stored, currentSession, customRelaysRef.current, { envelope: event.envelope })
+          }
+        }
+      }
       setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))
     } catch (error) {
       setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
@@ -482,15 +567,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [ingestTradeWrap])
 
   useEffect(() => {
-    if (sandbox || !session?.pubkey) return
+    if (sandbox || !session?.tradePubkey) return
     return onRelayReconnect(() => {
       setRelayEpoch((value) => value + 1)
       void refreshTradeSync()
     })
-  }, [sandbox, session?.pubkey, refreshTradeSync])
+  }, [sandbox, session?.tradePubkey, refreshTradeSync])
 
   useEffect(() => {
-    if (sandbox || !session?.pubkey) return
+    if (sandbox || !session?.tradePubkey) return
     let closed = false
     void refreshTradeSync()
     const sub = subscribeTradeWraps(session, customRelays, (wrap) => {
@@ -508,25 +593,38 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const userRole = options?.userRole ?? 'buyer'
       if (!demo && !session) throw new Error('Sign in before starting a live trade.')
       if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
-      const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
-      const payout = session?.lud16 && isLightningAddress(session.lud16) ? session.lud16 : 'you@wallet.com'
-      const created = createTrade(
-        listing,
-        actors,
-        userRole === 'buyer' ? payout : 'buyer@wallet.com',
-        userRole === 'seller' ? payout : demo ? (listing.sample ? 'seller@wallet.com' : payout) : '',
-        demo,
-      )
-      const boarded = await startBoarding({ ...created, sandbox: demo })
-      const stored: StoredTrade = {
-        id: boarded.tradeId,
-        demo,
-        userRole: demo ? userRole : roleForStoredTrade({ id: boarded.tradeId, demo, userRole, trade: boarded, actors }, session?.pubkey),
-        trade: boarded,
-        actors,
-        updatedAt: Math.floor(Date.now() / 1000),
+      if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {
+        throw new Error('Unlock the BFire vault before starting a live trade.')
       }
-      upsertTrade(stored, { created: true })
+      const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
+      if (demo) {
+        actors.buyerTradePubkey = actors.buyerTradePubkey || actors.buyerPubkey
+        actors.sellerTradePubkey = actors.sellerTradePubkey || listingTradePubkey(listing) || actors.sellerPubkey
+        actors.buyerTradeSecret = actors.buyerTradeSecret || actors.buyerSecret
+        actors.sellerTradeSecret = actors.sellerTradeSecret || actors.sellerSecret
+      } else if (session && userRole === 'buyer') {
+        const sellerTrade = await resolveCounterpartyTradePubkey({
+          listing,
+          counterpartyMainPubkey: listing.pubkey,
+          knownTradePubkey: listingTradePubkey(listing) ?? undefined,
+          relays: customRelaysRef.current,
+        })
+        actors.sellerTradePubkey = sellerTrade
+        actors.buyerTradePubkey = session.tradePubkey
+        actors.buyerTradeSecret = session.tradeSecretHex
+      }
+      const payout = session?.lud16 && isLightningAddress(session.lud16) ? session.lud16 : 'you@wallet.com'
+      const stored = createOfferTrade({
+        listing,
+        tradeId: randomId('trade'),
+        session,
+        demo,
+        userRole: demo ? userRole : roleForStoredTrade({ id: 'pending', demo, userRole, trade: { listing } as StoredTrade['trade'], actors }, session),
+        actors,
+        buyerLud16: userRole === 'buyer' ? payout : 'buyer@wallet.com',
+        sellerLud16: userRole === 'seller' ? payout : demo ? (listing.sample ? 'seller@wallet.com' : payout) : '',
+      })
+      upsertTrade(stored, { created: true, publish: false })
       return stored
     },
     [sandbox, session, upsertTrade],

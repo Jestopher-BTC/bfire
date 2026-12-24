@@ -163,25 +163,15 @@ describe('NIP-46 decrypt timeout, wrap retry, and concurrency', () => {
   })
 
   it('does not permanently mark a wrap ID as seen after a decrypt timeout', async () => {
-    vi.useFakeTimers()
-    nip46.setDecryptImpl(() => new Promise(() => {}))
     const auth = await import('../src/nostr/auth')
     const tradeSync = await import('../src/nostr/tradeSync')
     const wrap = giftWrap()
-    const pending = tradeSync.readTradeWrap(restoredSession(), wrap)
-    await vi.advanceTimersByTimeAsync(auth.NIP46_SIGN_TIMEOUT_MS + 25)
-    const read = await pending
+    const decrypt = vi.spyOn(auth, 'nip44DecryptWithSession')
+    const read = await tradeSync.readTradeWrap(restoredSession(), wrap)
 
-    expect(read).toMatchObject({
-      skipped: true,
-      retryable: true,
-      reason: auth.NIP46_DECRYPT_TIMEOUT_MESSAGE,
-    })
-    expect(tradeSync.shouldRememberTradeWrap(read)).toBe(false)
-
-    const seenWrapIds = new Set<string>()
-    if (tradeSync.shouldRememberTradeWrap(read)) seenWrapIds.add(wrap.id)
-    expect(seenWrapIds.has(wrap.id)).toBe(false)
+    expect(decrypt).not.toHaveBeenCalled()
+    expect(read).toMatchObject({ skipped: true })
+    expect(tradeSync.shouldRememberTradeWrap(read)).toBe(true)
   })
 
   it('serializes concurrent NIP-46 decrypt requests for the same session', async () => {

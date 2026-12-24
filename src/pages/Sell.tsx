@@ -117,6 +117,7 @@ export function SellPage() {
         expirationHours: 168,
         image,
         category: 'goods',
+        tradePubkey: active.tradePubkey,
       }
 
       const unsigned = unsignedListingEvent(listingDraft)

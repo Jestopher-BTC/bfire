@@ -9,7 +9,7 @@ import {
   showTimerNotification,
   timerAlertsEnabled,
 } from '../lib/notifications'
-import { boardingExpired, dueAlertThresholds, liveNow, lockedWindowSec, readTradeTimer } from '../lib/timers'
+import { boardingExpired, dueAlertThresholds, liveNow, lockedWindowSec, offerExpired, readTradeTimer } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
 
 export function TimerWatcher() {
@@ -28,6 +28,18 @@ export function TimerWatcher() {
       for (const stored of current) {
         if (cancelled) return
         const trade = stored.trade
+        if (offerExpired(trade)) {
+          upsertTrade({
+            ...stored,
+            trade: {
+              ...trade,
+              stage: 'withdrawn',
+              log: [...trade.log, 'The offer expired. No sats moved.'],
+            },
+          })
+          continue
+        }
+
         if (boardingExpired(trade)) {
           const sweepNow = liveNow(trade)
           diagLog(

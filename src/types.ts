@@ -6,6 +6,8 @@ export type ListingStatus = 'active' | 'locked' | 'sold'
 export type HandoffMode = 'meetup' | 'ship'
 export type TradeStage =
   | 'idle'
+  | 'offered'
+  | 'accepted'
   | 'boarding'
   | 'boarded'
   | 'flake_swept'
@@ -18,6 +20,8 @@ export type TradeStage =
   | 'rolled'
   | 'forfeit'
   | 'canceled'
+  | 'declined'
+  | 'withdrawn'
 
 export type Role = 'buyer' | 'seller'
 
@@ -42,6 +46,7 @@ export interface Listing {
   event: NostrEvent
   naddr: string
   sample: boolean
+  tradePubkey?: string
 }
 
 export type VaultLock = 'none' | 'passphrase'
@@ -125,6 +130,30 @@ export interface PartialRefundRequest {
   createdAt: number
 }
 
+export interface SplitRequest {
+  from: Role
+  buyerSats: number
+  sellerSats: number
+  createdAt: number
+}
+
+export interface TradeEventRecord {
+  rumorId: string
+  authorTradePubkey: string
+  createdAt: number
+  envelope: {
+    bf: string
+    type: string
+    tradeId: string
+    seq: number
+    lamport: number
+    prev: string | null
+    ackSeq: number
+    termsHash: string
+    body: Record<string, unknown>
+  }
+}
+
 export interface TradeState {
   tradeId: string
   listing: Listing
@@ -154,6 +183,13 @@ export interface TradeState {
   chat?: TradeChatMessage[]
   cancelRequest?: CancelRequest | null
   partialRequest?: PartialRefundRequest | null
+  splitRequest?: SplitRequest | null
+  offerExpiresAt?: number | null
+  lockDeadline?: number | null
+  acceptedAt?: number | null
+  buyerTradePubkey?: string
+  sellerTradePubkey?: string
+  termsHash?: string
 }
 
 export interface TradeChatMessage {
@@ -178,7 +214,18 @@ export interface StoredTrade {
     sellerArkSecret: string
     buyerArkPk: string
     sellerArkPk: string
+    buyerTradePubkey?: string
+    sellerTradePubkey?: string
+    buyerTradeSecret?: string
+    sellerTradeSecret?: string
   }
+  events?: TradeEventRecord[]
+  buyerTradePubkey?: string
+  sellerTradePubkey?: string
+  lastSentSeq?: number
+  lastAckSeq?: number
+  peerAckSeq?: number
+  lamport?: number
 }
 
 export interface TradeToast {

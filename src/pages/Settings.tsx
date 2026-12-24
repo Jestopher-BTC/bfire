@@ -136,6 +136,7 @@ export function SettingsPage() {
     lud16Draft,
     setLud16Draft,
     saveLightningAddress,
+    trade,
   } = useAppState()
   const location = useLocation()
   const copy = modeCopy(sandbox)
@@ -496,18 +497,42 @@ export function SettingsPage() {
           ) : null}
         </article>
 
-        <DiagnosticLoggingCard onStatus={setStatus} />
-        <label className="check">
-          <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
-          Show advanced tools
-        </label>
-        {advanced ? (
-          <div className="stack">
-            <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
-              {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
-            </button>
-          </div>
-        ) : null}
+        <article className="stack" id="diagnostics">
+          <h3>Diagnostics</h3>
+          <p className="muted">Raw inspector, handshake log, and local diagnostic tools. These stay off the trade screen.</p>
+          <DiagnosticLoggingCard onStatus={setStatus} />
+          <label className="check">
+            <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
+            Show advanced tools
+          </label>
+          {advanced ? (
+            <div className="stack">
+              <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
+                {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
+              </button>
+              {trade ? (
+                <div className="stack">
+                  <h4>Handshake log</h4>
+                  {trade.handshake.length ? (
+                    trade.handshake.map((item) => (
+                      <pre key={item.id}>{JSON.stringify({ type: item.type, from: item.from, payload: item.payload }, null, 2)}</pre>
+                    ))
+                  ) : (
+                    <p className="muted">No trade messages on this device yet.</p>
+                  )}
+                  {trade.log.length ? (
+                    <>
+                      <h4>Trade log</h4>
+                      <pre>{trade.log.join('\n')}</pre>
+                    </>
+                  ) : null}
+                </div>
+              ) : (
+                <p className="muted">Open a trade to see its handshake log here.</p>
+              )}
+            </div>
+          ) : null}
+        </article>
       </details>
 
       <p>

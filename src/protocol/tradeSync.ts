@@ -126,6 +126,7 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
         kind: LISTING_KIND,
       }),
     sample: false,
+    tradePubkey: cached?.tradePubkey,
   }
 }
 
@@ -217,8 +218,17 @@ export function roleForPubkey(payload: Pick<TradeSyncPayload, 'buyerPubkey' | 's
   return null
 }
 
-export function roleForStoredTrade(stored: StoredTrade, pubkey?: string | null): Role {
+export function roleForStoredTrade(
+  stored: StoredTrade,
+  identity?: string | { pubkey?: string | null; tradePubkey?: string | null } | null,
+): Role {
   if (stored.demo) return stored.userRole
+  const pubkey = typeof identity === 'string' ? identity : identity?.pubkey
+  const tradePubkey = typeof identity === 'string' ? undefined : identity?.tradePubkey
+  const sellerTrade = stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey
+  const buyerTrade = stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey
+  if (tradePubkey && sellerTrade === tradePubkey) return 'seller'
+  if (tradePubkey && buyerTrade === tradePubkey) return 'buyer'
   if (pubkey && stored.actors.sellerPubkey === pubkey) return 'seller'
   if (pubkey && stored.actors.buyerPubkey === pubkey) return 'buyer'
   return stored.userRole

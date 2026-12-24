@@ -12,13 +12,15 @@ export function TradeTimerCard({
   title: string
 }) {
   const helper =
-    timer.kind === 'boarding'
-      ? 'Both sides have 10 minutes to pay. If time runs out before both pay, any deposit already paid automatically returns to your Lightning Address.'
-      : 'Finish the trade before this timer ends. If you need more time, extend the timer together.'
+    timer.kind === 'offer'
+      ? 'The offer expires in 24 hours. If nobody accepts, this trade ends and nothing moves.'
+      : timer.kind === 'boarding'
+        ? 'Both must lock within 10 minutes of accepting, or the trade ends and nothing moves.'
+        : 'Finish the trade before this deadline.'
 
   return (
     <article className={`panel timer-card ${timer.urgency}`} role="timer" aria-live="polite">
-      <p className="kicker">{timer.kind === 'boarding' ? 'Locking deposits' : 'Trade deadline'}</p>
+      <p className="kicker">{timer.kind === 'offer' ? 'Offer window' : timer.kind === 'boarding' ? 'Locking deposits' : 'Trade deadline'}</p>
       <p className={`timer-pill ${timer.urgency}`}>{timer.label}</p>
       <p>{helper}</p>
       {timer.kind === 'locked' ? (

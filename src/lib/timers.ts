@@ -6,7 +6,7 @@ export const LOCKED_AMBER_SEC = 48 * 60 * 60
 export const LOCKED_RED_SEC = 24 * 60 * 60
 export const LOCKED_SOON_SEC = 6 * 60 * 60
 
-export type TimerKind = 'boarding' | 'locked'
+export type TimerKind = 'offer' | 'boarding' | 'locked'
 export type TimerUrgency = 'ok' | 'warn' | 'urgent' | 'expired'
 export type AlertThreshold = 'boarding-2m' | 'locked-48h' | 'locked-24h' | 'locked-6h'
 
@@ -31,8 +31,11 @@ export function liveNow(trade: Pick<TradeState, 'clock' | 'clockAt'>, now = wall
 export function tradeDeadline(trade: TradeState): { kind: TimerKind; deadline: number } | null {
   if (isTradeFinished(trade)) return null
   const step = currentUserStep(trade)
-  if (step === 1 && trade.flakeDeadline) return { kind: 'boarding', deadline: trade.flakeDeadline }
-  if (step >= 2 && trade.timeoutAt) return { kind: 'locked', deadline: trade.timeoutAt }
+  if (step === 1 && trade.offerExpiresAt) return { kind: 'offer', deadline: trade.offerExpiresAt }
+  if (step === 2 && (trade.lockDeadline || trade.flakeDeadline)) {
+    return { kind: 'boarding', deadline: trade.lockDeadline ?? trade.flakeDeadline! }
+  }
+  if (step >= 3 && trade.timeoutAt) return { kind: 'locked', deadline: trade.timeoutAt }
   return null
 }
 
@@ -55,6 +58,7 @@ export function formatMmSs(seconds: number): string {
 
 export function formatCountdownLabel(remaining: number, kind: TimerKind): string {
   const safe = Math.max(0, Math.floor(remaining))
+  if (kind === 'offer') return `${formatCountdownLabel(safe, 'locked').replace(/ left$/, '')} left on this offer`
   if (kind === 'boarding') return `${formatMmSs(safe)} left to lock deposits`
   if (safe < 3600) return `${formatMmSs(safe)} left`
   if (safe < 86400) {
@@ -69,6 +73,7 @@ export function formatCountdownLabel(remaining: number, kind: TimerKind): string
 
 export function timerUrgency(kind: TimerKind, remaining: number): TimerUrgency {
   if (remaining <= 0) return 'expired'
+  if (kind === 'offer') return remaining < 60 * 60 ? 'warn' : 'ok'
   if (kind === 'boarding') return remaining < BOARDING_WARN_SEC ? 'warn' : 'ok'
   if (remaining < LOCKED_RED_SEC) return 'urgent'
   if (remaining < LOCKED_AMBER_SEC) return 'warn'
@@ -87,6 +92,7 @@ export function lockedBannerThreshold(windowSec: number): number {
 
 export function isRunningLow(kind: TimerKind, remaining: number, windowSec = LOCKED_AMBER_SEC): boolean {
   if (remaining <= 0) return true
+  if (kind === 'offer') return remaining < 60 * 60
   if (kind === 'boarding') return remaining < BOARDING_WARN_SEC
   return remaining < lockedBannerThreshold(windowSec)
 }
@@ -107,6 +113,7 @@ export function readTradeTimer(trade: TradeState, now = wallNow()): TradeTimer |
 
 export function dueAlertThresholds(timer: TradeTimer, windowSec = LOCKED_AMBER_SEC): AlertThreshold[] {
   if (timer.remaining <= 0) return []
+  if (timer.kind === 'offer') return []
   if (timer.kind === 'boarding') {
     return timer.remaining < BOARDING_WARN_SEC ? ['boarding-2m'] : []
   }
@@ -129,8 +136,16 @@ export function jumpClockToRemaining(trade: TradeState, remaining: number): Trad
 }
 
 export function boardingExpired(trade: TradeState, now = wallNow()): boolean {
-  if (isTradeFinished(trade) || currentUserStep(trade) !== 1) return false
+  if (isTradeFinished(trade) || currentUserStep(trade) !== 2) return false
   if (trade.buyerBoarded && trade.sellerBoarded) return false
-  if (!trade.flakeDeadline) return false
-  return liveNow(trade, now) >= trade.flakeDeadline
+  const deadline = trade.lockDeadline ?? trade.flakeDeadline
+  if (!deadline) return false
+  return liveNow(trade, now) >= deadline
+}
+
+export function offerExpired(trade: TradeState, now = wallNow()): boolean {
+  if (isTradeFinished(trade) || currentUserStep(trade) !== 1) return false
+  if (trade.stage !== 'offered' && trade.stage !== 'idle') return false
+  if (!trade.offerExpiresAt) return false
+  return liveNow(trade, now) >= trade.offerExpiresAt
 }

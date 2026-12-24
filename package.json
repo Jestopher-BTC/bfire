@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "test": "node scripts/smoke.mjs && node scripts/persist.mjs",
+    "test": "node scripts/smoke.mjs && node scripts/persist.mjs && vitest run",
     "smoke": "node scripts/smoke.mjs",
     "test:reload": "node scripts/reload.mjs"
   },
@@ -31,6 +31,7 @@
     "playwright-core": "^1.66.1",
     "typescript": "~7.1.2",
     "vite": "^8.4.5",
-    "vite-plugin-pwa": "^2.0.0"
+    "vite-plugin-pwa": "^2.0.0",
+    "vitest": "^5.1.2"
   }
 }

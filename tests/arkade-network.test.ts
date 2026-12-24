@@ -3,6 +3,7 @@ import { OPERATOR_URL, networks } from '@arkade-os/sdk'
 import {
   addressHrpFor,
   addressPrefixFor,
+  defaultForfeitForNetwork,
   minSendAmountFor,
   operatorUrlFor,
   parseArkadeNetwork,
@@ -30,5 +31,10 @@ describe('Arkade network mapping', () => {
     expect(addressHrpFor('bitcoin')).toBe(networks.bitcoin.hrp)
     expect(addressPrefixFor('bitcoin')).toBe('ark1')
     expect(minSendAmountFor('bitcoin')).toBe(330)
+  })
+
+  it('defaults forfeit to the Mutinynet faucet on mutinynet and OpenSats on mainnet', () => {
+    expect(defaultForfeitForNetwork('mutinynet')).toBe('refund@lnurl.mutinynet.com')
+    expect(defaultForfeitForNetwork('bitcoin')).toBe('opensats@npub.cash')
   })
 })

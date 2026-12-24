@@ -35,6 +35,7 @@ import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Listing, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { DEFAULT_FORFEIT } from '../protocol/constants'
+import { diagLog } from '../lib/diagLog'
 import {
   disposeArkWallet,
   ensureArkWallet,
@@ -209,8 +210,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const persistSession = useCallback((next: Session | null) => {
     setSessionState(next)
+    sessionRef.current = next
     if (next) {
       signedOut.current = false
+      const previous = sessionRef.current
+      if (!previous || previous.pubkey !== next.pubkey || previous.method !== next.method) {
+        diagLog('auth', 'signer-connect', {
+          method: next.method,
+          pubkey: next.pubkey.slice(0, 8),
+        })
+      }
       saveJson(STORAGE_KEYS.session, next)
       if (next.lud16) {
         saveJson(STORAGE_KEYS.lud16, next.lud16)
@@ -220,6 +229,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return
     }
     signedOut.current = true
+    if (sessionRef.current) diagLog('auth', 'signer-disconnect', { method: sessionRef.current.method })
     removeKey(STORAGE_KEYS.session)
   }, [])
 
@@ -258,7 +268,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!cancelled) {
           setArkWallet(null)
           setArkStatus(null)
-          setArkError(error instanceof Error ? error.message : 'Could not open the Arkade wallet.')
+          const message = error instanceof Error ? error.message : 'Could not open the Arkade wallet.'
+          setArkError(message)
+          diagLog('arkade', 'wallet-init', { ok: false, error: message }, 'error')
         }
       } finally {
         if (!cancelled) setArkOpening(false)
@@ -327,7 +339,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, { created })
         if (result.message) setTradeSyncStatus(result.message)
       } catch (error) {
-        setTradeSyncStatus(error instanceof Error ? error.message : 'Could not send this trade update.')
+        const message = error instanceof Error ? error.message : 'Could not send this trade update.'
+        setTradeSyncStatus(message)
+        diagLog('trade', 'publish', { tradeId: stored.id, error: message }, 'error')
       }
     },
     [],
@@ -395,7 +409,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         cachedListing,
         seenWrapIds: seenWrapIds.current,
       })
-      if (!merged.accepted || !merged.stored) return
+      if (!merged.accepted || !merged.stored) {
+        diagLog('trade', merged.duplicate ? 'merge-duplicate' : 'merge-rejected', {
+          tradeId: read.payload.tradeId,
+          listingD: read.payload.listingD,
+        })
+        return
+      }
+      diagLog('trade', 'merge', {
+        tradeId: merged.stored.id,
+        listingD: read.payload.listingD,
+        incoming: merged.incoming,
+      })
       let next = merged.stored
       const localRole = roleForStoredTrade(next, currentSession.pubkey)
       next = {
@@ -535,7 +560,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       theme,
       setTheme: setThemeState,
       sandbox,
-      setSandbox: setSandboxState,
+      setSandbox: (value: boolean) => {
+        diagLog('ui', 'mode-switch', { mode: value ? 'practice' : 'live' })
+        setSandboxState(value)
+      },
       advanced,
       setAdvanced: setAdvancedState,
       inspectorOpen,
@@ -567,7 +595,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       signInNip46,
       beginSignerPairing,
       finishSignerPairing,
-      signOut: () => persistSession(null),
+      signOut: () => {
+        persistSession(null)
+      },
       arkWallet,
       arkStatus,
       arkError,

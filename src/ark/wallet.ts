@@ -7,6 +7,7 @@ import {
   operatorUrlFor,
   type ArkadeNetworkName,
 } from '../protocol/constants'
+import { diagLog } from '../lib/diagLog'
 
 export interface ArkWalletStatus {
   connected: boolean
@@ -105,31 +106,67 @@ async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<
 
 export async function openArkWallet(arkSecretHex: string): Promise<ManagedArkWallet> {
   const operatorUrl = operatorUrlFor()
-  const identity = SingleKey.fromHex(arkSecretHex)
-  const wallet = await Wallet.create({
-    identity,
-    service: { operatorUrl },
-  })
   try {
-    await wallet.finalizePendingTxs()
-  } catch {
-    // Startup recovery is best-effort; a later send or refresh can retry.
-  }
+    const identity = SingleKey.fromHex(arkSecretHex)
+    const wallet = await Wallet.create({
+      identity,
+      service: { operatorUrl },
+    })
+    try {
+      await wallet.finalizePendingTxs()
+    } catch {
+      // Startup recovery is best-effort; a later send or refresh can retry.
+    }
 
-  return {
-    wallet,
-    network: ARKADE_NETWORK,
-    operatorUrl,
-    getAddress: () => wallet.getAddress(),
-    getBoardingAddress: () => wallet.getBoardingAddress(),
-    getBalance: () => wallet.getBalance(),
-    async send(input) {
-      validateArkadeSend(input, ARKADE_NETWORK)
-      return wallet.send({ address: input.address.trim(), amount: input.amount })
-    },
-    notifyIncomingFunds: (callback) => wallet.notifyIncomingFunds(callback),
-    refresh: () => snapshotFromWallet(wallet, operatorUrl),
-    dispose: () => wallet.dispose(),
+    diagLog('arkade', 'wallet-init', { network: ARKADE_NETWORK, operatorUrl, ok: true })
+
+    return {
+      wallet,
+      network: ARKADE_NETWORK,
+      operatorUrl,
+      getAddress: () => wallet.getAddress(),
+      getBoardingAddress: () => wallet.getBoardingAddress(),
+      getBalance: () => wallet.getBalance(),
+      async send(input) {
+        try {
+          validateArkadeSend(input, ARKADE_NETWORK)
+          const txid = await wallet.send({ address: input.address.trim(), amount: input.amount })
+          diagLog('arkade', 'send', { amountSats: input.amount, txid })
+          return txid
+        } catch (error) {
+          diagLog(
+            'arkade',
+            'send',
+            {
+              amountSats: input.amount,
+              error: error instanceof Error ? error.message : 'Send failed',
+            },
+            'error',
+          )
+          throw error
+        }
+      },
+      notifyIncomingFunds: (callback) => wallet.notifyIncomingFunds(callback),
+      async refresh() {
+        const status = await snapshotFromWallet(wallet, operatorUrl)
+        diagLog('arkade', 'balance-refresh', { availableSats: status.balanceSats ?? 0 })
+        return status
+      },
+      dispose: () => wallet.dispose(),
+    }
+  } catch (error) {
+    diagLog(
+      'arkade',
+      'wallet-init',
+      {
+        network: ARKADE_NETWORK,
+        operatorUrl,
+        ok: false,
+        error: error instanceof Error ? error.message : 'Wallet open failed',
+      },
+      'error',
+    )
+    throw error
   }
 }
 

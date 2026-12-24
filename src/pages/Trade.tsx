@@ -10,19 +10,54 @@ import { TradeTimerCard } from '../components/TradeTimerCard'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { readTradeTimer } from '../lib/timers'
 import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
+import {
+  desiredListingStatusForTrade,
+  isBondedTradeStage,
+  isCompletedSaleStage,
+} from '../lib/markListingSold'
+import { listingPublishedStatus } from '../protocol/listing'
+import { sessionUsesLocalKey } from '../nostr/auth'
 import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
-import type { HandoffMode, Role, StoredTrade } from '../types'
+import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
+
+function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
+  if (status === 'pending') {
+    return {
+      button: 'Hide listing while in trade',
+      waiting: 'Waiting for your signer…',
+      done: 'This listing is hidden while the trade is in escrow.',
+    }
+  }
+  if (status === 'sold') {
+    return {
+      button: 'Mark listing sold',
+      waiting: 'Waiting for your signer…',
+      done: 'This listing is marked sold and is off the market.',
+    }
+  }
+  if (status === 'active') {
+    return {
+      button: 'Relist item',
+      waiting: 'Waiting for your signer…',
+      done: 'This listing is active on the market again.',
+    }
+  }
+  return null
+}
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus } = useAppState()
+  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus } =
+    useAppState()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
   const role = stored?.demo ? demoRole : resolvedRole
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [statusBusy, setStatusBusy] = useState(false)
+  const [statusError, setStatusError] = useState('')
   const now = useNow()
 
   useEffect(() => {
@@ -50,6 +85,25 @@ export function TradePage() {
   const trade = stored.trade
   const finished = isTradeFinished(trade)
   const timer = readTradeTimer(trade, now)
+  const currentListing =
+    listings.find(
+      (item) => item.id === trade.listing.id || (item.d === trade.listing.d && item.pubkey === trade.listing.pubkey),
+    ) ?? trade.listing
+  const sellerLiveTrade =
+    !stored.demo &&
+    role === 'seller' &&
+    Boolean(session?.pubkey && currentListing.pubkey === session.pubkey)
+  const desiredStatus = sellerLiveTrade ? desiredListingStatusForTrade(stored, currentListing) : null
+  const publishedDesired = desiredStatus ? listingPublishedStatus(currentListing, desiredStatus) : false
+  const actionCopy = desiredStatus ? sellerActionForStatus(desiredStatus) : null
+  const needsRelayStatusPublish =
+    Boolean(desiredStatus && actionCopy && session && !sessionUsesLocalKey(session) && !publishedDesired)
+  const showStatusConfirmation = Boolean(
+    sellerLiveTrade &&
+      actionCopy &&
+      publishedDesired &&
+      (isBondedTradeStage(trade.stage) || isCompletedSaleStage(trade.stage) || trade.stage === 'canceled'),
+  )
 
   async function commit(next: StoredTrade) {
     upsertTrade(next)
@@ -153,6 +207,33 @@ export function TradePage() {
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
       {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
+      {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
+      {needsRelayStatusPublish && desiredStatus && actionCopy ? (
+        <div className="sold-actions">
+          <p className="muted">
+            {desiredStatus === 'active'
+              ? 'This listing is available on this phone again. Publish the active status so it returns to the market on relays.'
+              : 'This listing is hidden on this phone. Publish the new status so it comes down on relays.'}
+          </p>
+          <button
+            type="button"
+            className="primary tap"
+            disabled={statusBusy}
+            onClick={() => {
+              setStatusBusy(true)
+              setStatusError('')
+              void setListingStatus(currentListing, desiredStatus)
+                .catch((err) => {
+                  setStatusError(err instanceof Error ? err.message : 'Could not update this listing.')
+                })
+                .finally(() => setStatusBusy(false))
+            }}
+          >
+            {statusBusy ? actionCopy.waiting : actionCopy.button}
+          </button>
+          {statusError ? <p className="error">{statusError}</p> : null}
+        </div>
+      ) : null}
       {error ? <p className="error">{error}</p> : null}
       {!finished ? (
         <Link className="text-link tap" to="/trades">

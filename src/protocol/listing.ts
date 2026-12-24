@@ -52,7 +52,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     priceSats: Number(price[1]),
     geohash: tag(event, 'g') ?? '',
     location: tag(event, 'location') ?? '',
-    status: (tag(event, 'status') as ListingStatus) || 'active',
+    status: listingStatusFromEvent(event),
     arkServer: tag(event, 'ark_server') ?? DEFAULT_ARK_SERVER,
     bondRatio: Number(tag(event, 'bond_ratio') ?? DEFAULT_BOND_RATIO),
     timeoutSec: Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC),
@@ -74,6 +74,53 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     sample,
   }
   return listing
+}
+
+export function listingStatusFromEvent(event: Pick<NostrEvent, 'tags'>): ListingStatus {
+  const status = tag(event as NostrEvent, 'status')
+  if (status === 'sold') return 'sold'
+  if (status === 'pending' || status === 'locked') return 'pending'
+  return 'active'
+}
+
+export function listingPublishedStatus(listing: Pick<Listing, 'event'>, status: ListingStatus): boolean {
+  return listingStatusFromEvent(listing.event) === status
+}
+
+export function listingPublishedSold(listing: Pick<Listing, 'status' | 'event'>): boolean {
+  return listing.status === 'sold' && listingPublishedStatus(listing, 'sold')
+}
+
+export function unsignedListingStatusEvent(
+  listing: Listing,
+  status: ListingStatus,
+  now = Math.floor(Date.now() / 1000),
+): EventTemplate {
+  const created_at = Math.max(now, (listing.event.created_at ?? 0) + 1)
+  const sourceTags = listing.event?.tags?.length ? listing.event.tags : []
+  const tags = sourceTags.filter((item) => item[0] !== 'status').map((item) => [...item])
+  const existingD = tags.find((item) => item[0] === 'd')
+  if (!existingD) {
+    tags.unshift(['d', listing.d])
+  } else if (existingD[1] !== listing.d) {
+    existingD[1] = listing.d
+  }
+  if (!tags.some((item) => item[0] === 'title')) tags.push(['title', listing.title])
+  if (!tags.some((item) => item[0] === 'summary')) tags.push(['summary', listing.summary])
+  if (!tags.some((item) => item[0] === 'price')) tags.push(['price', String(listing.priceSats), 'sat'])
+  if (!tags.some((item) => item[0] === 'location')) tags.push(['location', listing.location])
+  if (!tags.some((item) => item[0] === 'image') && listing.image) tags.push(['image', listing.image])
+  tags.push(['status', status])
+  return {
+    kind: LISTING_KIND,
+    created_at,
+    content: listing.event?.content || listing.description,
+    tags,
+  }
+}
+
+export function unsignedSoldListingEvent(listing: Listing, now = Math.floor(Date.now() / 1000)): EventTemplate {
+  return unsignedListingStatusEvent(listing, 'sold', now)
 }
 
 export function unsignedListingEvent(draft: ListingDraft): EventTemplate {

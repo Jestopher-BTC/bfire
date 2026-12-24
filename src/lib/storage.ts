@@ -16,6 +16,7 @@ export const STORAGE_KEYS = {
   schemaVersion: 'schemaVersion',
   onboarding: 'onboarding',
   displayName: 'displayName',
+  listingStatusTrades: 'listingStatusTrades',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

@@ -4,8 +4,10 @@ import { useAppState } from '../state/AppState'
 import { RebroadcastListing } from '../components/RebroadcastListing'
 import { formatSats } from '../lib/format'
 import { listingSharePath } from '../lib/lightning'
+import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
 import { isLocallySavedListing } from '../lib/listingsStore'
 import { canRebroadcastListing } from '../lib/rebroadcast'
+import { tradeStatusLabel } from '../lib/tradeGuide'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
@@ -14,7 +16,7 @@ import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade, customRelays, session } = useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox } = useAppState()
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -76,9 +78,13 @@ export function ItemPage() {
   const share = `${window.location.origin}${listingSharePath(listing)}`
   const current = listing
   const relays = activeRelays(customRelays)
-  const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, isLocallySavedListing(listing))
+  const locallySaved = isLocallySavedListing(listing)
+  const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, locallySaved)
+  const ownListing = isOwnListing(listing, session?.pubkey, sandbox && locallySaved)
+  const listingTrades = ownListing ? tradesForListing(trades, listing) : []
 
   async function buy() {
+    if (ownListing) return
     setBusy(true)
     setBuyError('')
     try {
@@ -91,51 +97,114 @@ export function ItemPage() {
     }
   }
 
+  async function copyShareLink() {
+    await navigator.clipboard.writeText(share)
+    setCopied(true)
+  }
+
   return (
     <section className="item-layout">
       <img className="item-hero" src={listing.image || '/listings/camera.svg'} alt="" />
       <div className="stack">
-        <p className="kicker">{listing.location || 'Listed item'}</p>
+        {ownListing ? (
+          <div className="item-kicker">
+            <p className="kicker">{listing.location || 'Listed item'}</p>
+            <span className="listing-pill">Your listing</span>
+          </div>
+        ) : (
+          <p className="kicker">{listing.location || 'Listed item'}</p>
+        )}
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
-        <dl className="spec-grid">
-          <div>
-            <dt>Price</dt>
-            <dd>{formatSats(listing.priceSats)}</dd>
-          </div>
-          <div>
-            <dt>Your refundable deposit</dt>
-            <dd>{formatSats(payoff.buyerBond)}</dd>
-          </div>
-          <div>
-            <dt>You pay now</dt>
-            <dd>{formatSats(payoff.buyerLock)}</dd>
-          </div>
-          <div>
-            <dt>Seller deposit</dt>
-            <dd>{formatSats(payoff.sellerBond)}</dd>
-          </div>
-        </dl>
-        <p className="muted">
-          You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back
-          to your Lightning Address.
-        </p>
-        <div className="hero-actions">
-          <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-            {busy ? 'Starting…' : 'Buy this item'}
-          </button>
-          <button
-            type="button"
-            className="ghost tap"
-            onClick={() => {
-              void navigator.clipboard.writeText(share)
-              setCopied(true)
-            }}
-          >
-            {copied ? 'Link copied' : 'Copy share link'}
-          </button>
-        </div>
-        {buyError ? <p className="error">{buyError}</p> : null}
+        {ownListing ? (
+          <>
+            <dl className="spec-grid">
+              <div>
+                <dt>Price</dt>
+                <dd>{formatSats(listing.priceSats)}</dd>
+              </div>
+              <div>
+                <dt>Your refundable deposit</dt>
+                <dd>{formatSats(payoff.sellerBond)}</dd>
+              </div>
+              <div>
+                <dt>Buyer deposit</dt>
+                <dd>{formatSats(payoff.buyerBond)}</dd>
+              </div>
+              <div>
+                <dt>Buyer locks</dt>
+                <dd>{formatSats(payoff.buyerLock)}</dd>
+              </div>
+            </dl>
+            <p className="muted">
+              You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item
+              price plus their own refundable deposit.
+            </p>
+            <div className="hero-actions">
+              <button type="button" className="primary tap" onClick={() => void copyShareLink()}>
+                {copied ? 'Link copied' : 'Copy share link'}
+              </button>
+            </div>
+            <section className="listing-trades">
+              <h2>Buyer trades</h2>
+              {listingTrades.length === 0 ? (
+                <p className="muted">No buyer trades yet — share the link to receive offers</p>
+              ) : (
+                listingTrades.map((item) => (
+                  <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
+                    <div className="trade-row-main">
+                      <p className="kicker">{item.demo ? 'Demo' : 'Trade'}</p>
+                      <h3>{item.trade.listing.title}</h3>
+                      <p>{tradeStatusLabel(item.trade)}</p>
+                    </div>
+                    <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+                  </Link>
+                ))
+              )}
+            </section>
+          </>
+        ) : (
+          <>
+            <dl className="spec-grid">
+              <div>
+                <dt>Price</dt>
+                <dd>{formatSats(listing.priceSats)}</dd>
+              </div>
+              <div>
+                <dt>Your refundable deposit</dt>
+                <dd>{formatSats(payoff.buyerBond)}</dd>
+              </div>
+              <div>
+                <dt>You pay now</dt>
+                <dd>{formatSats(payoff.buyerLock)}</dd>
+              </div>
+              <div>
+                <dt>Seller deposit</dt>
+                <dd>{formatSats(payoff.sellerBond)}</dd>
+              </div>
+            </dl>
+            <p className="muted">
+              You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back
+              to your Lightning Address.
+            </p>
+            <div className="hero-actions">
+              <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
+                {busy ? 'Starting…' : 'Buy this item'}
+              </button>
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  void navigator.clipboard.writeText(share)
+                  setCopied(true)
+                }}
+              >
+                {copied ? 'Link copied' : 'Copy share link'}
+              </button>
+            </div>
+            {buyError ? <p className="error">{buyError}</p> : null}
+          </>
+        )}
         {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
       </div>
     </section>

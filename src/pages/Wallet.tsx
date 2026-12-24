@@ -4,6 +4,7 @@ import { useAppState } from '../state/AppState'
 import { isLightningAddress } from '../lib/lightning'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { modeCopy } from '../lib/modeCopy'
+import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 
 export function WalletPage() {
   const { theme, setTheme, session, lud16Draft, setLud16Draft, saveLightningAddress, sandbox } = useAppState()
@@ -21,6 +22,8 @@ export function WalletPage() {
 
   return (
     <section className="stack narrow">
+      <ArkadeWalletPanel />
+
       <p className="kicker">Payout</p>
       <h1>Your Lightning Address</h1>
       <p>This is where BFire sends your Bitcoin, like <strong>you@strike.me</strong>.</p>

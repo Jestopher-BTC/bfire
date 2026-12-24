@@ -25,6 +25,13 @@ import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import type { Listing, Role, Session, StoredTrade, Theme, TradeState } from '../types'
 import { DEFAULT_FORFEIT } from '../protocol/constants'
+import {
+  disposeArkWallet,
+  ensureArkWallet,
+  getActiveArkWallet,
+  type ArkWalletStatus,
+  type ManagedArkWallet,
+} from '../ark/wallet'
 
 interface AppStateValue {
   theme: Theme
@@ -56,6 +63,11 @@ interface AppStateValue {
   beginSignerPairing: () => string
   finishSignerPairing: (uri: string) => Promise<void>
   signOut: () => void
+  arkWallet: ManagedArkWallet | null
+  arkStatus: ArkWalletStatus | null
+  arkError: string
+  arkOpening: boolean
+  refreshArkWallet: () => Promise<void>
 }
 
 const AppStateContext = createContext<AppStateValue | null>(null)
@@ -102,6 +114,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const creatingSession = useRef(false)
   const signedOut = useRef(false)
   const hydrated = useRef(false)
+  const [arkWallet, setArkWallet] = useState<ManagedArkWallet | null>(null)
+  const [arkStatus, setArkStatus] = useState<ArkWalletStatus | null>(null)
+  const [arkError, setArkError] = useState('')
+  const [arkOpening, setArkOpening] = useState(false)
 
   useEffect(() => {
     hydrated.current = true
@@ -159,6 +175,53 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     signedOut.current = true
     removeKey(STORAGE_KEYS.session)
   }, [])
+
+  const refreshArkWallet = useCallback(async () => {
+    const current = getActiveArkWallet()
+    if (!current) return
+    const next = await current.refresh()
+    setArkStatus(next)
+    setArkError('')
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    async function syncWallet() {
+      if (sandbox || !session?.arkSecretHex) {
+        await disposeArkWallet()
+        if (!cancelled) {
+          setArkWallet(null)
+          setArkStatus(null)
+          setArkError('')
+          setArkOpening(false)
+        }
+        return
+      }
+      setArkOpening(true)
+      try {
+        const managed = await ensureArkWallet(session.arkSecretHex)
+        const status = await managed.refresh()
+        if (!cancelled) {
+          setArkWallet(managed)
+          setArkStatus(status)
+          setArkError('')
+        }
+      } catch (error) {
+        await disposeArkWallet()
+        if (!cancelled) {
+          setArkWallet(null)
+          setArkStatus(null)
+          setArkError(error instanceof Error ? error.message : 'Could not open the Arkade wallet.')
+        }
+      } finally {
+        if (!cancelled) setArkOpening(false)
+      }
+    }
+    void syncWallet()
+    return () => {
+      cancelled = true
+    }
+  }, [sandbox, session?.arkSecretHex])
 
   const signInEphemeral = useCallback(async () => {
     const next = await createEphemeralSession(lud16Draft)
@@ -313,6 +376,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       beginSignerPairing,
       finishSignerPairing,
       signOut: () => persistSession(null),
+      arkWallet,
+      arkStatus,
+      arkError,
+      arkOpening,
+      refreshArkWallet,
     }),
     [
       theme,
@@ -337,6 +405,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       signInNip46,
       beginSignerPairing,
       finishSignerPairing,
+      arkWallet,
+      arkStatus,
+      arkError,
+      arkOpening,
+      refreshArkWallet,
     ],
   )
 

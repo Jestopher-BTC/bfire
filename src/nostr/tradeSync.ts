@@ -17,6 +17,7 @@ import {
 } from './relays'
 import { Nip44UnavailableError, unwrapTradePayload, wrapTradePayload } from './messages'
 import type { Listing, Session, StoredTrade } from '../types'
+import { diagLog } from '../lib/diagLog'
 
 export interface TradeSyncPublishResult {
   wraps: NostrEvent[]
@@ -57,6 +58,20 @@ export async function publishLiveTrade(
     ? await publishWraps(wraps, targets, options.client)
     : await publishWraps(wraps, targets)
   const described = describeWrapPublish(results, targets.length)
+  const ok = new Set(results.flatMap((result) => result.ok)).size
+  const failed = new Set(results.flatMap((result) => result.failed)).size
+  diagLog(
+    'trade',
+    'publish',
+    {
+      tradeId: stored.id,
+      listingD: stored.trade.listing.d,
+      counterparty: counterparty.slice(0, 8),
+      ok,
+      failed,
+    },
+    described.live ? 'info' : 'warn',
+  )
   return { wraps, results, ...described }
 }
 
@@ -66,12 +81,20 @@ export async function readTradeWrap(
 ): Promise<IncomingTradeWrap | { skipped: true; reason: string; nip44?: boolean }> {
   try {
     const unwrapped = await unwrapTradePayload(session, wrap)
+    diagLog('trade', 'unwrap', {
+      tradeId: unwrapped.payload.tradeId,
+      listingD: unwrapped.payload.listingD,
+      rumorPubkey: unwrapped.rumor.pubkey.slice(0, 8),
+    })
     return { wrap, payload: unwrapped.payload, rumorPubkey: unwrapped.rumor.pubkey }
   } catch (error) {
     if (error instanceof Nip44UnavailableError) {
+      diagLog('trade', 'decrypt-unavailable', { error: error.message }, 'warn')
       return { skipped: true, reason: error.message, nip44: true }
     }
-    return { skipped: true, reason: error instanceof Error ? error.message : 'Could not read this trade message.' }
+    const reason = error instanceof Error ? error.message : 'Could not read this trade message.'
+    diagLog('trade', 'unwrap-rejected', { error: reason }, 'warn')
+    return { skipped: true, reason }
   }
 }
 
@@ -92,7 +115,9 @@ export function subscribeTradeWraps(
   relays: string[],
   onWrap: (wrap: NostrEvent) => void,
 ): { close: () => void } {
-  return subscribeEvents(tradeWrapFilter(session.pubkey), onWrap, activeRelays(relays))
+  const targets = activeRelays(relays)
+  diagLog('trade', 'subscribe', { kind: GIFT_WRAP_KIND, relays: targets.length })
+  return subscribeEvents(tradeWrapFilter(session.pubkey), onWrap, targets)
 }
 
 export function applyIncomingTradeWrap(options: {

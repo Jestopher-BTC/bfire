@@ -468,6 +468,9 @@ pre {
 }
 .settings-page .panel,
 .settings-page .advanced-box { scroll-margin-top: 108px; }
+.diag-card { padding-top: 4px; }
+.diag-card h3 { margin: 0; }
+.diag-card .check { align-items: flex-start; }
 
 @media (max-width: 859px) {
   .brand em { display: none; }

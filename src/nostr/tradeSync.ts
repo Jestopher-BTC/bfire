@@ -15,7 +15,12 @@ import {
   type PublishResult,
   type RelayClient,
 } from './relays'
-import { Nip44UnavailableError, unwrapTradePayload, wrapTradePayload } from './messages'
+import {
+  isNip46DecryptTimeout,
+  isRetryableNip44DecryptError,
+  Nip44UnavailableError,
+} from './auth'
+import { unwrapTradePayload, wrapTradePayload } from './messages'
 import type { Listing, Session, StoredTrade } from '../types'
 import { diagLog } from '../lib/diagLog'
 
@@ -30,6 +35,20 @@ export interface IncomingTradeWrap {
   wrap: NostrEvent
   payload: TradeSyncPayload
   rumorPubkey: string
+}
+
+export interface SkippedTradeWrap {
+  skipped: true
+  reason: string
+  nip44?: boolean
+  retryable?: boolean
+}
+
+export type TradeWrapReadResult = IncomingTradeWrap | SkippedTradeWrap
+
+export function shouldRememberTradeWrap(read: TradeWrapReadResult): boolean {
+  if (!('skipped' in read)) return true
+  return read.retryable !== true
 }
 
 function tradeWrapFilter(pubkey: string): Filter {
@@ -75,10 +94,7 @@ export async function publishLiveTrade(
   return { wraps, results, ...described }
 }
 
-export async function readTradeWrap(
-  session: Session,
-  wrap: NostrEvent,
-): Promise<IncomingTradeWrap | { skipped: true; reason: string; nip44?: boolean }> {
+export async function readTradeWrap(session: Session, wrap: NostrEvent): Promise<TradeWrapReadResult> {
   try {
     const unwrapped = await unwrapTradePayload(session, wrap)
     diagLog('trade', 'unwrap', {
@@ -90,11 +106,18 @@ export async function readTradeWrap(
   } catch (error) {
     if (error instanceof Nip44UnavailableError) {
       diagLog('trade', 'decrypt-unavailable', { error: error.message }, 'warn')
-      return { skipped: true, reason: error.message, nip44: true }
+      return { skipped: true, reason: error.message, nip44: true, retryable: false }
     }
     const reason = error instanceof Error ? error.message : 'Could not read this trade message.'
-    diagLog('trade', 'unwrap-rejected', { error: reason }, 'warn')
-    return { skipped: true, reason }
+    const timeout = isNip46DecryptTimeout(error)
+    const retryable = timeout || isRetryableNip44DecryptError(error)
+    diagLog(
+      'trade',
+      timeout ? 'decrypt-timeout' : 'unwrap-rejected',
+      { error: reason, retryable, wrapId: wrap.id.slice(0, 8) },
+      'warn',
+    )
+    return { skipped: true, reason, retryable }
   }
 }
 

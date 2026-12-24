@@ -2,6 +2,9 @@ import { naddrEncode } from 'nostr-tools/nip19'
 import { PROTOCOL_VERSION, LISTING_KIND, DEFAULT_ARK_SERVER, DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from './constants'
 import type { Listing, Role, StoredTrade, TradeStage, TradeState } from '../types'
 import { computePayoff } from './payoff'
+import { liveNow, wallNow } from '../lib/timers'
+
+const CLOCK_SKEW_SEC = 5
 
 export const TRADE_SYNC_TYPES = ['trade_offer', 'trade_update', 'trade_cancel'] as const
 export type TradeSyncType = (typeof TRADE_SYNC_TYPES)[number]
@@ -228,6 +231,40 @@ export interface MergeTradeResult {
   incoming: boolean
 }
 
+export function reconcileMergedTradeTiming(
+  existing: TradeState | undefined,
+  incoming: TradeState,
+  now = wallNow(),
+): TradeState {
+  let clock = incoming.clock
+  let clockAt = incoming.clockAt ?? incoming.clock
+  const incomingLive = clock + Math.max(0, now - clockAt)
+  if (incomingLive > now + CLOCK_SKEW_SEC) {
+    if (existing) {
+      const existingLive = liveNow(existing, now)
+      if (existingLive <= now + CLOCK_SKEW_SEC) {
+        clock = existing.clock
+        clockAt = existing.clockAt ?? existing.clock
+      } else {
+        clock = now
+        clockAt = now
+      }
+    } else {
+      clock = now
+      clockAt = now
+    }
+  }
+
+  let flakeDeadline = incoming.flakeDeadline ?? existing?.flakeDeadline ?? null
+  const stillBoarding =
+    incoming.stage === 'idle' || incoming.stage === 'boarding' || incoming.stage === 'boarded'
+  if (stillBoarding && existing?.flakeDeadline && flakeDeadline) {
+    flakeDeadline = Math.max(existing.flakeDeadline, flakeDeadline)
+  }
+
+  return { ...incoming, clock, clockAt, flakeDeadline }
+}
+
 export function mergeTradeSync(options: {
   existing: StoredTrade | undefined
   payload: TradeSyncPayload
@@ -270,7 +307,7 @@ export function mergeTradeSync(options: {
   }
 
   const listing = listingFromTradeSync(payload.listing, cachedListing ?? existing?.trade.listing)
-  const trade: TradeState = {
+  const trade: TradeState = reconcileMergedTradeTiming(existing?.trade, {
     ...payload.trade,
     tradeId: payload.tradeId,
     listing,
@@ -282,7 +319,7 @@ export function mergeTradeSync(options: {
     payoff: payload.trade.payoff ?? computePayoff(listing.priceSats, listing.bondRatio, payload.trade.partialDelta ?? 0),
     handshake: payload.trade.handshake ?? existing?.trade.handshake ?? [],
     log: payload.trade.log ?? existing?.trade.log ?? [],
-  }
+  })
 
   const stored: StoredTrade = {
     id: payload.tradeId,

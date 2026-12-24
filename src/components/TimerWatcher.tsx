@@ -10,6 +10,7 @@ import {
   timerAlertsEnabled,
 } from '../lib/notifications'
 import { boardingExpired, dueAlertThresholds, liveNow, lockedWindowSec, readTradeTimer } from '../lib/timers'
+import { diagLog } from '../lib/diagLog'
 
 export function TimerWatcher() {
   const { trades, upsertTrade } = useAppState()
@@ -28,8 +29,22 @@ export function TimerWatcher() {
         if (cancelled) return
         const trade = stored.trade
         if (boardingExpired(trade)) {
+          const sweepNow = liveNow(trade)
+          diagLog(
+            'trade',
+            'flake-sweep',
+            {
+              tradeId: stored.id,
+              stage: trade.stage,
+              buyerBoarded: trade.buyerBoarded,
+              sellerBoarded: trade.sellerBoarded,
+              flakeDeadline: trade.flakeDeadline,
+              liveNow: sweepNow,
+            },
+            'warn',
+          )
           try {
-            const swept = await flakeSweep({ ...trade, clock: liveNow(trade), clockAt: Math.floor(Date.now() / 1000) })
+            const swept = await flakeSweep({ ...trade, clock: sweepNow, clockAt: Math.floor(Date.now() / 1000) })
             upsertTrade({ ...stored, trade: swept })
           } catch {
             // Another tick or a just-locked trade can race this sweep.

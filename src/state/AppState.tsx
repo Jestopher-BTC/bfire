@@ -16,7 +16,7 @@ import {
   waitForNostrConnect,
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
-import { fetchListings } from '../nostr/relays'
+import { fetchListings, onRelayReconnect } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createLiveActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
@@ -29,6 +29,7 @@ import {
   fetchTradeWraps,
   publishLiveTrade,
   readTradeWrap,
+  shouldRememberTradeWrap,
   subscribeTradeWraps,
 } from '../nostr/tradeSync'
 import { roleForStoredTrade } from '../protocol/tradeSync'
@@ -145,6 +146,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const sandboxRef = useRef(sandbox)
   const customRelaysRef = useRef(customRelays)
   const seenWrapIds = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])))
+  const inFlightWrapIds = useRef(new Set<string>())
+  const [relayEpoch, setRelayEpoch] = useState(0)
 
   useEffect(() => {
     hydrated.current = true
@@ -391,65 +394,71 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (wrap: NostrEvent) => {
       const currentSession = sessionRef.current
       if (!currentSession || sandboxRef.current) return
-      if (seenWrapIds.current.has(wrap.id)) return
-      const read = await readTradeWrap(currentSession, wrap)
-      rememberWrapId(wrap.id)
-      if ('skipped' in read) {
-        if (read.nip44) setTradeSyncStatus(read.reason)
-        return
-      }
-      const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
-      const cachedListing =
-        listingsRef.current.find((item) => item.d === read.payload.listingD && item.pubkey === read.payload.sellerPubkey) ??
-        existing?.trade.listing
-      const merged = applyIncomingTradeWrap({
-        existing,
-        incoming: read,
-        sessionPubkey: currentSession.pubkey,
-        cachedListing,
-        seenWrapIds: seenWrapIds.current,
-      })
-      if (!merged.accepted || !merged.stored) {
-        diagLog('trade', merged.duplicate ? 'merge-duplicate' : 'merge-rejected', {
-          tradeId: read.payload.tradeId,
-          listingD: read.payload.listingD,
+      if (seenWrapIds.current.has(wrap.id) || inFlightWrapIds.current.has(wrap.id)) return
+      inFlightWrapIds.current.add(wrap.id)
+      try {
+        const read = await readTradeWrap(currentSession, wrap)
+        if ('skipped' in read) {
+          if (shouldRememberTradeWrap(read)) rememberWrapId(wrap.id)
+          if (read.nip44 || read.retryable) setTradeSyncStatus(read.reason)
+          return
+        }
+        rememberWrapId(wrap.id)
+        const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
+        const cachedListing =
+          listingsRef.current.find((item) => item.d === read.payload.listingD && item.pubkey === read.payload.sellerPubkey) ??
+          existing?.trade.listing
+        const merged = applyIncomingTradeWrap({
+          existing,
+          incoming: read,
+          sessionPubkey: currentSession.pubkey,
+          cachedListing,
+          seenWrapIds: seenWrapIds.current,
         })
-        return
+        if (!merged.accepted || !merged.stored) {
+          diagLog('trade', merged.duplicate ? 'merge-duplicate' : 'merge-rejected', {
+            tradeId: read.payload.tradeId,
+            listingD: read.payload.listingD,
+          })
+          return
+        }
+        diagLog('trade', 'merge', {
+          tradeId: merged.stored.id,
+          listingD: read.payload.listingD,
+          incoming: merged.incoming,
+        })
+        let next = merged.stored
+        const localRole = roleForStoredTrade(next, currentSession.pubkey)
+        next = {
+          ...next,
+          userRole: localRole,
+          actors: {
+            ...next.actors,
+            buyerSecret: localRole === 'buyer' ? currentSession.secretHex ?? next.actors.buyerSecret : next.actors.buyerSecret,
+            sellerSecret: localRole === 'seller' ? currentSession.secretHex ?? next.actors.sellerSecret : next.actors.sellerSecret,
+            buyerArkSecret: localRole === 'buyer' ? currentSession.arkSecretHex : next.actors.buyerArkSecret,
+            sellerArkSecret: localRole === 'seller' ? currentSession.arkSecretHex : next.actors.sellerArkSecret,
+            buyerArkPk: next.actors.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : ''),
+            sellerArkPk: next.actors.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : ''),
+          },
+          trade: {
+            ...next.trade,
+            buyerArkPk: next.trade.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : next.trade.buyerArkPk),
+            sellerArkPk: next.trade.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : next.trade.sellerArkPk),
+            sellerLud16:
+              localRole === 'seller' && currentSession.lud16 && isLightningAddress(currentSession.lud16)
+                ? currentSession.lud16
+                : next.trade.sellerLud16,
+          },
+        }
+        const sellerFilled =
+          localRole === 'seller' &&
+          (!existing?.trade.sellerArkPk || existing.trade.sellerLud16 !== next.trade.sellerLud16)
+        upsertTrade(next, { publish: sellerFilled })
+        if (merged.incoming) notifyIncomingTrade(next, !existing)
+      } finally {
+        inFlightWrapIds.current.delete(wrap.id)
       }
-      diagLog('trade', 'merge', {
-        tradeId: merged.stored.id,
-        listingD: read.payload.listingD,
-        incoming: merged.incoming,
-      })
-      let next = merged.stored
-      const localRole = roleForStoredTrade(next, currentSession.pubkey)
-      next = {
-        ...next,
-        userRole: localRole,
-        actors: {
-          ...next.actors,
-          buyerSecret: localRole === 'buyer' ? currentSession.secretHex ?? next.actors.buyerSecret : next.actors.buyerSecret,
-          sellerSecret: localRole === 'seller' ? currentSession.secretHex ?? next.actors.sellerSecret : next.actors.sellerSecret,
-          buyerArkSecret: localRole === 'buyer' ? currentSession.arkSecretHex : next.actors.buyerArkSecret,
-          sellerArkSecret: localRole === 'seller' ? currentSession.arkSecretHex : next.actors.sellerArkSecret,
-          buyerArkPk: next.actors.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : ''),
-          sellerArkPk: next.actors.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : ''),
-        },
-        trade: {
-          ...next.trade,
-          buyerArkPk: next.trade.buyerArkPk || (localRole === 'buyer' ? currentSession.arkPubkey : next.trade.buyerArkPk),
-          sellerArkPk: next.trade.sellerArkPk || (localRole === 'seller' ? currentSession.arkPubkey : next.trade.sellerArkPk),
-          sellerLud16:
-            localRole === 'seller' && currentSession.lud16 && isLightningAddress(currentSession.lud16)
-              ? currentSession.lud16
-              : next.trade.sellerLud16,
-        },
-      }
-      const sellerFilled =
-        localRole === 'seller' &&
-        (!existing?.trade.sellerArkPk || existing.trade.sellerLud16 !== next.trade.sellerLud16)
-      upsertTrade(next, { publish: sellerFilled })
-      if (merged.incoming) notifyIncomingTrade(next, !existing)
     },
     [notifyIncomingTrade, rememberWrapId, upsertTrade],
   )
@@ -471,6 +480,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (sandbox || !session?.pubkey) return
+    return onRelayReconnect(() => {
+      setRelayEpoch((value) => value + 1)
+      void refreshTradeSync()
+    })
+  }, [sandbox, session?.pubkey, refreshTradeSync])
+
+  useEffect(() => {
+    if (sandbox || !session?.pubkey) return
     let closed = false
     void refreshTradeSync()
     const sub = subscribeTradeWraps(session, customRelays, (wrap) => {
@@ -480,7 +497,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       closed = true
       sub.close()
     }
-  }, [sandbox, session, customRelays, refreshTradeSync, ingestTradeWrap])
+  }, [sandbox, session, customRelays, refreshTradeSync, ingestTradeWrap, relayEpoch])
 
   const startTrade = useCallback(
     async (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => {

@@ -1,0 +1,91 @@
+import { useEffect, useState } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAppState } from '../state/AppState'
+import { formatSats } from '../lib/format'
+import { tradeStatusLabel } from '../lib/tradeGuide'
+
+export function TradesPage() {
+  const { trades, listings, startTrade } = useAppState()
+  const [params] = useSearchParams()
+  const navigate = useNavigate()
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (params.get('demo') !== '1' || busy) return
+    const listing = listings[0]
+    if (!listing) return
+    setBusy(true)
+    void startTrade(listing, { demo: true, userRole: 'buyer' })
+      .then((stored) => navigate(`/trades/${stored.id}`, { replace: true }))
+      .finally(() => setBusy(false))
+  }, [params, listings, startTrade, navigate, busy])
+
+  async function startDemo() {
+    const listing = listings[0]
+    if (!listing) return
+    setBusy(true)
+    try {
+      const stored = await startTrade(listing, { demo: true, userRole: 'buyer' })
+      navigate(`/trades/${stored.id}`)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const active = trades.filter((item) => !['closed', 'partial', 'forfeit', 'flake_swept'].includes(item.trade.stage))
+  const past = trades.filter((item) => ['closed', 'partial', 'forfeit', 'flake_swept'].includes(item.trade.stage))
+
+  return (
+    <section className="stack">
+      <div className="hero-panel compact">
+        <h1>My Trades</h1>
+        <p>See what to do next on every buy or sale. New here? Run the demo first.</p>
+      </div>
+
+      <article className="panel demo-card">
+        <p className="kicker">Practice</p>
+        <h2>Step-by-Step Demo</h2>
+        <p>Play both buyer and seller in one pretend trade. No real sats needed.</p>
+        <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={busy}>
+          {busy ? 'Starting demo…' : 'Start the demo'}
+        </button>
+      </article>
+
+      <section className="stack">
+        <h2>Active trades</h2>
+        {active.length === 0 ? (
+          <p className="muted">No active trades yet. Browse listings or start the demo.</p>
+        ) : (
+          active.map((item) => (
+            <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
+              <div>
+                <p className="kicker">{item.demo ? 'Demo' : item.userRole === 'buyer' ? 'Buying' : 'Selling'}</p>
+                <h3>{item.trade.listing.title}</h3>
+                <p>{tradeStatusLabel(item.trade)}</p>
+              </div>
+              <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+            </Link>
+          ))
+        )}
+      </section>
+
+      <section className="stack">
+        <h2>Past trades</h2>
+        {past.length === 0 ? (
+          <p className="muted">Finished trades will show up here.</p>
+        ) : (
+          past.map((item) => (
+            <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
+              <div>
+                <p className="kicker">{item.demo ? 'Demo' : 'Trade'}</p>
+                <h3>{item.trade.listing.title}</h3>
+                <p>{tradeStatusLabel(item.trade)}</p>
+              </div>
+              <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+            </Link>
+          ))
+        )}
+      </section>
+    </section>
+  )
+}

@@ -11,7 +11,7 @@ export default defineConfig({
       manifest: {
         name: 'BFire',
         short_name: 'BFire',
-        description: 'Peer-to-peer physical commerce with mutual-bond escrow on Nostr and Arkade.',
+        description: 'Buy and sell physical stuff with Bitcoin. Both sides lock a refundable deposit.',
         theme_color: '#14110e',
         background_color: '#14110e',
         display: 'standalone',

@@ -14,11 +14,9 @@ npm run build
 
 `npm run preview` serves the production build locally.
 
-## Sandbox mode
+## Beginner demo
 
-Sandbox mode is on by default. Open **Sandbox**, then walk buyer and seller through boarding, the atomic `3P` lock, handoff, and close / partial / rollover / timeout forfeit. This lets anyone finish the lifecycle without testnet sats.
-
-Toggle **Sandbox on** / **Live mode** in the app chrome when you want to leave the simulated path.
+The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Practice payments stay on unless you turn on live payments in **Payout → Advanced / Developer**.
 
 ## What is real vs simulated
 

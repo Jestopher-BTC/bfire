@@ -6,7 +6,7 @@ import { listingSharePath } from '../lib/lightning'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
-import { DEFAULT_RELAYS } from '../protocol/constants'
+import { activeRelays } from '../nostr/relayList'
 import type { Listing } from '../types'
 
 export function ItemPage() {
@@ -27,7 +27,7 @@ export function ItemPage() {
     setMissing(false)
     if (cachedId) return
     let cancelled = false
-    const relays = customRelays.length ? customRelays : DEFAULT_RELAYS
+    const relays = activeRelays(customRelays)
     void fetchListingByShareId(id, 8000, relays)
       .then((found) => {
         if (cancelled) return

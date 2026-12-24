@@ -15,6 +15,7 @@ import {
   createSignerConnectUri,
   waitForNostrConnect,
 } from '../nostr/auth'
+import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { describeListingPublish, fetchListings, publishEvent, type PublishResult } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
@@ -95,7 +96,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []))
   const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
-  const [customRelays, setCustomRelaysState] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.relays, []))
+  const [customRelays, setCustomRelaysState] = useState<string[]>(() =>
+    migrateStoredRelays(loadJson<string[]>(STORAGE_KEYS.relays, [])),
+  )
   const creatingSession = useRef(false)
   const signedOut = useRef(false)
   const hydrated = useRef(false)
@@ -179,7 +182,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [session, lud16Draft, persistSession])
 
   const refreshListings = useCallback(async () => {
-    const remote = await fetchListings(3500, customRelays.length ? customRelays : DEFAULT_RELAYS)
+    const remote = await fetchListings(3500, activeRelays(customRelays))
     const parsed = remote
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))
@@ -350,7 +353,7 @@ export async function publishListingEvent(
   listing: Listing,
   relays: string[] = DEFAULT_RELAYS,
 ): Promise<PublishResult & { live: boolean; message: string }> {
-  const targets = relays.length ? relays : DEFAULT_RELAYS
+  const targets = activeRelays(relays)
   const result = await publishEvent(listing.event, targets)
   return { ...result, ...describeListingPublish(result, targets.length) }
 }

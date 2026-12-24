@@ -7,11 +7,43 @@ import {
   parseListingShareId,
   type ListingShareLookup,
 } from '../protocol/listing'
+import { activeRelays } from './relayList'
 import type { Listing } from '../types'
 
-const pool = new SimplePool()
-const PUBLISH_WAIT_MS = 10_000
+const CONNECTION_WAIT_MS = 8_000
+const PUBLISH_ATTEMPT_MS = 8_000
+const PUBLISH_WAIT_MS = 16_000
 const LISTING_LOOKUP_MS = 8_000
+
+let pool = createPool()
+
+function createPool(): SimplePool {
+  const next = new SimplePool({ enablePing: true })
+  next.maxWaitForConnection = CONNECTION_WAIT_MS
+  return next
+}
+
+export function resetRelayConnections(): void {
+  try {
+    pool.destroy()
+  } catch {
+    // A half-closed pool should not block the next publish.
+  }
+  pool = createPool()
+}
+
+function installRelayResumeHandler(): void {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return
+  const resume = () => {
+    if (document.visibilityState && document.visibilityState !== 'visible') return
+    resetRelayConnections()
+  }
+  document.addEventListener('visibilitychange', resume)
+  window.addEventListener('pageshow', resume)
+  window.addEventListener('online', resume)
+}
+
+installRelayResumeHandler()
 
 export interface RelayClient {
   publish(
@@ -20,6 +52,7 @@ export interface RelayClient {
     params?: { maxWait?: number },
   ): Promise<string>[] | Promise<string[]>
   querySync(relays: string[], filter: Filter, params?: { maxWait?: number }): Promise<NostrEvent[]>
+  close?(relays: string[]): void
 }
 
 export interface PublishResult {
@@ -29,7 +62,7 @@ export interface PublishResult {
 }
 
 function relayTargets(relays: string[]): string[] {
-  return relays.length ? relays : DEFAULT_RELAYS
+  return activeRelays(relays)
 }
 
 function reasonOf(error: unknown): string {
@@ -40,6 +73,21 @@ function reasonOf(error: unknown): string {
     if (message) return message
   }
   return 'relay rejected the event'
+}
+
+function isRetryablePublishError(error: unknown): boolean {
+  const reason = reasonOf(error).toLowerCase()
+  if (reason.includes('blocked') || reason.includes('protected') || reason.includes('invalid') || reason.includes('pow')) {
+    return false
+  }
+  return (
+    reason.includes('connection') ||
+    reason.includes('timed out') ||
+    reason.includes('timeout') ||
+    reason.includes('websocket') ||
+    reason.includes('closed') ||
+    reason.includes('failed')
+  )
 }
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
@@ -64,9 +112,32 @@ async function waitForPublish(
   event: NostrEvent,
   timeoutMs: number,
 ): Promise<void> {
-  const published = client.publish([relay], event)
+  const published = client.publish([relay], event, { maxWait: timeoutMs })
   const pending = Array.isArray(published) ? Promise.all(published) : published
   await withTimeout(pending, timeoutMs, 'publish timed out')
+}
+
+async function publishToRelay(
+  client: RelayClient,
+  relay: string,
+  event: NostrEvent,
+  timeoutMs: number,
+): Promise<void> {
+  const started = Date.now()
+  const attemptMs = Math.min(timeoutMs, PUBLISH_ATTEMPT_MS)
+  try {
+    await waitForPublish(client, relay, event, attemptMs)
+  } catch (error) {
+    if (!isRetryablePublishError(error)) throw error
+    const remaining = timeoutMs - (Date.now() - started)
+    if (remaining < 250) throw error
+    try {
+      client.close?.([relay])
+    } catch {
+      // Closing a stale socket is best-effort before the retry.
+    }
+    await waitForPublish(client, relay, event, remaining)
+  }
 }
 
 function newestListing(events: NostrEvent[], lookup: ListingShareLookup): NostrEvent | null {
@@ -154,17 +225,56 @@ export async function publishEvent(
   const failed: string[] = []
   const reasons: Record<string, string> = {}
   const targets = relayTargets(relays)
-  await Promise.all(
-    targets.map(async (relay) => {
-      try {
-        await waitForPublish(client, relay, event, timeoutMs)
-        ok.push(relay)
-      } catch (error) {
+  const pending = new Set(targets)
+
+  await new Promise<void>((resolve) => {
+    let settled = false
+    const finish = () => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+
+    const timer = setTimeout(() => {
+      for (const relay of pending) {
         failed.push(relay)
-        reasons[relay] = reasonOf(error)
+        reasons[relay] = reasons[relay] || 'publish timed out'
       }
-    }),
-  )
+      pending.clear()
+      finish()
+    }, timeoutMs)
+
+    const settleIfReady = () => {
+      if (ok.length > 0 || pending.size === 0) {
+        clearTimeout(timer)
+        finish()
+      }
+    }
+
+    for (const relay of targets) {
+      void publishToRelay(client, relay, event, timeoutMs).then(
+        () => {
+          if (!pending.has(relay)) return
+          pending.delete(relay)
+          ok.push(relay)
+          settleIfReady()
+        },
+        (error: unknown) => {
+          if (!pending.has(relay)) return
+          pending.delete(relay)
+          failed.push(relay)
+          reasons[relay] = reasonOf(error)
+          settleIfReady()
+        },
+      )
+    }
+
+    if (targets.length === 0) {
+      clearTimeout(timer)
+      finish()
+    }
+  })
+
   return { ok, failed, reasons }
 }
 

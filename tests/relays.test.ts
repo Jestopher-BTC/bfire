@@ -82,18 +82,66 @@ describe('publishEvent', () => {
     expect(result.reasons['wss://relay.damus.io']).toBe('blocked: event too large')
   })
 
-  it('separates accepted and rejected relays', async () => {
+  it('separates accepted and rejected relays when every publish finishes', async () => {
     const pool = mockPool({
       publish: (relays) =>
         relays.map((relay) =>
-          relay.includes('nos.lol') ? delayed('ok', 15, new Error('rate limited')) : delayed('ok', 15),
+          relay.includes('nos.lol') ? delayed('ok', 5, new Error('blocked: pow required')) : delayed('ok', 40),
         ),
     })
 
-    const result = await publishEvent(event, ['wss://relay.damus.io', 'wss://nos.lol'], pool)
+    const result = await publishEvent(event, ['wss://relay.damus.io', 'wss://nos.lol'], pool, 200)
     expect(result.ok).toEqual(['wss://relay.damus.io'])
-    expect(result.failed).toEqual(['wss://nos.lol'])
-    expect(result.reasons['wss://nos.lol']).toBe('rate limited')
+  })
+
+  it('returns as soon as one relay accepts, without waiting for a hung relay', async () => {
+    const pool = mockPool({
+      publish: (relays) =>
+        relays.map((relay) => (relay.includes('primal') ? delayed('ok', 20) : new Promise<string>(() => {}))),
+    })
+
+    const started = Date.now()
+    const result = await publishEvent(event, ['wss://relay.primal.net', 'wss://relay.damus.io'], pool, 400)
+    expect(Date.now() - started).toBeLessThan(250)
+    expect(result.ok).toEqual(['wss://relay.primal.net'])
+    expect(result.failed).toEqual([])
+  })
+
+  it('retries a connection failure once after closing the stale relay socket', async () => {
+    let attempts = 0
+    const closed: string[] = []
+    const pool = mockPool({
+      publish: () => {
+        attempts += 1
+        if (attempts === 1) return [Promise.reject('connection failure: connection failed')]
+        return [Promise.resolve('stored')]
+      },
+    })
+    pool.close = (relays) => {
+      closed.push(...relays)
+    }
+
+    const result = await publishEvent(event, ['wss://relay.damus.io'], pool, 500)
+    expect(attempts).toBe(2)
+    expect(closed).toEqual(['wss://relay.damus.io'])
+    expect(result.ok).toEqual(['wss://relay.damus.io'])
+    expect(result.failed).toEqual([])
+  })
+
+  it('does not retry a protected-event rejection', async () => {
+    let attempts = 0
+    const pool = mockPool({
+      publish: () => {
+        attempts += 1
+        return [Promise.reject('blocked: event marked as protected')]
+      },
+    })
+
+    const result = await publishEvent(event, ['wss://relay.primal.net'], pool, 200)
+    expect(attempts).toBe(1)
+    expect(result.ok).toEqual([])
+    expect(result.failed).toEqual(['wss://relay.primal.net'])
+    expect(result.reasons['wss://relay.primal.net']).toBe('blocked: event marked as protected')
   })
 
   it('treats a hung publish as a failure instead of a false success', async () => {

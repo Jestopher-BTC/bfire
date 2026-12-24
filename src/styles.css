@@ -236,6 +236,20 @@ img { max-width: 100%; display: block; }
 .hero-panel.compact { padding: 18px; }
 .hero-panel p, .panel p { margin: 0 0 12px; }
 .kicker { margin: 0; color: var(--ember); text-transform: uppercase; letter-spacing: 0.12em; font-size: 13px; }
+.item-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.listing-pill {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 640;
+  color: var(--ember);
+  letter-spacing: 0.04em;
+}
+.listing-trades { display: grid; gap: 10px; }
+.listing-trades h2 { margin: 4px 0 0; font-size: 20px; }
 .muted { color: var(--muted); }
 .hero-actions, .role-switch, .section-head, .chat-compose { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .section-head { justify-content: space-between; }

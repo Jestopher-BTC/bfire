@@ -2,7 +2,7 @@
 
 **BFire** ([bfire.org](https://bfire.org)) is a zero-server, zero-arbiter peer-to-peer physical commerce PWA on Nostr and Arkade.
 
-Discovery and messaging use Nostr (`NIP-99`, `NIP-70`, `NIP-40`, `NIP-17`, `NIP-44`, `NIP-89`). Settlement uses an Arkade 2-of-2 MAD Escrow. Users pay with Lightning invoices and `lud16` Lightning Addresses; VTXOs stay in the background.
+Discovery and messaging use Nostr (`NIP-99`, `NIP-40`, `NIP-17`, `NIP-44`, `NIP-89`). Settlement uses an Arkade 2-of-2 MAD Escrow. Users pay with Lightning invoices and `lud16` Lightning Addresses; VTXOs stay in the background.
 
 ## Local development
 
@@ -24,7 +24,7 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 
 ## What is real vs simulated
 
-- Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-70` protected listings, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` `MadEscrowVtxo` tapscript + Mutinynet address derivation.
+- Real: `nostr-tools` listing events (`kind 30402`), `NIP-17` gift wrap / unwrap, `NIP-44` wallet backup, `NIP-19` naddr links, `NIP-40` expiration, `NIP-89` handler metadata, and `@arkade-os/sdk` `MadEscrowVtxo` tapscript + Mutinynet address derivation. Public listings stay unprotected so open relays can accept and mirror them.
 - Simulated in sandbox: Lightning invoice payment, Ark boarding credit, operator co-signatures, and `lud16` auto-sweep.
 - Live Mutinynet: Settings can open an ephemeral Arkade wallet against `https://mutinynet.arkade.sh`. Unfunded wallets still derive an address. Live Nostr mode does not move mainnet sats.
 
@@ -40,7 +40,7 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 
 - Bond ratio `1.0x`
 - Forfeit / donation: `opensats@npub.cash`
-- Relays: Damus, nos.lol, nostr.band, Primal
+- Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 
 ## License

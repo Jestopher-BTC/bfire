@@ -160,6 +160,8 @@ try {
   const signed = await auth.signEventWithSession(ephemeral, unsigned)
   assert(signed.sig && signed.pubkey === ephemeral.pubkey, 'ephemeral sessions must sign locally')
   assert(listing.listingFromEvent(signed, false)?.title === 'Signed locally', 'signed listing events must parse')
+  assert(!unsigned.tags.some((tag) => tag[0] === '-'), 'public listings must not carry a NIP-70 protected tag')
+  assert(!signed.tags.some((tag) => tag[0] === '-'), 'signed public listings must not carry a NIP-70 protected tag')
 
   installStorage(900)
   assert(storage.saveJson('session', session), 'protected session must save in a tight store')

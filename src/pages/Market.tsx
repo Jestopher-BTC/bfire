@@ -16,7 +16,7 @@ export function MarketPage() {
     return listings.filter((item) => {
       const hay = `${item.title} ${item.summary} ${item.location}`.toLowerCase()
       if (query && !hay.includes(query.toLowerCase())) return false
-      return item.status !== 'sold'
+      return item.status === 'active'
     })
   }, [listings, query])
 

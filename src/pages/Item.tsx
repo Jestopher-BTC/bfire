@@ -16,13 +16,16 @@ import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade, customRelays, session, trades, sandbox } = useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold } = useAppState()
   const navigate = useNavigate()
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [fetched, setFetched] = useState<Listing | null>(null)
   const [missing, setMissing] = useState(false)
   const [buyError, setBuyError] = useState('')
+  const [soldBusy, setSoldBusy] = useState(false)
+  const [soldError, setSoldError] = useState('')
+  const [soldDone, setSoldDone] = useState(false)
 
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
@@ -82,6 +85,10 @@ export function ItemPage() {
   const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, locallySaved)
   const ownListing = isOwnListing(listing, session?.pubkey, sandbox && locallySaved)
   const listingTrades = ownListing ? tradesForListing(trades, listing) : []
+  const canMarkSold = Boolean(
+    session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample,
+  )
+  const listingUnavailable = listing.status !== 'active'
 
   async function buy() {
     if (ownListing) return
@@ -145,6 +152,31 @@ export function ItemPage() {
                 {copied ? 'Link copied' : 'Copy share link'}
               </button>
             </div>
+            {listing.status === 'sold' || soldDone ? (
+              <p className="sold-note">This listing is marked sold and is off the market.</p>
+            ) : listing.status === 'pending' ? (
+              <p className="sold-note">This listing is hidden while a trade is in escrow.</p>
+            ) : null}
+            {canMarkSold ? (
+              <button
+                type="button"
+                className="quiet-link tap"
+                disabled={soldBusy}
+                onClick={() => {
+                  setSoldBusy(true)
+                  setSoldError('')
+                  void markListingSold(current)
+                    .then(() => setSoldDone(true))
+                    .catch((error) => {
+                      setSoldError(error instanceof Error ? error.message : 'Could not mark this listing as sold.')
+                    })
+                    .finally(() => setSoldBusy(false))
+                }}
+              >
+                {soldBusy ? 'Marking as sold…' : 'Mark as sold / Remove listing'}
+              </button>
+            ) : null}
+            {soldError ? <p className="error">{soldError}</p> : null}
             <section className="listing-trades">
               <h2>Buyer trades</h2>
               {listingTrades.length === 0 ? (
@@ -187,21 +219,29 @@ export function ItemPage() {
               You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back
               to your Lightning Address.
             </p>
-            <div className="hero-actions">
-              <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                {busy ? 'Starting…' : 'Buy this item'}
-              </button>
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => {
-                  void navigator.clipboard.writeText(share)
-                  setCopied(true)
-                }}
-              >
-                {copied ? 'Link copied' : 'Copy share link'}
-              </button>
-            </div>
+            {listingUnavailable ? (
+              <p className="sold-note">
+                {listing.status === 'sold'
+                  ? 'This listing is sold and is no longer available.'
+                  : 'This listing is hidden while a trade is in escrow.'}
+              </p>
+            ) : (
+              <div className="hero-actions">
+                <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
+                  {busy ? 'Starting…' : 'Buy this item'}
+                </button>
+                <button
+                  type="button"
+                  className="ghost tap"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(share)
+                    setCopied(true)
+                  }}
+                >
+                  {copied ? 'Link copied' : 'Copy share link'}
+                </button>
+              </div>
+            )}
             {buyError ? <p className="error">{buyError}</p> : null}
           </>
         )}

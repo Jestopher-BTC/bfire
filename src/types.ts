@@ -2,7 +2,7 @@ import type { Event as NostrEvent } from 'nostr-tools'
 
 export type Theme = 'dark' | 'light'
 export type AuthMethod = 'ephemeral' | 'local' | 'nip07' | 'nip46'
-export type ListingStatus = 'active' | 'locked' | 'sold'
+export type ListingStatus = 'active' | 'pending' | 'sold'
 export type HandoffMode = 'meetup' | 'ship'
 export type TradeStage =
   | 'idle'

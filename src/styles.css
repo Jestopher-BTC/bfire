@@ -380,6 +380,14 @@ pre {
   overflow-wrap: anywhere;
   white-space: normal;
 }
+.sold-actions, .sold-note {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+.sold-actions .primary, .sold-actions .ghost { max-width: 100%; }
+.sold-note { overflow-wrap: anywhere; }
 .exit-actions, .cancel-panel { min-width: 0; max-width: 100%; }
 .cancel-note { overflow-wrap: anywhere; }
 .trade-step button, .trade-step .quiet-link, .trade-sheet button {

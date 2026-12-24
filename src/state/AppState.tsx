@@ -19,7 +19,7 @@ import {
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
-import { listingFromEvent } from '../protocol/listing'
+import { listingFromEvent, listingPublishedStatus } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
@@ -29,6 +29,13 @@ import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tra
 import { verifyTradeEvent } from '../protocol/tradeReducer'
 import { randomId } from '../nostr/keys'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
+import {
+  canAutoSignListingStatus,
+  desiredListingStatusForSeller,
+  locallyStatusListing,
+  sellerOwnsLiveTrade,
+  setListingStatus as publishListingStatus,
+} from '../lib/markListingSold'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { migrateToV02 } from '../lib/migrate'
 import { markOnboardingComplete, needsOnboarding } from '../lib/onboarding'
@@ -42,7 +49,7 @@ import {
   subscribeTradeWraps,
 } from '../nostr/tradeSync'
 import { roleForStoredTrade } from '../protocol/tradeSync'
-import type { Listing, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
+import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { DEFAULT_FORFEIT } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
@@ -68,6 +75,8 @@ interface AppStateValue {
   listings: Listing[]
   refreshListings: () => Promise<void>
   addLocalListing: (listing: Listing) => void
+  markListingSold: (listing: Listing, options?: { localOnly?: boolean }) => Promise<Listing>
+  setListingStatus: (listing: Listing, status: ListingStatus, options?: { localOnly?: boolean }) => Promise<Listing>
   trade: TradeState | null
   setTrade: (trade: TradeState | null) => void
   trades: StoredTrade[]
@@ -165,6 +174,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const customRelaysRef = useRef(customRelays)
   const seenWrapIds = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])))
   const inFlightWrapIds = useRef(new Set<string>())
+  const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
+  const listingStatusInFlight = useRef(new Set<string>())
+  const localListingsRef = useRef(localListings)
   const [relayEpoch, setRelayEpoch] = useState(0)
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
   const [setupToast, setSetupToast] = useState('')
@@ -224,6 +236,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [customRelays])
 
   useEffect(() => {
+    localListingsRef.current = localListings
     saveLocalListings(localListings)
   }, [localListings])
 
@@ -351,15 +364,123 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     setLocalListings((prev) => {
       const next = [listing, ...prev.filter((item) => item.id !== listing.id)]
       saveLocalListings(next)
+      localListingsRef.current = next
       return next
     })
-    setListings((prev) => [listing, ...prev.filter((item) => item.id !== listing.id)])
+    setListings((prev) => {
+      const next = [listing, ...prev.filter((item) => item.id !== listing.id)]
+      listingsRef.current = next
+      return next
+    })
   }, [])
+
+  const rememberListingUpdate = useCallback((listing: Listing) => {
+    setLocalListings((prev) => {
+      const next = [listing, ...prev.filter((item) => item.id !== listing.id)]
+      saveLocalListings(next)
+      localListingsRef.current = next
+      return next
+    })
+    setListings((prev) => {
+      const merged = mergeListings(
+        prev.filter((item) => item.id !== listing.id && !item.sample),
+        [listing, ...localListingsRef.current.filter((item) => item.id !== listing.id)],
+        prev.filter((item) => item.sample),
+      )
+      listingsRef.current = merged
+      return merged
+    })
+  }, [])
+
+  const setListingStatus = useCallback(
+    async (listing: Listing, status: ListingStatus, options?: { localOnly?: boolean }) => {
+      const currentSession = sessionRef.current
+      if (!currentSession) throw new Error('Sign in before updating this listing.')
+      if (listing.pubkey !== currentSession.pubkey) {
+        throw new Error('Only the seller can update this listing.')
+      }
+      if (options?.localOnly) {
+        const next = locallyStatusListing(listing, status)
+        rememberListingUpdate(next)
+        return next
+      }
+      if (listing.status === status && listingPublishedStatus(listing, status)) {
+        rememberListingUpdate(listing)
+        return listing
+      }
+      const next = await publishListingStatus(listing, status, currentSession, customRelaysRef.current)
+      rememberListingUpdate(next)
+      return next
+    },
+    [rememberListingUpdate],
+  )
+
+  const markListingSold = useCallback(
+    async (listing: Listing, options?: { localOnly?: boolean }) => {
+      return setListingStatus(listing, 'sold', options)
+    },
+    [setListingStatus],
+  )
 
   const rememberWrapId = useCallback((id: string) => {
     seenWrapIds.current.add(id)
     saveJson(STORAGE_KEYS.seenTradeWraps, [...seenWrapIds.current].slice(-400))
   }, [])
+
+  const rememberListingStatusAttempt = useCallback((key: string) => {
+    listingStatusAttempts.current.add(key)
+    saveJson(STORAGE_KEYS.listingStatusTrades, [...listingStatusAttempts.current].slice(-400))
+  }, [])
+
+  useEffect(() => {
+    const currentSession = session
+    if (!currentSession || sandbox) return
+    const seen = new Set<string>()
+    for (const stored of trades) {
+      if (!sellerOwnsLiveTrade(stored, currentSession)) continue
+      const listing =
+        listings.find(
+          (item) =>
+            item.id === stored.trade.listing.id ||
+            (item.d === stored.trade.listing.d && item.pubkey === stored.trade.listing.pubkey),
+        ) ?? stored.trade.listing
+      if (listing.sample || listing.pubkey !== currentSession.pubkey) continue
+      if (seen.has(listing.id)) continue
+      seen.add(listing.id)
+      const desired = desiredListingStatusForSeller(trades, listing, currentSession)
+      if (!desired) continue
+      const attemptKey = `${listing.id}:${desired}:${stored.id}:${stored.trade.stage}`
+      if (listingStatusAttempts.current.has(attemptKey) || listingStatusInFlight.current.has(attemptKey)) continue
+      if (listing.status === desired && listingPublishedStatus(listing, desired)) {
+        rememberListingStatusAttempt(attemptKey)
+        continue
+      }
+      listingStatusInFlight.current.add(attemptKey)
+      rememberListingStatusAttempt(attemptKey)
+      if (canAutoSignListingStatus(currentSession)) {
+        void setListingStatus(listing, desired)
+          .catch((error) => {
+            diagLog(
+              'trade',
+              'listing-status',
+              {
+                tradeId: stored.id,
+                status: desired,
+                error: error instanceof Error ? error.message : 'listing status publish failed',
+              },
+              'warn',
+            )
+          })
+          .finally(() => {
+            listingStatusInFlight.current.delete(attemptKey)
+          })
+      } else {
+        void setListingStatus(listing, desired, { localOnly: true }).finally(() => {
+          listingStatusInFlight.current.delete(attemptKey)
+        })
+      }
+    }
+  }, [listings, rememberListingStatusAttempt, sandbox, session, setListingStatus, trades])
 
   const publishStoredTrade = useCallback(
     async (stored: StoredTrade, created = false) => {
@@ -714,6 +835,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       listings,
       refreshListings,
       addLocalListing,
+      markListingSold,
+      setListingStatus,
       trade,
       setTrade,
       trades,
@@ -774,6 +897,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       listings,
       refreshListings,
       addLocalListing,
+      markListingSold,
+      setListingStatus,
       trade,
       trades,
       upsertTrade,

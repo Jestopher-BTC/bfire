@@ -25,15 +25,31 @@ export function saveLocalListings(listings: Listing[]): boolean {
   return saveJson(STORAGE_KEYS.listings, slim)
 }
 
+function listingCreatedAt(listing: Listing): number {
+  return listing.event?.created_at ?? 0
+}
+
+export function preferListingVersion(current: Listing, incoming: Listing): Listing {
+  const currentAt = listingCreatedAt(current)
+  const incomingAt = listingCreatedAt(incoming)
+  if (incomingAt > currentAt) return incoming
+  if (currentAt > incomingAt) return current
+  return current
+}
+
 export function mergeListings(remote: Listing[], local: Listing[], samples: Listing[]): Listing[] {
-  const merged: Listing[] = []
-  const seen = new Set<string>()
-  for (const group of [local, remote, samples]) {
-    for (const item of group) {
-      if (!item?.id || seen.has(item.id)) continue
-      seen.add(item.id)
-      merged.push(item)
-    }
+  const byId = new Map<string, Listing>()
+  for (const item of [...local, ...remote]) {
+    if (!item?.id) continue
+    const previous = byId.get(item.id)
+    byId.set(item.id, previous ? preferListingVersion(previous, item) : item)
+  }
+  const merged = [...byId.values()]
+  const seen = new Set(merged.map((item) => item.id))
+  for (const item of samples) {
+    if (!item?.id || seen.has(item.id)) continue
+    seen.add(item.id)
+    merged.push(item)
   }
   return merged
 }

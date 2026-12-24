@@ -428,8 +428,20 @@ pre {
 .demo-timer-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .demo-timer-controls .ghost { font-size: 14px; }
 .chat { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
-.chat li { background: var(--bg-2); border-radius: 14px; padding: 10px 12px; display: grid; gap: 4px; }
+.chat li { background: var(--bg-2); border-radius: 14px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
 .chat li.mine { outline: 1px solid var(--ember); }
+.chat-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 0; }
+.trade-chat, .delivery-note { min-width: 0; max-width: 100%; }
+.delivery-note {
+  background: var(--bg-2);
+  border-radius: 14px;
+  padding: 10px 12px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.chat-compose { align-items: end; }
+.chat-compose-field { flex: 1 1 180px; min-width: 0; display: grid; gap: 6px; }
+.chat-compose .ghost { flex: 0 0 auto; }
 .issue-box, .advanced-box { padding: 16px; }
 .issue-box summary, .advanced-box summary { cursor: pointer; font-weight: 640; min-height: 44px; display: flex; align-items: center; justify-content: space-between; }
 .issue-box summary::after, .advanced-box summary::after { content: '▸'; color: var(--muted); }

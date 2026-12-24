@@ -12,7 +12,10 @@ import {
   type TradeEventType,
 } from './tradeEnvelope'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
-import type { Listing, Role, SplitRequest, TradeStage, TradeState } from '../types'
+import type { Listing, Role, SplitRequest, TradeChatMessage, TradeStage, TradeState } from '../types'
+
+export const TRADE_CHAT_MAX_LEN = 2000
+export const TRADE_DELIVERY_MAX_LEN = 2000
 
 export interface VerifiedTradeEvent {
   rumorId: string
@@ -42,8 +45,12 @@ export interface ReducedTrade {
   lockDeadline: number | null
   handoffMode: TradeState['handoffMode']
   handoffDetails: string
+  deliveryMode: TradeState['handoffMode']
+  deliveryDetails: string
+  deliveryReady: boolean
   shipped: boolean
   detailsReady: boolean
+  chat: TradeChatMessage[]
   splitRequest: SplitRequest | null
   cancelRequest: TradeState['cancelRequest']
   partialDelta: number
@@ -96,8 +103,12 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     lockDeadline: null,
     handoffMode: 'meetup',
     handoffDetails: `${listing.location} public meetup`,
+    deliveryMode: 'meetup',
+    deliveryDetails: '',
+    deliveryReady: false,
     shipped: false,
     detailsReady: false,
+    chat: [],
     splitRequest: null,
     cancelRequest: null,
     partialDelta: 0,
@@ -140,6 +151,7 @@ function cloneState(state: ReducedTrade): ReducedTrade {
     log: [...state.log],
     splitRequest: state.splitRequest ? { ...state.splitRequest } : null,
     cancelRequest: state.cancelRequest ? { ...state.cancelRequest } : null,
+    chat: state.chat.map((item) => ({ ...item })),
   }
 }
 
@@ -213,6 +225,26 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
         return 'Trade is already locked'
       }
       return null
+    case 'trade.delivery_info': {
+      if (state.stage !== 'locked' && state.stage !== 'rolled') return 'Delivery details require locked deposits'
+      if (role !== 'buyer') return 'Only the buyer can send delivery details'
+      if (state.shipped) return 'Delivery is already confirmed'
+      if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
+      const mode = envelope.body.mode
+      if (mode !== 'ship' && mode !== 'meetup') return 'Choose ship or meetup'
+      const details = bodyString(envelope.body, 'details').trim()
+      if (!details) return 'Delivery details are required'
+      if (details.length > TRADE_DELIVERY_MAX_LEN) return 'Delivery details are too long'
+      return null
+    }
+    case 'trade.chat': {
+      if (state.stage === 'idle') return 'Chat starts after the offer'
+      if (!role) return 'Unknown sender'
+      const text = bodyString(envelope.body, 'text').trim()
+      if (!text) return 'Chat message is empty'
+      if (text.length > TRADE_CHAT_MAX_LEN) return 'Chat message is too long'
+      return null
+    }
     case 'trade.fulfill':
       if (state.stage !== 'locked' && state.stage !== 'rolled') return 'Handoff requires locked deposits'
       if (role !== 'seller') return 'Only the seller can mark handoff'
@@ -337,13 +369,43 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push('Both deposits are locked.')
       break
     }
+    case 'trade.delivery_info':
+      next.deliveryMode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
+      next.deliveryDetails = bodyString(envelope.body, 'details').trim()
+      next.deliveryReady = true
+      next.log.push('Buyer shared delivery details.')
+      break
+    case 'trade.chat': {
+      const text = bodyString(envelope.body, 'text').trim()
+      const msgId = bodyString(envelope.body, 'msgId').trim() || event.rumorId
+      const duplicate = next.chat.some((item) => item.msgId === msgId || item.id === event.rumorId)
+      if (!duplicate && role) {
+        next.chat.push({
+          id: event.rumorId,
+          msgId,
+          from: role,
+          text,
+          createdAt: event.createdAt,
+          seq: envelope.seq,
+          lamport: envelope.lamport,
+        })
+        next.chat.sort((a, b) => a.lamport - b.lamport || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
+      }
+      break
+    }
     case 'trade.fulfill':
       next.stage = 'handoff'
       next.shipped = true
       next.detailsReady = true
-      next.handoffMode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
-      next.handoffDetails = bodyString(envelope.body, 'details') || next.handoffDetails
-      next.log.push('Seller marked the item as handed off.')
+      next.handoffMode =
+        envelope.body.mode === 'ship' || envelope.body.mode === 'meetup'
+          ? envelope.body.mode
+          : next.deliveryReady
+            ? next.deliveryMode
+            : 'meetup'
+      next.handoffDetails =
+        bodyString(envelope.body, 'details').trim() || next.deliveryDetails || next.handoffDetails
+      next.log.push(next.handoffMode === 'ship' ? 'Seller marked the item as shipped.' : 'Seller marked the item as handed off.')
       break
     case 'trade.release':
       next.stage = 'closed'
@@ -557,6 +619,10 @@ export function tradeStateHash(state: ReducedTrade): string {
       shipped: state.shipped,
       handoffMode: state.handoffMode,
       handoffDetails: state.handoffDetails,
+      deliveryMode: state.deliveryMode,
+      deliveryDetails: state.deliveryDetails,
+      deliveryReady: state.deliveryReady,
+      chat: state.chat.map((item) => ({ msgId: item.msgId, from: item.from, text: item.text, seq: item.seq, lamport: item.lamport })),
       splitRequest: state.splitRequest,
       cancelRequest: state.cancelRequest,
       buyerSplitSats: state.buyerSplitSats,
@@ -587,6 +653,9 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     timeoutAt: reduced.timeoutAt,
     handoffMode: reduced.handoffMode,
     handoffDetails: reduced.handoffDetails,
+    deliveryMode: reduced.deliveryMode,
+    deliveryDetails: reduced.deliveryDetails,
+    deliveryReady: reduced.deliveryReady,
     partialDelta: reduced.partialDelta,
     escrow: previous?.escrow ?? null,
     payoff:
@@ -622,7 +691,7 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     clockAt: previous?.clockAt ?? now,
     detailsReady: reduced.detailsReady,
     shipped: reduced.shipped,
-    chat: previous?.chat ?? [],
+    chat: reduced.chat,
     cancelRequest: reduced.cancelRequest ?? null,
     partialRequest: null,
     splitRequest: reduced.splitRequest,

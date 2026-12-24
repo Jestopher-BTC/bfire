@@ -4,6 +4,8 @@ import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { TradeStepper } from '../components/TradeStepper'
+import { TradeChat } from '../components/TradeChat'
+import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { readTradeTimer } from '../lib/timers'
@@ -113,6 +115,7 @@ export function TradePage() {
               role,
               sats: role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond,
             }),
+          onDeliveryInfo: (mode: HandoffMode, details: string) => void act('trade.delivery_info', { mode, details }),
           onHandoff: (mode: HandoffMode, details: string) => void act('trade.fulfill', { mode, details }),
           onRelease: () => void act('trade.release'),
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),
@@ -135,6 +138,13 @@ export function TradePage() {
           },
           onCancelApprove: () => void act('trade.cancel_approve'),
         }}
+      />
+
+      <TradeChat
+        trade={trade}
+        role={role}
+        busy={busy}
+        onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
       />
 
       {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} /> : null}

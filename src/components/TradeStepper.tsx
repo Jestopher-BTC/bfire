@@ -4,6 +4,7 @@ import { formatSats } from '../lib/format'
 import {
   TRADE_STEPS,
   currentUserStep,
+  defaultHandoffMode,
   isTradeFinished,
   whoseTurnLabel,
 } from '../lib/tradeGuide'
@@ -15,6 +16,7 @@ export interface TradeStepperActions {
   onDecline?: () => void
   onWithdraw?: () => void
   onLock?: () => void
+  onDeliveryInfo?: (mode: HandoffMode, details: string) => void
   onHandoff?: (mode: HandoffMode, details: string) => void
   onRelease?: () => void
   onProposeSplit?: (buyerSats: number, sellerSats: number) => void
@@ -22,6 +24,10 @@ export interface TradeStepperActions {
   onDeclineSplit?: () => void
   onCancelRequest?: () => void
   onCancelApprove?: () => void
+}
+
+function modeLabel(mode: HandoffMode): string {
+  return mode === 'ship' ? 'Ship' : 'Meetup'
 }
 
 export function TradeStepper({
@@ -42,9 +48,15 @@ export function TradeStepper({
   const total = trade.payoff.totalLocked
   const myLock = role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond
   const myLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
+  const listingDefault = defaultHandoffMode(trade.listing)
+  const submittedMode = trade.deliveryReady ? trade.deliveryMode ?? listingDefault : listingDefault
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [handoffMode, setHandoffMode] = useState<HandoffMode>(trade.handoffMode)
+  const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
+  const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
+  const [sellerMode, setSellerMode] = useState<HandoffMode | null>(null)
+  const handoffMode = sellerMode ?? submittedMode
   const [handoffDetails, setHandoffDetails] = useState('')
+  const [editingDelivery, setEditingDelivery] = useState(false)
   const defaultMine = role === 'buyer' ? trade.payoff.happy.buyer : trade.payoff.happy.seller
   const [mySplit, setMySplit] = useState(String(defaultMine))
   const parsedMine = /^\d+$/.test(mySplit.trim()) ? Number(mySplit.trim()) : null
@@ -184,43 +196,123 @@ export function TradeStepper({
             {item.n === 3 ? (
               <div className="stack">
                 {trade.timeoutAt ? <p>Trade deadline: {new Date(trade.timeoutAt * 1000).toLocaleString()}</p> : null}
+                {role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+                  <>
+                    {trade.deliveryReady && !editingDelivery ? (
+                      <>
+                        <p>
+                          You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.
+                        </p>
+                        <p className="delivery-note">{trade.deliveryDetails}</p>
+                        <p>Waiting on the seller to confirm shipment or handoff. You can update these details until then.</p>
+                        <button
+                          type="button"
+                          className="ghost tap"
+                          disabled={busy}
+                          onClick={() => {
+                            setDeliveryMode(trade.deliveryMode ?? listingDefault)
+                            setDeliveryDetails(trade.deliveryDetails ?? '')
+                            setEditingDelivery(true)
+                          }}
+                        >
+                          Update delivery details
+                        </button>
+                      </>
+                    ) : (
+                      <>
+                        <p>Tell the seller how you want to receive the item. You can also agree in chat first.</p>
+                        <label>
+                          Ship or meetup
+                          <select
+                            value={deliveryMode}
+                            onChange={(event) => setDeliveryMode(event.target.value as HandoffMode)}
+                          >
+                            <option value="ship">Ship</option>
+                            <option value="meetup">Meetup</option>
+                          </select>
+                        </label>
+                        <label>
+                          {deliveryMode === 'ship' ? 'Shipping address and instructions' : 'Preferred meetup time and place'}
+                          <textarea
+                            rows={3}
+                            value={deliveryDetails}
+                            onChange={(event) => setDeliveryDetails(event.target.value)}
+                            placeholder={
+                              deliveryMode === 'ship'
+                                ? 'Address, name, and any delivery notes'
+                                : 'Day, time, and a public place to meet'
+                            }
+                          />
+                        </label>
+                        <button
+                          type="button"
+                          className="primary tap"
+                          disabled={busy || !deliveryDetails.trim()}
+                          onClick={() => {
+                            actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim())
+                            setEditingDelivery(false)
+                          }}
+                        >
+                          {trade.deliveryReady ? 'Save delivery details' : 'Send delivery details'}
+                        </button>
+                      </>
+                    )}
+                  </>
+                ) : null}
                 {role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
                   <>
+                    {trade.deliveryReady ? (
+                      <>
+                        <p>Buyer asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
+                        <p className="delivery-note">{trade.deliveryDetails}</p>
+                      </>
+                    ) : (
+                      <p>Waiting for the buyer's delivery details. You can chat, or record what you already agreed.</p>
+                    )}
                     <label>
-                      Meetup or shipping
-                      <select value={handoffMode} onChange={(event) => setHandoffMode(event.target.value as HandoffMode)}>
-                        <option value="meetup">Meetup</option>
+                      Ship or meetup
+                      <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
                         <option value="ship">Ship</option>
+                        <option value="meetup">Meetup</option>
                       </select>
                     </label>
                     <label>
-                      Handoff details
+                      {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
                       <textarea
                         rows={3}
                         value={handoffDetails}
                         onChange={(event) => setHandoffDetails(event.target.value)}
-                        placeholder="Where to meet, or the shipping note"
+                        placeholder={
+                          handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'
+                        }
                       />
                     </label>
                     <button
                       type="button"
                       className="primary tap"
                       disabled={busy}
-                      onClick={() => actions.onHandoff?.(handoffMode, handoffDetails)}
+                      onClick={() =>
+                        actions.onHandoff?.(
+                          handoffMode,
+                          handoffDetails.trim() || trade.deliveryDetails || '',
+                        )
+                      }
                     >
-                      Mark as handed off
+                      {handoffMode === 'ship' ? 'Confirm & mark shipped' : 'Confirm & mark handed off'}
                     </button>
                   </>
-                ) : (
-                  <>
-                    {trade.handoffDetails && trade.detailsReady ? <p>{trade.handoffDetails}</p> : null}
-                  </>
-                )}
+                ) : null}
               </div>
             ) : null}
 
             {item.n === 4 ? (
               <div className="stack">
+                {trade.handoffDetails && trade.detailsReady ? (
+                  <>
+                    <p>Seller confirmed {modeLabel(trade.handoffMode).toLowerCase()}.</p>
+                    <p className="delivery-note">{trade.handoffDetails}</p>
+                  </>
+                ) : null}
                 {role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
                   <button type="button" className="primary tap" disabled={busy} onClick={actions.onRelease}>
                     Release payment

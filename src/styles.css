@@ -1,32 +1,39 @@
 :root,
 :root[data-theme='dark'] {
-  --bg: #14110e;
-  --bg-2: #1c1814;
-  --surface: #241f1a;
-  --ink: #f6efe6;
-  --muted: #b7aa9b;
-  --line: #3a322a;
-  --ember: #e39a45;
-  --ember-2: #f0d2a4;
-  --good: #8fbf88;
-  --warn: #e0b15a;
-  --bad: #e07a62;
-  --shadow: none;
+  --bg: #0c0806;
+  --bg-2: #16100c;
+  --surface: #1c140f;
+  --ink: #f4d9af;
+  --muted: #cbb79a;
+  --line: #3d2a1c;
+  --ember: #f0a03a;
+  --ember-2: #f4d9af;
+  --ember-fill: #f0a03a;
+  --on-ember: #1a1008;
+  --good: #9dcc8f;
+  --warn: #e8b85a;
+  --bad: #ef8a72;
+  --shadow: 0 18px 40px rgba(0, 0, 0, 0.28);
+  --glow: rgba(240, 160, 58, 0.16);
   color-scheme: dark;
 }
 
 :root[data-theme='light'] {
-  --bg: #f6f0e7;
-  --bg-2: #fffaf3;
-  --surface: #fffdf9;
-  --ink: #1c1712;
-  --muted: #6d6258;
-  --line: #e2d6c8;
-  --ember: #b86a1d;
-  --ember-2: #8a4e12;
-  --good: #2f7a45;
-  --warn: #9a6700;
-  --bad: #b42318;
+  --bg: #f6ead8;
+  --bg-2: #fff6ea;
+  --surface: #fff8ee;
+  --ink: #1a100a;
+  --muted: #5c4a3a;
+  --line: #e2d0b8;
+  --ember: #9a4a0c;
+  --ember-2: #7a3a08;
+  --ember-fill: #e0892a;
+  --on-ember: #1a1008;
+  --good: #1f6b38;
+  --warn: #8a5a00;
+  --bad: #a32016;
+  --shadow: 0 16px 36px rgba(90, 48, 16, 0.08);
+  --glow: rgba(224, 137, 42, 0.16);
   color-scheme: light;
 }
 
@@ -35,7 +42,9 @@ html, body, #root { min-height: 100%; max-width: 100%; overflow-x: hidden; }
 body {
   margin: 0;
   font-family: Outfit, sans-serif;
-  background: var(--bg);
+  background:
+    radial-gradient(1100px 420px at 50% -90px, var(--glow), transparent 72%),
+    var(--bg);
   color: var(--ink);
   font-size: 16px;
   line-height: 1.45;
@@ -44,7 +53,7 @@ body {
   overflow-wrap: anywhere;
   word-break: break-word;
 }
-h1, h2, h3, .brand strong {
+h1, h2, h3, .brand strong, .wordmark {
   font-family: Fraunces, serif;
   font-weight: 560;
   letter-spacing: -0.03em;
@@ -75,14 +84,24 @@ img { max-width: 100%; display: block; }
 }
 .brand { display: flex; gap: 10px; align-items: center; min-width: 0; min-height: 44px; }
 .brand em { display: block; font-style: normal; color: var(--muted); font-size: 12px; }
+.wordmark {
+  display: inline-flex;
+  align-items: baseline;
+  color: var(--ink);
+  font-weight: 680;
+  font-size: 22px;
+  line-height: 1;
+}
+.wordmark i {
+  font-style: italic;
+  font-weight: 560;
+}
 .mark {
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   flex: 0 0 auto;
   border-radius: 10px;
-  background:
-    radial-gradient(circle at 50% 38%, var(--ember-2) 0 18%, transparent 19%),
-    linear-gradient(180deg, var(--ember), #8a4a16);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ember) 28%, transparent);
 }
 .desktop-nav { display: none; gap: 16px; }
 .desktop-nav a, .bottom-nav a { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; }
@@ -96,8 +115,14 @@ img { max-width: 100%; display: block; }
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 22px;
+  box-shadow: var(--shadow);
 }
-.hero-panel { padding: 24px; }
+.hero-panel {
+  padding: 24px;
+  background:
+    radial-gradient(420px 180px at 8% 0%, var(--glow), transparent 70%),
+    var(--surface);
+}
 .hero-panel.compact { padding: 18px; }
 .hero-panel p, .panel p { margin: 0 0 12px; }
 .kicker { margin: 0; color: var(--ember); text-transform: uppercase; letter-spacing: 0.12em; font-size: 13px; }
@@ -112,8 +137,8 @@ img { max-width: 100%; display: block; }
   min-height: 44px;
   cursor: pointer;
 }
-.primary { background: var(--ember); color: #1a120b; border-color: transparent; font-weight: 640; }
-.chip.on { background: var(--ember); color: #1a120b; border-color: transparent; }
+.primary { background: var(--ember-fill); color: var(--on-ember); border-color: transparent; font-weight: 640; }
+.chip.on { background: var(--ember-fill); color: var(--on-ember); border-color: transparent; }
 .primary:disabled, .ghost:disabled { opacity: 0.6; cursor: wait; }
 .next-cta { width: 100%; font-size: 18px; }
 .search, .form input, .form textarea, .form select, label input, label textarea, label select, .share-box input, .chat-compose input {
@@ -285,7 +310,7 @@ pre {
   width: min(240px, 100%);
   height: auto;
   border-radius: 16px;
-  background: #fffaf3;
+  background: var(--bg-2);
   padding: 8px;
 }
 .pairing-box { justify-items: start; }

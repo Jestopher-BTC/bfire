@@ -48,7 +48,7 @@ export async function showTimerNotification(title: string, body: string, tag: st
     body,
     tag,
     icon: '/icon-192.png',
-    badge: '/icon-192.png',
+    badge: '/badge-96.png',
     data: url ? { url } : undefined,
   }
   try {

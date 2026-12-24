@@ -5,6 +5,6 @@ export async function qrDataUrl(value: string): Promise<string> {
     errorCorrectionLevel: 'M',
     margin: 1,
     width: 240,
-    color: { dark: '#14110e', light: '#fffaf3' },
+    color: { dark: '#0c0806', light: '#f6ead8' },
   })
 }

@@ -100,6 +100,7 @@ export function createTrade(listing: Listing, actors: SandboxActors, buyerLud16:
     detailsReady: false,
     shipped: false,
     chat: [],
+    cancelRequest: null,
   }
 }
 
@@ -140,12 +141,34 @@ export async function flakeSweep(state: TradeState): Promise<TradeState> {
     {
       ...state,
       stage: 'flake_swept',
+      cancelRequest: null,
       payouts: {
         buyer: state.buyerBoarded ? state.buyerLud16 : undefined,
         seller: state.sellerBoarded ? state.sellerLud16 : undefined,
       },
     },
     '10-minute flake window elapsed. Boarded funds auto-swept back to the funded party’s lud16.',
+  )
+}
+
+export async function cancelBoarding(state: TradeState): Promise<TradeState> {
+  if (state.escrow || state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled') {
+    throw new Error('Both deposits are locked. Ask the other person to cancel together.')
+  }
+  if (state.stage === 'canceled' || state.stage === 'flake_swept' || state.stage === 'closed' || state.stage === 'forfeit') {
+    throw new Error('This trade is already finished.')
+  }
+  return pushLog(
+    {
+      ...state,
+      stage: 'canceled',
+      cancelRequest: null,
+      payouts: {
+        buyer: state.buyerBoarded ? state.buyerLud16 : undefined,
+        seller: state.sellerBoarded ? state.sellerLud16 : undefined,
+      },
+    },
+    'Boarding cancel: any paid deposit returned in full. Escrow was never locked.',
   )
 }
 
@@ -213,10 +236,16 @@ export async function fulfill(state: TradeState, actors: SandboxActors, mode: Ha
   return pushLog(next, `Seller posted NIP-17 handoff (${mode}).`)
 }
 
+function assertEscrowLocked(state: TradeState): void {
+  if (!state.escrow || (state.stage !== 'locked' && state.stage !== 'handoff' && state.stage !== 'rolled')) {
+    throw new Error('Both deposits need to be locked before you can cancel together.')
+  }
+}
+
 async function settle(
   state: TradeState,
   actors: SandboxActors,
-  action: 'close' | 'partial' | 'rollover',
+  action: 'close' | 'partial' | 'rollover' | 'cancel',
   from: Role,
 ): Promise<TradeState> {
   const payoff = computePayoff(state.listing.priceSats, state.listing.bondRatio, state.partialDelta)
@@ -235,6 +264,14 @@ async function settle(
     stage = 'closed'
     payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
     line = `Happy close: seller ${payoff.happy.seller} sats (2P) and buyer ${payoff.happy.buyer} sats (1P) auto-swept to lud16.`
+  } else if (action === 'cancel') {
+    outputs = [
+      { role: 'buyer', sats: payoff.cancel.buyer, destination: state.buyerLud16 },
+      { role: 'seller', sats: payoff.cancel.seller, destination: state.sellerLud16 },
+    ]
+    stage = 'canceled'
+    payouts = { seller: state.sellerLud16, buyer: state.buyerLud16 }
+    line = `Mutual cancel settle leaf: buyer ${payoff.cancel.buyer} sats (2P) and seller ${payoff.cancel.seller} sats (1P) returned in full. Zero penalty.`
   } else if (action === 'partial') {
     outputs = [
       { role: 'seller', sats: payoff.partial!.seller, destination: state.sellerLud16 },
@@ -267,7 +304,7 @@ async function settle(
     partialSig: `sandbox-sig-${from}-${action}`,
   }
   const next = await recordHandshake(
-    { ...state, stage, payouts, escrow, timeoutAt, payoff },
+    { ...state, stage, payouts, escrow, timeoutAt, payoff, cancelRequest: null },
     actors,
     from,
     payload,
@@ -287,6 +324,76 @@ export async function rollover(state: TradeState, actors: SandboxActors): Promis
   return settle(state, actors, 'rollover', 'seller')
 }
 
+export async function requestMutualCancel(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+  note = '',
+): Promise<TradeState> {
+  assertEscrowLocked(state)
+  if (state.cancelRequest) throw new Error('A cancel request is already waiting for an answer.')
+  const trimmed = note.trim().slice(0, 140)
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.cancel_request',
+    tradeId: state.tradeId,
+    note: trimmed,
+  }
+  const next = await recordHandshake(
+    {
+      ...state,
+      cancelRequest: { from, note: trimmed, createdAt: state.clock },
+    },
+    actors,
+    from,
+    payload,
+  )
+  return pushLog(next, `${from === 'buyer' ? 'Buyer' : 'Seller'} asked to cancel together with a full refund.`)
+}
+
+export async function withdrawMutualCancel(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  if (!state.cancelRequest) throw new Error('There is no cancel request to withdraw.')
+  if (state.cancelRequest.from !== from) throw new Error('Only the person who asked can withdraw the request.')
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.cancel_withdraw',
+    tradeId: state.tradeId,
+  }
+  const next = await recordHandshake({ ...state, cancelRequest: null }, actors, from, payload)
+  return pushLog(next, `${from === 'buyer' ? 'Buyer' : 'Seller'} withdrew the cancel request.`)
+}
+
+export async function declineMutualCancel(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  if (!state.cancelRequest) throw new Error('There is no cancel request to decline.')
+  if (state.cancelRequest.from === from) throw new Error('Wait for the other person to answer, or withdraw your request.')
+  const payload: HandshakePayload = {
+    bf: '0.1',
+    type: 'trade.cancel_decline',
+    tradeId: state.tradeId,
+  }
+  const next = await recordHandshake({ ...state, cancelRequest: null }, actors, from, payload)
+  return pushLog(next, `${from === 'buyer' ? 'Buyer' : 'Seller'} chose to keep the trade going.`)
+}
+
+export async function agreeMutualCancel(
+  state: TradeState,
+  actors: SandboxActors,
+  from: Role,
+): Promise<TradeState> {
+  assertEscrowLocked(state)
+  if (!state.cancelRequest) throw new Error('There is no cancel request to agree to.')
+  if (state.cancelRequest.from === from) throw new Error('The other person needs to agree before everyone is refunded.')
+  return settle(state, actors, 'cancel', from)
+}
+
 export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
   if (!state.escrow) throw new Error('No escrow to forfeit')
   if (state.timeoutAt && state.clock < state.timeoutAt) {
@@ -296,6 +403,7 @@ export async function timeoutForfeit(state: TradeState): Promise<TradeState> {
     {
       ...state,
       stage: 'forfeit',
+      cancelRequest: null,
       payouts: { donation: state.listing.forfeit },
     },
     `Timeout forfeit: 3P (${state.payoff.totalLocked} sats) pinned to outputs[0] → ${state.listing.forfeit}.`,

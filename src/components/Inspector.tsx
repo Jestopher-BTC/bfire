@@ -59,6 +59,14 @@ export function Inspector() {
                 <strong>{formatSats(trade.payoff.happy.buyer)}</strong>
               </div>
               <div>
+                <span>Mutual cancel buyer (2P)</span>
+                <strong>{formatSats(trade.payoff.cancel?.buyer ?? trade.payoff.buyerLock)}</strong>
+              </div>
+              <div>
+                <span>Mutual cancel seller (1P)</span>
+                <strong>{formatSats(trade.payoff.cancel?.seller ?? trade.payoff.sellerBond)}</strong>
+              </div>
+              <div>
                 <span>Timeout forfeit</span>
                 <strong>{formatSats(trade.payoff.forfeit.donation)}</strong>
               </div>

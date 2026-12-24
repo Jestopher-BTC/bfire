@@ -77,7 +77,7 @@ export function MarketPage() {
       <article className="panel demo-card">
         <p className="kicker">New here?</p>
         <h2>Try the 60-Second Interactive Demo</h2>
-        <p>Click through a pretend trade step by step. No real sats needed.</p>
+        <p>Click through a pretend trade step by step. No real sats needed. You can also try canceling together for a full refund.</p>
         <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={demoBusy}>
           {demoBusy ? 'Starting demo…' : 'Start the demo'}
         </button>

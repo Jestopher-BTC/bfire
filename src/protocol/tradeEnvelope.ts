@@ -16,6 +16,7 @@ export const TRADE_EVENT_TYPES = [
   'trade.release',
   'trade.cancel_request',
   'trade.cancel_approve',
+  'trade.cancel_decline',
   'trade.split_propose',
   'trade.split_accept',
   'trade.split_decline',

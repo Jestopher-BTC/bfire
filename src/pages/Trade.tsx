@@ -9,7 +9,8 @@ import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { readTradeTimer } from '../lib/timers'
-import { isTradeFinished } from '../lib/tradeGuide'
+import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
+import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
 import type { HandoffMode, Role, StoredTrade } from '../types'
 
@@ -121,22 +122,23 @@ export function TradePage() {
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),
           onAcceptSplit: () => void act('trade.split_accept'),
           onDeclineSplit: () => void act('trade.split_decline'),
-          onCancelRequest: () => {
-            if (trade.stage === 'offered' && role === 'buyer') {
-              void act('trade.withdraw')
+          onCancelRequest: (note = '') => {
+            if (!tradeHasLockedSats(trade)) {
+              if ((trade.stage === 'idle' || trade.stage === 'offered' || trade.stage === 'accepted') && role === 'buyer') {
+                void act('trade.withdraw')
+                return
+              }
+              if ((trade.stage === 'offered' || trade.stage === 'accepted') && role === 'seller') {
+                void act('trade.decline')
+                return
+              }
+              void act('trade.cancel_request', { note: '' })
               return
             }
-            if (trade.stage === 'offered' && role === 'seller') {
-              void act('trade.decline')
-              return
-            }
-            if (trade.stage === 'idle') {
-              void act('trade.withdraw')
-              return
-            }
-            void act('trade.cancel_request', { note: '' })
+            void act('trade.cancel_request', { note: trimCancelNote(note) })
           },
           onCancelApprove: () => void act('trade.cancel_approve'),
+          onCancelDecline: () => void act('trade.cancel_decline'),
         }}
       />
 

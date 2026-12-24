@@ -16,6 +16,18 @@ export function isTradeFinished(trade: TradeState): boolean {
   return DONE_STAGES.has(trade.stage)
 }
 
+export function tradeHasLockedSats(trade: Pick<TradeState, 'buyerBoarded' | 'sellerBoarded' | 'stage'>): boolean {
+  return (
+    trade.buyerBoarded ||
+    trade.sellerBoarded ||
+    trade.stage === 'boarding' ||
+    trade.stage === 'boarded' ||
+    trade.stage === 'locked' ||
+    trade.stage === 'handoff' ||
+    trade.stage === 'rolled'
+  )
+}
+
 export function currentUserStep(trade: TradeState): UserStep {
   if (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'forfeit') return 4
   if (trade.shipped || trade.stage === 'handoff') return 4

@@ -107,4 +107,63 @@ describe('v0.2 trade reducer', () => {
     expect(gap.stored.trade.sellerBoarded).toBe(false)
     expect(computeTermsHash(termsFromListing(listing, 0))).toHaveLength(64)
   })
+
+  it('lets either party exit in one step before any deposit is locked', () => {
+    const { stored } = practiceTrade()
+    let accepted = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
+    accepted = applyLocalAction(accepted, null, 'seller', 'trade.accept', {}).stored
+
+    const buyerExit = applyLocalAction(accepted, null, 'buyer', 'trade.withdraw').stored
+    expect(buyerExit.trade.stage).toBe('canceled')
+    expect(buyerExit.trade.buyerBoarded).toBe(false)
+    expect(buyerExit.trade.sellerBoarded).toBe(false)
+
+    const sellerExit = applyLocalAction(accepted, null, 'seller', 'trade.decline').stored
+    expect(sellerExit.trade.stage).toBe('canceled')
+
+    const buyerCancel = applyLocalAction(accepted, null, 'buyer', 'trade.cancel_request', { note: '' }).stored
+    expect(buyerCancel.trade.stage).toBe('canceled')
+    expect(buyerCancel.trade.cancelRequest).toBeNull()
+
+    const sellerCancel = applyLocalAction(accepted, null, 'seller', 'trade.cancel_request', { note: '' }).stored
+    expect(sellerCancel.trade.stage).toBe('canceled')
+    expect(sellerCancel.trade.cancelRequest).toBeNull()
+  })
+
+  it('requires mutual cancel after a deposit locks, and can resume after decline', () => {
+    const { stored } = practiceTrade()
+    let next = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
+    next = applyLocalAction(next, null, 'seller', 'trade.accept', {}).stored
+    next = applyLocalAction(next, null, 'buyer', 'trade.fund_psbt', { role: 'buyer' }).stored
+    next = applyLocalAction(next, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
+    const timeoutAt = (next.trade.acceptedAt ?? 1) + next.trade.listing.timeoutSec
+    next = applyLocalAction(next, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+    next = applyLocalAction(next, null, 'buyer', 'trade.delivery_info', {
+      mode: 'ship',
+      details: '88 Valencia Street',
+    }).stored
+
+    next = applyLocalAction(next, null, 'seller', 'trade.cancel_request', { note: "Can't ship to that address" }).stored
+    expect(next.trade.stage).toBe('locked')
+    expect(next.trade.cancelRequest?.from).toBe('seller')
+    expect(next.trade.cancelRequest?.note).toBe("Can't ship to that address")
+
+    const declined = applyLocalAction(next, null, 'buyer', 'trade.cancel_decline').stored
+    expect(declined.trade.stage).toBe('locked')
+    expect(declined.trade.cancelRequest).toBeNull()
+
+    const requestedAgain = applyLocalAction(declined, null, 'seller', 'trade.cancel_request', {
+      note: "Can't ship to that address",
+    }).stored
+    const withdrawn = applyLocalAction(requestedAgain, null, 'seller', 'trade.cancel_decline').stored
+    expect(withdrawn.trade.stage).toBe('locked')
+    expect(withdrawn.trade.cancelRequest).toBeNull()
+
+    const approvedRequest = applyLocalAction(withdrawn, null, 'seller', 'trade.cancel_request', {
+      note: "Can't ship to that address",
+    }).stored
+    const approved = applyLocalAction(approvedRequest, null, 'buyer', 'trade.cancel_approve').stored
+    expect(approved.trade.stage).toBe('canceled')
+    expect(approved.trade.cancelRequest).toBeNull()
+  })
 })

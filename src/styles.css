@@ -376,6 +376,14 @@ pre {
   min-height: 44px;
   text-align: left;
   cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.exit-actions, .cancel-panel { min-width: 0; max-width: 100%; }
+.cancel-note { overflow-wrap: anywhere; }
+.trade-step button, .trade-step .quiet-link, .trade-sheet button {
+  max-width: 100%;
 }
 .trade-sheet {
   position: fixed;
@@ -431,7 +439,7 @@ pre {
 .chat li { background: var(--bg-2); border-radius: 14px; padding: 10px 12px; display: grid; gap: 4px; min-width: 0; }
 .chat li.mine { outline: 1px solid var(--ember); }
 .chat-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 0; }
-.trade-chat, .delivery-note { min-width: 0; max-width: 100%; }
+.trade-chat, .delivery-note, .cancel-note { min-width: 0; max-width: 100%; }
 .delivery-note {
   background: var(--bg-2);
   border-radius: 14px;

@@ -281,6 +281,14 @@ pre {
   padding: 10px 12px;
   margin: 0;
 }
+.pairing-qr {
+  width: min(240px, 100%);
+  height: auto;
+  border-radius: 16px;
+  background: #fffaf3;
+  padding: 8px;
+}
+.pairing-box { justify-items: start; }
 
 @media (max-width: 859px) {
   .brand em { display: none; }

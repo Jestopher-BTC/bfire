@@ -8,12 +8,19 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { connectNip07, connectNip46, createEphemeralSession } from '../nostr/auth'
+import {
+  connectNip07,
+  connectNip46,
+  createEphemeralSession,
+  createSignerConnectUri,
+  waitForNostrConnect,
+} from '../nostr/auth'
 import { fetchListings, publishEvent } from '../nostr/relays'
 import { listingFromEvent } from '../protocol/listing'
 import { sampleListings } from '../sandbox/samples'
 import { createActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
-import { loadJson, saveJson } from '../lib/storage'
+import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
+import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import type { Listing, Role, Session, StoredTrade, Theme, TradeState } from '../types'
 import { DEFAULT_FORFEIT, DEFAULT_RELAYS } from '../protocol/constants'
@@ -45,6 +52,8 @@ interface AppStateValue {
   signInEphemeral: () => Promise<Session>
   signInNip07: () => Promise<void>
   signInNip46: (uri: string) => Promise<void>
+  beginSignerPairing: () => string
+  finishSignerPairing: (uri: string) => Promise<void>
   signOut: () => void
 }
 
@@ -54,86 +63,150 @@ function relaysFromText(value: string[]): string[] {
   return value.map((item) => item.trim()).filter(Boolean)
 }
 
+function readStoredSession(): Session | null {
+  const stored = loadJson<Session | null>(STORAGE_KEYS.session, null)
+  if (!stored || typeof stored !== 'object' || !stored.pubkey) return null
+  return stored
+}
+
+function persistTrades(trades: StoredTrade[]): void {
+  if (saveJson(STORAGE_KEYS.trades, trades)) return
+  const slim = trades.map((item) => ({
+    ...item,
+    trade: {
+      ...item.trade,
+      listing: {
+        ...item.trade.listing,
+        image: item.trade.listing.image.startsWith('data:') ? '/listings/camera.svg' : item.trade.listing.image,
+      },
+    },
+  }))
+  saveJson(STORAGE_KEYS.trades, slim)
+}
+
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>('theme', 'dark'))
-  const [sandbox, setSandboxState] = useState(() => loadJson('sandbox', true))
-  const [advanced, setAdvancedState] = useState(() => loadJson('advanced', false))
+  const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'dark'))
+  const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, true))
+  const [advanced, setAdvancedState] = useState(() => loadJson(STORAGE_KEYS.advanced, false))
   const [inspectorOpen, setInspectorOpen] = useState(false)
-  const [session, setSessionState] = useState<Session | null>(() => loadJson<Session | null>('session', null))
-  const [listings, setListings] = useState<Listing[]>(() => sampleListings())
+  const [session, setSessionState] = useState<Session | null>(() => readStoredSession())
+  const [localListings, setLocalListings] = useState<Listing[]>(() => loadLocalListings())
+  const [listings, setListings] = useState<Listing[]>(() => mergeListings([], loadLocalListings(), sampleListings()))
   const [trade, setTrade] = useState<TradeState | null>(null)
-  const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>('trades', []))
-  const [lud16Draft, setLud16Draft] = useState(() => session?.lud16 ?? '')
-  const [customRelays, setCustomRelaysState] = useState<string[]>(() => loadJson<string[]>('relays', []))
+  const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []))
+  const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
+  const [customRelays, setCustomRelaysState] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.relays, []))
   const creatingSession = useRef(false)
+  const signedOut = useRef(false)
+  const hydrated = useRef(false)
+
+  useEffect(() => {
+    hydrated.current = true
+  }, [])
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-    saveJson('theme', theme)
+    saveJson(STORAGE_KEYS.theme, theme)
   }, [theme])
 
   useEffect(() => {
-    saveJson('sandbox', sandbox)
+    saveJson(STORAGE_KEYS.sandbox, sandbox)
   }, [sandbox])
 
   useEffect(() => {
-    saveJson('advanced', advanced)
+    saveJson(STORAGE_KEYS.advanced, advanced)
     if (!advanced) setInspectorOpen(false)
   }, [advanced])
 
   useEffect(() => {
-    if (session) saveJson('session', session)
-    else localStorage.removeItem('bfire:session')
+    if (!hydrated.current && !session) return
+    if (session) saveJson(STORAGE_KEYS.session, session)
+    else if (signedOut.current) removeKey(STORAGE_KEYS.session)
   }, [session])
 
   useEffect(() => {
-    saveJson('trades', trades)
+    persistTrades(trades)
   }, [trades])
 
   useEffect(() => {
-    saveJson('relays', customRelays)
+    saveJson(STORAGE_KEYS.relays, customRelays)
   }, [customRelays])
 
-  const persistSession = (next: Session | null) => {
+  useEffect(() => {
+    saveLocalListings(localListings)
+  }, [localListings])
+
+  const setLud16Draft = useCallback((value: string) => {
+    setLud16DraftState(value)
+    saveJson(STORAGE_KEYS.lud16, value)
+  }, [])
+
+  const persistSession = useCallback((next: Session | null) => {
     setSessionState(next)
-    if (next) setLud16Draft(next.lud16)
-  }
+    if (next) {
+      signedOut.current = false
+      saveJson(STORAGE_KEYS.session, next)
+      if (next.lud16) {
+        saveJson(STORAGE_KEYS.lud16, next.lud16)
+        setLud16DraftState(next.lud16)
+      }
+      if (next.nip46ClientSecretHex) saveJson(STORAGE_KEYS.nip46ClientSecret, next.nip46ClientSecretHex)
+      return
+    }
+    signedOut.current = true
+    removeKey(STORAGE_KEYS.session)
+  }, [])
 
   const signInEphemeral = useCallback(async () => {
     const next = await createEphemeralSession(lud16Draft)
     persistSession(next)
     return next
-  }, [lud16Draft])
+  }, [lud16Draft, persistSession])
 
   useEffect(() => {
     if (session || creatingSession.current) return
+    const stored = readStoredSession()
+    if (stored) {
+      persistSession(stored)
+      return
+    }
     creatingSession.current = true
     void createEphemeralSession(lud16Draft)
       .then((next) => persistSession(next))
       .finally(() => {
         creatingSession.current = false
       })
-  }, [session, lud16Draft])
+  }, [session, lud16Draft, persistSession])
 
   const refreshListings = useCallback(async () => {
     const remote = await fetchListings(3500, customRelays.length ? customRelays : DEFAULT_RELAYS)
     const parsed = remote
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))
-    const samples = sampleListings()
-    const merged = [...parsed]
-    for (const sample of samples) {
-      if (!merged.some((item) => item.id === sample.id)) merged.push(sample)
-    }
-    setListings(merged)
+    const local = loadLocalListings()
+    setLocalListings(local)
+    setListings(mergeListings(parsed, local, sampleListings()))
   }, [customRelays])
 
   useEffect(() => {
     void refreshListings()
   }, [refreshListings])
 
+  const addLocalListing = useCallback((listing: Listing) => {
+    setLocalListings((prev) => {
+      const next = [listing, ...prev.filter((item) => item.id !== listing.id)]
+      saveLocalListings(next)
+      return next
+    })
+    setListings((prev) => [listing, ...prev.filter((item) => item.id !== listing.id)])
+  }, [])
+
   const upsertTrade = useCallback((stored: StoredTrade) => {
-    setTrades((prev) => [stored, ...prev.filter((item) => item.id !== stored.id)])
+    setTrades((prev) => {
+      const next = [stored, ...prev.filter((item) => item.id !== stored.id)]
+      persistTrades(next)
+      return next
+    })
     setTrade(stored.trade)
   }, [])
 
@@ -170,8 +243,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         throw new Error('Enter a Lightning Address like you@strike.me')
       }
       setLud16Draft(lud16)
-      if (session) {
-        const next = { ...session, lud16 }
+      saveJson(STORAGE_KEYS.lud16, lud16)
+      const current = session ?? readStoredSession()
+      if (current) {
+        const next = { ...current, lud16 }
         persistSession(next)
         return next
       }
@@ -179,7 +254,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       persistSession(next)
       return next
     },
-    [session],
+    [session, persistSession, setLud16Draft],
+  )
+
+  const signInNip07 = useCallback(async () => {
+    persistSession(await connectNip07(lud16Draft, session?.arkSecretHex))
+  }, [lud16Draft, persistSession, session?.arkSecretHex])
+
+  const signInNip46 = useCallback(
+    async (uri: string) => {
+      persistSession(await connectNip46(uri, lud16Draft, session))
+    },
+    [lud16Draft, persistSession, session],
+  )
+
+  const beginSignerPairing = useCallback(() => {
+    return createSignerConnectUri(session?.nip46ClientSecretHex, customRelays)
+  }, [customRelays, session?.nip46ClientSecretHex])
+
+  const finishSignerPairing = useCallback(
+    async (uri: string) => {
+      persistSession(await waitForNostrConnect(uri, lud16Draft, session))
+    },
+    [lud16Draft, persistSession, session],
   )
 
   const value = useMemo<AppStateValue>(
@@ -196,7 +293,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setSession: persistSession,
       listings,
       refreshListings,
-      addLocalListing: (listing) => setListings((prev) => [listing, ...prev.filter((item) => item.id !== listing.id)]),
+      addLocalListing,
       trade,
       setTrade,
       trades,
@@ -208,8 +305,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       customRelays,
       setCustomRelays: (relays) => setCustomRelaysState(relaysFromText(relays)),
       signInEphemeral,
-      signInNip07: async () => persistSession(await connectNip07(lud16Draft, session?.arkSecretHex)),
-      signInNip46: async (uri: string) => persistSession(await connectNip46(uri, lud16Draft)),
+      signInNip07,
+      signInNip46,
+      beginSignerPairing,
+      finishSignerPairing,
       signOut: () => persistSession(null),
     }),
     [
@@ -218,16 +317,23 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       advanced,
       inspectorOpen,
       session,
+      persistSession,
       listings,
       refreshListings,
+      addLocalListing,
       trade,
       trades,
       upsertTrade,
       startTrade,
       lud16Draft,
+      setLud16Draft,
       saveLightningAddress,
       customRelays,
       signInEphemeral,
+      signInNip07,
+      signInNip46,
+      beginSignerPairing,
+      finishSignerPairing,
     ],
   )
 

@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { createBackupEvent, restoreBackupEvent } from '../nostr/backup'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
-import { createEphemeralSession } from '../nostr/auth'
+import { createEphemeralSession, launchSignerApp } from '../nostr/auth'
 import { isLightningAddress } from '../lib/lightning'
+import { qrDataUrl } from '../lib/qr'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 
 export function WalletPage() {
@@ -25,10 +26,15 @@ export function WalletPage() {
     setCustomRelays,
     signInNip07,
     signInNip46,
+    beginSignerPairing,
+    finishSignerPairing,
     setSession,
   } = useAppState()
   const [status, setStatus] = useState('')
   const [bunker, setBunker] = useState('')
+  const [pairingUri, setPairingUri] = useState('')
+  const [pairingQr, setPairingQr] = useState('')
+  const [pairingBusy, setPairingBusy] = useState(false)
   const [relayText, setRelayText] = useState(customRelays.join('\n'))
   const [backup, setBackup] = useState('')
   const [restoreSecret, setRestoreSecret] = useState('')
@@ -50,6 +56,26 @@ export function WalletPage() {
       setStatus(`${label} complete.`)
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Failed')
+    }
+  }
+
+  async function openSignerApp() {
+    setPairingBusy(true)
+    setStatus('Waiting for your signer app to approve…')
+    try {
+      const uri = beginSignerPairing()
+      setPairingUri(uri)
+      setPairingQr(await qrDataUrl(uri))
+      const waiting = finishSignerPairing(uri)
+      launchSignerApp(uri)
+      await waiting
+      setPairingUri('')
+      setPairingQr('')
+      setStatus('Signer app connected.')
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not connect that signer app.')
+    } finally {
+      setPairingBusy(false)
     }
   }
 
@@ -109,16 +135,40 @@ export function WalletPage() {
             </label>
             <p className="muted">Leave this off to keep practicing with pretend payments.</p>
 
-            <h3>Nostr Signer (NIP-07 / NIP-46)</h3>
+            <h3>Signer app</h3>
+            <p className="muted">Open Primal or Amber on this phone, or copy the pairing link to another device.</p>
+            <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
+              {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
+            </button>
+            {pairingUri ? (
+              <div className="stack pairing-box">
+                <p className="muted">If the app did not open, scan this code or copy the link from the other device.</p>
+                {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+                <button
+                  type="button"
+                  className="ghost tap"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(pairingUri)
+                    setStatus('Pairing link copied.')
+                  }}
+                >
+                  Copy pairing link
+                </button>
+                <label>
+                  Pairing link
+                  <textarea readOnly rows={4} value={pairingUri} />
+                </label>
+              </div>
+            ) : null}
             <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
-              Connect browser extension (NIP-07)
+              Connect browser extension
             </button>
             <label>
-              Remote signer URI (NIP-46)
+              Or paste a signer link
               <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
             </label>
             <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
-              Connect remote signer
+              Connect pasted signer
             </button>
 
             <h3>Custom Relays</h3>

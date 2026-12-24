@@ -1,0 +1,82 @@
+pragma arkade ^0.2.0;
+
+// BFire v0.2 mutually-assured-destruction escrow.
+// total = price + 2 * bond.
+// Collaborative paths pin payouts with Arkade Script (operator-enforced).
+// unilateral is the CSV exit path required by Arkade VtxoScript.
+contract BFireMadEscrow(
+  pubkey buyerPk,
+  pubkey sellerPk,
+  bytes32 termsHash,
+  int price,
+  int bond,
+  int timeoutAt,
+  ScriptPubKey buyerScript,
+  ScriptPubKey sellerScript,
+  ScriptPubKey forfeitScript
+) {
+  function close() {
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.numOutputs == 4, "close pays seller and buyer plus extension and anchor");
+    require(size(termsHash) == 32, "termsHash must be 32 bytes");
+    int total = price + bond + bond;
+    require(tx.input.current.value == total, "escrow amount mismatch");
+    require(tx.outputs[0].value == price + bond, "seller underpaid");
+    require(tx.outputs[0].script == sellerScript, "output 0 not seller");
+    require(tx.outputs[1].value == bond, "buyer bond not returned");
+    require(tx.outputs[1].script == buyerScript, "output 1 not buyer");
+  }
+
+  function close(signature buyerSig, signature operatorSig) tapscript {
+    require(checkMultisig([buyerPk, tweak(operator, close)], [buyerSig, operatorSig]));
+  }
+
+  function cancel() {
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.numOutputs == 4, "cancel pays buyer and seller plus extension and anchor");
+    require(size(termsHash) == 32, "termsHash must be 32 bytes");
+    int total = price + bond + bond;
+    require(tx.input.current.value == total, "escrow amount mismatch");
+    require(tx.outputs[0].value == price + bond, "buyer refund underpaid");
+    require(tx.outputs[0].script == buyerScript, "output 0 not buyer");
+    require(tx.outputs[1].value == bond, "seller bond not returned");
+    require(tx.outputs[1].script == sellerScript, "output 1 not seller");
+  }
+
+  function cancel(signature sellerSig, signature operatorSig) tapscript {
+    require(checkMultisig([sellerPk, tweak(operator, cancel)], [sellerSig, operatorSig]));
+  }
+
+  function split(int buyerAmount, int sellerAmount) {
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.numOutputs == 4, "split pays seller and buyer plus extension and anchor");
+    require(size(termsHash) == 32, "termsHash must be 32 bytes");
+    int total = price + bond + bond;
+    require(tx.input.current.value == total, "escrow amount mismatch");
+    require(buyerAmount + sellerAmount == total, "split must sum to total");
+    require(buyerAmount > 0, "buyer amount must be positive");
+    require(sellerAmount > 0, "seller amount must be positive");
+    require(tx.outputs[0].value == sellerAmount, "seller amount mismatch");
+    require(tx.outputs[0].script == sellerScript, "output 0 not seller");
+    require(tx.outputs[1].value == buyerAmount, "buyer amount mismatch");
+    require(tx.outputs[1].script == buyerScript, "output 1 not buyer");
+  }
+
+  function split(signature buyerSig, signature sellerSig, signature operatorSig) tapscript {
+    require(checkMultisig([buyerPk, sellerPk, tweak(operator, split)], [buyerSig, sellerSig, operatorSig]));
+  }
+
+  function forfeit() {
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.numOutputs == 3, "forfeit pays the pinned destination plus extension and anchor");
+    require(size(termsHash) == 32, "termsHash must be 32 bytes");
+    require(checkTime(timeoutAt), "timeout not reached");
+    require(tx.outputs[0].value >= tx.input.current.value, "forfeit underpaid");
+    require(tx.outputs[0].script == forfeitScript, "output 0 not pinned forfeit");
+  }
+
+  function unilateral(signature buyerSig, signature sellerSig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkMultisig([buyerPk, sellerPk], [buyerSig, sellerSig]));
+  }
+}

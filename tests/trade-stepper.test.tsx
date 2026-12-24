@@ -98,13 +98,31 @@ describe('TradeStepper', () => {
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
     const timeoutAt = (stored.trade.acceptedAt ?? 1) + stored.trade.listing.timeoutSec
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+    const deliveryBuyer = renderStep(stored.trade, 'buyer')
+    expect(expandedSteps(deliveryBuyer.container)[0].getAttribute('data-step')).toBe('3')
+    expect(stepperPrimaryButtons(deliveryBuyer.container)).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Send delivery details' })).toBeTruthy()
+    cleanup()
+
     const handoffSeller = renderStep(stored.trade, 'seller')
     expect(expandedSteps(handoffSeller.container)[0].getAttribute('data-step')).toBe('3')
     expect(stepperPrimaryButtons(handoffSeller.container)).toHaveLength(1)
+    expect(screen.getByText("Waiting for the buyer's delivery details. You can chat, or record what you already agreed.")).toBeTruthy()
     cleanup()
 
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', {
+      mode: 'meetup',
+      details: 'Saturday noon at the cafe',
+    }).stored
     const waitingBuyer = renderStep(stored.trade, 'buyer')
     expect(stepperPrimaryButtons(waitingBuyer.container)).toHaveLength(0)
+    expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
+    cleanup()
+
+    const sellerSeesDetails = renderStep(stored.trade, 'seller')
+    expect(stepperPrimaryButtons(sellerSeesDetails.container)).toHaveLength(1)
+    expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm & mark handed off' })).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Cafe' }).stored
@@ -127,6 +145,7 @@ describe('TradeStepper', () => {
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
     const timeoutAt = (stored.trade.acceptedAt ?? 1) + stored.trade.listing.timeoutSec
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', { mode: 'meetup', details: 'Cafe' }).stored
 
     const user = userEvent.setup()
     renderStep(stored.trade, 'buyer')
@@ -146,6 +165,7 @@ describe('TradeStepper', () => {
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
     const timeoutAt = (stored.trade.acceptedAt ?? 1) + stored.trade.listing.timeoutSec
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', { mode: 'meetup', details: 'Cafe' }).stored
     stored = applyLocalAction(stored, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Cafe' }).stored
     const total = stored.trade.payoff.totalLocked
     stored = applyLocalAction(stored, null, 'buyer', 'trade.split_propose', {

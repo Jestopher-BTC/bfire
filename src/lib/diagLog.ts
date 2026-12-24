@@ -44,6 +44,12 @@ const MESSAGE_FIELD_NAMES = new Set([
   'payload',
   'messagebody',
   'raw',
+  'text',
+  'details',
+  'handoffdetails',
+  'deliverydetails',
+  'address',
+  'shippingaddress',
 ])
 
 const PUBKEY_FIELD_NAMES = new Set([

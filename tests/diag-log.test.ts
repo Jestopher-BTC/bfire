@@ -89,6 +89,8 @@ describe('diagLog privacy and buffering', () => {
       bunker: FAKE_BUNKER,
       note: FAKE_NOTE,
       content: 'raw decrypted trade message',
+      text: 'private chat text',
+      details: '123 Secret Street',
       tradeId: 'trade-1',
       pubkey: FAKE_PUBKEY,
     })
@@ -99,6 +101,8 @@ describe('diagLog privacy and buffering', () => {
     expect(dumped).not.toContain('pairing-token')
     expect(dumped).not.toContain('note-token')
     expect(dumped).not.toContain('raw decrypted trade message')
+    expect(dumped).not.toContain('private chat text')
+    expect(dumped).not.toContain('123 Secret Street')
     expect(sanitized?.tradeId).toBe('trade-1')
     expect(sanitized?.pubkey).toBe('aaaaaaaa')
     expect(sanitizeDiagData({ nip46ClientSecretHex: FAKE_HEX_C })?.nip46ClientSecretHex).toBe('[redacted]')

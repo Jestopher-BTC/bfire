@@ -169,6 +169,9 @@ export interface TradeState {
   timeoutAt: number | null
   handoffMode: HandoffMode
   handoffDetails: string
+  deliveryMode?: HandoffMode
+  deliveryDetails?: string
+  deliveryReady?: boolean
   partialDelta: number
   escrow: MadEscrowContract | null
   payoff: Payoff
@@ -194,9 +197,12 @@ export interface TradeState {
 
 export interface TradeChatMessage {
   id: string
+  msgId: string
   from: Role
   text: string
   createdAt: number
+  seq: number
+  lamport: number
 }
 
 export interface StoredTrade {

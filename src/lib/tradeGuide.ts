@@ -1,5 +1,5 @@
 import { formatSats } from './format'
-import type { Role, TradeState } from '../types'
+import type { HandoffMode, Listing, Role, TradeState } from '../types'
 
 export const TRADE_STEPS = [
   { n: 1, label: 'Offer & accept' },
@@ -52,6 +52,18 @@ export function otherRole(role: Role): Role {
   return role === 'buyer' ? 'seller' : 'buyer'
 }
 
+export function defaultHandoffMode(listing: Pick<Listing, 'title' | 'summary' | 'description'>): HandoffMode {
+  const text = `${listing.title} ${listing.summary} ${listing.description}`.toLowerCase()
+  const mentionsShip = /\b(ship|ships|shipping|mail|parcel|insured ship)\b/.test(text)
+  const mentionsMeetup = /\b(meetup|meet up|pickup|pick up|local pickup|in person|in-person)\b/.test(text)
+  if (mentionsShip && !mentionsMeetup) return 'ship'
+  return 'meetup'
+}
+
+export function tradeChatStarted(trade: TradeState): boolean {
+  return trade.stage !== 'idle'
+}
+
 export function roleLabel(role: Role): string {
   return role === 'buyer' ? 'Buyer' : 'Seller'
 }
@@ -73,7 +85,10 @@ export function waitingOnRole(trade: TradeState, role: Role): Role | null {
     if (!trade.sellerBoarded) return 'seller'
     return null
   }
-  if (step === 3) return role === 'seller' ? null : 'seller'
+  if (step === 3) {
+    if (!trade.deliveryReady) return role === 'buyer' ? null : 'buyer'
+    return role === 'seller' ? null : 'seller'
+  }
   if (step === 4) return role === 'buyer' ? null : 'buyer'
   return null
 }
@@ -100,7 +115,12 @@ export function whoseTurnLabel(trade: TradeState, role: Role): string {
     }
     return waiting === 'buyer' ? 'Waiting on buyer' : 'Waiting on seller'
   }
-  if (step === 3) return role === 'seller' ? 'Your turn: hand off the item' : 'Waiting on seller'
+  if (step === 3) {
+    if (!trade.deliveryReady) {
+      return role === 'buyer' ? 'Your turn: share delivery details' : 'Waiting on buyer'
+    }
+    return role === 'seller' ? 'Your turn: confirm shipment or handoff' : 'Waiting on seller'
+  }
   if (step === 4) return role === 'buyer' ? 'Your turn: release payment' : 'Waiting on buyer'
   return waiting ? `Waiting on ${waiting}` : 'Your turn'
 }

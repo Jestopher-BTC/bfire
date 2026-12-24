@@ -11,6 +11,8 @@ export const TRADE_EVENT_TYPES = [
   'trade.fund_psbt',
   'trade.fund_finalize',
   'trade.fulfill',
+  'trade.delivery_info',
+  'trade.chat',
   'trade.release',
   'trade.cancel_request',
   'trade.cancel_approve',

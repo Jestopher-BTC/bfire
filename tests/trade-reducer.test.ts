@@ -57,6 +57,8 @@ function runHappy(stored: StoredTrade): StoredTrade {
   next = applyLocalAction(next, null, 'seller', 'trade.fund_psbt', { role: 'seller', sats: next.trade.payoff.sellerBond }).stored
   const timeoutAt = (next.trade.acceptedAt ?? 1) + next.trade.listing.timeoutSec
   next = applyLocalAction(next, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+  next = applyLocalAction(next, null, 'buyer', 'trade.chat', { text: 'Can we meet at the front desk?', msgId: 'msg_front' }).stored
+  next = applyLocalAction(next, null, 'buyer', 'trade.delivery_info', { mode: 'meetup', details: 'Front desk' }).stored
   next = applyLocalAction(next, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Front desk' }).stored
   next = applyLocalAction(next, null, 'buyer', 'trade.release').stored
   return next

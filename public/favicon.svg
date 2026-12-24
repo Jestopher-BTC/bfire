@@ -1,7 +1,39 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
-  <rect width="512" height="512" rx="112" fill="#14110e"/>
-  <path d="M256 86c18 62-52 86-52 148 0 52 34 86 52 104 18-18 52-52 52-104 0-62-70-86-52-148z" fill="#e39a45"/>
-  <path d="M256 168c10 34-28 48-28 82 0 28 18 48 28 58 10-10 28-30 28-58 0-34-38-48-28-82z" fill="#f3d2a2"/>
-  <rect x="168" y="368" width="176" height="28" rx="14" fill="#e39a45"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-label="BFire">
+  <defs>
+    <radialGradient id="glow" cx="50%" cy="62%" r="48%">
+      <stop offset="0%" stop-color="#f8af44" stop-opacity="0.5"/>
+      <stop offset="48%" stop-color="#c54e00" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#0c0806" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="flameOuter" x1="256" y1="78" x2="256" y2="352" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffc15a"/>
+      <stop offset="42%" stop-color="#f08a22"/>
+      <stop offset="100%" stop-color="#c2410c"/>
+    </linearGradient>
+    <linearGradient id="flameMid" x1="256" y1="148" x2="256" y2="344" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffe7a0"/>
+      <stop offset="100%" stop-color="#f5a623"/>
+    </linearGradient>
+    <linearGradient id="flameCore" x1="256" y1="214" x2="256" y2="338" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#fff8e4"/>
+      <stop offset="100%" stop-color="#ffd27a"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="#0c0806"/>
+  <circle cx="256" cy="300" r="196" fill="url(#glow)"/>
+  <ellipse cx="148" cy="400" rx="32" ry="20" fill="#4e2610"/>
+  <ellipse cx="196" cy="418" rx="34" ry="20" fill="#623014"/>
+  <ellipse cx="256" cy="426" rx="38" ry="22" fill="#743614"/>
+  <ellipse cx="316" cy="418" rx="34" ry="20" fill="#623014"/>
+  <ellipse cx="364" cy="400" rx="32" ry="20" fill="#4e2610"/>
+  <ellipse cx="176" cy="384" rx="24" ry="15" fill="#5a2a12"/>
+  <ellipse cx="336" cy="384" rx="24" ry="15" fill="#5a2a12"/>
+  <rect x="138" y="330" width="236" height="38" rx="19" transform="rotate(-30 256 349)" fill="#8a4a22"/>
+  <rect x="138" y="330" width="236" height="38" rx="19" transform="rotate(30 256 349)" fill="#6a3518"/>
+  <path d="M256 78c18 38 78 78 78 148 0 62-34 108-78 126-44-18-78-64-78-126 0-70 60-110 78-148z" fill="url(#flameOuter)"/>
+  <path d="M196 214c-22 18-34 42-28 70 8-8 20-10 30-4-8-22-6-44-2-66z" fill="#e86a14"/>
+  <path d="M316 214c22 18 34 42 28 70-8-8-20-10-30-4 8-22 6-44 2-66z" fill="#ef7a18"/>
+  <path d="M256 148c12 28 48 54 48 104 0 42-22 74-48 86-26-12-48-44-48-86 0-50 36-76 48-104z" fill="url(#flameMid)"/>
+  <path d="M256 214c8 18 26 34 26 64 0 26-12 46-26 54-14-8-26-28-26-54 0-30 18-46 26-64z" fill="url(#flameCore)"/>
 </svg>

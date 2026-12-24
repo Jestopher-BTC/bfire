@@ -7,13 +7,13 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
+      includeAssets: ['favicon.svg', 'brand-mark.svg', 'apple-touch-icon.png', 'badge-96.png', 'icon-maskable-512.png'],
       manifest: {
         name: 'BFire',
         short_name: 'BFire',
         description: 'Buy and sell physical stuff with Bitcoin. Both sides lock a refundable deposit.',
-        theme_color: '#14110e',
-        background_color: '#14110e',
+        theme_color: '#0c0806',
+        background_color: '#0c0806',
         display: 'standalone',
         start_url: '/',
         scope: '/',
@@ -22,7 +22,7 @@ export default defineConfig({
         icons: [
           { src: '/icon-192.png', sizes: '192x192', type: 'image/png' },
           { src: '/icon-512.png', sizes: '512x512', type: 'image/png' },
-          { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+          { src: '/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
       },
       workbox: {

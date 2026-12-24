@@ -12,20 +12,27 @@ const links = [
 ]
 
 export function Shell() {
-  const { advanced, inspectorOpen } = useAppState()
+  const { advanced, inspectorOpen, theme } = useAppState()
   const location = useLocation()
 
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [location.pathname])
 
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f6ead8' : '#0c0806')
+  }, [theme])
+
   return (
     <div className={advanced && inspectorOpen ? 'app-shell inspector-open' : 'app-shell'}>
       <header className="topbar">
         <NavLink to="/" className="brand">
-          <span className="mark" aria-hidden="true" />
+          <img className="mark" src="/brand-mark.svg" alt="" />
           <span>
-            <strong>BFire</strong>
+            <strong className="wordmark">
+              B<i>Fire</i>
+            </strong>
             <em>Buy and sell with Bitcoin</em>
           </span>
         </NavLink>

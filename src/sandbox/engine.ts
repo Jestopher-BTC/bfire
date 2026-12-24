@@ -3,7 +3,7 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import type { HandshakePayload } from '../protocol/handshake'
 import { wrapHandshake } from '../nostr/messages'
 import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
-import { FLAKE_SEC } from '../protocol/constants'
+import { FLAKE_SEC, PROTOCOL_VERSION } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 import { liveNow as readLiveNow, wallNow } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
@@ -261,7 +261,7 @@ export async function cancelBoarding(state: TradeState): Promise<TradeState> {
 export async function proposeTrade(state: TradeState, actors: SandboxActors): Promise<TradeState> {
   if (!state.buyerBoarded || !state.sellerBoarded) throw new Error('Both parties must board first')
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.propose',
     d: state.listing.d,
     tradeId: state.tradeId,
@@ -283,7 +283,7 @@ export async function fundInit(state: TradeState, actors: SandboxActors): Promis
     forfeitDestination: state.listing.forfeit,
   })
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.fund_init',
     tradeId: state.tradeId,
     sellerArkPk: state.sellerArkPk,
@@ -308,7 +308,7 @@ export async function fundInit(state: TradeState, actors: SandboxActors): Promis
 
 export async function fulfill(state: TradeState, actors: SandboxActors, mode: HandoffMode, details: string): Promise<TradeState> {
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.fulfill',
     tradeId: state.tradeId,
     handoff: { mode, details },
@@ -393,7 +393,7 @@ async function settle(
   }
 
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.settle',
     tradeId: state.tradeId,
     action,
@@ -437,7 +437,7 @@ export async function requestMutualCancel(
   assertNoPendingProposal(state)
   const trimmed = note.trim().slice(0, 140)
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.cancel_request',
     tradeId: state.tradeId,
     note: trimmed,
@@ -462,7 +462,7 @@ export async function withdrawMutualCancel(
   if (!state.cancelRequest) throw new Error('There is no cancel request to withdraw.')
   if (state.cancelRequest.from !== from) throw new Error('Only the person who asked can withdraw the request.')
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.cancel_withdraw',
     tradeId: state.tradeId,
   }
@@ -478,7 +478,7 @@ export async function declineMutualCancel(
   if (!state.cancelRequest) throw new Error('There is no cancel request to decline.')
   if (state.cancelRequest.from === from) throw new Error('Wait for the other person to answer, or withdraw your request.')
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.cancel_decline',
     tradeId: state.tradeId,
   }
@@ -511,7 +511,7 @@ export async function requestPartialRefund(
   }
   const trimmed = note.trim().slice(0, 140)
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.partial_request',
     tradeId: state.tradeId,
     delta,
@@ -538,7 +538,7 @@ export async function withdrawPartialRefund(
   if (!state.partialRequest) throw new Error('There is no partial refund proposal to withdraw.')
   if (state.partialRequest.from !== from) throw new Error('Only the person who proposed can withdraw it.')
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.partial_withdraw',
     tradeId: state.tradeId,
   }
@@ -554,7 +554,7 @@ export async function declinePartialRefund(
   if (!state.partialRequest) throw new Error('There is no partial refund proposal to decline.')
   if (state.partialRequest.from === from) throw new Error('Wait for the other person to answer, or withdraw your proposal.')
   const payload: HandshakePayload = {
-    bf: '0.1',
+    bf: PROTOCOL_VERSION,
     type: 'trade.partial_decline',
     tradeId: state.tradeId,
   }

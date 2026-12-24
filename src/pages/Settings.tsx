@@ -1,11 +1,22 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
+import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
-import { createBackupEvent, restoreBackupEvent } from '../nostr/backup'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
-import { createEphemeralSession, launchSignerApp } from '../nostr/auth'
+import { launchSignerApp } from '../nostr/auth'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
+import { isLightningAddress } from '../lib/lightning'
+import { SignerPreflightCard } from '../components/SignerPreflightCard'
+import {
+  applyVaultToSession,
+  buildBfireIdentityUnsignedEvent,
+  publishBfireIdentity,
+  rotateTradeKey,
+  tradePubkeyFromSecrets,
+} from '../nostr/identity'
+import { lockVaultSecrets, vaultEnvelopeJson, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
+import { activeRelays } from '../nostr/relayList'
 import {
   clearDiagnosticLog,
   exportDiagnosticLog,
@@ -106,6 +117,7 @@ function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => vo
 export function SettingsPage() {
   const {
     session,
+    setSession,
     advanced,
     setAdvanced,
     inspectorOpen,
@@ -118,24 +130,38 @@ export function SettingsPage() {
     signInNip46,
     beginSignerPairing,
     finishSignerPairing,
-    setSession,
+    signOut,
+    displayName,
+    setDisplayName,
+    lud16Draft,
+    setLud16Draft,
+    saveLightningAddress,
   } = useAppState()
   const location = useLocation()
   const copy = modeCopy(sandbox)
+  const relays = activeRelays(customRelays)
   const [status, setStatus] = useState('')
   const [bunker, setBunker] = useState('')
   const [pairingUri, setPairingUri] = useState('')
   const [pairingQr, setPairingQr] = useState('')
   const [pairingBusy, setPairingBusy] = useState(false)
   const [relayText, setRelayText] = useState(customRelays.join('\n'))
-  const [backup, setBackup] = useState('')
-  const [restoreSecret, setRestoreSecret] = useState('')
   const [ark, setArk] = useState<ArkWalletStatus | null>(null)
+  const [passphrase, setPassphrase] = useState('')
+  const [passphraseConfirm, setPassphraseConfirm] = useState('')
+  const [pendingEnvelope, setPendingEnvelope] = useState<VaultEnvelopeV2 | null>(null)
+  const [pendingSecrets, setPendingSecrets] = useState<VaultSecrets | null>(null)
+  const [pendingCipher, setPendingCipher] = useState('')
+  const [pendingLock, setPendingLock] = useState<'none' | 'passphrase' | null>(null)
+  const [resealEncryptDone, setResealEncryptDone] = useState(false)
+  const [showTradeKey, setShowTradeKey] = useState(false)
 
   useEffect(() => {
     const id = location.hash.replace('#', '')
     if (!id) return
-    document.getElementById(id)?.scrollIntoView({ block: 'start' })
+    const target = document.getElementById(id)
+    if (target instanceof HTMLDetailsElement) target.open = true
+    target?.scrollIntoView({ block: 'start' })
   }, [location.hash])
 
   async function run(label: string, fn: () => Promise<void>) {
@@ -168,151 +194,308 @@ export function SettingsPage() {
     }
   }
 
+  function currentSecrets(): VaultSecrets | null {
+    if (!session?.tradeSecretHex || !session.arkSecretHex) return null
+    return {
+      tradeSecretHex: session.tradeSecretHex,
+      arkSeedHex: session.arkSecretHex,
+      createdAt: Math.floor(Date.now() / 1000),
+    }
+  }
+
+  async function beginReseal(nextLock: 'none' | 'passphrase', nextSecrets: VaultSecrets) {
+    const envelope =
+      nextLock === 'passphrase'
+        ? await lockVaultSecrets(nextSecrets, { passphrase })
+        : await lockVaultSecrets(nextSecrets)
+    setPendingSecrets(nextSecrets)
+    setPendingEnvelope(envelope)
+    setPendingLock(nextLock)
+    setPendingCipher('')
+    setResealEncryptDone(false)
+    setStatus('Approve the signer to save the updated vault.')
+  }
+
+  async function finishReseal(signed: NostrEvent) {
+    if (!session || !pendingSecrets || !pendingLock) return
+    try {
+      await publishBfireIdentity(signed, relays)
+    } catch {
+      // Keep the local vault even if a relay is down.
+    }
+    setSession(applyVaultToSession(session, pendingSecrets, pendingLock))
+    setPendingEnvelope(null)
+    setPendingSecrets(null)
+    setPendingCipher('')
+    setPendingLock(null)
+    setResealEncryptDone(false)
+    setPassphrase('')
+    setPassphraseConfirm('')
+    setStatus('Vault updated.')
+  }
+
   return (
     <section className="stack settings-page">
       <p className="kicker">Settings</p>
-      <h1>Mode, signer, and relays</h1>
-      <p>Switch practice or live mode, connect a signer, and edit relays without opening a hidden Advanced panel.</p>
+      <h1>Account and vault</h1>
+      <p>Name, payouts, vault lock, and devices. Relays and network plumbing live under Advanced.</p>
 
-      <nav className="settings-jump" aria-label="Settings sections">
-        <a href="#mode">Mode</a>
-        <a href="#signer">Signer</a>
-        <a href="#relays">Relays</a>
-        <a href="#backup">Backup</a>
-      </nav>
-
-      <article className="panel stack" id="mode">
-        <h2>Mode</h2>
-        <p>{copy.detail}</p>
-        <div className="role-switch" role="group" aria-label="Payment mode">
-          <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
-            Practice
-          </button>
-          <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
-            Live
-          </button>
-        </div>
-        <p className="muted">
-          Practice is the default. Live mode opens a real Arkade wallet for receive, send, and MAD escrow funding.
-          Lightning payments in this build are still simulated. Two-device escrow settlement is follow-up work.
-        </p>
+      <article className="panel stack" id="profile">
+        <h2>Display name</h2>
+        <label>
+          Name shown on this device
+          <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Jesse" />
+        </label>
       </article>
 
-      <article className="panel stack" id="signer">
-        <h2>Signer</h2>
-        <p className="muted">Open Primal or Amber on this phone, or copy the pairing link to another device.</p>
-        <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
-          {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
+      <article className="panel stack" id="payout">
+        <h2>Lightning payout address</h2>
+        <label>
+          Lightning Address
+          <input
+            value={lud16Draft}
+            onChange={(event) => setLud16Draft(event.target.value)}
+            placeholder="you@strike.me"
+            autoCapitalize="none"
+            autoCorrect="off"
+          />
+        </label>
+        <button
+          type="button"
+          className="primary tap"
+          disabled={!isLightningAddress(lud16Draft)}
+          onClick={() =>
+            void run('Save payout address', async () => {
+              await saveLightningAddress(lud16Draft)
+            })
+          }
+        >
+          Save Lightning Address
         </button>
-        {pairingUri ? (
-          <div className="stack pairing-box">
-            <p className="muted">If the app did not open, scan this code or copy the link from the other device.</p>
-            {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+      </article>
+
+      <article className="panel stack" id="vault">
+        <h2>Vault passphrase</h2>
+        <p className="muted">
+          {session?.vaultLock === 'passphrase'
+            ? 'This vault asks for a passphrase after the signer decrypts it.'
+            : 'Off by default. The signer-encrypted vault is enough for most people.'}
+        </p>
+        {session?.vaultUnlocked ? (
+          <>
+            <label>
+              New passphrase
+              <input type="password" value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+            </label>
+            <label>
+              Confirm passphrase
+              <input type="password" value={passphraseConfirm} onChange={(event) => setPassphraseConfirm(event.target.value)} />
+            </label>
             <button
               type="button"
               className="ghost tap"
               onClick={() => {
-                void navigator.clipboard.writeText(pairingUri)
-                setStatus('Pairing link copied.')
+                const secrets = currentSecrets()
+                if (!secrets) {
+                  setStatus('Unlock the vault before changing the passphrase.')
+                  return
+                }
+                if (passphrase.trim().length < 8 || passphrase !== passphraseConfirm) {
+                  setStatus('Use a matching passphrase of at least 8 characters.')
+                  return
+                }
+                void beginReseal('passphrase', secrets)
               }}
             >
-              Copy pairing link
+              Turn passphrase on
             </button>
-            <label>
-              Pairing link
-              <textarea readOnly rows={4} value={pairingUri} />
-            </label>
-          </div>
-        ) : null}
-        <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
-          Connect browser extension
-        </button>
-        <label>
-          Or paste a signer link
-          <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
-        </label>
-        <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
-          Connect pasted signer
-        </button>
-        {session ? (
-          <p className="muted">
-            Signed in with {session.method === 'nip46' ? 'a remote signer' : session.method === 'nip07' ? 'a browser extension' : 'this phone'}.
-          </p>
-        ) : null}
+            {session.vaultLock === 'passphrase' ? (
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  const secrets = currentSecrets()
+                  if (!secrets) return
+                  void beginReseal('none', secrets)
+                }}
+              >
+                Turn passphrase off
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <p className="muted">Connect and unlock BFire before changing the vault lock.</p>
+        )}
       </article>
 
-      <article className="panel stack" id="relays">
-        <h2>Relays</h2>
-        <p className="muted">Leave this blank to use the default Damus, nos.lol, nostr.band, and Primal relays.</p>
-        <label>
-          One relay URL per line
-          <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          className="ghost tap"
-          onClick={() => {
-            setCustomRelays(relayText.split('\n'))
-            setStatus('Custom relays saved.')
-          }}
-        >
-          Save relays
-        </button>
+      <article className="panel stack" id="devices">
+        <h2>Devices</h2>
+        <p className="muted">Every device that unlocks this Nostr account shares the same trade key and Arkade address.</p>
+        {session?.tradePubkey ? (
+          <>
+            <button type="button" className="ghost tap" onClick={() => setShowTradeKey((value) => !value)}>
+              {showTradeKey ? 'Hide trade key' : 'View trade key'}
+            </button>
+            {showTradeKey ? <p className="mono">{session.tradePubkey}</p> : null}
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => {
+                const secrets = currentSecrets()
+                if (!secrets) {
+                  setStatus('Unlock the vault before rotating the trade key.')
+                  return
+                }
+                if (session.vaultLock === 'passphrase' && passphrase.trim().length < 8) {
+                  setStatus('Enter the vault passphrase before rotating the trade key.')
+                  return
+                }
+                const rotated = rotateTradeKey(secrets)
+                void beginReseal(session.vaultLock === 'passphrase' ? 'passphrase' : 'none', rotated.secrets)
+              }}
+            >
+              Rotate trade key
+            </button>
+          </>
+        ) : (
+          <p className="muted">No trade key on this device yet.</p>
+        )}
       </article>
 
-      <article className="panel stack" id="backup">
-        <h2>Backup and restore</h2>
-        <button
-          type="button"
-          className="ghost tap"
-          onClick={() =>
-            void run('Backup', async () => {
-              if (!session) throw new Error('No local session yet.')
-              const event = createBackupEvent(session)
-              setBackup(JSON.stringify(event, null, 2))
-            })
-          }
-        >
-          Create backup
-        </button>
-        {backup ? (
-          <label>
-            Backup file
-            <textarea readOnly rows={8} value={backup} />
-          </label>
-        ) : null}
-        <label>
-          Restore backup JSON
-          <textarea rows={5} value={backup} onChange={(e) => setBackup(e.target.value)} />
-        </label>
-        <label>
-          Secret hex for restore
-          <input value={restoreSecret} onChange={(e) => setRestoreSecret(e.target.value)} />
-        </label>
-        <button
-          type="button"
-          className="ghost tap"
-          onClick={() =>
-            void run('Restore', async () => {
-              const event = JSON.parse(backup)
-              const plain = restoreBackupEvent(event, restoreSecret)
-              const next = await createEphemeralSession(plain.lud16)
-              setSession({
-                ...next,
-                secretHex: plain.nostrSecretHex ?? restoreSecret,
-                arkSecretHex: plain.arkSecretHex,
-                lud16: plain.lud16,
-              })
-            })
-          }
-        >
-          Restore backup
-        </button>
-      </article>
+      {session && pendingEnvelope && pendingSecrets && pendingLock ? (
+        <>
+          {!resealEncryptDone ? (
+            <SignerPreflightCard
+              session={session}
+              request={{
+                action: 'encrypt',
+                preview: `Encrypt the updated BFire vault for ${session.npub}`,
+                why: 'The new trade key or passphrase wrap stays readable only by your own account.',
+                recipientPubkey: session.pubkey,
+                plaintext: vaultEnvelopeJson(pendingEnvelope),
+              }}
+              onApproved={(result) => {
+                if (typeof result !== 'string') return
+                setPendingCipher(result)
+                setResealEncryptDone(true)
+              }}
+              onSwitchAccount={signOut}
+            />
+          ) : (
+            <SignerPreflightCard
+              session={session}
+              request={{
+                action: 'sign',
+                preview: `Sign the updated BFire identity record as ${session.npub}`,
+                why: 'Other devices need the new trade-key binding and lock setting.',
+                unsignedEvent: buildBfireIdentityUnsignedEvent({
+                  tradePubkey: tradePubkeyFromSecrets(pendingSecrets),
+                  lock: pendingLock,
+                  relays,
+                  encryptedVault: pendingCipher,
+                }),
+              }}
+              onApproved={(result) => {
+                if (typeof result === 'string') return
+                void finishReseal(result)
+              }}
+              onSwitchAccount={signOut}
+            />
+          )}
+        </>
+      ) : null}
 
-      <details className="panel advanced-box" id="developer">
+      <details className="panel advanced-box" id="advanced">
         <summary>Advanced</summary>
-        <p className="muted">Protocol inspector, Arkade operator checks, and optional diagnostic logging. Everyday buying and selling does not need these.</p>
+        <p className="muted">Relays, Arkade internals, Practice or Live mode, signer reconnect, and diagnostic logs.</p>
+
+        <article className="stack" id="mode">
+          <h3>Mode</h3>
+          <p>{copy.detail}</p>
+          <div className="role-switch" role="group" aria-label="Payment mode">
+            <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
+              Practice
+            </button>
+            <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
+              Live
+            </button>
+          </div>
+        </article>
+
+        <article className="stack" id="signer">
+          <h3>Signer</h3>
+          <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
+            {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
+          </button>
+          {pairingUri ? (
+            <div className="stack pairing-box">
+              {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  void navigator.clipboard.writeText(pairingUri)
+                  setStatus('Pairing link copied.')
+                }}
+              >
+                Copy pairing link
+              </button>
+            </div>
+          ) : null}
+          <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
+            Connect browser extension
+          </button>
+          <label>
+            Or paste a signer link
+            <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
+          </label>
+          <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
+            Connect pasted signer
+          </button>
+        </article>
+
+        <article className="stack" id="relays">
+          <h3>Relays</h3>
+          <label>
+            One relay URL per line
+            <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
+          </label>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              setCustomRelays(relayText.split('\n'))
+              setStatus('Custom relays saved.')
+            }}
+          >
+            Save relays
+          </button>
+        </article>
+
+        <article className="stack" id="arkade">
+          <h3>Arkade wallet</h3>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() =>
+              void run('Wallet check', async () => {
+                if (!session?.arkSecretHex) throw new Error('Unlock the vault first.')
+                setArk(await openEphemeralArkWallet(session.arkSecretHex))
+              })
+            }
+          >
+            Check settlement wallet
+          </button>
+          <button type="button" className="ghost tap" onClick={() => void probeOperator().then(setArk)}>
+            Check settlement network
+          </button>
+          {ark ? (
+            <p className="muted">
+              {ark.connected ? `Operator reachable (${ark.network}).` : ark.error} {ark.address ? `Address ${ark.address}` : ''}
+            </p>
+          ) : null}
+        </article>
+
         <DiagnosticLoggingCard onStatus={setStatus} />
         <label className="check">
           <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
@@ -323,27 +506,6 @@ export function SettingsPage() {
             <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
               {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
             </button>
-            <button
-              type="button"
-              className="ghost tap"
-              onClick={() =>
-                void run('Wallet check', async () => {
-                  if (!session) throw new Error('No local session yet.')
-                  setArk(await openEphemeralArkWallet(session.arkSecretHex))
-                })
-              }
-            >
-              Check settlement wallet
-            </button>
-            <button type="button" className="ghost tap" onClick={() => void probeOperator().then(setArk)}>
-              Check settlement network
-            </button>
-            {ark ? (
-              <p className="muted">
-                {ark.connected ? `Operator reachable (${ark.network}).` : ark.error}{' '}
-                {ark.address ? `Address ${ark.address}` : ''}
-              </p>
-            ) : null}
           </div>
         ) : null}
       </details>

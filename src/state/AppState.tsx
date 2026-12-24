@@ -22,6 +22,8 @@ import { sampleListings } from '../sandbox/samples'
 import { createActors, createLiveActors, createTrade, startBoarding, type SandboxActors } from '../sandbox/engine'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
+import { migrateToV02 } from '../lib/migrate'
+import { markOnboardingComplete, needsOnboarding } from '../lib/onboarding'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { notificationPermission, showTradeNotification } from '../lib/notifications'
 import {
@@ -87,7 +89,15 @@ interface AppStateValue {
   arkError: string
   arkOpening: boolean
   refreshArkWallet: () => Promise<void>
+  displayName: string
+  setDisplayName: (value: string) => void
+  onboardingNeeded: boolean
+  completeOnboarding: () => void
+  setupToast: string
+  dismissSetupToast: () => void
 }
+
+migrateToV02()
 
 const AppStateContext = createContext<AppStateValue | null>(null)
 
@@ -130,7 +140,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [customRelays, setCustomRelaysState] = useState<string[]>(() =>
     migrateStoredRelays(loadJson<string[]>(STORAGE_KEYS.relays, [])),
   )
-  const creatingSession = useRef(false)
   const signedOut = useRef(false)
   const hydrated = useRef(false)
   const [arkWallet, setArkWallet] = useState<ManagedArkWallet | null>(null)
@@ -148,6 +157,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const seenWrapIds = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])))
   const inFlightWrapIds = useRef(new Set<string>())
   const [relayEpoch, setRelayEpoch] = useState(0)
+  const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
+  const [setupToast, setSetupToast] = useState('')
+  const [onboardingEpoch, setOnboardingEpoch] = useState(0)
 
   useEffect(() => {
     hydrated.current = true
@@ -247,7 +259,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
     async function syncWallet() {
-      if (sandbox || !session?.arkSecretHex) {
+      if (sandbox || !session?.arkSecretHex || !session.vaultUnlocked) {
         await disposeArkWallet()
         if (!cancelled) {
           setArkWallet(null)
@@ -283,7 +295,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [sandbox, session?.arkSecretHex])
+  }, [sandbox, session?.arkSecretHex, session?.vaultUnlocked])
 
   const signInEphemeral = useCallback(async () => {
     const next = await createEphemeralSession(lud16Draft)
@@ -292,19 +304,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [lud16Draft, persistSession])
 
   useEffect(() => {
-    if (session || creatingSession.current) return
+    if (session) return
     const stored = readStoredSession()
-    if (stored) {
-      persistSession(stored)
-      return
-    }
-    creatingSession.current = true
-    void createEphemeralSession(lud16Draft)
-      .then((next) => persistSession(next))
-      .finally(() => {
-        creatingSession.current = false
-      })
-  }, [session, lud16Draft, persistSession])
+    if (stored) persistSession(stored)
+  }, [session, persistSession])
 
   const refreshListings = useCallback(async () => {
     const remote = await fetchListings(undefined, activeRelays(customRelays))
@@ -620,6 +623,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       arkError,
       arkOpening,
       refreshArkWallet,
+      displayName,
+      setDisplayName: (value: string) => {
+        setDisplayNameState(value)
+        saveJson(STORAGE_KEYS.displayName, value)
+      },
+      onboardingNeeded: needsOnboarding(session),
+      completeOnboarding: () => {
+        if (session?.pubkey) markOnboardingComplete(session.pubkey)
+        setOnboardingEpoch((value) => value + 1)
+        setSetupToast("You're set. On another device, just connect the same account.")
+      },
+      setupToast,
+      dismissSetupToast: () => setSetupToast(''),
     }),
     [
       theme,
@@ -655,6 +671,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       arkError,
       arkOpening,
       refreshArkWallet,
+      displayName,
+      setupToast,
+      onboardingEpoch,
     ],
   )
 

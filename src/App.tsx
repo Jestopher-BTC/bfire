@@ -9,6 +9,7 @@ import { TradePage } from './pages/Trade'
 import { WalletPage } from './pages/Wallet'
 import { SettingsPage } from './pages/Settings'
 import { AboutPage } from './pages/About'
+import { WelcomePage } from './pages/Welcome'
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
             <Route path="/payout" element={<WalletPage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/about" element={<AboutPage />} />
+            <Route path="/welcome" element={<WelcomePage />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
         </Routes>

@@ -6,11 +6,35 @@ import type { Role } from '../types'
 
 const DEFAULT_NOTE = 'Your bond comes back on mutual sign-off'
 
-function LedgerAmount({ sats, usd }: { sats: number; usd: string | null }) {
+function LedgerAmount({
+  sats,
+  usd,
+  operator = '',
+  reserveOperator = false,
+}: {
+  sats: number
+  usd: string | null
+  operator?: string
+  reserveOperator?: boolean
+}) {
+  const plus = reserveOperator ? (
+    <span className={operator ? 'deposit-ledger-plus' : 'deposit-ledger-plus is-empty'} aria-hidden={operator ? undefined : true}>
+      {operator || '\u00a0'}
+    </span>
+  ) : null
+
   return (
     <span className="deposit-ledger-amounts" role="cell">
-      {usd ? <span className="deposit-ledger-usd">{usd}</span> : null}
-      <span className="deposit-ledger-sats">{formatSats(sats)}</span>
+      {usd ? (
+        <span className="deposit-ledger-usd">
+          {plus}
+          {usd}
+        </span>
+      ) : null}
+      <span className="deposit-ledger-sats">
+        {usd ? null : plus}
+        {formatSats(sats)}
+      </span>
     </span>
   )
 }
@@ -64,26 +88,26 @@ export function DepositLedger({
           <span className="deposit-ledger-label" role="rowheader">
             {itemLabel}
           </span>
-          <span className="deposit-ledger-op" role="cell" aria-hidden="true" />
-          <LedgerAmount sats={amounts.itemSats} usd={usdFor(amounts.itemSats)} />
+          <LedgerAmount sats={amounts.itemSats} usd={usdFor(amounts.itemSats)} reserveOperator />
         </div>
       ) : null}
       <div className="deposit-ledger-row" role="row">
         <span className="deposit-ledger-label" role="rowheader">
           {bondLabel}
         </span>
-        <span className="deposit-ledger-op" role="cell">
-          {buyer ? '+' : ''}
-        </span>
-        <LedgerAmount sats={amounts.bondSats} usd={usdFor(amounts.bondSats)} />
+        <LedgerAmount
+          sats={amounts.bondSats}
+          usd={usdFor(amounts.bondSats)}
+          operator={buyer ? '+' : ''}
+          reserveOperator={buyer}
+        />
       </div>
       <div className="deposit-ledger-rule" role="presentation" />
       <div className="deposit-ledger-row deposit-ledger-total" role="row">
         <span className="deposit-ledger-label" role="rowheader">
           {sumLabel}
         </span>
-        <span className="deposit-ledger-op" role="cell" aria-hidden="true" />
-        <LedgerAmount sats={amounts.totalSats} usd={usdFor(amounts.totalSats)} />
+        <LedgerAmount sats={amounts.totalSats} usd={usdFor(amounts.totalSats)} reserveOperator={buyer} />
       </div>
       {note ? <p className="deposit-ledger-note">{note}</p> : null}
     </div>

@@ -7,7 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['favicon.svg', 'brand-mark.svg', 'apple-touch-icon.png', 'badge-96.png', 'icon-maskable-512.png'],
+      includeAssets: ['favicon.svg', 'brand-mark.svg', 'campfire-c.svg', 'campfire-c-dark.svg', 'campfire-c-mono.svg', 'apple-touch-icon.png', 'badge-96.png', 'icon-maskable-512.png'],
       manifest: {
         name: 'BFire',
         short_name: 'BFire',

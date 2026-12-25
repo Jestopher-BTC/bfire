@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
 import { ArrivalPage } from '../src/pages/Arrival'
 import { TutorialPage } from '../src/pages/Tutorial'
+import { BrandMark } from '../src/components/BrandMark'
 import { Wordmark } from '../src/components/Wordmark'
 
 beforeEach(() => {
@@ -36,6 +37,12 @@ describe('arrival and woodcut tutorial', () => {
   it('renders the Bitcoin wordmark as ₿Fire', () => {
     render(<Wordmark />)
     expect(screen.getByText('₿Fire')).toBeTruthy()
+    expect(document.querySelector('.btc-b g')?.getAttribute('transform')).toBe('skewX(-16.962)')
+  })
+
+  it('renders the carved timber pyramid brand mark', () => {
+    render(<BrandMark />)
+    expect(document.querySelector('svg.mark')).toBeTruthy()
   })
 
   it('shows the Arrival copy and both ways in', () => {
@@ -132,5 +139,39 @@ describe('arrival and woodcut tutorial', () => {
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
+  })
+
+  it('plays the looping Trail Trader portrait when motion is allowed', () => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn().mockImplementation((query: string) => ({
+        matches: false,
+        media: query,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    )
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    const portrait = document.querySelector('.trader-portrait')
+    expect(portrait?.classList.contains('looping')).toBe(true)
+    expect(portrait?.getAttribute('data-frame')).toBe('loop')
+    expect(document.querySelector('.trader-loop')?.getAttribute('src')).toBe('/tutorial/trader-loop.webp')
+    expect(document.querySelectorAll('.trader-frame')).toHaveLength(0)
+    expect(document.querySelector('.tutorial-continue')?.closest('.tutorial-nav')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Beat 1 of 6')).toBeTruthy()
   })
 })

@@ -8,6 +8,7 @@ import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
+import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
 
 function NavItems({
@@ -36,7 +37,7 @@ function NavItems({
 function BrandLink({ onClick }: { onClick?: () => void }) {
   return (
     <NavLink to="/" className="sidebar-brand landing-brand" onClick={onClick} aria-label="₿Fire home">
-      <img className="mark" src="/brand-mark.svg" alt="" />
+      <BrandMark />
       <Wordmark />
     </NavLink>
   )
@@ -156,7 +157,10 @@ export function Shell() {
           <button type="button" className="drawer-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
           <div className="drawer" role="dialog" aria-modal="true" aria-label="Main menu">
             <header>
-              <Wordmark />
+              <span className="drawer-brand">
+                <BrandMark />
+                <Wordmark />
+              </span>
               <button type="button" className="ghost tap" onClick={() => setMenuOpen(false)}>
                 Close
               </button>

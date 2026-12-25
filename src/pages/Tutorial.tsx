@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PriceAmount } from '../components/PriceAmount'
 import {
@@ -23,6 +23,17 @@ type InspectChoice = 'as-is' | 'discount' | 'cancel' | null
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
+
+function subscribeReducedMotion(onStoreChange: () => void) {
+  const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+  if (!media) return () => {}
+  media.addEventListener?.('change', onStoreChange)
+  return () => media.removeEventListener?.('change', onStoreChange)
+}
+
+function usePrefersReducedMotion(): boolean {
+  return useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false)
 }
 
 function useTypewriter(text: string, resetKey: string) {
@@ -64,16 +75,25 @@ function useTypewriter(text: string, resetKey: string) {
 const TRADER_FRAMES: TraderFrame[] = [1, 2, 3]
 
 function TraderPortrait({ frame }: { frame: TraderFrame }) {
+  const reducedMotion = usePrefersReducedMotion()
   return (
-    <div className="trader-portrait" data-frame={String(frame)} aria-hidden="true">
-      {TRADER_FRAMES.map((entry) => (
-        <img
-          key={entry}
-          className={entry === frame ? 'trader-frame on' : 'trader-frame'}
-          src={`/tutorial/trader-frame-${entry}.webp`}
-          alt=""
-        />
-      ))}
+    <div
+      className={reducedMotion ? 'trader-portrait' : 'trader-portrait looping'}
+      data-frame={reducedMotion ? String(frame) : 'loop'}
+      aria-hidden="true"
+    >
+      {reducedMotion ? (
+        TRADER_FRAMES.map((entry) => (
+          <img
+            key={entry}
+            className={entry === frame ? 'trader-frame on' : 'trader-frame'}
+            src={`/tutorial/trader-frame-${entry}.webp`}
+            alt=""
+          />
+        ))
+      ) : (
+        <img className="trader-loop" src="/tutorial/trader-loop.webp" alt="" />
+      )}
       <span className="trader-who">Trail Trader</span>
     </div>
   )

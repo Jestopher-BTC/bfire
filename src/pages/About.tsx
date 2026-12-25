@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { sampleListings } from '../sandbox/samples'
+import { BrandMark } from '../components/BrandMark'
 import { Wordmark } from '../components/Wordmark'
 
 export function AboutPage() {
@@ -23,7 +24,10 @@ export function AboutPage() {
 
   return (
     <section className="stack narrow">
-      <div className="about-wordmark"><Wordmark /></div>
+      <div className="about-wordmark">
+        <BrandMark />
+        <Wordmark />
+      </div>
       <h1>Buy and sell with a refundable deposit on both sides</h1>
       <p>
         ₿Fire is a peer-to-peer market for physical goods and Bitcoin. You pay and get paid with a Lightning Address.

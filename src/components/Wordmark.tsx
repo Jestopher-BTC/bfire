@@ -2,15 +2,18 @@ export function BitcoinB({ className }: { className?: string }) {
   return (
     <svg
       className={className ? `btc-b ${className}` : 'btc-b'}
-      viewBox="0 0 72 96"
+      viewBox="-4 -160 160 184"
       aria-hidden="true"
       focusable="false"
     >
-      <rect x="24.2" y="2.5" width="6.2" height="14.5" rx="0.6" />
-      <rect x="38.4" y="2.5" width="6.2" height="14.5" rx="0.6" />
-      <rect x="24.2" y="79" width="6.2" height="14.5" rx="0.6" />
-      <rect x="38.4" y="79" width="6.2" height="14.5" rx="0.6" />
-      <path d="M14 16.5h27.4c13.6 0 22.4 6.6 22.4 16.6 0 6.6-3.8 11.6-10.2 13.8 8.2 2.2 13.4 8 13.4 16.2 0 11.2-9.6 17.4-24.2 17.4H14V16.5zm13.6 11.2v16.2h12.2c6.2 0 10-3 10-8.1s-3.8-8.1-10-8.1H27.6zm0 26.2v16.8h13.6c6.8 0 11-3.4 11-8.4s-4.2-8.4-11-8.4H27.6z" />
+      <g transform="skewX(-16.962)">
+        <path
+          d="M0 -137H66.54C91.99 -137 105.69 -123.3 105.69 -104.71C105.69 -90.03 97.86 -79.46 85.14 -74.37C100.79 -69.67 110.58 -57.54 110.58 -40.12C110.58 -15.66 94.92 0 67.52 0H0ZM23.49 -115.47H63.61C75.35 -115.47 81.22 -110.77 81.22 -102.16C81.22 -93.55 75.35 -88.46 63.61 -88.46H23.49ZM23.49 -63.8H65.56C78.29 -63.8 85.14 -57.15 85.14 -45.41C85.14 -33.66 78.29 -25.44 65.56 -25.44H23.49Z"
+          fillRule="evenodd"
+        />
+        <rect x="34.45" y="-155.59" width="9.79" height="174.19" rx="1.76" />
+        <rect x="57.54" y="-155.59" width="9.79" height="174.19" rx="1.76" />
+      </g>
     </svg>
   )
 }
@@ -24,3 +27,5 @@ export function Wordmark({ className }: { className?: string }) {
     </strong>
   )
 }
+
+export { Wordmark as BFireWordmark }

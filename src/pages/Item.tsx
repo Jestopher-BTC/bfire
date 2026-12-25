@@ -13,6 +13,7 @@ import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
+import { ShelterCallout } from '../components/EscrowSeals'
 import { ListingGallery } from '../components/ListingGallery'
 import { SellerReputation } from '../components/SellerReputation'
 import { useSellerReputation } from '../hooks/useSellerReputation'
@@ -149,6 +150,7 @@ export function ItemPage() {
         {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
         {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
         <h1>{listing.title}</h1>
+        <ShelterCallout compact />
         <p>{listing.description}</p>
         <p className="muted">
           {isBtcListing(listing)

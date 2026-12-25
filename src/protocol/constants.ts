@@ -113,4 +113,7 @@ export const BLOSSOM_AUTH_KIND = 24242
 export const MAX_LISTING_PHOTOS = 6
 export const MAX_LISTING_PHOTO_FILE_BYTES = 10 * 1024 * 1024
 export const LISTING_PHOTO_MAX_EDGE = 1600
-export const DEFAULT_BLOSSOM_SERVERS = ['https://blossom.primal.net', 'https://cdn.satellite.earth'] as const
+/** Live-verified free public Blossom servers that accept browser uploads from https://bfire.org. */
+export const DEFAULT_BLOSSOM_SERVERS = ['https://blossom.primal.net', 'https://cdn.nostrcheck.me'] as const
+/** Previous defaults that reject fresh BFire uploads or browser CORS from https://bfire.org. */
+export const RETIRED_BLOSSOM_SERVERS = ['https://cdn.satellite.earth'] as const

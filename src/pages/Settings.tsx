@@ -564,6 +564,25 @@ export function SettingsPage() {
             Listing photos upload to this https:// server. Default is {DEFAULT_BLOSSOM_SERVERS[0]}, with fallback{' '}
             {DEFAULT_BLOSSOM_SERVERS[1]}.
           </p>
+          <div className="role-switch" role="group" aria-label="Suggested Blossom servers">
+            {DEFAULT_BLOSSOM_SERVERS.map((server) => (
+              <button
+                key={server}
+                type="button"
+                className={blossomServer === server ? 'chip on tap' : 'chip tap'}
+                onClick={() => {
+                  try {
+                    setBlossomServer(saveBlossomServer(server))
+                    setStatus('Blossom server saved.')
+                  } catch (error) {
+                    setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
+                  }
+                }}
+              >
+                {server.replace(/^https:\/\//, '')}
+              </button>
+            ))}
+          </div>
           <label>
             Blossom server URL
             <input

@@ -203,36 +203,6 @@ export function TutorialPage() {
             “{shown}
             {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
           </blockquote>
-          <div className="tutorial-dialogue-row">
-            <button
-              type="button"
-              className="quiet-link tap"
-              onClick={(event) => {
-                event.stopPropagation()
-                navigate('/listings')
-              }}
-            >
-              Skip tutorial
-            </button>
-            <div className="tutorial-progress" aria-label={`Beat ${beat + 1} of 6`}>
-              {TUTORIAL_BEATS.map((entry, index) => (
-                <i key={entry.id} className={index <= beat ? 'on' : undefined} />
-              ))}
-            </div>
-            {beat < 5 ? (
-              <button
-                type="button"
-                className="primary tap"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  goNext()
-                }}
-                disabled={done && !continueReady}
-              >
-                {done ? 'Continue →' : 'Finish line'}
-              </button>
-            ) : null}
-          </div>
         </div>
       </article>
 
@@ -345,6 +315,27 @@ export function TutorialPage() {
           </button>
         </div>
       ) : null}
+
+      <footer className="tutorial-nav">
+        <button type="button" className="quiet-link tap" onClick={() => navigate('/listings')}>
+          Skip tutorial
+        </button>
+        <div className="tutorial-progress" aria-label={`Beat ${beat + 1} of 6`}>
+          {TUTORIAL_BEATS.map((entry, index) => (
+            <i key={entry.id} className={index <= beat ? 'on' : undefined} />
+          ))}
+        </div>
+        {beat < 5 ? (
+          <button
+            type="button"
+            className="primary tap tutorial-continue"
+            onClick={goNext}
+            disabled={done && !continueReady}
+          >
+            {done ? 'Continue →' : 'Finish line'}
+          </button>
+        ) : null}
+      </footer>
     </section>
   )
 }

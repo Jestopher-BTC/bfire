@@ -63,21 +63,33 @@ describe('arrival and woodcut tutorial', () => {
       </BtcPriceProvider>,
     )
 
+    const continueAfter = (node: Element | null) => {
+      const advance = screen.getByRole('button', { name: 'Continue →' })
+      expect(node).toBeTruthy()
+      expect(advance.compareDocumentPosition(node as Node) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+      expect(advance.closest('.tutorial-nav')).toBeTruthy()
+      expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
+    }
+
     expect(screen.getByRole('heading', { name: 'Pull up a log' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('1')
+    continueAfter(document.querySelector('.tutorial-dialogue'))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Gold that works on the Internet' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
     expect(screen.getByText(/Cash App/)).toBeTruthy()
+    continueAfter(document.querySelector('.tutorial-callout'))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Pick your practice trade' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('1')
+    continueAfter(document.querySelector('.tutorial-goods'))
     await user.click(screen.getByRole('button', { name: /Ox/i }))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'No Sheriff. No Standoff.' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
     expect(screen.getByText(/hand over the Ox first/)).toBeTruthy()
     expect(screen.getByText('You lock')).toBeTruthy()
+    continueAfter(document.querySelector('.tutorial-escrow'))
   })
 
   it('holds a static Trail Trader expression per beat and grins after the swap releases', async () => {
@@ -105,6 +117,9 @@ describe('arrival and woodcut tutorial', () => {
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Run the swap' })).toBeTruthy()
     expect(portrait()?.getAttribute('data-frame')).toBe('2')
+    const swapAdvance = screen.getByRole('button', { name: 'Continue →' })
+    expect(document.querySelector('.tutorial-swap')?.compareDocumentPosition(swapAdvance) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(swapAdvance.closest('.tutorial-nav')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
     expect(portrait()?.getAttribute('data-frame')).toBe('2')

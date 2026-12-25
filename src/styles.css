@@ -1804,14 +1804,26 @@ pre {
 @keyframes caret-blink {
   50% { opacity: 0; }
 }
-.tutorial-dialogue-row {
-  margin-top: auto;
-  padding-top: 16px;
+.tutorial-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+  padding: 4px 0 8px;
+}
+.tutorial-continue { margin-left: auto; }
+@media (max-width: 859px) {
+  .tutorial-nav {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .tutorial-continue {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-left: 0;
+  }
 }
 .tutorial-progress { display: flex; gap: 5px; align-items: center; }
 .tutorial-progress i {

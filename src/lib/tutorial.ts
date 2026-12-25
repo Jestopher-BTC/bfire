@@ -49,8 +49,9 @@ export const TUTORIAL_ITEMS: TutorialItem[] = [
   },
 ]
 
+export type TraderFrame = 1 | 2 | 3
+
 export const TUTORIAL_PRELOAD = [
-  '/tutorial/trader-sprite-3f.webp',
   '/tutorial/trader-frame-1.webp',
   '/tutorial/trader-frame-2.webp',
   '/tutorial/trader-frame-3.webp',
@@ -58,6 +59,14 @@ export const TUTORIAL_PRELOAD = [
   '/tutorial/art-mad-escrow-scene.webp',
   ...TUTORIAL_ITEMS.map((item) => item.image),
 ]
+
+/** Static Trail Trader expression for each tutorial beat. Frame 1 listens, 2 explains, 3 grins. */
+export function tutorialTraderFrame(beat: number, released = false): TraderFrame {
+  if (beat <= 0 || beat === 2) return 1
+  if (beat === 1 || beat === 3) return 2
+  if (beat === 4) return released ? 3 : 2
+  return 3
+}
 
 export function tutorialItemById(id: string | null | undefined): TutorialItem | undefined {
   return TUTORIAL_ITEMS.find((item) => item.id === id)

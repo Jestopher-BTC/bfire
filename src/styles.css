@@ -1729,15 +1729,19 @@ pre {
   max-height: 280px;
   overflow: hidden;
   background-color: #E4D8C4;
-  background-image: url("/tutorial/trader-sprite-3f.webp");
-  background-repeat: no-repeat;
-  background-size: 300% 100%;
-  background-position: 0 0;
   border-bottom: 1px solid var(--line);
 }
-.trader-portrait[data-frame="2"] { background-position: 50% 0; }
-.trader-portrait[data-frame="3"] { background-position: 100% 0; }
-.trader-portrait.talking { animation: trader-talk 360ms steps(1) infinite; }
+.trader-frame {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  opacity: 0;
+  transition: opacity 280ms ease-in-out;
+}
+.trader-frame.on { opacity: 1; }
 .trader-portrait::after {
   content: "";
   position: absolute;
@@ -1760,10 +1764,6 @@ pre {
   text-transform: uppercase;
   padding: 3px 7px;
   border-radius: 3px;
-}
-@keyframes trader-talk {
-  0% { background-position: 0 0; }
-  50% { background-position: 50% 0; }
 }
 @keyframes trader-flicker {
   from { opacity: .55; }
@@ -1804,14 +1804,26 @@ pre {
 @keyframes caret-blink {
   50% { opacity: 0; }
 }
-.tutorial-dialogue-row {
-  margin-top: auto;
-  padding-top: 16px;
+.tutorial-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 16px;
   flex-wrap: wrap;
+  padding: 4px 0 8px;
+}
+.tutorial-continue { margin-left: auto; }
+@media (max-width: 859px) {
+  .tutorial-nav {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+  }
+  .tutorial-continue {
+    grid-column: 1 / -1;
+    width: 100%;
+    margin-left: 0;
+  }
 }
 .tutorial-progress { display: flex; gap: 5px; align-items: center; }
 .tutorial-progress i {
@@ -1969,7 +1981,7 @@ pre {
 .tutorial-end { margin-top: 4px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .trader-portrait.talking,
+  .trader-frame { transition: none; }
   .trader-portrait::after,
   .tutorial-caret { animation: none; }
 }

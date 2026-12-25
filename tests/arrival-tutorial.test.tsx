@@ -97,6 +97,7 @@ describe('arrival and woodcut tutorial', () => {
     expect(document.querySelector('.tutorial-scene img')?.getAttribute('src')).toBe('/tutorial/art-mad-escrow-scene.webp')
     expect(document.querySelector('.escrow-loop')).toBeNull()
     expect(screen.getByText(/hand over the Ox first/)).toBeTruthy()
+    expect(screen.getByText(/Nobody wants a shootout/)).toBeTruthy()
     expect(screen.getByText('You lock')).toBeTruthy()
     expect(screen.getByText('Item price')).toBeTruthy()
     expect(screen.getAllByText('Refundable bond').length).toBeGreaterThan(0)

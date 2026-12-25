@@ -142,7 +142,7 @@ export const TUTORIAL_BEATS = [
 ] as const
 
 export function escrowBeatLine(itemName: string): string {
-  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName} first, you could vanish without paying. Nobody wants a Mexican standoff. So we both drop a refundable deposit into the firepit lockbox: you lock the price plus a deposit, and I match your deposit. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
+  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName} first, you could vanish without paying. Nobody wants a shootout. So we both drop a refundable deposit into the firepit lockbox: you lock the price plus a deposit, and I match your deposit. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
 }
 
 export const SWAP_LOCK_LINE = 'Locked. Nobody’s riding off now.'

@@ -52,6 +52,7 @@ export const TUTORIAL_ITEMS: TutorialItem[] = [
 export type TraderFrame = 1 | 2 | 3
 
 export const TUTORIAL_PRELOAD = [
+  '/tutorial/trader-loop.webp',
   '/tutorial/trader-frame-1.webp',
   '/tutorial/trader-frame-2.webp',
   '/tutorial/trader-frame-3.webp',

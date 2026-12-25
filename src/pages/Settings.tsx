@@ -30,6 +30,7 @@ import {
 } from '../lib/diagLog'
 import { DEFAULT_BLOSSOM_SERVERS } from '../protocol/constants'
 import { loadBlossomServer, saveBlossomServer } from '../nostr/blossom'
+import { LocationSettingsCard } from '../components/LocationSettingsCard'
 
 function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => void }) {
   const [settings, setSettings] = useState(() => getDiagSettings())
@@ -276,6 +277,8 @@ export function SettingsPage() {
           <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Jesse" />
         </label>
       </article>
+
+      <LocationSettingsCard />
 
       <article className="panel stack" id="appearance">
         <h2>Appearance</h2>

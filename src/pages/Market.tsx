@@ -6,29 +6,40 @@ import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
 import { EscrowSeals, ShelterCallout } from '../components/EscrowSeals'
+import { LocationBar } from '../components/LocationBar'
+import { fulfillmentLabel, listingMatchesFulfillment } from '../lib/listingLocation'
 import {
-  FULFILLMENT_OPTIONS,
-  fulfillmentLabel,
-  listingFulfillment,
-  listingMatchesFulfillment,
-  listingRadiusKm,
-} from '../lib/listingLocation'
-import { MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
+  listingDistanceLabel,
+  listingMatchesScope,
+  originFromLocation,
+  sortMarketListings,
+  type MarketScope,
+  type MarketSort,
+} from '../lib/listingProximity'
 import { listingCoverImage, listingImages } from '../protocol/listing'
 import { isBtcListing } from '../lib/btcOffers'
+import { useUserLocation } from '../hooks/useUserLocation'
+import { useDistanceUnit } from '../hooks/useDistanceUnit'
+import { formatRadius, nextBrowseRadiusKm } from '../lib/distanceUnits'
 import type { FulfillmentKind } from '../types'
 
 export function MarketPage() {
   const { listings, refreshListings, trades, sandbox } = useAppState()
+  const { prefs, location, setRadiusKm, setScope } = useUserLocation()
+  const { unit } = useDistanceUnit()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [shareLink, setShareLink] = useState('')
   const [linkError, setLinkError] = useState('')
   const [view, setView] = useState<'list' | 'map'>('list')
   const [fulfillment, setFulfillment] = useState<FulfillmentKind | 'all'>('all')
-  const [radiusKm, setRadiusKm] = useState<number | null>(null)
+  const [kindScope, setKindScope] = useState<MarketScope>('all')
+  const [sort, setSort] = useState<MarketSort>(location ? 'nearest' : 'newest')
 
-  const visible = useMemo(() => {
+  const origin = originFromLocation(location)
+  const nearbyOn = Boolean(location && prefs.scope === 'nearby')
+
+  const baseVisible = useMemo(() => {
     return listings.filter((item) => {
       const hay = `${item.title} ${item.summary} ${item.location} ${item.scenarioBadge ?? ''}`.toLowerCase()
       if (query && !hay.includes(query.toLowerCase())) return false
@@ -36,13 +47,31 @@ export function MarketPage() {
       if (isBtcListing(item)) return false
       if (!listingVisibleOnMarket(item)) return false
       if (listingHiddenByLiveUserTrade(item, trades)) return false
-      if (!listingMatchesFulfillment(item, fulfillment)) return false
-      if (!radiusKm) return true
-      const kind = listingFulfillment(item)
-      if (kind === 'shipping' || kind === 'digital') return true
-      return (listingRadiusKm(item) ?? 15) <= radiusKm
+      return true
     })
-  }, [listings, query, sandbox, trades, fulfillment, radiusKm])
+  }, [listings, query, sandbox, trades])
+
+  const visible = useMemo(() => {
+    const filtered = baseVisible.filter((item) => {
+      if (!listingMatchesFulfillment(item, fulfillment)) return false
+      if (nearbyOn && !listingMatchesScope(item, 'all', origin, prefs.radiusKm)) return false
+      if (kindScope !== 'all' && !listingMatchesScope(item, kindScope, origin, prefs.radiusKm)) return false
+      return true
+    })
+    return sortMarketListings(filtered, location ? sort : sort === 'nearest' ? 'newest' : sort, origin)
+  }, [baseVisible, fulfillment, nearbyOn, origin, prefs.radiusKm, kindScope, sort, location])
+
+  const filterActive = Boolean(
+    visible.length < baseVisible.length || kindScope !== 'all' || fulfillment !== 'all',
+  )
+  const filterSummary = [
+    nearbyOn ? `Nearby${location ? ` · ${location.label}` : ''}` : null,
+    nearbyOn && prefs.radiusKm != null ? formatRadius(prefs.radiusKm, unit) : null,
+    kindScope !== 'all' ? kindScope : null,
+    fulfillment !== 'all' ? fulfillment : null,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 
   function openShareLink(event: FormEvent) {
     event.preventDefault()
@@ -53,6 +82,12 @@ export function MarketPage() {
     }
     setLinkError('')
     navigate(`/item/${encodeURIComponent(id)}`)
+  }
+
+  function showAllListings() {
+    setScope('all')
+    setKindScope('all')
+    setFulfillment('all')
   }
 
   return (
@@ -73,6 +108,14 @@ export function MarketPage() {
         </div>
       </header>
       <ShelterCallout compact />
+
+      <LocationBar
+        shown={visible.length}
+        total={baseVisible.length}
+        filterActive={filterActive}
+        filterSummary={filterSummary || 'Location'}
+        onShowAll={showAllListings}
+      />
 
       <form className="panel share-box" onSubmit={openShareLink}>
         <label>
@@ -103,33 +146,41 @@ export function MarketPage() {
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Search items or cities"
         />
-        <div className="filter-pills" role="group" aria-label="Fulfillment filters">
-          <button type="button" className={fulfillment === 'all' ? 'chip on tap' : 'chip tap'} onClick={() => setFulfillment('all')}>
-            All
-          </button>
-          {FULFILLMENT_OPTIONS.map((item) => (
+        <div className="filter-pills" role="group" aria-label="Listing kind">
+          {(
+            [
+              ['all', 'All'],
+              ['nearby', 'Nearby pickup'],
+              ['ships', 'Ships to me'],
+              ['digital', 'Digital'],
+            ] as const
+          ).map(([id, label]) => (
             <button
-              key={item.id}
+              key={id}
               type="button"
-              className={fulfillment === item.id ? 'chip on tap' : 'chip tap'}
-              onClick={() => setFulfillment(item.id)}
+              className={kindScope === id ? 'chip on tap' : 'chip tap'}
+              onClick={() => setKindScope(id)}
             >
-              {item.label}
+              {label}
             </button>
           ))}
         </div>
-        <div className="filter-pills" role="group" aria-label="Meetup radius">
-          <button type="button" className={radiusKm === null ? 'chip on tap' : 'chip tap'} onClick={() => setRadiusKm(null)}>
-            Any distance
-          </button>
-          {MEETUP_RADIUS_OPTIONS.map((km) => (
+        <div className="filter-pills" role="group" aria-label="Sort listings">
+          {(
+            [
+              ['nearest', 'Nearest'],
+              ['newest', 'Newest'],
+              ['price', 'Price'],
+            ] as const
+          ).map(([id, label]) => (
             <button
-              key={km}
+              key={id}
               type="button"
-              className={radiusKm === km ? 'chip on tap' : 'chip tap'}
-              onClick={() => setRadiusKm(km)}
+              className={sort === id ? 'chip on tap' : 'chip tap'}
+              disabled={id === 'nearest' && !location}
+              onClick={() => setSort(id)}
             >
-              {km} km
+              {label}
             </button>
           ))}
         </div>
@@ -141,10 +192,28 @@ export function MarketPage() {
             Map
           </button>
         </div>
-        {view === 'map' ? <MeetupMap listings={visible} height={260} /> : null}
+        {view === 'map' ? <MeetupMap listings={visible} center={origin ?? undefined} radiusKm={nearbyOn ? prefs.radiusKm : null} height={260} /> : null}
         {visible.length === 0 ? (
           query ? (
             <p>No listings match that search. Try another word, or sell something yourself.</p>
+          ) : nearbyOn || kindScope !== 'all' ? (
+            <div className="panel empty-market stack">
+              <p>No listings match this location filter.</p>
+              <div className="role-switch">
+                {nearbyOn && prefs.radiusKm != null ? (
+                  <button
+                    type="button"
+                    className="primary tap"
+                    onClick={() => setRadiusKm(nextBrowseRadiusKm(prefs.radiusKm, unit))}
+                  >
+                    Expand radius
+                  </button>
+                ) : null}
+                <button type="button" className="ghost tap" onClick={showAllListings}>
+                  Show all listings
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="panel empty-market stack">
               <p>No listings are active yet.</p>
@@ -155,25 +224,31 @@ export function MarketPage() {
           )
         ) : (
           <div className="listing-grid">
-            {visible.map((item) => (
-              <Link key={item.id} to={listingSharePath(item)} className="listing-card protected">
-                <div className="listing-card-photo">
-                  <img src={listingCoverImage(item)} alt="" />
-                  {listingImages(item).length > 1 ? (
-                    <span className="photo-count-badge">{listingImages(item).length} photos</span>
-                  ) : null}
-                </div>
-                <div>
-                  {item.scenarioBadge ? <span className="scenario-badge">{item.scenarioBadge}</span> : null}
-                  <p className="kicker">{item.location || 'Nearby'}</p>
-                  <h2>{item.title}</h2>
-                  <p>{item.summary}</p>
-                  <p className="muted">{fulfillmentLabel(item)}</p>
-                  <p className="price">{formatSats(item.priceSats)}</p>
-                  <EscrowSeals kinds={['escrow']} />
-                </div>
-              </Link>
-            ))}
+            {visible.map((item) => {
+              const distance = listingDistanceLabel(item, origin, unit)
+              return (
+                <Link key={item.id} to={listingSharePath(item)} className="listing-card protected">
+                  <div className="listing-card-photo">
+                    <img src={listingCoverImage(item)} alt="" />
+                    {listingImages(item).length > 1 ? (
+                      <span className="photo-count-badge">{listingImages(item).length} photos</span>
+                    ) : null}
+                  </div>
+                  <div>
+                    {item.scenarioBadge ? <span className="scenario-badge">{item.scenarioBadge}</span> : null}
+                    <p className="kicker">
+                      {item.location || 'Nearby'}
+                      {distance ? ` · ${distance}` : ''}
+                    </p>
+                    <h2>{item.title}</h2>
+                    <p>{item.summary}</p>
+                    <p className="muted">{fulfillmentLabel(item, unit)}</p>
+                    <p className="price">{formatSats(item.priceSats)}</p>
+                    <EscrowSeals kinds={['escrow']} />
+                  </div>
+                </Link>
+              )
+            })}
           </div>
         )}
       </div>

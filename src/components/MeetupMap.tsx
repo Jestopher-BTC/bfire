@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { listingApproxPoint, listingRadiusKm } from '../lib/listingLocation'
+import { formatRadius } from '../lib/distanceUnits'
 import type { Listing } from '../types'
 import 'leaflet/dist/leaflet.css'
 
@@ -82,7 +83,7 @@ export function MeetupMap({
             weight: 1,
           })
             .addTo(instance)
-            .bindPopup(`${listing.title} · ${listingRadiusKm(listing) ?? 15} km`)
+            .bindPopup(`${listing.title} · ${formatRadius(listingRadiusKm(listing) ?? 15)}`)
           bounds.push([point.lat, point.lon])
         }
         if (bounds.length === 1) {
@@ -130,6 +131,19 @@ export function MeetupMap({
           <p>
             Pin {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
           </p>
+        ) : null}
+        {onPick ? (
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              const lat = centerLat ?? 37.77
+              const lon = centerLon ?? -122.42
+              onPick(lat, lon)
+            }}
+          >
+            Use map center
+          </button>
         ) : null}
       </div>
     )

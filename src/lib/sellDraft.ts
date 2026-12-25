@@ -68,8 +68,7 @@ export function isSellDraftPresent(draft: SellDraft | null | undefined): boolean
       draft.description.trim() ||
       draft.step > 1 ||
       draftImages(draft).length > 0 ||
-      draft.priceSats !== EMPTY_SELL_DRAFT.priceSats ||
-      draft.location !== EMPTY_SELL_DRAFT.location,
+      draft.priceSats !== EMPTY_SELL_DRAFT.priceSats,
   )
 }
 

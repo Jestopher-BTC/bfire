@@ -1,4 +1,5 @@
 import { decodeGeohash, distanceKm, parseRadiusKm } from './geohash'
+import { formatRadius, type DistanceUnit } from './distanceUnits'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
 
 export const FULFILLMENT_OPTIONS: Array<{ id: FulfillmentKind; label: string }> = [
@@ -73,7 +74,7 @@ export function listingMatchesRadius(
   return distanceKm(origin, point) <= radiusKm + listingRadius
 }
 
-export function fulfillmentLabel(listing: Listing): string {
+export function fulfillmentLabel(listing: Listing, unit?: DistanceUnit): string {
   const fulfillment = listingFulfillment(listing)
   if (fulfillment === 'digital') return 'Digital / Remote'
   if (fulfillment === 'shipping') {
@@ -85,8 +86,8 @@ export function fulfillmentLabel(listing: Listing): string {
   }
   if (fulfillment === 'both') {
     const radius = listingRadiusKm(listing)
-    return radius ? `Ships or meetup · ${radius} km` : 'Ships or meetup'
+    return radius ? `Ships or meetup · ${formatRadius(radius, unit)}` : 'Ships or meetup'
   }
   const radius = listingRadiusKm(listing)
-  return radius ? `Meetup · ${radius} km` : 'Local meetup'
+  return radius ? `Meetup · ${formatRadius(radius, unit)}` : 'Local meetup'
 }

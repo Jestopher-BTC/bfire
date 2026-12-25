@@ -22,6 +22,8 @@ import {
   forfeitLabelFor,
 } from '../lib/forfeitRegistry'
 import type { BtcSide, Listing, PaymentRail } from '../types'
+import { encodeGeohash } from '../lib/geohash'
+import { loadUserLocation } from '../lib/userLocation'
 
 export function BtcOfferPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
@@ -41,6 +43,7 @@ export function BtcOfferPage() {
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
   const defaultBeneficiary = defaultVerifiedBeneficiary()
   const selectedBond = clampBtcBondRatio(bondRatio)
+  const home = loadUserLocation()
 
   async function publish(event: FormEvent) {
     event.preventDefault()
@@ -68,8 +71,11 @@ export function BtcOfferPage() {
           notes.trim() ||
           `${title}. Both sides lock a ${Math.round(selectedBond * 100)}% refundable deposit, then settle the fiat payment in trade chat.`,
         priceSats: amountSats,
-        geohash: '',
-        location: PAYMENT_RAILS.find((item) => item.id === rail)?.label ?? 'Zelle',
+        geohash: rail === 'cash' && home ? encodeGeohash(home.lat, home.lon, 4) : '',
+        location:
+          rail === 'cash' && home
+            ? `${home.label} · Cash`
+            : (PAYMENT_RAILS.find((item) => item.id === rail)?.label ?? 'Zelle'),
         bondRatio: selectedBond,
         reputationAttached: false,
         timeoutSec: DEFAULT_TIMEOUT_SEC,
@@ -80,7 +86,7 @@ export function BtcOfferPage() {
         images: ['/listings/btc.svg'],
         category: 'btc',
         tradePubkey: active.tradePubkey,
-        fulfillment: 'digital' as const,
+        fulfillment: rail === 'cash' ? ('meetup' as const) : ('digital' as const),
         market: 'btc' as const,
         btcSide: side,
         paymentRail: rail,

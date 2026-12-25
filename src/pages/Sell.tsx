@@ -15,7 +15,12 @@ import {
 } from '../protocol/reputation'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { activeRelays } from '../nostr/relayList'
-import { encodeGeohash, MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
+import { encodeGeohash } from '../lib/geohash'
+import { meetupRadiusOptions } from '../lib/distanceUnits'
+import { useDistanceUnit } from '../hooks/useDistanceUnit'
+import { searchBuiltInPlaces, searchPlaces, type PlaceHit } from '../lib/placeSearch'
+import { loadLocationPrefs } from '../lib/userLocation'
+import { useUserLocation } from '../hooks/useUserLocation'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { formatSats } from '../lib/format'
 import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
@@ -37,21 +42,21 @@ import {
 } from '../lib/sellDraft'
 import { signEventWithSession } from '../nostr/auth'
 
-const CITIES: Record<string, { lat: number; lon: number }> = {
-  'San Francisco': { lat: 37.77, lon: -122.42 },
-  Brooklyn: { lat: 40.68, lon: -73.94 },
-  Austin: { lat: 30.27, lon: -97.74 },
-  Lisbon: { lat: 38.72, lon: -9.14 },
-  Berlin: { lat: 52.52, lon: 13.4 },
-  Tokyo: { lat: 35.68, lon: 139.69 },
-}
-
 function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
   if (saved) {
     return { ...saved, lud16: saved.lud16 || sessionLud16 }
   }
-  return { ...EMPTY_SELL_DRAFT, lud16: sessionLud16, attachReputation: hasIdentity }
+  const prefs = loadLocationPrefs()
+  const home = prefs.locations.find((item) => item.id === prefs.activeId) ?? null
+  return {
+    ...EMPTY_SELL_DRAFT,
+    lud16: sessionLud16,
+    attachReputation: hasIdentity,
+    location: home?.place ?? EMPTY_SELL_DRAFT.location,
+    lat: home?.lat ?? EMPTY_SELL_DRAFT.lat,
+    lon: home?.lon ?? EMPTY_SELL_DRAFT.lon,
+  }
 }
 
 export function SellPage() {
@@ -71,6 +76,11 @@ export function SellPage() {
   const [radiusKm, setRadiusKm] = useState(restored.radiusKm)
   const [lat, setLat] = useState(restored.lat)
   const [lon, setLon] = useState(restored.lon)
+  const [placeQuery, setPlaceQuery] = useState(restored.location)
+  const [placeHits, setPlaceHits] = useState<PlaceHit[]>([])
+  const [placePicked, setPlacePicked] = useState(true)
+  const { prefs } = useUserLocation()
+  const { unit } = useDistanceUnit()
   const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
   const [forfeitAddress, setForfeitAddress] = useState(restored.forfeitAddress)
   const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
@@ -121,13 +131,23 @@ export function SellPage() {
     return encodeGeohash(lat, lon, precision)
   }, [fulfillment, lat, lon])
 
-  function applyCity(city: string) {
-    setLocation(city)
-    const point = CITIES[city]
-    if (point) {
-      setLat(point.lat)
-      setLon(point.lon)
-    }
+  function applyPlace(hit: PlaceHit) {
+    setLocation(hit.label)
+    setPlaceQuery(hit.label)
+    setLat(hit.lat)
+    setLon(hit.lon)
+    setPlaceHits([])
+    setPlacePicked(true)
+  }
+
+  async function lookupPlace(query: string) {
+    setPlaceQuery(query)
+    setPlacePicked(false)
+    const local = searchBuiltInPlaces(query)
+    setPlaceHits(local)
+    if (query.trim().length < 2) return
+    const hits = await searchPlaces(query)
+    setPlaceHits(hits)
   }
 
   function resetDraft() {
@@ -145,6 +165,9 @@ export function SellPage() {
     setRadiusKm(EMPTY_SELL_DRAFT.radiusKm)
     setLat(EMPTY_SELL_DRAFT.lat)
     setLon(EMPTY_SELL_DRAFT.lon)
+    setPlaceQuery(EMPTY_SELL_DRAFT.location)
+    setPlaceHits([])
+    setPlacePicked(true)
     setForfeitMode('verified')
     setForfeitAddress(DEFAULT_FORFEIT)
     setForfeitLabel(defaultBeneficiary.label)
@@ -216,12 +239,20 @@ export function SellPage() {
     }
   }
 
-  function goNext(event: FormEvent) {
+  async function goNext(event: FormEvent) {
     event.preventDefault()
     if (step === 1) {
       if (!title.trim() || !description.trim() || priceSats < 1000) {
         setStatus('Add a title, a short description, and a price of at least 1,000 sats.')
         return
+      }
+      if (fulfillment !== 'digital' && !placePicked) {
+        const hits = placeHits.length ? placeHits : await searchPlaces(placeQuery)
+        if (hits[0]) applyPlace(hits[0])
+        else {
+          setStatus('Choose a city from the suggestions, or pick a saved location.')
+          return
+        }
       }
       setStatus('')
       setLud16(session?.lud16 || lud16)
@@ -322,14 +353,49 @@ export function SellPage() {
             </label>
           ) : null}
           {fulfillment !== 'digital' ? (
-            <label>
-              City or area
-              <select value={location} onChange={(e) => applyCity(e.target.value)}>
-                {Object.keys(CITIES).map((city) => (
-                  <option key={city}>{city}</option>
-                ))}
-              </select>
-            </label>
+            <div className="stack">
+              <label>
+                City or area
+                <input
+                  value={placeQuery}
+                  onChange={(event) => void lookupPlace(event.target.value)}
+                  placeholder="City, State or ZIP"
+                  autoComplete="off"
+                />
+              </label>
+              {prefs.locations.length ? (
+                <div className="filter-pills" role="group" aria-label="Saved locations">
+                  {prefs.locations.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={placePicked && (location === item.label || location === item.place) ? 'chip on tap' : 'chip tap'}
+                      onClick={() =>
+                        applyPlace({
+                          label: item.place,
+                          lat: item.lat,
+                          lon: item.lon,
+                          source: 'local',
+                        })
+                      }
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+              ) : null}
+              {placeHits.length > 0 && !placePicked ? (
+                <ul className="city-suggestions" role="listbox">
+                  {placeHits.map((hit) => (
+                    <li key={`${hit.label}-${hit.lat}`}>
+                      <button type="button" onClick={() => applyPlace(hit)}>
+                        {hit.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
           ) : (
             <p className="muted">Digital or remote listings do not publish a meetup pin.</p>
           )}
@@ -349,9 +415,9 @@ export function SellPage() {
               <label>
                 Meetup radius
                 <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
-                  {MEETUP_RADIUS_OPTIONS.map((km) => (
-                    <option key={km} value={km}>
-                      {km} km
+                  {meetupRadiusOptions(unit).map((option) => (
+                    <option key={option.km} value={option.km}>
+                      {option.label}
                     </option>
                   ))}
                 </select>

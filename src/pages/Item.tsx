@@ -13,6 +13,8 @@ import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
+import { ListingGallery } from '../components/ListingGallery'
+import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
 import { defaultPracticeRole } from '../sandbox/samples'
 import type { Listing } from '../types'
@@ -116,7 +118,7 @@ export function ItemPage() {
 
   return (
     <section className="item-layout">
-      <img className="item-hero" src={listing.image || '/listings/camera.svg'} alt="" />
+      <ListingGallery images={listingImages(listing)} alt="" />
       <div className="stack">
         {ownListing ? (
           <div className="item-kicker">

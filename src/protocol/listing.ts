@@ -28,6 +28,7 @@ export interface ListingDraft {
   forfeitLabel?: string
   expirationHours: number
   image: string
+  images?: string[]
   category: string
   arkServer?: string
   status?: ListingStatus
@@ -42,6 +43,31 @@ export interface ListingDraft {
 
 function tag(event: NostrEvent, name: string): string | undefined {
   return event.tags.find((t) => t[0] === name)?.[1]
+}
+
+export function listingImages(listing: Pick<Listing, 'image'> & { images?: string[] }): string[] {
+  const fromArray = Array.isArray(listing.images)
+    ? listing.images.map((url) => url.trim()).filter(Boolean)
+    : []
+  if (fromArray.length) return fromArray
+  return listing.image?.trim() ? [listing.image.trim()] : []
+}
+
+export function listingCoverImage(listing: Pick<Listing, 'image'> & { images?: string[] }, fallback = '/listings/camera.svg'): string {
+  return listingImages(listing)[0] || fallback
+}
+
+export function listingImageTagsFromDraft(draft: Pick<ListingDraft, 'image' | 'images'>): string[][] {
+  const urls = (draft.images?.length ? draft.images : draft.image ? [draft.image] : [])
+    .map((url) => url.trim())
+    .filter(Boolean)
+  return urls.map((url) => ['image', url])
+}
+
+function imageUrlsFromEvent(event: NostrEvent): string[] {
+  return event.tags
+    .filter((item) => item[0] === 'image' && item[1]?.trim())
+    .map((item) => item[1].trim())
 }
 
 function parseScenarioId(value: string | undefined): PracticeScenarioId | undefined {
@@ -69,6 +95,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
   const decoded = geohash ? decodeGeohash(geohash) : null
   const forfeit = tag(event, 'forfeit') ?? DEFAULT_FORFEIT
   const fulfillment = parseFulfillment(tag(event, 'fulfillment'))
+  const images = imageUrlsFromEvent(event)
   const listing: Listing = {
     id: `${event.pubkey}:${d}`,
     d,
@@ -87,7 +114,8 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     forfeitAddress: forfeit,
     forfeitLabel: forfeitLabelFor(forfeit, tag(event, 'forfeit_label') ?? ''),
     expiration,
-    image: tag(event, 'image') ?? '',
+    image: images[0] ?? '',
+    images,
     category: tag(event, 't') ?? 'goods',
     fulfillment,
     shippingRegion: parseShippingRegion(tag(event, 'region')),
@@ -146,7 +174,9 @@ export function unsignedListingStatusEvent(
   if (!tags.some((item) => item[0] === 'summary')) tags.push(['summary', listing.summary])
   if (!tags.some((item) => item[0] === 'price')) tags.push(['price', String(listing.priceSats), 'sat'])
   if (!tags.some((item) => item[0] === 'location')) tags.push(['location', listing.location])
-  if (!tags.some((item) => item[0] === 'image') && listing.image) tags.push(['image', listing.image])
+  if (!tags.some((item) => item[0] === 'image')) {
+    for (const url of listingImages(listing)) tags.push(['image', url])
+  }
   tags.push(['status', status])
   return {
     kind: LISTING_KIND,
@@ -181,7 +211,7 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
       ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
       ...(draft.forfeitLabel ? ([['forfeit_label', draft.forfeitLabel]] as string[][]) : []),
-      ['image', draft.image],
+      ...listingImageTagsFromDraft(draft),
       ['t', draft.category || 'goods'],
       ['t', 'bfire'],
       ['fulfillment', draft.fulfillment ?? 'meetup'],

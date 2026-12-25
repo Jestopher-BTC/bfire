@@ -12,6 +12,7 @@ export interface SellDraft {
   description: string
   location: string
   image: string
+  images: string[]
   lud16: string
   fulfillment: FulfillmentKind
   shippingRegion: ShippingRegion
@@ -33,6 +34,7 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
   description: '',
   location: 'San Francisco',
   image: DEFAULT_LISTING_IMAGE,
+  images: [],
   lud16: '',
   fulfillment: 'meetup',
   shippingRegion: 'worldwide',
@@ -45,13 +47,23 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
   forfeitLabel: DEFAULT_BENEFICIARY.label,
 }
 
+function draftImages(draft: Partial<SellDraft> | null | undefined): string[] {
+  if (Array.isArray(draft?.images)) {
+    return draft.images.filter((url) => typeof url === 'string' && url && url !== DEFAULT_LISTING_IMAGE)
+  }
+  if (typeof draft?.image === 'string' && draft.image && draft.image !== DEFAULT_LISTING_IMAGE) {
+    return [draft.image]
+  }
+  return []
+}
+
 export function isSellDraftPresent(draft: SellDraft | null | undefined): boolean {
   if (!draft) return false
   return Boolean(
     draft.title.trim() ||
       draft.description.trim() ||
       draft.step > 1 ||
-      (draft.image && draft.image !== DEFAULT_LISTING_IMAGE) ||
+      draftImages(draft).length > 0 ||
       draft.priceSats !== EMPTY_SELL_DRAFT.priceSats ||
       draft.location !== EMPTY_SELL_DRAFT.location,
   )
@@ -68,13 +80,15 @@ function asRegion(value: unknown): ShippingRegion {
 export function loadSellDraft(): SellDraft | null {
   const draft = loadJson<Partial<SellDraft> | null>(STORAGE_KEYS.sellDraft, null)
   if (!draft || typeof draft !== 'object') return null
+  const images = draftImages(draft)
   return {
     step: draft.step === 2 ? 2 : 1,
     title: typeof draft.title === 'string' ? draft.title : '',
     priceSats: Number.isFinite(draft.priceSats) ? Number(draft.priceSats) : EMPTY_SELL_DRAFT.priceSats,
     description: typeof draft.description === 'string' ? draft.description : '',
     location: typeof draft.location === 'string' && draft.location ? draft.location : EMPTY_SELL_DRAFT.location,
-    image: typeof draft.image === 'string' && draft.image ? draft.image : DEFAULT_LISTING_IMAGE,
+    image: images[0] ?? DEFAULT_LISTING_IMAGE,
+    images,
     lud16: typeof draft.lud16 === 'string' ? draft.lud16 : '',
     fulfillment: asFulfillment(draft.fulfillment),
     shippingRegion: asRegion(draft.shippingRegion),
@@ -93,15 +107,15 @@ export function saveSellDraft(draft: SellDraft): boolean {
     removeKey(STORAGE_KEYS.sellDraft)
     return true
   }
+  const images = draftImages(draft).filter((url) => !url.startsWith('data:') && !url.startsWith('blob:'))
   const payload: SellDraft = {
     ...draft,
+    images,
+    image: images[0] ?? DEFAULT_LISTING_IMAGE,
     step: draft.step >= 2 ? 2 : 1,
   }
   if (saveJson(STORAGE_KEYS.sellDraft, payload)) return true
-  if (payload.image.startsWith('data:')) {
-    return saveJson(STORAGE_KEYS.sellDraft, { ...payload, image: DEFAULT_LISTING_IMAGE })
-  }
-  return false
+  return saveJson(STORAGE_KEYS.sellDraft, { ...payload, image: DEFAULT_LISTING_IMAGE, images: [] })
 }
 
 export function clearSellDraft(): void {

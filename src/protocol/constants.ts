@@ -105,3 +105,8 @@ export const HANDLER_D = 'bfire'
 export const MAX_LISTING_EVENT_BYTES = 48_000
 /** Compressed JPEG budget so a listing with a photo still fits in MAX_LISTING_EVENT_BYTES. */
 export const MAX_LISTING_PHOTO_BYTES = 14_000
+export const BLOSSOM_AUTH_KIND = 24242
+export const MAX_LISTING_PHOTOS = 6
+export const MAX_LISTING_PHOTO_FILE_BYTES = 10 * 1024 * 1024
+export const LISTING_PHOTO_MAX_EDGE = 1600
+export const DEFAULT_BLOSSOM_SERVERS = ['https://blossom.primal.net', 'https://cdn.satellite.earth'] as const

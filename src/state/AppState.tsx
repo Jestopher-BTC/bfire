@@ -145,6 +145,9 @@ function persistTrades(trades: StoredTrade[]): void {
       listing: {
         ...item.trade.listing,
         image: item.trade.listing.image.startsWith('data:') ? '/listings/camera.svg' : item.trade.listing.image,
+        images: (item.trade.listing.images ?? [item.trade.listing.image]).map((url) =>
+          url.startsWith('data:') ? '/listings/camera.svg' : url,
+        ),
       },
     },
   }))

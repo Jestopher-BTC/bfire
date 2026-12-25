@@ -25,6 +25,7 @@ export interface TradeSyncListingMeta {
   forfeitLabel?: string
   expiration: number
   image: string
+  images?: string[]
   category: string
   arkServer: string
   naddr: string
@@ -82,6 +83,7 @@ export function listingMetaFromListing(listing: Listing): TradeSyncListingMeta {
     forfeitLabel: listing.forfeitLabel,
     expiration: listing.expiration,
     image: slimImage(listing.image),
+    images: (listing.images?.length ? listing.images : listing.image ? [listing.image] : []).map(slimImage),
     category: listing.category,
     arkServer: listing.arkServer,
     naddr: listing.naddr,
@@ -102,7 +104,8 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
       priceSats: cached.priceSats || meta.priceSats,
     }
   }
-  const image = slimImage(meta.image)
+  const images = (meta.images?.length ? meta.images : meta.image ? [meta.image] : []).map(slimImage)
+  const image = images[0] ?? slimImage(meta.image)
   return {
     id: `${meta.pubkey}:${meta.d}`,
     d: meta.d,
@@ -122,6 +125,7 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
     forfeitLabel: meta.forfeitLabel,
     expiration: meta.expiration,
     image,
+    images,
     category: meta.category || 'goods',
     event: {
       id: '',
@@ -160,6 +164,9 @@ function slimTrade(trade: TradeState): TradeState {
     listing: {
       ...trade.listing,
       image: slimImage(trade.listing.image),
+      images: (trade.listing.images?.length ? trade.listing.images : trade.listing.image ? [trade.listing.image] : []).map(
+        slimImage,
+      ),
       event: {
         ...trade.listing.event,
         tags: trade.listing.event.tags.map((tag) =>

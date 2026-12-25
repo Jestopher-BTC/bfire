@@ -1,10 +1,14 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../src/lib/bytes'
 import { npubFromPubkey } from '../src/nostr/keys'
+import { DEFAULT_BLOSSOM_SERVERS, RETIRED_BLOSSOM_SERVERS } from '../src/protocol/constants'
 import {
+  blossomUploadServers,
   decodeBlossomAuthHeader,
   encodeBlossomAuthHeader,
+  loadBlossomServer,
+  migrateBlossomServer,
   parseBlossomUploadResponse,
   unsignedBlossomUploadAuth,
   uploadBlobToBlossom,
@@ -26,6 +30,29 @@ function localSession(): Session {
     arkPubkey: getPublicKey(generateSecretKey()),
   }
 }
+
+function memoryStorage() {
+  const store = new Map<string, string>()
+  return {
+    getItem: (key: string) => store.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      store.set(key, value)
+    },
+    removeItem: (key: string) => {
+      store.delete(key)
+    },
+    clear: () => {
+      store.clear()
+    },
+  }
+}
+
+beforeEach(() => {
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: memoryStorage(),
+  })
+})
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -81,15 +108,44 @@ describe('Blossom kind 24242 upload auth', () => {
     expect(init.method).toBe('PUT')
   })
 
+  it('uses standard padded base64 and omits the X-SHA-256 upload header', async () => {
+    const blob = new Blob([new Uint8Array([1, 2, 3, 4])], { type: 'image/jpeg' })
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      const headers = (init?.headers ?? {}) as Record<string, string>
+      expect(headers['X-SHA-256']).toBeUndefined()
+      expect(headers['x-sha-256']).toBeUndefined()
+      expect(Object.keys(headers).map((key) => key.toLowerCase()).sort()).toEqual(['authorization', 'content-type'])
+      const token = String(headers.Authorization).replace(/^Nostr\s+/i, '')
+      expect(token).toMatch(/^[A-Za-z0-9+/]+={0,2}$/)
+      expect(token.includes('-') || token.includes('_')).toBe(false)
+      expect(token.length % 4).toBe(0)
+      return new Response(
+        JSON.stringify({
+          url: 'https://cdn.nostrcheck.me/abcd.jpg',
+          sha256: 'aa'.repeat(32),
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    await uploadBlobToBlossom({
+      blob,
+      session: localSession(),
+      servers: ['https://cdn.nostrcheck.me'],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('parses a BUD-02 blob descriptor and rejects non-https URLs', () => {
     expect(
       parseBlossomUploadResponse({
-        url: 'https://cdn.satellite.earth/photo.webp',
+        url: 'https://cdn.nostrcheck.me/photo.webp',
         sha256: 'cd'.repeat(32),
         size: 1200,
         type: 'image/webp',
       }).url,
-    ).toBe('https://cdn.satellite.earth/photo.webp')
+    ).toBe('https://cdn.nostrcheck.me/photo.webp')
     expect(() => parseBlossomUploadResponse({ url: 'http://example.com/photo.jpg', sha256: 'ee'.repeat(32) })).toThrow(
       /https/,
     )
@@ -111,6 +167,118 @@ describe('Blossom kind 24242 upload auth', () => {
     }
     const header = encodeBlossomAuthHeader(event)
     expect(header.startsWith('Nostr ')).toBe(true)
+    expect(header.slice('Nostr '.length)).toMatch(/^[A-Za-z0-9+/]+={0,2}$/)
     expect(decodeBlossomAuthHeader(header)).toEqual(event)
+  })
+
+  it('falls back to the next Blossom server and reports X-Reason plus every server tried', async () => {
+    const blob = new Blob([new Uint8Array([9, 8, 7])], { type: 'image/png' })
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).startsWith('https://blossom.primal.net/')) {
+        return new Response('nope', {
+          status: 401,
+          headers: { 'X-Reason': 'invalid base64 for auth event' },
+        })
+      }
+      return new Response(
+        JSON.stringify({
+          url: 'https://cdn.nostrcheck.me/fallback.png',
+          sha256: 'bb'.repeat(32),
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const result = await uploadBlobToBlossom({
+      blob,
+      session: localSession(),
+      servers: ['https://blossom.primal.net', 'https://cdn.nostrcheck.me'],
+    })
+    expect(result.server).toBe('https://cdn.nostrcheck.me')
+    expect(result.url).toBe('https://cdn.nostrcheck.me/fallback.png')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+
+    fetchMock.mockImplementation(async (url: string) => {
+      return new Response('denied', {
+        status: 403,
+        headers: { 'X-Reason': `blocked by ${url}` },
+      })
+    })
+    await expect(
+      uploadBlobToBlossom({
+        blob,
+        session: localSession(),
+        servers: ['https://blossom.primal.net', 'https://cdn.nostrcheck.me'],
+      }),
+    ).rejects.toThrow(/blocked by https:\/\/cdn\.nostrcheck\.me\/upload.*Tried: https:\/\/blossom\.primal\.net, https:\/\/cdn\.nostrcheck\.me/)
+  })
+
+  it('falls back when a server returns 409 for a duplicate or rewritten image', async () => {
+    const blob = new Blob([new Uint8Array([3, 1, 4])], { type: 'image/png' })
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).startsWith('https://blossom.primal.net/')) {
+        return new Response('', {
+          status: 409,
+          headers: { 'X-Reason': 'An identical image already exists on this server.' },
+        })
+      }
+      return new Response(
+        JSON.stringify({
+          url: 'https://cdn.nostrcheck.me/fallback.png',
+          sha256: 'cc'.repeat(32),
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const result = await uploadBlobToBlossom({
+      blob,
+      session: localSession(),
+      servers: ['https://blossom.primal.net', 'https://cdn.nostrcheck.me'],
+    })
+    expect(result.server).toBe('https://cdn.nostrcheck.me')
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+  })
+
+  it('wraps Failed to fetch errors with the server that could not be reached', async () => {
+    const blob = new Blob([new Uint8Array([1])], { type: 'image/png' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+    await expect(
+      uploadBlobToBlossom({
+        blob,
+        session: localSession(),
+        servers: ['https://blossom.primal.net'],
+      }),
+    ).rejects.toThrow(/Could not reach https:\/\/blossom\.primal\.net \(Failed to fetch\).*Tried: https:\/\/blossom\.primal\.net/)
+  })
+})
+
+describe('Blossom server defaults and migration', () => {
+  it('uses live-verified defaults and migrates the retired satellite.earth server', () => {
+    expect([...DEFAULT_BLOSSOM_SERVERS]).toEqual(['https://blossom.primal.net', 'https://cdn.nostrcheck.me'])
+    expect([...RETIRED_BLOSSOM_SERVERS]).toEqual(['https://cdn.satellite.earth'])
+    expect(migrateBlossomServer('https://cdn.satellite.earth')).toBe('https://blossom.primal.net')
+    expect(migrateBlossomServer('https://cdn.satellite.earth/')).toBe('https://blossom.primal.net')
+    expect(migrateBlossomServer('https://custom.example/blossom')).toBe('https://custom.example/blossom')
+  })
+
+  it('rewrites a stored retired default and keeps a custom server', () => {
+    localStorage.setItem('bfire:blossomServer', JSON.stringify('https://cdn.satellite.earth'))
+    expect(loadBlossomServer()).toBe('https://blossom.primal.net')
+    expect(JSON.parse(localStorage.getItem('bfire:blossomServer') ?? 'null')).toBe('https://blossom.primal.net')
+
+    localStorage.setItem('bfire:blossomServer', JSON.stringify('https://custom.example'))
+    expect(loadBlossomServer()).toBe('https://custom.example')
+    expect(blossomUploadServers()).toEqual(['https://custom.example', ...DEFAULT_BLOSSOM_SERVERS])
+  })
+
+  it('falls back through healthy defaults when the preferred server is retired', () => {
+    expect(blossomUploadServers('https://cdn.satellite.earth')).toEqual([...DEFAULT_BLOSSOM_SERVERS])
   })
 })

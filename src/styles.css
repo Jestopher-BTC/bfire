@@ -152,6 +152,13 @@ img { max-width: 100%; display: block; }
   align-content: start;
   gap: 2px;
 }
+.drawer-nav {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .sidebar-nav a, .drawer-nav a {
   display: flex;
   align-items: center;
@@ -368,19 +375,23 @@ img { max-width: 100%; display: block; }
   left: 0;
   bottom: 0;
   width: min(300px, 86vw);
-  padding: 14px 12px calc(16px + env(safe-area-inset-bottom));
+  max-height: 100vh;
+  max-height: 100dvh;
+  padding: max(14px, env(safe-area-inset-top, 0px)) 12px calc(16px + env(safe-area-inset-bottom, 0px));
   background: var(--bg-2);
   background-image: var(--paper-grain);
   border-right: 1px solid var(--line);
   display: flex;
   flex-direction: column;
   gap: 12px;
+  overflow: hidden;
 }
 .drawer header {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 .trade-toast {
   display: grid;
@@ -811,11 +822,14 @@ pre {
   position: fixed;
   z-index: 30;
   inset: auto 0 0 0;
+  max-height: 72vh;
   max-height: 72dvh;
   overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   background: var(--bg-2);
   border-top: 1px solid var(--line);
-  padding: 12px;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 }
 .inspector header { display: flex; justify-content: space-between; gap: 12px; align-items: start; }
 .inspect-card { padding: 10px; margin-top: 8px; }
@@ -905,9 +919,18 @@ pre {
   display: grid;
   align-items: end;
   z-index: 40;
-  padding: 12px;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
 }
-.trade-sheet .panel { width: min(560px, 100%); margin: 0 auto 12px; }
+.trade-sheet .panel {
+  width: min(560px, 100%);
+  margin: 0 auto;
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(100dvh - 1.5rem);
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .receipt-card { border-color: var(--good); }
 .trade-row { display: flex; justify-content: space-between; gap: 10px; align-items: center; }
 .trade-row-main { min-width: 0; flex: 1; display: grid; gap: 4px; }
@@ -1464,23 +1487,47 @@ pre {
   inset: 0;
   z-index: 50;
   background: color-mix(in srgb, var(--bg) 42%, #1c1916 28%);
-  display: grid;
-  place-items: center;
-  padding: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(0.75rem, env(safe-area-inset-top, 0px)) 0.75rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 .trade-confirm {
   width: min(480px, 100%);
-  display: grid;
+  max-height: calc(100vh - 1.5rem);
+  max-height: calc(
+    100dvh
+    - max(0.75rem, env(safe-area-inset-top, 0px))
+    - max(0.75rem, env(safe-area-inset-bottom, 0px))
+  );
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   gap: 10px;
   border-top: 2px solid var(--hearth-glow);
 }
-.trade-confirm-body { display: grid; gap: 8px; }
+.trade-confirm-header { flex-shrink: 0; }
+.trade-confirm-header h2 { margin-bottom: 0; }
+.trade-confirm-body {
+  display: grid;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
 .trade-confirm-body p { margin: 0; }
 .trade-confirm-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
+  flex-shrink: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
 }
 .primary.danger { background: var(--bad); color: var(--on-ember); }
 

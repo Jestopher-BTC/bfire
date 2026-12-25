@@ -58,9 +58,12 @@ export function TradeConfirmModal({
       }
     }
 
+    const previousOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = previousOverflow
       previouslyFocused.current?.focus()
     }
   }, [])
@@ -79,8 +82,10 @@ export function TradeConfirmModal({
         aria-modal="true"
         aria-labelledby={titleId}
       >
-        <p className="kicker">Confirm this trade step</p>
-        <h2 id={titleId}>{title}</h2>
+        <div className="trade-confirm-header">
+          <p className="kicker">Confirm this trade step</p>
+          <h2 id={titleId}>{title}</h2>
+        </div>
         <div className="trade-confirm-body">{children}</div>
         <div className="trade-confirm-actions">
           <button ref={cancelRef} type="button" className="ghost tap" onClick={onCancel} disabled={busy}>

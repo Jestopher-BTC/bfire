@@ -217,6 +217,11 @@ describe('trade screen layout', () => {
     expect(screen.getByRole('dialog', { name: /Approve the .* discount and release/ })).toBeTruthy()
     expect(document.querySelector('.trade-confirm [data-partial-refund-ledgers="true"]')).toBeTruthy()
     expect(screen.getAllByText('Partial refund').length).toBeGreaterThan(0)
+    expect(document.querySelector('.trade-confirm-header')).toBeTruthy()
+    expect(document.querySelector('.trade-confirm-body [data-partial-refund-ledgers="true"]')).toBeTruthy()
+    expect(document.querySelector('.trade-confirm-actions')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Cancel / Go back' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm approve split' })).toBeTruthy()
   })
 
   it('does not advance the trade when switching practice-mode views', async () => {

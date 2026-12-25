@@ -108,7 +108,7 @@ export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string
       : `${formatSatsWithUsd(bond)} refundable deposit to lock · ${formatSatsWithUsd(payout)} paid on release`,
     secondary: theirsLocked
       ? `${other} locked ${formatSatsWithUsd(theirLock)}`
-      : `${other} will lock ${formatSatsWithUsd(theirLock)} (item + deposit)`,
+      : `${other} will lock ${formatSatsWithUsd(theirLock)} for the item price plus refundable bond`,
   }
 }
 

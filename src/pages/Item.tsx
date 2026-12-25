@@ -189,16 +189,6 @@ export function ItemPage() {
         <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>
-            <dl className="spec-grid">
-              <div>
-                <dt>Price</dt>
-                <dd><PriceAmount sats={listing.priceSats} /></dd>
-              </div>
-              <div>
-                <dt>Your refundable deposit</dt>
-                <dd><PriceAmount sats={viewerBond} /></dd>
-              </div>
-            </dl>
             <p className="kicker">You lock</p>
             <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
             <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
@@ -267,16 +257,6 @@ export function ItemPage() {
           </>
         ) : (
           <>
-            <dl className="spec-grid">
-              <div>
-                <dt>Price</dt>
-                <dd><PriceAmount sats={listing.priceSats} /></dd>
-              </div>
-              <div>
-                <dt>{viewerRole === 'seller' ? 'Seller deposit' : 'Buyer deposit'}</dt>
-                <dd><PriceAmount sats={viewerBond} /></dd>
-              </div>
-            </dl>
             <p className="kicker">You lock</p>
             <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
             <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>

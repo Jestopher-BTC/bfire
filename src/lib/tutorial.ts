@@ -50,14 +50,26 @@ export const TUTORIAL_ITEMS: TutorialItem[] = [
 ]
 
 export type TraderFrame = 1 | 2 | 3
+export type TraderLoop = 'listen' | 'speak'
+
+export const TRADER_LOOPS: TraderLoop[] = ['listen', 'speak']
+
+export const TRADER_LOOP_SRC: Record<TraderLoop, string> = {
+  listen: '/tutorial/trader-loop.webp',
+  speak: '/tutorial/trader-speaking-loop.webp',
+}
+
+export const TUTORIAL_THUMBS_UP_MS = 1500
 
 export const TUTORIAL_PRELOAD = [
   '/tutorial/trader-loop.webp',
+  '/tutorial/trader-speaking-loop.webp',
   '/tutorial/trader-frame-1.webp',
   '/tutorial/trader-frame-2.webp',
   '/tutorial/trader-frame-3.webp',
   '/tutorial/art-arrival-firepit.webp',
   '/tutorial/art-mad-escrow-scene.webp',
+  '/tutorial/escrow-loop.webp',
   ...TUTORIAL_ITEMS.map((item) => item.image),
 ]
 
@@ -67,6 +79,19 @@ export function tutorialTraderFrame(beat: number, released = false): TraderFrame
   if (beat === 1 || beat === 3) return 2
   if (beat === 4) return released ? 3 : 2
   return 3
+}
+
+/** Animated Trail Trader loop for each tutorial beat when motion is allowed. */
+export function tutorialTraderLoop(beat: number, released = false): TraderLoop {
+  if (beat <= 0 || beat === 2) return 'listen'
+  if (beat === 1 || beat === 3) return 'speak'
+  if (beat === 4) return released ? 'listen' : 'speak'
+  return 'listen'
+}
+
+/** Beat 5 release and Beat 6 arrival get a brief static thumbs-up before the listening loop. */
+export function tutorialThumbsUpBeat(beat: number, released = false): boolean {
+  return (beat === 4 && released) || beat === 5
 }
 
 export function tutorialItemById(id: string | null | undefined): TutorialItem | undefined {

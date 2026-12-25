@@ -7,14 +7,20 @@ import {
   SWAP_DISCOUNT_LINE,
   SWAP_LOCK_LINE,
   SWAP_RELEASE_LINE,
+  TRADER_LOOP_SRC,
+  TRADER_LOOPS,
   TUTORIAL_BEATS,
   TUTORIAL_ITEMS,
   TUTORIAL_PRELOAD,
+  TUTORIAL_THUMBS_UP_MS,
   escrowBeatLine,
   tutorialBondSats,
   tutorialItemById,
+  tutorialThumbsUpBeat,
   tutorialTraderFrame,
+  tutorialTraderLoop,
   type TraderFrame,
+  type TraderLoop,
   type TutorialItem,
 } from '../lib/tutorial'
 
@@ -74,12 +80,32 @@ function useTypewriter(text: string, resetKey: string) {
 
 const TRADER_FRAMES: TraderFrame[] = [1, 2, 3]
 
-function TraderPortrait({ frame }: { frame: TraderFrame }) {
+function useFleetingThumbsUp(beat: number, released: boolean): boolean {
   const reducedMotion = usePrefersReducedMotion()
+  const active = !reducedMotion && tutorialThumbsUpBeat(beat, released)
+  const token = `${beat}:${released ? '1' : '0'}`
+  const [expiredToken, setExpiredToken] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!active) {
+      setExpiredToken(null)
+      return
+    }
+    const timer = window.setTimeout(() => setExpiredToken(token), TUTORIAL_THUMBS_UP_MS)
+    return () => window.clearTimeout(timer)
+  }, [active, token])
+
+  return active && expiredToken !== token
+}
+
+function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: TraderLoop; thumbsUp: boolean }) {
+  const reducedMotion = usePrefersReducedMotion()
+  const showThumbsUp = !reducedMotion && thumbsUp
   return (
     <div
       className={reducedMotion ? 'trader-portrait' : 'trader-portrait looping'}
-      data-frame={reducedMotion ? String(frame) : 'loop'}
+      data-frame={reducedMotion ? String(frame) : showThumbsUp ? '3' : 'loop'}
+      data-loop={reducedMotion ? undefined : showThumbsUp ? 'thumbs-up' : loop}
       aria-hidden="true"
     >
       {reducedMotion ? (
@@ -92,10 +118,48 @@ function TraderPortrait({ frame }: { frame: TraderFrame }) {
           />
         ))
       ) : (
-        <img className="trader-loop" src="/tutorial/trader-loop.webp" alt="" />
+        <>
+          {TRADER_LOOPS.map((entry) => (
+            <img
+              key={entry}
+              className={entry === loop && !showThumbsUp ? 'trader-loop on' : 'trader-loop'}
+              src={TRADER_LOOP_SRC[entry]}
+              alt=""
+            />
+          ))}
+          <img
+            className={showThumbsUp ? 'trader-frame on' : 'trader-frame'}
+            src="/tutorial/trader-frame-3.webp"
+            alt=""
+          />
+        </>
       )}
       <span className="trader-who">Trail Trader</span>
     </div>
+  )
+}
+
+function EscrowPlate() {
+  const reducedMotion = usePrefersReducedMotion()
+  return (
+    <figure className="tutorial-scene">
+      {reducedMotion ? (
+        <img
+          src="/tutorial/art-mad-escrow-scene.webp"
+          alt="Woodcut of two travelers dropping matching gold deposits into a shared lockbox"
+          width={1280}
+          height={720}
+        />
+      ) : (
+        <img
+          className="escrow-loop"
+          src="/tutorial/escrow-loop.webp"
+          alt="Woodcut of two travelers dropping matching gold deposits into a shared lockbox"
+          width={720}
+          height={408}
+        />
+      )}
+    </figure>
   )
 }
 
@@ -136,6 +200,8 @@ export function TutorialPage() {
   const [inspectChoice, setInspectChoice] = useState<InspectChoice>(null)
   const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
   const traderFrame = tutorialTraderFrame(beat, released)
+  const traderLoop = tutorialTraderLoop(beat, released)
+  const thumbsUp = useFleetingThumbsUp(beat, released)
 
   useEffect(() => {
     for (const src of TUTORIAL_PRELOAD) {
@@ -215,7 +281,7 @@ export function TutorialPage() {
           if (!done) finish()
         }}
       >
-        <TraderPortrait frame={traderFrame} />
+        <TraderPortrait frame={traderFrame} loop={traderLoop} thumbsUp={thumbsUp} />
         <div className="tutorial-say">
           <p className="tutorial-speaker">Trail Trader · at the fire</p>
           <blockquote>
@@ -259,12 +325,7 @@ export function TutorialPage() {
 
       {beat === 3 ? (
         <div className="tutorial-escrow">
-          <figure className="tutorial-scene">
-            <img
-              src="/tutorial/art-mad-escrow-scene.webp"
-              alt="Woodcut of two travelers dropping matching gold deposits into a shared lockbox"
-            />
-          </figure>
+          <EscrowPlate />
           <div className="tutorial-ledger">
             <p className="kicker">Escrow beat</p>
             <h2>

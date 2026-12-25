@@ -1752,7 +1752,7 @@ pre {
   object-fit: cover;
   object-position: center top;
   opacity: 0;
-  transition: opacity 280ms ease-in-out;
+  transition: opacity 300ms ease-in-out;
 }
 .trader-frame.on { opacity: 1; }
 .trader-loop {
@@ -1762,7 +1762,10 @@ pre {
   height: 100%;
   object-fit: cover;
   object-position: center top;
+  opacity: 0;
+  transition: opacity 300ms ease-in-out;
 }
+.trader-loop.on { opacity: 1; }
 .trader-portrait.looping::after {
   animation: none;
   opacity: 0;
@@ -1938,6 +1941,11 @@ pre {
   pointer-events: none;
 }
 .tutorial-scene img { width: 100%; height: auto; display: block; }
+.tutorial-scene img.escrow-loop {
+  aspect-ratio: 720 / 408;
+  object-fit: contain;
+  object-position: center;
+}
 .tutorial-ledger {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -2122,7 +2130,8 @@ pre {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .trader-frame { transition: none; }
+  .trader-frame,
+  .trader-loop { transition: none; }
   .trader-portrait::after,
   .tutorial-caret { animation: none; }
 }

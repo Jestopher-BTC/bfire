@@ -1807,8 +1807,8 @@ pre {
 .tutorial-nav {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 16px;
   flex-wrap: wrap;
   padding: 4px 0 8px;
 }

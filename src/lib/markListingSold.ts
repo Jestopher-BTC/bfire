@@ -5,7 +5,6 @@ import {
   listingPublishedStatus,
   unsignedListingStatusEvent,
 } from '../protocol/listing'
-import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Listing, ListingStatus, Session, StoredTrade } from '../types'
 import { publishListingEvent } from './publishListing'
 
@@ -56,7 +55,6 @@ export function listingHiddenByLiveUserTrade(
 
 export function sellerOwnsLiveTrade(stored: StoredTrade, session: Session | null | undefined): boolean {
   if (!session?.pubkey || stored.demo || stored.trade.sandbox) return false
-  if (roleForStoredTrade(stored, session) !== 'seller') return false
   return stored.trade.listing.pubkey === session.pubkey
 }
 

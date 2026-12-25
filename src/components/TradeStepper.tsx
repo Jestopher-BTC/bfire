@@ -160,7 +160,7 @@ export function TradeStepper({
         title: 'Trade complete',
         body: `Seller gets ${formatSats(trade.payoff.happy.seller)}. Buyer gets ${formatSats(trade.payoff.happy.buyer)} back.`,
         back: '/trades',
-        backLabel: 'Back to My Trades',
+        backLabel: 'Back to Your Trades',
       }
     }
     if (trade.stage === 'partial') {
@@ -170,7 +170,7 @@ export function TradeStepper({
         title: 'Trade complete',
         body: `Buyer gets ${formatSats(buyer)}. Seller gets ${formatSats(seller)}.`,
         back: '/trades',
-        backLabel: 'Back to My Trades',
+        backLabel: 'Back to Your Trades',
       }
     }
     if (finished) {

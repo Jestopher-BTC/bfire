@@ -73,6 +73,8 @@ function SettingsHarness({ session }: { session: Session }) {
     setLud16Draft: vi.fn(),
     saveLightningAddress: vi.fn(),
     trade: null,
+    theme: 'light',
+    setTheme: vi.fn(),
   }
   return <SettingsPage />
 }

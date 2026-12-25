@@ -1,91 +1,137 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { APP_NAV, sellActionForPath, viewTitleForPath } from '../lib/nav'
+import { isBtcListing } from '../lib/btcOffers'
+import { findListingByShareId } from '../protocol/listing'
 import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
 
-const links = [
-  { to: '/', label: 'Home' },
-  { to: '/sell', label: 'Sell' },
-  { to: '/trades', label: 'My Trades' },
-  { to: '/payout', label: 'Payout' },
-]
+function NavItems({
+  unreadTradeCount,
+  onNavigate,
+}: {
+  unreadTradeCount: number
+  onNavigate?: () => void
+}) {
+  return (
+    <>
+      {APP_NAV.map((link) => (
+        <NavLink key={link.to} to={link.to} end={'end' in link ? link.end : false} onClick={onNavigate}>
+          {link.label}
+          {link.to === '/trades' && unreadTradeCount > 0 ? (
+            <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
+              {unreadTradeCount}
+            </span>
+          ) : null}
+        </NavLink>
+      ))}
+    </>
+  )
+}
 
 export function Shell() {
-  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast } = useAppState()
+  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings } = useAppState()
   const location = useLocation()
   const onWelcome = location.pathname === '/welcome'
+  const [menuOpen, setMenuOpen] = useState(false)
+  const itemId = location.pathname.startsWith('/item/') ? decodeURIComponent(location.pathname.slice('/item/'.length)) : ''
+  const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
+  const title = openListing && isBtcListing(openListing) ? 'BTC offer' : viewTitleForPath(location.pathname)
+  const sellAction =
+    openListing && isBtcListing(openListing) ? { to: '/btc/new', label: '+ Offer' } : sellActionForPath(location.pathname)
 
   useEffect(() => {
     window.scrollTo(0, 0)
+    setMenuOpen(false)
   }, [location.pathname])
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', theme === 'light' ? '#f6ead8' : '#0c0806')
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#f3f4f6' : '#111418')
   }, [theme])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    function onKey(event: KeyboardEvent) {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   return (
     <div className={inspectorOpen ? 'app-shell inspector-open' : 'app-shell'}>
-      <div className="chrome">
-        <ModeBanner />
-        <header className="topbar">
-          <NavLink to="/" className="brand">
-            <img className="mark" src="/brand-mark.svg" alt="" />
-            <span>
+      <aside className="sidebar" aria-label="Main">
+        <NavLink to="/" className="sidebar-brand">
+          <img className="mark" src="/brand-mark.svg" alt="" />
+          <strong className="wordmark">
+            B<i>Fire</i>
+          </strong>
+        </NavLink>
+        <nav className="sidebar-nav">
+          <NavItems unreadTradeCount={unreadTradeCount} />
+        </nav>
+      </aside>
+
+      <div className="app-main">
+        <div className="chrome">
+          <ModeBanner />
+          <header className="topbar">
+            <button
+              type="button"
+              className="menu-button tap"
+              aria-label="Open menu"
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen(true)}
+            >
+              Menu
+            </button>
+            <div className="topbar-title">
+              <strong>{title}</strong>
+              <span>BFire</span>
+            </div>
+            <NavLink to={sellAction.to} className="topbar-sell tap">
+              {sellAction.label}
+            </NavLink>
+          </header>
+        </div>
+
+        <main className="page">
+          {onboardingNeeded && !onWelcome ? <Navigate to="/welcome" replace /> : null}
+          {setupToast ? (
+            <div className="trade-toast" role="status">
+              <p>{setupToast}</p>
+              <button type="button" className="ghost tap" onClick={dismissSetupToast}>
+                Dismiss
+              </button>
+            </div>
+          ) : null}
+          <TradeToast />
+          <Outlet />
+        </main>
+      </div>
+
+      {menuOpen ? (
+        <>
+          <button type="button" className="drawer-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
+          <div className="drawer" role="dialog" aria-modal="true" aria-label="Main menu">
+            <header>
               <strong className="wordmark">
                 B<i>Fire</i>
               </strong>
-              <em>Buy and sell with Bitcoin</em>
-            </span>
-          </NavLink>
-          <nav className="desktop-nav">
-            {links.map((link) => (
-              <NavLink key={link.to} to={link.to} end={link.to === '/'}>
-                {link.label}
-                {link.to === '/trades' && unreadTradeCount > 0 ? (
-                  <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
-                    {unreadTradeCount}
-                  </span>
-                ) : null}
-              </NavLink>
-            ))}
-            <NavLink to="/settings">Settings</NavLink>
-          </nav>
-          <NavLink to="/settings" className="mobile-settings tap">
-            Settings
-          </NavLink>
-        </header>
-      </div>
-
-      <main className="page">
-        {onboardingNeeded && !onWelcome ? <Navigate to="/welcome" replace /> : null}
-        {setupToast ? (
-          <div className="trade-toast" role="status">
-            <p>{setupToast}</p>
-            <button type="button" className="ghost tap" onClick={dismissSetupToast}>
-              Dismiss
-            </button>
+              <button type="button" className="ghost tap" onClick={() => setMenuOpen(false)}>
+                Close
+              </button>
+            </header>
+            <nav className="drawer-nav">
+              <NavItems unreadTradeCount={unreadTradeCount} onNavigate={() => setMenuOpen(false)} />
+            </nav>
           </div>
-        ) : null}
-        <TradeToast />
-        <Outlet />
-      </main>
-
-      <nav className="bottom-nav">
-        {links.map((link) => (
-          <NavLink key={link.to} to={link.to} end={link.to === '/'}>
-            {link.label}
-            {link.to === '/trades' && unreadTradeCount > 0 ? (
-              <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
-                {unreadTradeCount}
-              </span>
-            ) : null}
-          </NavLink>
-        ))}
-      </nav>
+        </>
+      ) : null}
 
       <TimerWatcher />
       {inspectorOpen ? <Inspector /> : null}

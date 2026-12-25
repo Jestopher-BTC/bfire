@@ -36,6 +36,12 @@ export interface TradeSyncListingMeta {
   scenarioId?: Listing['scenarioId']
   scenarioBadge?: string
   reputationAttached?: boolean
+  market?: Listing['market']
+  btcSide?: Listing['btcSide']
+  paymentRail?: Listing['paymentRail']
+  premiumPct?: number
+  fiatMinUsd?: number
+  fiatMaxUsd?: number
 }
 
 export interface TradeSyncPayload {
@@ -95,6 +101,12 @@ export function listingMetaFromListing(listing: Listing): TradeSyncListingMeta {
     scenarioId: listing.scenarioId,
     scenarioBadge: listing.scenarioBadge,
     reputationAttached: listing.reputationAttached,
+    market: listing.market,
+    btcSide: listing.btcSide,
+    paymentRail: listing.paymentRail,
+    premiumPct: listing.premiumPct,
+    fiatMinUsd: listing.fiatMinUsd,
+    fiatMaxUsd: listing.fiatMaxUsd,
   }
 }
 
@@ -158,6 +170,12 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
     scenarioId: meta.scenarioId,
     scenarioBadge: meta.scenarioBadge,
     reputationAttached: meta.reputationAttached,
+    market: meta.market,
+    btcSide: meta.btcSide,
+    paymentRail: meta.paymentRail,
+    premiumPct: meta.premiumPct,
+    fiatMinUsd: meta.fiatMinUsd,
+    fiatMaxUsd: meta.fiatMaxUsd,
   }
 }
 

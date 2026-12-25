@@ -4,7 +4,6 @@ import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
-import { sampleListings } from '../sandbox/samples'
 import { MeetupMap } from '../components/MeetupMap'
 import {
   FULFILLMENT_OPTIONS,
@@ -15,15 +14,15 @@ import {
 } from '../lib/listingLocation'
 import { MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
 import { listingCoverImage, listingImages } from '../protocol/listing'
+import { isBtcListing } from '../lib/btcOffers'
 import type { FulfillmentKind } from '../types'
 
 export function MarketPage() {
-  const { listings, refreshListings, startTrade, trades, sandbox } = useAppState()
+  const { listings, refreshListings, trades, sandbox } = useAppState()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [shareLink, setShareLink] = useState('')
   const [linkError, setLinkError] = useState('')
-  const [demoBusy, setDemoBusy] = useState(false)
   const [view, setView] = useState<'list' | 'map'>('list')
   const [fulfillment, setFulfillment] = useState<FulfillmentKind | 'all'>('all')
   const [radiusKm, setRadiusKm] = useState<number | null>(null)
@@ -33,6 +32,7 @@ export function MarketPage() {
       const hay = `${item.title} ${item.summary} ${item.location} ${item.scenarioBadge ?? ''}`.toLowerCase()
       if (query && !hay.includes(query.toLowerCase())) return false
       if (!sandbox && item.sample) return false
+      if (isBtcListing(item)) return false
       if (!listingVisibleOnMarket(item)) return false
       if (listingHiddenByLiveUserTrade(item, trades)) return false
       if (!listingMatchesFulfillment(item, fulfillment)) return false
@@ -54,30 +54,18 @@ export function MarketPage() {
     navigate(`/item/${encodeURIComponent(id)}`)
   }
 
-  async function startDemo() {
-    const listing = sampleListings()[0]
-    if (!listing) return
-    setDemoBusy(true)
-    try {
-      const stored = await startTrade(listing, { demo: true, userRole: 'buyer' })
-      navigate(`/trades/${stored.id}`)
-    } finally {
-      setDemoBusy(false)
-    }
-  }
-
   return (
     <section className="stack">
-      <div className="hero-panel">
-        <h1>Buy and sell physical stuff with Bitcoin—no middleman.</h1>
-        <p>Both buyer and seller lock a refundable deposit so nobody gets scammed.</p>
+      <div className="hero-panel compact">
+        <h1>Listings</h1>
+        <p>Physical goods with a refundable deposit on both sides. Pay with a Lightning Address.</p>
         <div className="hero-actions">
           <Link className="primary tap" to="/sell">
             Sell an Item
           </Link>
-          <a className="ghost tap" href="#listings">
-            Browse Listings
-          </a>
+          <Link className="ghost tap" to="/about">
+            How it works
+          </Link>
         </div>
       </div>
 
@@ -96,18 +84,6 @@ export function MarketPage() {
         </button>
         {linkError ? <p className="error">{linkError}</p> : null}
       </form>
-
-      <article className="panel demo-card">
-        <p className="kicker">New here?</p>
-        <h2>Try the 60-Second Interactive Demo</h2>
-        <p>
-          Click through a pretend trade step by step. No real sats needed. After both deposits lock, try a partial refund
-          or canceling together for a full refund.
-        </p>
-        <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={demoBusy}>
-          {demoBusy ? 'Starting demo…' : 'Start the demo'}
-        </button>
-      </article>
 
       <div id="listings" className="stack">
         <div className="section-head">

@@ -19,6 +19,16 @@ import { useSellerReputation } from '../hooks/useSellerReputation'
 import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
 import { defaultPracticeRole } from '../sandbox/samples'
+import {
+  btcSideLabel,
+  formatFiatRange,
+  formatPremium,
+  isBtcListing,
+  listingBtcSide,
+  listingPaymentRail,
+  paymentRailLabel,
+  takerRoleForListing,
+} from '../lib/btcOffers'
 import type { Listing } from '../types'
 
 export function ItemPage() {
@@ -109,7 +119,7 @@ export function ItemPage() {
     setBuyError('')
     try {
       const stored = await startTrade(current, {
-        userRole: current.sample ? defaultPracticeRole(current) : 'buyer',
+        userRole: current.sample ? defaultPracticeRole(current) : takerRoleForListing(current),
       })
       navigate(`/trades/${stored.id}`)
     } catch (error) {
@@ -137,9 +147,17 @@ export function ItemPage() {
           <p className="kicker">{listing.location || 'Listed item'}</p>
         )}
         {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
+        {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
-        <p className="muted">{fulfillmentLabel(listing)}</p>
+        <p className="muted">
+          {isBtcListing(listing)
+            ? `${paymentRailLabel(listingPaymentRail(listing))} · ${formatPremium(listing.premiumPct)} · ${Math.round(listing.bondRatio * 100)}% bond`
+            : fulfillmentLabel(listing)}
+        </p>
+        {isBtcListing(listing) && formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd) ? (
+          <p className="muted">Fiat range {formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd)}</p>
+        ) : null}
         <SellerReputation
           reputation={reputation}
           listingBondRatio={listing.bondRatio}
@@ -168,8 +186,9 @@ export function ItemPage() {
               </div>
             </dl>
             <p className="muted">
-              You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item
-              price plus their own refundable deposit.
+              {isBtcListing(listing)
+                ? 'Share this link so a counterparty can take the offer. Both sides lock a refundable deposit, then settle the fiat payment in chat.'
+                : 'You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item price plus their own refundable deposit.'}
             </p>
             <div className="hero-actions">
               <button type="button" className="primary tap" onClick={() => void copyShareLink()}>
@@ -240,8 +259,9 @@ export function ItemPage() {
               </div>
             </dl>
             <p className="muted">
-              You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back
-              to your Lightning Address.
+              {isBtcListing(listing)
+                ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`
+                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back to your Lightning Address.'}
             </p>
             {listingUnavailable ? (
               <p className="sold-note">
@@ -252,7 +272,15 @@ export function ItemPage() {
             ) : (
               <div className="hero-actions">
                 <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                  {busy ? 'Starting…' : listing.sample && defaultPracticeRole(listing) === 'seller' ? 'Practice as seller' : 'Buy this item'}
+                  {busy
+                    ? 'Starting…'
+                    : listing.sample && defaultPracticeRole(listing) === 'seller'
+                      ? 'Practice as seller'
+                      : isBtcListing(listing)
+                        ? listingBtcSide(listing) === 'buy'
+                          ? 'Sell BTC to this buyer'
+                          : 'Buy this BTC'
+                        : 'Buy this item'}
                 </button>
                 <button
                   type="button"

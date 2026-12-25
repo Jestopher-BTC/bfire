@@ -21,6 +21,7 @@ import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
 import { listingFromEvent, listingPublishedStatus } from '../protocol/listing'
 import { sampleListingsForMode } from '../sandbox/samples'
+import { listingPublisherRole, takerRoleForListing } from '../lib/btcOffers'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
 import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
@@ -155,7 +156,7 @@ function persistTrades(trades: StoredTrade[]): void {
 }
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'dark'))
+  const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'light'))
   const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, true))
   const [advanced, setAdvancedState] = useState(() => loadJson(STORAGE_KEYS.advanced, false))
   const [inspectorOpen, setInspectorOpen] = useState(false)
@@ -807,7 +808,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const startTrade = useCallback(
     async (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => {
       const demo = options?.demo ?? sandbox
-      const userRole = options?.userRole ?? 'buyer'
+      const userRole = options?.userRole ?? takerRoleForListing(listing)
       if (!demo && !session) throw new Error('Sign in before starting a live trade.')
       if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
       if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {
@@ -819,7 +820,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         actors.sellerTradePubkey = actors.sellerTradePubkey || listingTradePubkey(listing) || actors.sellerPubkey
         actors.buyerTradeSecret = actors.buyerTradeSecret || actors.buyerSecret
         actors.sellerTradeSecret = actors.sellerTradeSecret || actors.sellerSecret
-      } else if (session && userRole === 'buyer') {
+      } else if (session && listingPublisherRole(listing) === 'seller' && userRole === 'buyer') {
         const sellerTrade = await resolveCounterpartyTradePubkey({
           listing,
           counterpartyMainPubkey: listing.pubkey,
@@ -829,6 +830,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         actors.sellerTradePubkey = sellerTrade
         actors.buyerTradePubkey = session.tradePubkey
         actors.buyerTradeSecret = session.tradeSecretHex
+      } else if (session && listingPublisherRole(listing) === 'buyer' && userRole === 'seller') {
+        const buyerTrade = await resolveCounterpartyTradePubkey({
+          listing,
+          counterpartyMainPubkey: listing.pubkey,
+          knownTradePubkey: listingTradePubkey(listing) ?? undefined,
+          relays: customRelaysRef.current,
+        })
+        actors.buyerTradePubkey = buyerTrade
+        actors.sellerTradePubkey = session.tradePubkey
+        actors.sellerTradeSecret = session.tradeSecretHex
       }
       const payout = session?.lud16 && isLightningAddress(session.lud16) ? session.lud16 : 'you@wallet.com'
       const stored = createOfferTrade({

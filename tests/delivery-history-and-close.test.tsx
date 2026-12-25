@@ -364,7 +364,7 @@ describe('closed trades and listing takedown', () => {
     const chat = await screen.findByLabelText('Private trade chat')
     expect(bannerButton.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(screen.getAllByText('Trade complete').length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Back to My Trades' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Back to Your Trades' }).length).toBeGreaterThan(0)
     expect(screen.getByLabelText('Delivery update history')).toBeTruthy()
   })
 

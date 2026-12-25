@@ -27,7 +27,7 @@ To fund a Mutinynet wallet, send faucet coins from [https://faucet.mutinynet.com
 
 ## Beginner demo
 
-The default screens are written for people who know a Lightning Address and have never used Nostr. Open **My Trades** or the home-page demo card, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. A slim banner on every page shows whether you are in **Practice mode** (simulated payments, no real sats) or **Live mode** (real Arkade wallet on the configured network, Lightning still simulated in this build). Practice stays on unless you switch modes from the banner or **Settings**.
+The default screens are written for people who know a Lightning Address and have never used Nostr. Open **About** for the 60-second demo, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Use the left sidebar on desktop, or the menu on a phone, to move between About, Listings, Buy/Sell BTC, Your Trades, and Settings. A slim banner on every page shows whether you are in **Practice mode** (simulated payments, no real sats) or **Live mode** (real Arkade wallet on the configured network, Lightning still simulated in this build). Practice stays on unless you switch modes from the banner or **Settings**.
 
 If a trade has not locked yet, either person can cancel with one tap and get a full refund. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit. Timeout forfeit stays a separate last resort if someone stops responding.
 
@@ -51,7 +51,8 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 
 ## Protocol defaults
 
-- Bond ratio `1.0x`
+- Bond ratio `1.0x` for goods listings; BTC / fiat offers default to `0.15x` and can be set from `5%` to `100%`
+- BTC offers publish as `kind 30402` with `t` tags `bfire`, `bfire-btc`, and the payment rail (`zelle` by default)
 - Forfeit / donation: Mutinynet defaults to the faucet return address `refund@lnurl.mutinynet.com`; mainnet uses `opensats@npub.cash`
 - Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`

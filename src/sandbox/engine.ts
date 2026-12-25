@@ -7,6 +7,7 @@ import { FLAKE_SEC, PROTOCOL_VERSION } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 import { liveNow as readLiveNow, wallNow } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
+import { listingPublisherRole } from '../lib/btcOffers'
 import { sampleSecretFor } from './samples'
 
 export interface SandboxActors {
@@ -25,15 +26,16 @@ export interface SandboxActors {
 }
 
 export function createActors(listing: Listing): SandboxActors {
-  const sellerSecret = sampleSecretFor(listing) ?? randomSecretHex()
-  const buyerSecret = randomSecretHex()
+  const publisherIsSeller = listingPublisherRole(listing) === 'seller'
+  const sellerSecret = publisherIsSeller ? (sampleSecretFor(listing) ?? randomSecretHex()) : randomSecretHex()
+  const buyerSecret = publisherIsSeller ? randomSecretHex() : (sampleSecretFor(listing) ?? randomSecretHex())
   const buyerArkSecret = randomSecretHex()
   const sellerArkSecret = randomSecretHex()
   return {
     buyerSecret,
     sellerSecret,
-    buyerPubkey: pubkeyFromSecret(buyerSecret),
-    sellerPubkey: listing.pubkey,
+    buyerPubkey: publisherIsSeller ? pubkeyFromSecret(buyerSecret) : listing.pubkey,
+    sellerPubkey: publisherIsSeller ? listing.pubkey : pubkeyFromSecret(sellerSecret),
     buyerArkSecret,
     sellerArkSecret,
     buyerArkPk: pubkeyFromSecret(buyerArkSecret),
@@ -53,22 +55,24 @@ export function createLiveActors(
   },
   userRole: Role,
 ): SandboxActors {
-  const sellerPubkey = listing.pubkey
-  const buyerPubkey = userRole === 'buyer' ? session.pubkey : ''
+  const publisherIsSeller = listingPublisherRole(listing) === 'seller'
+  const sellerPubkey = publisherIsSeller ? listing.pubkey : userRole === 'seller' ? session.pubkey : ''
+  const buyerPubkey = publisherIsSeller ? (userRole === 'buyer' ? session.pubkey : '') : listing.pubkey
   const sellerIsLocal = userRole === 'seller' || session.pubkey === sellerPubkey
+  const buyerIsLocal = userRole === 'buyer' || session.pubkey === buyerPubkey
   const listingTrade = listing.tradePubkey || listing.event.tags.find((tag) => tag[0] === 'tp')?.[1] || ''
   return {
-    buyerSecret: userRole === 'buyer' ? session.secretHex ?? '' : '',
+    buyerSecret: buyerIsLocal ? session.secretHex ?? '' : '',
     sellerSecret: sellerIsLocal ? session.secretHex ?? '' : '',
     buyerPubkey: buyerPubkey || session.pubkey,
-    sellerPubkey,
-    buyerArkSecret: userRole === 'buyer' ? session.arkSecretHex : '',
+    sellerPubkey: sellerPubkey || session.pubkey,
+    buyerArkSecret: buyerIsLocal ? session.arkSecretHex : '',
     sellerArkSecret: sellerIsLocal ? session.arkSecretHex : '',
-    buyerArkPk: userRole === 'buyer' ? session.arkPubkey : '',
+    buyerArkPk: buyerIsLocal ? session.arkPubkey : '',
     sellerArkPk: sellerIsLocal ? session.arkPubkey : '',
-    buyerTradePubkey: userRole === 'buyer' ? session.tradePubkey ?? '' : '',
+    buyerTradePubkey: buyerIsLocal ? session.tradePubkey ?? listingTrade : listingTrade,
     sellerTradePubkey: sellerIsLocal ? session.tradePubkey ?? listingTrade : listingTrade,
-    buyerTradeSecret: userRole === 'buyer' ? session.tradeSecretHex ?? '' : '',
+    buyerTradeSecret: buyerIsLocal ? session.tradeSecretHex ?? '' : '',
     sellerTradeSecret: sellerIsLocal ? session.tradeSecretHex ?? '' : '',
   }
 }

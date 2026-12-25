@@ -27,6 +27,7 @@ import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
 import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScript'
 import { practiceScenarioFor } from '../sandbox/samples'
+import { isBtcListing, listingPaymentRail, paymentRailLabel } from '../lib/btcOffers'
 import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
@@ -119,7 +120,7 @@ export function TradePage() {
       <section className="stack">
         <h1>Trade not found</h1>
         <Link className="primary tap" to="/trades">
-          Back to My Trades
+          Back to Your Trades
         </Link>
       </section>
     )
@@ -133,9 +134,7 @@ export function TradePage() {
       (item) => item.id === trade.listing.id || (item.d === trade.listing.d && item.pubkey === trade.listing.pubkey),
     ) ?? trade.listing
   const sellerLiveTrade =
-    !stored.demo &&
-    role === 'seller' &&
-    Boolean(session?.pubkey && currentListing.pubkey === session.pubkey)
+    !stored.demo && Boolean(session?.pubkey && currentListing.pubkey === session.pubkey)
   const desiredStatus = sellerLiveTrade ? desiredListingStatusForTrade(stored, currentListing) : null
   const publishedDesired = desiredStatus ? listingPublishedStatus(currentListing, desiredStatus) : false
   const actionCopy = desiredStatus ? sellerActionForStatus(desiredStatus) : null
@@ -196,7 +195,7 @@ export function TradePage() {
           <h2>Trade complete</h2>
           <p>{completeCopy}</p>
           <Link className="primary tap" to="/trades">
-            Back to My Trades
+            Back to Your Trades
           </Link>
         </article>
       ) : null}
@@ -251,6 +250,12 @@ export function TradePage() {
       <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
       {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
       <h1>{trade.listing.title}</h1>
+      {isBtcListing(trade.listing) ? (
+        <p className="muted">
+          Settle the {paymentRailLabel(listingPaymentRail(trade.listing))} payment in chat after both deposits lock.
+          Mutual cancel, partial refund, and the countdown timers work the same as a goods trade.
+        </p>
+      ) : null}
       {(tradeStep === 1 || tradeStep === 2) && !finished ? (
         <SellerReputation
           reputation={reputation}
@@ -336,7 +341,7 @@ export function TradePage() {
       {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
       {error ? <p className="error">{error}</p> : null}
       <Link className="text-link tap" to="/trades">
-        Back to My Trades
+        Back to Your Trades
       </Link>
     </section>
   )

@@ -111,7 +111,7 @@ export function tutorialDiscountSats(priceSats: number): number {
 export const TUTORIAL_BEATS = [
   {
     id: 'log',
-    title: 'Pull up a log',
+    title: 'Take a seat by the fire',
     line: 'Long road, traveler. Warm your hands. Out here on the open Internet, there’s no sheriff, no bank, and no customer-support desk—just strangers with things to trade.',
   },
   {

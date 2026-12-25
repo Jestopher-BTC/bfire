@@ -10,6 +10,11 @@ import {
   whoseTurnLabel,
 } from '../lib/tradeGuide'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
+import { parseWhat3Words } from '../lib/what3words'
+import { listingApproxPoint } from '../lib/listingLocation'
+import { DeliveryLinks } from './DeliveryLinks'
+import { ForfeitBeneficiary } from './ForfeitBeneficiary'
+import { MeetupMap } from './MeetupMap'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
@@ -18,7 +23,11 @@ export interface TradeStepperActions {
   onDecline?: () => void
   onWithdraw?: () => void
   onLock?: () => void
-  onDeliveryInfo?: (mode: HandoffMode, details: string) => void
+  onDeliveryInfo?: (
+    mode: HandoffMode,
+    details: string,
+    extra?: { lat?: number; lng?: number; what3words?: string },
+  ) => void
   onHandoff?: (mode: HandoffMode, details: string) => void
   onRelease?: () => void
   onProposeSplit?: (buyerSats: number, sellerSats: number) => void
@@ -46,6 +55,7 @@ function DeliveryHistory({ trade }: { trade: TradeState }) {
   return (
     <div className="delivery-record stack">
       {latestDetails ? <p className="delivery-note">{latestDetails}</p> : null}
+      {latest ? <DeliveryLinks entry={latest} /> : null}
       {latest ? (
         <p className="muted delivery-stamp">
           {history.length > 1 ? 'Latest' : 'Recorded'} {formatWhen(latest.createdAt)}
@@ -64,6 +74,7 @@ function DeliveryHistory({ trade }: { trade: TradeState }) {
                     {label} · Updated {formatWhen(entry.createdAt)} · {modeLabel(entry.mode)}
                   </p>
                   <p className="delivery-note">{entry.details}</p>
+                  <DeliveryLinks entry={entry} />
                 </li>
               )
             })}
@@ -99,6 +110,15 @@ export function TradeStepper({
   const [cancelNote, setCancelNote] = useState('')
   const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
   const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
+  const latestPin = trade.deliveryHistory?.at(-1)
+  const [pin, setPin] = useState<{ lat: number; lng: number } | null>(
+    typeof latestPin?.lat === 'number' && typeof latestPin?.lng === 'number'
+      ? { lat: latestPin.lat, lng: latestPin.lng }
+      : null,
+  )
+  const [what3words, setWhat3words] = useState(latestPin?.what3words ?? '')
+  const parsedWords = what3words.trim() ? parseWhat3Words(what3words) : null
+  const wordsInvalid = Boolean(what3words.trim() && !parsedWords)
   const [sellerMode, setSellerMode] = useState<HandoffMode | null>(null)
   const handoffMode = sellerMode ?? submittedMode
   const [handoffDetails, setHandoffDetails] = useState('')
@@ -213,6 +233,7 @@ export function TradeStepper({
 
             {item.n === 1 ? (
               <div className="stack">
+                <ForfeitBeneficiary listing={trade.listing} />
                 <p>Agree on this item first. The offer expires in 24 hours.</p>
                 {trade.stage === 'idle' && role === 'buyer' ? (
                   <button type="button" className="primary tap" disabled={busy} onClick={actions.onSendOffer}>
@@ -240,6 +261,7 @@ export function TradeStepper({
 
             {item.n === 2 ? (
               <div className="stack">
+                <ForfeitBeneficiary listing={trade.listing} />
                 <dl className="spec-grid">
                   <div>
                     <dt>Price</dt>
@@ -282,6 +304,13 @@ export function TradeStepper({
                           onClick={() => {
                             setDeliveryMode(trade.deliveryMode ?? listingDefault)
                             setDeliveryDetails(trade.deliveryDetails ?? '')
+                            const latest = trade.deliveryHistory?.at(-1)
+                            setPin(
+                              typeof latest?.lat === 'number' && typeof latest?.lng === 'number'
+                                ? { lat: latest.lat, lng: latest.lng }
+                                : null,
+                            )
+                            setWhat3words(latest?.what3words ?? '')
                             setEditingDelivery(true)
                           }}
                         >
@@ -315,12 +344,49 @@ export function TradeStepper({
                             }
                           />
                         </label>
+                        <p className="muted">Optional exact pin or what3words stays private in this trade. It is never posted on the public listing.</p>
+                        <MeetupMap
+                          center={
+                            pin
+                              ? { lat: pin.lat, lon: pin.lng }
+                              : listingApproxPoint(trade.listing) ?? { lat: 37.77, lon: -122.42 }
+                          }
+                          pin={pin}
+                          onPick={(lat, lng) => setPin({ lat, lng })}
+                          height={200}
+                        />
+                        {pin ? (
+                          <p className="muted">
+                            Private pin {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
+                          </p>
+                        ) : (
+                          <p className="muted">Tap the map to drop an exact delivery pin.</p>
+                        )}
+                        <label>
+                          what3words (optional)
+                          <input
+                            value={what3words}
+                            onChange={(event) => setWhat3words(event.target.value)}
+                            placeholder="///filled.count.soap"
+                            autoCapitalize="none"
+                            autoCorrect="off"
+                          />
+                        </label>
+                        {wordsInvalid ? <p className="error">Enter a what3words address like ///filled.count.soap</p> : null}
+                        {parsedWords ? (
+                          <a className="text-link tap" href={parsedWords.url} target="_blank" rel="noreferrer">
+                            {parsedWords.display}
+                          </a>
+                        ) : null}
                         <button
                           type="button"
                           className="primary tap"
-                          disabled={busy || !deliveryDetails.trim()}
+                          disabled={busy || !deliveryDetails.trim() || wordsInvalid}
                           onClick={() => {
-                            actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim())
+                            actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim(), {
+                              ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+                              ...(parsedWords ? { what3words: parsedWords.display } : {}),
+                            })
                             setEditingDelivery(false)
                           }}
                         >

@@ -279,6 +279,65 @@ img { max-width: 100%; display: block; }
 .photo-preview { border-radius: 16px; max-height: 220px; }
 .listing-card > div, .panel { padding: 16px; }
 .listing-card h2 { margin: 6px 0; font-size: 24px; }
+.scenario-badge, .verified-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+.scenario-badge {
+  border: 1px solid var(--ember);
+  color: var(--ember);
+  margin-bottom: 6px;
+}
+.verified-badge {
+  width: fit-content;
+  background: color-mix(in srgb, var(--good) 18%, var(--surface));
+  color: var(--good);
+}
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.filter-pills .chip { max-width: 100%; }
+.meetup-map, .map-fallback {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+}
+.meetup-map { z-index: 0; }
+.forfeit-beneficiary, .choice-set, .delivery-links {
+  min-width: 0;
+  max-width: 100%;
+}
+.forfeit-beneficiary.unverified { border-color: color-mix(in srgb, var(--warn) 70%, var(--line)); }
+.forfeit-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 16%, var(--surface));
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.choice-set {
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 12px;
+  display: grid;
+  gap: 8px;
+}
+.choice-set legend { padding: 0 6px; }
+.delivery-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 .price { font-weight: 640; margin: 10px 0 0; }
 .spec-grid {
   display: grid;

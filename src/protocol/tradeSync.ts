@@ -21,11 +21,19 @@ export interface TradeSyncListingMeta {
   bondRatio: number
   timeoutSec: number
   forfeit: string
+  forfeitAddress?: string
+  forfeitLabel?: string
   expiration: number
   image: string
   category: string
   arkServer: string
   naddr: string
+  fulfillment?: Listing['fulfillment']
+  shippingRegion?: Listing['shippingRegion']
+  customRegion?: string
+  radiusKm?: number
+  scenarioId?: Listing['scenarioId']
+  scenarioBadge?: string
 }
 
 export interface TradeSyncPayload {
@@ -69,12 +77,20 @@ export function listingMetaFromListing(listing: Listing): TradeSyncListingMeta {
     location: listing.location,
     bondRatio: listing.bondRatio,
     timeoutSec: listing.timeoutSec,
-    forfeit: listing.forfeit,
+    forfeit: listing.forfeitAddress || listing.forfeit,
+    forfeitAddress: listing.forfeitAddress || listing.forfeit,
+    forfeitLabel: listing.forfeitLabel,
     expiration: listing.expiration,
     image: slimImage(listing.image),
     category: listing.category,
     arkServer: listing.arkServer,
     naddr: listing.naddr,
+    fulfillment: listing.fulfillment,
+    shippingRegion: listing.shippingRegion,
+    customRegion: listing.customRegion,
+    radiusKm: listing.radiusKm,
+    scenarioId: listing.scenarioId,
+    scenarioBadge: listing.scenarioBadge,
   }
 }
 
@@ -101,7 +117,9 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
     arkServer: meta.arkServer || DEFAULT_ARK_SERVER,
     bondRatio: meta.bondRatio || DEFAULT_BOND_RATIO,
     timeoutSec: meta.timeoutSec || DEFAULT_TIMEOUT_SEC,
-    forfeit: meta.forfeit || DEFAULT_FORFEIT,
+    forfeit: meta.forfeitAddress || meta.forfeit || DEFAULT_FORFEIT,
+    forfeitAddress: meta.forfeitAddress || meta.forfeit || DEFAULT_FORFEIT,
+    forfeitLabel: meta.forfeitLabel,
     expiration: meta.expiration,
     image,
     category: meta.category || 'goods',
@@ -127,6 +145,12 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
       }),
     sample: false,
     tradePubkey: cached?.tradePubkey,
+    fulfillment: meta.fulfillment,
+    shippingRegion: meta.shippingRegion,
+    customRegion: meta.customRegion,
+    radiusKm: meta.radiusKm,
+    scenarioId: meta.scenarioId,
+    scenarioBadge: meta.scenarioBadge,
   }
 }
 

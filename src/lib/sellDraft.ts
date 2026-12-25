@@ -1,4 +1,7 @@
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from './storage'
+import { DEFAULT_FORFEIT } from '../protocol/constants'
+import { defaultVerifiedBeneficiary } from './forfeitRegistry'
+import type { FulfillmentKind, ShippingRegion } from '../types'
 
 export const DEFAULT_LISTING_IMAGE = '/listings/camera.svg'
 
@@ -10,7 +13,18 @@ export interface SellDraft {
   location: string
   image: string
   lud16: string
+  fulfillment: FulfillmentKind
+  shippingRegion: ShippingRegion
+  customRegion: string
+  radiusKm: number
+  lat: number
+  lon: number
+  forfeitMode: 'verified' | 'custom'
+  forfeitAddress: string
+  forfeitLabel: string
 }
+
+const DEFAULT_BENEFICIARY = defaultVerifiedBeneficiary()
 
 export const EMPTY_SELL_DRAFT: SellDraft = {
   step: 1,
@@ -20,6 +34,15 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
   location: 'San Francisco',
   image: DEFAULT_LISTING_IMAGE,
   lud16: '',
+  fulfillment: 'meetup',
+  shippingRegion: 'worldwide',
+  customRegion: '',
+  radiusKm: 15,
+  lat: 37.77,
+  lon: -122.42,
+  forfeitMode: 'verified',
+  forfeitAddress: DEFAULT_FORFEIT,
+  forfeitLabel: DEFAULT_BENEFICIARY.label,
 }
 
 export function isSellDraftPresent(draft: SellDraft | null | undefined): boolean {
@@ -34,17 +57,34 @@ export function isSellDraftPresent(draft: SellDraft | null | undefined): boolean
   )
 }
 
+function asFulfillment(value: unknown): FulfillmentKind {
+  return value === 'shipping' || value === 'meetup' || value === 'both' || value === 'digital' ? value : 'meetup'
+}
+
+function asRegion(value: unknown): ShippingRegion {
+  return value === 'worldwide' || value === 'us' || value === 'eu' || value === 'custom' ? value : 'worldwide'
+}
+
 export function loadSellDraft(): SellDraft | null {
-  const draft = loadJson<SellDraft | null>(STORAGE_KEYS.sellDraft, null)
+  const draft = loadJson<Partial<SellDraft> | null>(STORAGE_KEYS.sellDraft, null)
   if (!draft || typeof draft !== 'object') return null
   return {
     step: draft.step === 2 ? 2 : 1,
     title: typeof draft.title === 'string' ? draft.title : '',
-    priceSats: Number.isFinite(draft.priceSats) ? draft.priceSats : EMPTY_SELL_DRAFT.priceSats,
+    priceSats: Number.isFinite(draft.priceSats) ? Number(draft.priceSats) : EMPTY_SELL_DRAFT.priceSats,
     description: typeof draft.description === 'string' ? draft.description : '',
     location: typeof draft.location === 'string' && draft.location ? draft.location : EMPTY_SELL_DRAFT.location,
     image: typeof draft.image === 'string' && draft.image ? draft.image : DEFAULT_LISTING_IMAGE,
     lud16: typeof draft.lud16 === 'string' ? draft.lud16 : '',
+    fulfillment: asFulfillment(draft.fulfillment),
+    shippingRegion: asRegion(draft.shippingRegion),
+    customRegion: typeof draft.customRegion === 'string' ? draft.customRegion : '',
+    radiusKm: Number.isFinite(draft.radiusKm) ? Number(draft.radiusKm) : EMPTY_SELL_DRAFT.radiusKm,
+    lat: Number.isFinite(draft.lat) ? Number(draft.lat) : EMPTY_SELL_DRAFT.lat,
+    lon: Number.isFinite(draft.lon) ? Number(draft.lon) : EMPTY_SELL_DRAFT.lon,
+    forfeitMode: draft.forfeitMode === 'custom' ? 'custom' : 'verified',
+    forfeitAddress: typeof draft.forfeitAddress === 'string' && draft.forfeitAddress ? draft.forfeitAddress : DEFAULT_FORFEIT,
+    forfeitLabel: typeof draft.forfeitLabel === 'string' && draft.forfeitLabel ? draft.forfeitLabel : DEFAULT_BENEFICIARY.label,
   }
 }
 

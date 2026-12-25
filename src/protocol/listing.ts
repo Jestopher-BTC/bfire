@@ -1,7 +1,10 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent, type EventTemplate } from 'nostr-tools/pure'
 import { decode, naddrEncode } from 'nostr-tools/nip19'
 import { hexToBytes } from '../lib/bytes'
-import type { Listing, ListingStatus } from '../types'
+import { decodeGeohash, parseRadiusKm } from '../lib/geohash'
+import { forfeitLabelFor } from '../lib/forfeitRegistry'
+import { parseFulfillment, parseShippingRegion } from '../lib/listingLocation'
+import type { FulfillmentKind, Listing, ListingStatus, PracticeScenarioId, ShippingRegion } from '../types'
 import {
   DEFAULT_ARK_SERVER,
   DEFAULT_BOND_RATIO,
@@ -22,16 +25,36 @@ export interface ListingDraft {
   bondRatio: number
   timeoutSec: number
   forfeit: string
+  forfeitLabel?: string
   expirationHours: number
   image: string
   category: string
   arkServer?: string
   status?: ListingStatus
   tradePubkey?: string
+  fulfillment?: FulfillmentKind
+  shippingRegion?: ShippingRegion
+  customRegion?: string
+  radiusKm?: number
+  scenarioId?: PracticeScenarioId
+  scenarioBadge?: string
 }
 
 function tag(event: NostrEvent, name: string): string | undefined {
   return event.tags.find((t) => t[0] === name)?.[1]
+}
+
+function parseScenarioId(value: string | undefined): PracticeScenarioId | undefined {
+  if (
+    value === 'reliable' ||
+    value === 'address-changer' ||
+    value === 'ghost' ||
+    value === 'last-minute' ||
+    value === 'refund-50'
+  ) {
+    return value
+  }
+  return undefined
 }
 
 export function listingFromEvent(event: NostrEvent, sample = false): Listing | null {
@@ -42,6 +65,10 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
   if (!d || !title || !price?.[1]) return null
   const expiration = Number(tag(event, 'expiration') ?? 0)
   if (expiration && expiration < Math.floor(Date.now() / 1000)) return null
+  const geohash = tag(event, 'g') ?? ''
+  const decoded = geohash ? decodeGeohash(geohash) : null
+  const forfeit = tag(event, 'forfeit') ?? DEFAULT_FORFEIT
+  const fulfillment = parseFulfillment(tag(event, 'fulfillment'))
   const listing: Listing = {
     id: `${event.pubkey}:${d}`,
     d,
@@ -50,16 +77,26 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     summary: tag(event, 'summary') ?? '',
     description: event.content,
     priceSats: Number(price[1]),
-    geohash: tag(event, 'g') ?? '',
+    geohash,
     location: tag(event, 'location') ?? '',
     status: listingStatusFromEvent(event),
     arkServer: tag(event, 'ark_server') ?? DEFAULT_ARK_SERVER,
     bondRatio: Number(tag(event, 'bond_ratio') ?? DEFAULT_BOND_RATIO),
     timeoutSec: Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC),
-    forfeit: tag(event, 'forfeit') ?? DEFAULT_FORFEIT,
+    forfeit,
+    forfeitAddress: forfeit,
+    forfeitLabel: forfeitLabelFor(forfeit, tag(event, 'forfeit_label') ?? ''),
     expiration,
     image: tag(event, 'image') ?? '',
     category: tag(event, 't') ?? 'goods',
+    fulfillment,
+    shippingRegion: parseShippingRegion(tag(event, 'region')),
+    customRegion: tag(event, 'custom_region') ?? '',
+    radiusKm: parseRadiusKm(tag(event, 'radius')),
+    approxLat: decoded?.lat,
+    approxLng: decoded?.lon,
+    scenarioId: parseScenarioId(tag(event, 'scenario')),
+    scenarioBadge: tag(event, 'scenario_badge') ?? '',
     tradePubkey: (() => {
       const tp = event.tags.find((item) => item[0] === 'tp')
       const value = tp?.[1] ?? ''
@@ -143,9 +180,16 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ['bond_ratio', String(draft.bondRatio || DEFAULT_BOND_RATIO)],
       ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
       ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
+      ...(draft.forfeitLabel ? ([['forfeit_label', draft.forfeitLabel]] as string[][]) : []),
       ['image', draft.image],
       ['t', draft.category || 'goods'],
       ['t', 'bfire'],
+      ['fulfillment', draft.fulfillment ?? 'meetup'],
+      ...(draft.shippingRegion ? ([['region', draft.shippingRegion]] as string[][]) : []),
+      ...(draft.customRegion ? ([['custom_region', draft.customRegion]] as string[][]) : []),
+      ...(draft.radiusKm ? ([['radius', String(draft.radiusKm)]] as string[][]) : []),
+      ...(draft.scenarioId ? ([['scenario', draft.scenarioId]] as string[][]) : []),
+      ...(draft.scenarioBadge ? ([['scenario_badge', draft.scenarioBadge]] as string[][]) : []),
       ['published_at', String(now)],
       ['expiration', String(expiration)],
       ['alt', `BFire listing: ${draft.title}`],

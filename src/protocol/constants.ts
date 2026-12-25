@@ -20,11 +20,26 @@ export type ArkadeNetworkName = 'bitcoin' | 'mutinynet'
 
 /** Official Mutinynet faucet return Lightning Address from https://faucet.mutinynet.com */
 export const MUTINYNET_FORFEIT = 'refund@lnurl.mutinynet.com'
-/** Mainnet timeout-forfeit / donation Lightning Address. */
+/** OpenSats donation Lightning Address, kept as a verified mainnet beneficiary. */
 export const MAINNET_FORFEIT = 'opensats@npub.cash'
+/** Placeholder Brink destination, ready for a later verified-registry update. */
+export const BRINK_FORFEIT = 'donate@brink.dev'
+
+function readMaintainerForfeit(): string {
+  try {
+    const fromEnv = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_BFIRE_MAINTAINER_FORFEIT : undefined
+    if (typeof fromEnv === 'string' && fromEnv.trim()) return fromEnv.trim().toLowerCase()
+  } catch {
+    // Fall through to the labeled placeholder.
+  }
+  return 'maintainers@bfire.org'
+}
+
+/** Configurable mainnet maintainer destination, labeled BFire Maintainers. */
+export const BFIRE_MAINTAINERS_FORFEIT = readMaintainerForfeit()
 
 export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {
-  return network === 'bitcoin' ? MAINNET_FORFEIT : MUTINYNET_FORFEIT
+  return network === 'bitcoin' ? BFIRE_MAINTAINERS_FORFEIT : MUTINYNET_FORFEIT
 }
 
 /**

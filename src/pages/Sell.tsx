@@ -3,14 +3,23 @@ import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { publishListingEvent } from '../lib/publishListing'
 import { RebroadcastListing } from '../components/RebroadcastListing'
+import { MeetupMap } from '../components/MeetupMap'
+import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
-import type { Listing } from '../types'
+import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
 import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
 import { activeRelays } from '../nostr/relayList'
-import { encodeGeohash } from '../lib/geohash'
+import { encodeGeohash, MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { formatSats } from '../lib/format'
 import { compressListingPhoto } from '../lib/photo'
+import {
+  defaultVerifiedBeneficiary,
+  forfeitLabelFor,
+  isVerifiedForfeitAddress,
+  verifiedBeneficiariesFor,
+} from '../lib/forfeitRegistry'
+import { FULFILLMENT_OPTIONS, SHIPPING_REGION_OPTIONS } from '../lib/listingLocation'
 import {
   DEFAULT_LISTING_IMAGE,
   EMPTY_SELL_DRAFT,
@@ -49,25 +58,63 @@ export function SellPage() {
   const [location, setLocation] = useState(restored.location)
   const [image, setImage] = useState(restored.image)
   const [lud16, setLud16] = useState(restored.lud16)
+  const [fulfillment, setFulfillment] = useState<FulfillmentKind>(restored.fulfillment)
+  const [shippingRegion, setShippingRegion] = useState<ShippingRegion>(restored.shippingRegion)
+  const [customRegion, setCustomRegion] = useState(restored.customRegion)
+  const [radiusKm, setRadiusKm] = useState(restored.radiusKm)
+  const [lat, setLat] = useState(restored.lat)
+  const [lon, setLon] = useState(restored.lon)
+  const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
+  const [forfeitAddress, setForfeitAddress] = useState(restored.forfeitAddress)
+  const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
   const [status, setStatus] = useState('')
   const [share, setShare] = useState('')
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [photoBusy, setPhotoBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
+  const verified = verifiedBeneficiariesFor()
+  const defaultBeneficiary = defaultVerifiedBeneficiary()
 
-  const draft: SellDraft = { step, title, priceSats, description, location, image, lud16 }
+  const draft: SellDraft = {
+    step,
+    title,
+    priceSats,
+    description,
+    location,
+    image,
+    lud16,
+    fulfillment,
+    shippingRegion,
+    customRegion,
+    radiusKm,
+    lat,
+    lon,
+    forfeitMode,
+    forfeitAddress,
+    forfeitLabel,
+  }
   const draftPresent = isSellDraftPresent(draft)
 
   useEffect(() => {
     if (step === 3) return
-    saveSellDraft({ step, title, priceSats, description, location, image, lud16 })
-  }, [step, title, priceSats, description, location, image, lud16])
+    saveSellDraft(draft)
+  }, [step, title, priceSats, description, location, image, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel])
 
   const geohash = useMemo(() => {
-    const city = CITIES[location] ?? CITIES['San Francisco']
-    return encodeGeohash(city.lat, city.lon, 5)
-  }, [location])
+    if (fulfillment === 'digital') return ''
+    const precision = fulfillment === 'meetup' || fulfillment === 'both' ? 4 : 5
+    return encodeGeohash(lat, lon, precision)
+  }, [fulfillment, lat, lon])
+
+  function applyCity(city: string) {
+    setLocation(city)
+    const point = CITIES[city]
+    if (point) {
+      setLat(point.lat)
+      setLon(point.lon)
+    }
+  }
 
   function resetDraft() {
     clearSellDraft()
@@ -78,6 +125,15 @@ export function SellPage() {
     setLocation(EMPTY_SELL_DRAFT.location)
     setImage(DEFAULT_LISTING_IMAGE)
     setLud16(session?.lud16 ?? '')
+    setFulfillment(EMPTY_SELL_DRAFT.fulfillment)
+    setShippingRegion(EMPTY_SELL_DRAFT.shippingRegion)
+    setCustomRegion('')
+    setRadiusKm(EMPTY_SELL_DRAFT.radiusKm)
+    setLat(EMPTY_SELL_DRAFT.lat)
+    setLon(EMPTY_SELL_DRAFT.lon)
+    setForfeitMode('verified')
+    setForfeitAddress(DEFAULT_FORFEIT)
+    setForfeitLabel(defaultBeneficiary.label)
     setStatus('')
     setSavedListing(null)
   }
@@ -104,20 +160,30 @@ export function SellPage() {
     try {
       const active = await saveLightningAddress(lud16)
       const summary = description.trim().slice(0, 90) || title
+      const chosenForfeit = (forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress).trim()
+      if (!chosenForfeit) {
+        setStatus('Choose a verified beneficiary or enter a custom forfeit address.')
+        return
+      }
       const listingDraft = {
         title: title.trim(),
         summary,
         description: description.trim(),
         priceSats,
         geohash,
-        location,
+        location: fulfillment === 'digital' ? 'Remote' : location,
         bondRatio: DEFAULT_BOND_RATIO,
         timeoutSec: DEFAULT_TIMEOUT_SEC,
-        forfeit: DEFAULT_FORFEIT,
+        forfeit: chosenForfeit,
+        forfeitLabel: forfeitLabelFor(chosenForfeit, forfeitLabel),
         expirationHours: 168,
         image,
         category: 'goods',
         tradePubkey: active.tradePubkey,
+        fulfillment,
+        shippingRegion: fulfillment === 'shipping' || fulfillment === 'both' ? shippingRegion : undefined,
+        customRegion: shippingRegion === 'custom' ? customRegion.trim() : undefined,
+        radiusKm: fulfillment === 'meetup' || fulfillment === 'both' ? radiusKm : undefined,
       }
 
       const unsigned = unsignedListingEvent(listingDraft)
@@ -160,8 +226,18 @@ export function SellPage() {
         setStatus('Enter a Lightning Address like you@strike.me')
         return
       }
+      if (forfeitMode === 'custom' && !forfeitAddress.trim()) {
+        setStatus('Enter a custom forfeit address, or pick a verified beneficiary.')
+        return
+      }
       void publish()
     }
+  }
+
+  const previewListing = {
+    forfeit: forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress,
+    forfeitAddress: forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress,
+    forfeitLabel: forfeitLabelFor(forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress, forfeitLabel),
   }
 
   return (
@@ -206,14 +282,75 @@ export function SellPage() {
           </label>
           {photoBusy ? <p className="muted">Preparing photo…</p> : null}
           {image ? <img className="photo-preview" src={image} alt="" /> : null}
-          <label>
-            Location (optional)
-            <select value={location} onChange={(e) => setLocation(e.target.value)}>
-              {Object.keys(CITIES).map((city) => (
-                <option key={city}>{city}</option>
-              ))}
-            </select>
-          </label>
+          <fieldset className="choice-set">
+            <legend>How the buyer gets it</legend>
+            {FULFILLMENT_OPTIONS.map((item) => (
+              <label key={item.id} className="check">
+                <input
+                  type="radio"
+                  name="fulfillment"
+                  checked={fulfillment === item.id}
+                  onChange={() => setFulfillment(item.id)}
+                />
+                {item.label}
+              </label>
+            ))}
+          </fieldset>
+          {fulfillment === 'shipping' || fulfillment === 'both' ? (
+            <label>
+              Shipping region
+              <select value={shippingRegion} onChange={(e) => setShippingRegion(e.target.value as ShippingRegion)}>
+                {SHIPPING_REGION_OPTIONS.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {shippingRegion === 'custom' && (fulfillment === 'shipping' || fulfillment === 'both') ? (
+            <label>
+              Custom region
+              <input value={customRegion} onChange={(e) => setCustomRegion(e.target.value)} placeholder="West Coast, Nordics…" />
+            </label>
+          ) : null}
+          {fulfillment !== 'digital' ? (
+            <label>
+              City or area
+              <select value={location} onChange={(e) => applyCity(e.target.value)}>
+                {Object.keys(CITIES).map((city) => (
+                  <option key={city}>{city}</option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="muted">Digital or remote listings do not publish a meetup pin.</p>
+          )}
+          {fulfillment === 'meetup' || fulfillment === 'both' ? (
+            <>
+              <p className="muted">Approximate area only. The public listing stores a geohash and radius, never a home address.</p>
+              <MeetupMap
+                center={{ lat, lon }}
+                radiusKm={radiusKm}
+                pin={{ lat, lng: lon }}
+                onPick={(nextLat, nextLng) => {
+                  setLat(nextLat)
+                  setLon(nextLng)
+                }}
+                height={200}
+              />
+              <label>
+                Meetup radius
+                <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
+                  {MEETUP_RADIUS_OPTIONS.map((km) => (
+                    <option key={km} value={km}>
+                      {km} km
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </>
+          ) : null}
           <button className="primary tap" type="submit" disabled={photoBusy}>
             Continue
           </button>
@@ -241,6 +378,50 @@ export function SellPage() {
             This is where you get paid, like you@strike.me. Strike, Primal, Wallet of Satoshi, Phoenix, and Zeus all
             give you one.
           </p>
+          <fieldset className="choice-set">
+            <legend>If the trade times out, locked sats go to</legend>
+            {verified.map((item) => (
+              <label key={item.id} className="check">
+                <input
+                  type="radio"
+                  name="forfeit"
+                  checked={forfeitMode === 'verified' && forfeitAddress === item.address}
+                  onChange={() => {
+                    setForfeitMode('verified')
+                    setForfeitAddress(item.address)
+                    setForfeitLabel(item.label)
+                  }}
+                />
+                {item.label}
+              </label>
+            ))}
+            <label className="check">
+              <input
+                type="radio"
+                name="forfeit"
+                checked={forfeitMode === 'custom'}
+                onChange={() => {
+                  setForfeitMode('custom')
+                  if (isVerifiedForfeitAddress(forfeitAddress)) setForfeitAddress('')
+                  setForfeitLabel('Custom forfeit address')
+                }}
+              />
+              Custom forfeit address
+            </label>
+          </fieldset>
+          {forfeitMode === 'custom' ? (
+            <label>
+              Custom forfeit Lightning Address
+              <input
+                value={forfeitAddress}
+                onChange={(e) => setForfeitAddress(e.target.value)}
+                placeholder="name@wallet.com"
+                autoCapitalize="none"
+                autoCorrect="off"
+              />
+            </label>
+          ) : null}
+          <ForfeitBeneficiary listing={previewListing} />
           <div className="hero-actions">
             <button type="button" className="ghost tap" onClick={() => setStep(1)}>
               Back

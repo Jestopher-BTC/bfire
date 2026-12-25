@@ -40,6 +40,23 @@ export function TimerWatcher() {
           continue
         }
 
+        if (
+          trade.timeoutAt &&
+          liveNow(trade) >= trade.timeoutAt &&
+          (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled')
+        ) {
+          upsertTrade({
+            ...stored,
+            trade: {
+              ...trade,
+              stage: 'forfeit',
+              payouts: { donation: trade.listing.forfeit },
+              log: [...trade.log, 'Timeout elapsed. Locked sats follow the forfeit beneficiary.'],
+            },
+          })
+          continue
+        }
+
         if (boardingExpired(trade)) {
           const sweepNow = liveNow(trade)
           diagLog(

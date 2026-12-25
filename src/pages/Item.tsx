@@ -12,6 +12,9 @@ import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
+import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
+import { fulfillmentLabel } from '../lib/listingLocation'
+import { defaultPracticeRole } from '../sandbox/samples'
 import type { Listing } from '../types'
 
 export function ItemPage() {
@@ -95,7 +98,9 @@ export function ItemPage() {
     setBusy(true)
     setBuyError('')
     try {
-      const stored = await startTrade(current, { userRole: 'buyer' })
+      const stored = await startTrade(current, {
+        userRole: current.sample ? defaultPracticeRole(current) : 'buyer',
+      })
       navigate(`/trades/${stored.id}`)
     } catch (error) {
       setBuyError(error instanceof Error ? error.message : 'Could not start this trade.')
@@ -121,8 +126,11 @@ export function ItemPage() {
         ) : (
           <p className="kicker">{listing.location || 'Listed item'}</p>
         )}
+        {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
+        <p className="muted">{fulfillmentLabel(listing)}</p>
+        <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>
             <dl className="spec-grid">
@@ -228,7 +236,7 @@ export function ItemPage() {
             ) : (
               <div className="hero-actions">
                 <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                  {busy ? 'Starting…' : 'Buy this item'}
+                  {busy ? 'Starting…' : listing.sample && defaultPracticeRole(listing) === 'seller' ? 'Practice as seller' : 'Buy this item'}
                 </button>
                 <button
                   type="button"

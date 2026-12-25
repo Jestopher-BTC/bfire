@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { RebroadcastListing } from '../components/RebroadcastListing'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
 import { isLocallySavedListing } from '../lib/listingsStore'
@@ -97,8 +97,8 @@ export function ItemPage() {
         <p className="muted">
           No relay returned this listing. Ask the seller to publish it again, then open the link once more.
         </p>
-        <Link className="primary tap" to="/">
-          Back home
+        <Link className="primary tap" to="/listings">
+          Back to listings
         </Link>
       </section>
     )
@@ -184,19 +184,19 @@ export function ItemPage() {
             <dl className="spec-grid">
               <div>
                 <dt>Price</dt>
-                <dd>{formatSats(listing.priceSats)}</dd>
+                <dd><PriceAmount sats={listing.priceSats} /></dd>
               </div>
               <div>
                 <dt>Your refundable deposit</dt>
-                <dd>{formatSats(payoff.sellerBond)}</dd>
+                <dd><PriceAmount sats={payoff.sellerBond} /></dd>
               </div>
               <div>
                 <dt>Buyer deposit</dt>
-                <dd>{formatSats(payoff.buyerBond)}</dd>
+                <dd><PriceAmount sats={payoff.buyerBond} /></dd>
               </div>
               <div>
                 <dt>Buyer locks</dt>
-                <dd>{formatSats(payoff.buyerLock)}</dd>
+                <dd><PriceAmount sats={payoff.buyerLock} /></dd>
               </div>
             </dl>
             <p className="muted">
@@ -246,7 +246,7 @@ export function ItemPage() {
                       <h3>{item.trade.listing.title}</h3>
                       <p>{tradeStatusLabel(item.trade)}</p>
                     </div>
-                    <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+                    <strong><PriceAmount sats={item.trade.listing.priceSats} compact /></strong>
                   </Link>
                 ))
               )}
@@ -257,19 +257,19 @@ export function ItemPage() {
             <dl className="spec-grid">
               <div>
                 <dt>Price</dt>
-                <dd>{formatSats(listing.priceSats)}</dd>
+                <dd><PriceAmount sats={listing.priceSats} /></dd>
               </div>
               <div>
                 <dt>Your refundable deposit</dt>
-                <dd>{formatSats(payoff.buyerBond)}</dd>
+                <dd><PriceAmount sats={payoff.buyerBond} /></dd>
               </div>
               <div>
                 <dt>You pay now</dt>
-                <dd>{formatSats(payoff.buyerLock)}</dd>
+                <dd><PriceAmount sats={payoff.buyerLock} /></dd>
               </div>
               <div>
                 <dt>Seller deposit</dt>
-                <dd>{formatSats(payoff.sellerBond)}</dd>
+                <dd><PriceAmount sats={payoff.sellerBond} /></dd>
               </div>
             </dl>
             <p className="muted">

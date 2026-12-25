@@ -8,7 +8,9 @@ import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from 
 import { DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
 import { activeRelays } from '../nostr/relayList'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
+import { satsFromUsd } from '../lib/btcPrice'
+import { useBtcPrice } from '../state/BtcPrice'
 import { signEventWithSession } from '../nostr/auth'
 import {
   BTC_BOND_PRESETS,
@@ -29,6 +31,8 @@ export function BtcOfferPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
   const [side, setSide] = useState<BtcSide>('sell')
   const [amountSats, setAmountSats] = useState(1_000_000)
+  const [amountUsd, setAmountUsd] = useState('')
+  const { usdPerBtc } = useBtcPrice()
   const [premiumPct, setPremiumPct] = useState(0)
   const [fiatMinUsd, setFiatMinUsd] = useState('')
   const [fiatMaxUsd, setFiatMaxUsd] = useState('')
@@ -167,10 +171,30 @@ export function BtcOfferPage() {
             type="number"
             min={1000}
             value={amountSats}
-            onChange={(event) => setAmountSats(Number(event.target.value))}
+            onChange={(event) => {
+              setAmountSats(Number(event.target.value))
+              setAmountUsd('')
+            }}
           />
         </label>
-        <p className="muted tabular">{formatSats(amountSats)}</p>
+        <p className="muted tabular"><PriceAmount sats={amountSats} /></p>
+        <label>
+          Or enter USD
+          <input
+            type="number"
+            min={0}
+            step="0.01"
+            value={amountUsd}
+            onChange={(event) => {
+              const next = event.target.value
+              setAmountUsd(next)
+              const usd = Number(next)
+              if (usdPerBtc && Number.isFinite(usd) && usd > 0) setAmountSats(satsFromUsd(usd, usdPerBtc))
+            }}
+            placeholder={usdPerBtc ? 'Auto-fills sats from the live rate' : 'USD needs a live BTC rate'}
+            disabled={!usdPerBtc}
+          />
+        </label>
         <label>
           Premium or discount %
           <input

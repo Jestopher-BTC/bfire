@@ -1,0 +1,117 @@
+export const TUTORIAL_BOND_RATIO = 1
+
+export interface TutorialItem {
+  id: 'wagon-wheel' | 'ox' | 'bullets' | 'food' | 'bitcoin'
+  name: string
+  detail?: string
+  sats: number
+  image: string
+  inspect: string
+}
+
+export const TUTORIAL_ITEMS: TutorialItem[] = [
+  {
+    id: 'wagon-wheel',
+    name: 'Wagon Wheel',
+    sats: 18_000,
+    image: '/tutorial/item-wagon-wheel.webp',
+    inspect: 'One spoke on that wagon wheel’s a hair wobbly—want to ask for a 10% discount?',
+  },
+  {
+    id: 'ox',
+    name: 'Ox',
+    sats: 95_000,
+    image: '/tutorial/item-ox.webp',
+    inspect: 'This ox looks mildly insulted, but he’ll pull—want to haggle 10% off anyway?',
+  },
+  {
+    id: 'bullets',
+    name: 'Bullets',
+    sats: 12_000,
+    image: '/tutorial/item-bullets.webp',
+    inspect: 'Dry powder, honest count—unless you want to test a 10% trail discount?',
+  },
+  {
+    id: 'food',
+    name: 'Food',
+    detail: 'hardtack & bacon',
+    sats: 8_500,
+    image: '/tutorial/item-food.webp',
+    inspect: 'Hardtack’s older than the territory, bacon’s fresh—ask for 10% off?',
+  },
+  {
+    id: 'bitcoin',
+    name: 'Bitcoin',
+    detail: 'via Zelle',
+    sats: 100_000,
+    image: '/tutorial/item-bitcoin.webp',
+    inspect: 'Zelle receipt landed clean—want to try a 10% adjustment or mutual cancel?',
+  },
+]
+
+export const TUTORIAL_PRELOAD = [
+  '/tutorial/trader-sprite-3f.webp',
+  '/tutorial/trader-frame-1.webp',
+  '/tutorial/trader-frame-2.webp',
+  '/tutorial/trader-frame-3.webp',
+  '/tutorial/art-arrival-firepit.webp',
+  '/tutorial/art-mad-escrow-scene.webp',
+  ...TUTORIAL_ITEMS.map((item) => item.image),
+]
+
+export function tutorialItemById(id: string | null | undefined): TutorialItem | undefined {
+  return TUTORIAL_ITEMS.find((item) => item.id === id)
+}
+
+export function tutorialBondSats(priceSats: number): number {
+  return Math.round(priceSats * TUTORIAL_BOND_RATIO)
+}
+
+export function tutorialBuyerLockSats(priceSats: number): number {
+  return priceSats + tutorialBondSats(priceSats)
+}
+
+export const TUTORIAL_BEATS = [
+  {
+    id: 'log',
+    title: 'Pull up a log',
+    line: 'Long road, traveler. Warm your hands. Out here on the open Internet, there’s no sheriff, no bank, and no customer-support desk—just strangers with things to trade.',
+  },
+  {
+    id: 'gold',
+    title: 'Gold that works on the Internet',
+    line: 'Paper IOUs bounce. Credit cards get clawed back three towns later. Bitcoin is gold you can hand straight across the firepit—and Lightning moves it faster than a telegraph, straight to your Lightning Address.',
+  },
+  {
+    id: 'pick',
+    title: 'Pick your practice trade',
+    line: 'Best way to learn is to run one. What’ll it be?',
+  },
+  {
+    id: 'escrow',
+    title: 'No Sheriff. No Standoff.',
+    line: '',
+  },
+  {
+    id: 'swap',
+    title: 'Run the swap',
+    line: '',
+  },
+  {
+    id: 'trail',
+    title: 'Hit the trail',
+    line: 'That’s the whole protocol. No accounts, no middleman, no sheriff.',
+  },
+] as const
+
+export function escrowBeatLine(itemName: string): string {
+  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName} first, you could vanish without paying. Nobody wants a Mexican standoff. So we both drop a refundable deposit into the firepit lockbox: you lock the price plus a deposit, and I match your deposit. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
+}
+
+export const SWAP_LOCK_LINE = 'Locked. Nobody’s riding off now.'
+export const SWAP_RELEASE_LINE =
+  'Clink! I get paid, your deposit rides straight back to your Lightning Address, and somehow nobody got dysentery.'
+export const SWAP_DISCOUNT_LINE =
+  'A 10% trail discount is a two-way partial refund: both deposits still come home, you get the difference back, and nobody needs a sheriff.'
+export const SWAP_CANCEL_LINE =
+  'Mutual cancel. Both deposits walk home safe. Nobody got robbed, and nobody had to draw.'

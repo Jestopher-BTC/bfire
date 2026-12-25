@@ -1,7 +1,7 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
@@ -243,7 +243,7 @@ export function MarketPage() {
                     <h2>{item.title}</h2>
                     <p>{item.summary}</p>
                     <p className="muted">{fulfillmentLabel(item, unit)}</p>
-                    <p className="price">{formatSats(item.priceSats)}</p>
+                    <p className="price"><PriceAmount sats={item.priceSats} /></p>
                     <EscrowSeals kinds={['escrow']} />
                   </div>
                 </Link>

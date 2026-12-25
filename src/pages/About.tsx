@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { sampleListings } from '../sandbox/samples'
+import { Wordmark } from '../components/Wordmark'
 
 export function AboutPage() {
   const { startTrade } = useAppState()
@@ -22,10 +23,10 @@ export function AboutPage() {
 
   return (
     <section className="stack narrow">
-      <p className="kicker">About BFire</p>
+      <div className="about-wordmark"><Wordmark /></div>
       <h1>Buy and sell with a refundable deposit on both sides</h1>
       <p>
-        BFire is a peer-to-peer market for physical goods and Bitcoin. You pay and get paid with a Lightning Address.
+        ₿Fire is a peer-to-peer market for physical goods and Bitcoin. You pay and get paid with a Lightning Address.
         There is no company holding the money in the middle.
       </p>
 
@@ -58,8 +59,11 @@ export function AboutPage() {
       </article>
 
       <div className="hero-actions">
-        <Link className="primary tap" to="/">
+        <Link className="primary tap" to="/listings">
           Browse listings
+        </Link>
+        <Link className="ghost tap" to="/tutorial">
+          Replay the tutorial
         </Link>
         <Link className="ghost tap" to="/btc">
           Buy/Sell BTC

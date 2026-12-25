@@ -1,4 +1,4 @@
-import { formatSats } from './format'
+import { formatSatsWithUsd } from './btcPrice'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 
 export const TRADE_STEPS = [
@@ -123,7 +123,7 @@ export function whoseTurnLabel(trade: TradeState, role: Role): string {
     const mineLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
     if (!mineLocked) {
       const amount = role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond
-      return `Your turn: lock ${formatSats(amount)}`
+      return `Your turn: lock ${formatSatsWithUsd(amount)}`
     }
     return waiting === 'buyer' ? 'Waiting on buyer' : 'Waiting on seller'
   }

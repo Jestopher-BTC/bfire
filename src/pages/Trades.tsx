@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
 import { tradeStatusLabel } from '../lib/tradeGuide'
 import { readTradeTimer } from '../lib/timers'
 import { useNow } from '../hooks/useNow'
@@ -105,7 +105,7 @@ export function TradesPage() {
                     </p>
                   ) : null}
                 </div>
-                <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+                <strong><PriceAmount sats={item.trade.listing.priceSats} compact /></strong>
               </Link>
             )
           })
@@ -124,7 +124,7 @@ export function TradesPage() {
                 <h3>{item.trade.listing.title}</h3>
                 <p>{tradeStatusLabel(item.trade)}</p>
               </div>
-              <strong>{formatSats(item.trade.listing.priceSats)}</strong>
+              <strong><PriceAmount sats={item.trade.listing.priceSats} compact /></strong>
             </Link>
           ))
         )}

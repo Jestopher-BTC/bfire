@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatSats } from '../lib/format'
+import { formatSatsWithUsd } from '../lib/btcPrice'
+import { CashAppHint } from './CashAppHint'
+import { PriceAmount } from './PriceAmount'
 import {
   currentUserStep,
   defaultHandoffMode,
@@ -180,7 +182,7 @@ export function TradeStepper({
     if (trade.stage === 'closed') {
       return {
         title: 'Trade complete',
-        body: `Seller gets ${formatSats(trade.payoff.happy.seller)}. Buyer gets ${formatSats(trade.payoff.happy.buyer)} back.`,
+        body: `Seller gets ${formatSatsWithUsd(trade.payoff.happy.seller)}. Buyer gets ${formatSatsWithUsd(trade.payoff.happy.buyer)} back.`,
         back: '/trades',
         backLabel: 'Back to Your Trades',
       }
@@ -190,7 +192,7 @@ export function TradeStepper({
       const seller = trade.payoff.partial?.seller ?? 0
       return {
         title: 'Trade complete',
-        body: `Buyer gets ${formatSats(buyer)}. Seller gets ${formatSats(seller)}.`,
+        body: `Buyer gets ${formatSatsWithUsd(buyer)}. Seller gets ${formatSatsWithUsd(seller)}.`,
         back: '/trades',
         backLabel: 'Back to Your Trades',
       }
@@ -276,7 +278,7 @@ export function TradeStepper({
     if (pendingMine && trade.cancelRequest) return `Waiting on ${theirName} to approve the cancel and refund everyone, or keep the trade going.`
     if (pendingMine && trade.splitRequest) {
       return delta
-        ? `Waiting on ${theirName} to approve the ${formatSats(delta)} discount and release.`
+        ? `Waiting on ${theirName} to approve the ${formatSatsWithUsd(delta)} discount and release.`
         : `Waiting on ${theirName} to approve the split.`
     }
     if (step === 1 && trade.stage === 'idle') {
@@ -289,7 +291,7 @@ export function TradeStepper({
       const theirsLocked = role === 'buyer' ? trade.sellerBoarded : trade.buyerBoarded
       if (!myLocked && theirsLocked) return `${theirName} already locked. Waiting on you.`
       if (!myLocked) return `${theirName} still needs to lock after you.`
-      if (!theirsLocked) return `Waiting on ${theirName} to lock ${formatSats(role === 'buyer' ? trade.payoff.sellerBond : trade.payoff.buyerLock)}.`
+      if (!theirsLocked) return `Waiting on ${theirName} to lock ${formatSatsWithUsd(role === 'buyer' ? trade.payoff.sellerBond : trade.payoff.buyerLock)}.`
     }
     if (step === 3) {
       if (!trade.deliveryReady) {
@@ -317,7 +319,7 @@ export function TradeStepper({
           : confirm === 'withdraw'
             ? 'Withdraw this offer?'
             : confirm === 'lock'
-              ? `Lock ${formatSats(myLock)}?`
+              ? `Lock ${formatSatsWithUsd(myLock)}?`
               : confirm === 'delivery'
                 ? trade.deliveryReady
                   ? 'Save these delivery details?'
@@ -334,7 +336,7 @@ export function TradeStepper({
                         ? 'Propose this split?'
                         : confirm === 'accept-split'
                           ? delta
-                            ? `Approve the ${formatSats(delta)} discount and release?`
+                            ? `Approve the ${formatSatsWithUsd(delta)} discount and release?`
                             : 'Approve this split and settle?'
                           : confirm === 'decline-split'
                             ? 'Decline this split?'
@@ -423,9 +425,15 @@ export function TradeStepper({
           ) : null}
 
           {step === 2 && !myLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-            <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
-              Lock {formatSats(myLock)}
-            </button>
+            <>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
+                Lock {formatSatsWithUsd(myLock)}
+              </button>
+              <p className="muted">
+                <PriceAmount sats={myLock} />
+              </p>
+              <CashAppHint />
+            </>
           ) : null}
 
           {showBuyerDeliveryForm ? (
@@ -572,7 +580,7 @@ export function TradeStepper({
                 Release payment
               </button>
               <p className="payout-preview">
-                {formatSats(trade.payoff.happy.seller)} to {theirName} · {formatSats(trade.payoff.happy.buyer)} back to{' '}
+                {formatSatsWithUsd(trade.payoff.happy.seller)} to {theirName} · {formatSatsWithUsd(trade.payoff.happy.buyer)} back to{' '}
                 {myLud16 || 'your Lightning Address'}
               </p>
             </>
@@ -593,8 +601,8 @@ export function TradeStepper({
 
           {pendingMine && trade.splitRequest ? (
             <p>
-              Proposed split: buyer gets {formatSats(trade.splitRequest.buyerSats)} · seller gets{' '}
-              {formatSats(trade.splitRequest.sellerSats)}.
+              Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
+              {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
             </p>
           ) : null}
 
@@ -611,12 +619,12 @@ export function TradeStepper({
           {pendingTheirsSplit && trade.splitRequest ? (
             <div className="stack">
               <p>
-                Proposed split: buyer gets {formatSats(trade.splitRequest.buyerSats)} · seller gets{' '}
-                {formatSats(trade.splitRequest.sellerSats)}.
+                Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
+                {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
               </p>
               <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
               <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
-                {delta ? `Approve ${formatSats(delta)} discount & release` : 'Accept'}
+                {delta ? `Approve ${formatSatsWithUsd(delta)} discount & release` : 'Accept'}
               </button>
               <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
                 Decline
@@ -688,7 +696,7 @@ export function TradeStepper({
           {confirm === 'accept' ? (
             <>
               <p>Accepting starts the 10-minute lock window. Both sides must lock deposits or the trade ends and nothing moves.</p>
-              <p>No sats move until you lock {formatSats(trade.payoff.sellerBond)}.</p>
+              <p>No sats move until you lock {formatSatsWithUsd(trade.payoff.sellerBond)}.</p>
             </>
           ) : null}
           {confirm === 'decline' || confirm === 'withdraw' ? (
@@ -700,9 +708,9 @@ export function TradeStepper({
           {confirm === 'lock' ? (
             <>
               <p>
-                You will lock {formatSats(myLock)}
+                You will lock {formatSatsWithUsd(myLock)}
                 {role === 'buyer'
-                  ? ` (${formatSats(trade.listing.priceSats)} item + ${formatSats(trade.payoff.buyerBond)} refundable deposit)`
+                  ? ` (${formatSatsWithUsd(trade.listing.priceSats)} item + ${formatSatsWithUsd(trade.payoff.buyerBond)} refundable deposit)`
                   : ' as your refundable deposit'}{' '}
                 into 2-of-2 escrow.
               </p>
@@ -710,6 +718,7 @@ export function TradeStepper({
                 If the other person does not lock within 10 minutes, this auto-refunds to {myLud16 || 'your Lightning Address'}. After
                 both deposits lock, a refund needs the other person's agreement or the timeout path.
               </p>
+              <CashAppHint />
             </>
           ) : null}
           {confirm === 'delivery' ? (
@@ -732,7 +741,7 @@ export function TradeStepper({
           {confirm === 'release' ? (
             <>
               <p>
-                {formatSats(trade.payoff.happy.seller)} goes to {theirLud16 || theirName}. {formatSats(trade.payoff.happy.buyer)} returns
+                {formatSatsWithUsd(trade.payoff.happy.seller)} goes to {theirLud16 || theirName}. {formatSatsWithUsd(trade.payoff.happy.buyer)} returns
                 to {myLud16 || 'your Lightning Address'}.
               </p>
               <p>This settle is final.</p>
@@ -762,7 +771,7 @@ export function TradeStepper({
           ) : null}
           {confirm === 'split' ? (
             <>
-              <p>Propose a free-form split. The two amounts always add up to {formatSats(total)}.</p>
+              <p>Propose a free-form split. The two amounts always add up to {formatSatsWithUsd(total)}.</p>
               {customSplit ? (
                 <>
                   <label>
@@ -799,8 +808,8 @@ export function TradeStepper({
             <>
               <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
               <p>
-                Buyer receives {formatSats(trade.splitRequest.buyerSats)} at {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
-                Seller receives {formatSats(trade.splitRequest.sellerSats)} at {partyLud16(trade, 'seller') || 'their Lightning Address'}.
+                Buyer receives {formatSatsWithUsd(trade.splitRequest.buyerSats)} at {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
+                Seller receives {formatSatsWithUsd(trade.splitRequest.sellerSats)} at {partyLud16(trade, 'seller') || 'their Lightning Address'}.
               </p>
               <p>This settle is final.</p>
             </>
@@ -811,8 +820,8 @@ export function TradeStepper({
               {lockedSats ? (
                 <>
                   <p>
-                    Ask {theirName} to cancel. If they agree, {formatSats(trade.payoff.cancel.buyer)} returns to{' '}
-                    {partyLud16(trade, 'buyer') || 'the buyer'} and {formatSats(trade.payoff.cancel.seller)} returns to{' '}
+                    Ask {theirName} to cancel. If they agree, {formatSatsWithUsd(trade.payoff.cancel.buyer)} returns to{' '}
+                    {partyLud16(trade, 'buyer') || 'the buyer'} and {formatSatsWithUsd(trade.payoff.cancel.seller)} returns to{' '}
                     {partyLud16(trade, 'seller') || 'the seller'}.
                   </p>
                   <label>
@@ -837,8 +846,8 @@ export function TradeStepper({
           {confirm === 'cancel-approve' ? (
             <>
               <p>
-                Refund everyone: {formatSats(trade.payoff.cancel.buyer)} to {partyLud16(trade, 'buyer') || 'the buyer'} and{' '}
-                {formatSats(trade.payoff.cancel.seller)} to {partyLud16(trade, 'seller') || 'the seller'}.
+                Refund everyone: {formatSatsWithUsd(trade.payoff.cancel.buyer)} to {partyLud16(trade, 'buyer') || 'the buyer'} and{' '}
+                {formatSatsWithUsd(trade.payoff.cancel.seller)} to {partyLud16(trade, 'seller') || 'the seller'}.
               </p>
               <p>This settle is final.</p>
             </>

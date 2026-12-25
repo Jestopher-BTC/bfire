@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppStateProvider } from './state/AppState'
+import { BtcPriceProvider } from './state/BtcPrice'
 import { Shell } from './components/Shell'
 import { MarketPage } from './pages/Market'
 import { ItemPage } from './pages/Item'
@@ -12,31 +13,36 @@ import { AboutPage } from './pages/About'
 import { WelcomePage } from './pages/Welcome'
 import { BtcMarketPage } from './pages/BtcMarket'
 import { BtcOfferPage } from './pages/BtcOffer'
+import { ArrivalPage } from './pages/Arrival'
+import { TutorialPage } from './pages/Tutorial'
 
 export default function App() {
   return (
     <AppStateProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route element={<Shell />}>
-            <Route path="/" element={<MarketPage />} />
-            <Route path="/listings" element={<MarketPage />} />
-            <Route path="/item/:id" element={<ItemPage />} />
-            <Route path="/sell" element={<SellPage />} />
-            <Route path="/btc" element={<BtcMarketPage />} />
-            <Route path="/btc/new" element={<BtcOfferPage />} />
-            <Route path="/trades" element={<TradesPage />} />
-            <Route path="/trades/:id" element={<TradePage />} />
-            <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
-            <Route path="/wallet" element={<Navigate to="/payout" replace />} />
-            <Route path="/payout" element={<WalletPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/about" element={<AboutPage />} />
-            <Route path="/welcome" element={<WelcomePage />} />
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Route>
-        </Routes>
-      </BrowserRouter>
+      <BtcPriceProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route element={<Shell />}>
+              <Route path="/" element={<ArrivalPage />} />
+              <Route path="/listings" element={<MarketPage />} />
+              <Route path="/tutorial" element={<TutorialPage />} />
+              <Route path="/item/:id" element={<ItemPage />} />
+              <Route path="/sell" element={<SellPage />} />
+              <Route path="/btc" element={<BtcMarketPage />} />
+              <Route path="/btc/new" element={<BtcOfferPage />} />
+              <Route path="/trades" element={<TradesPage />} />
+              <Route path="/trades/:id" element={<TradePage />} />
+              <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
+              <Route path="/wallet" element={<Navigate to="/payout" replace />} />
+              <Route path="/payout" element={<WalletPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/about" element={<AboutPage />} />
+              <Route path="/welcome" element={<WelcomePage />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Route>
+          </Routes>
+        </BrowserRouter>
+      </BtcPriceProvider>
     </AppStateProvider>
   )
 }

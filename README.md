@@ -39,7 +39,7 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 - Live mode: a persistent Arkade wallet opens from the local session key. **Payout** shows the Arkade address, boarding address, available balance, real sends, and MAD escrow funding plus a live escrow virtual-output balance check.
 - Simulated in Practice mode: Lightning invoice payment, Ark boarding credit, operator co-signatures, trade settlement, and `lud16` auto-sweep. Practice mode never opens the real wallet or sends sats.
 - Live trades publish and receive `NIP-17` gift-wrapped (`kind 1059`) BFire trade updates so a buyer on one device and a seller on another can see the same trade in **My Trades**. Practice / demo trades stay on this device and never publish or subscribe.
-- Still follow-up work: Lightning swaps (`@arkade-os/swap` Lightning routes are mainnet-only and are not wired here) and two-device co-signing to spend the 2-of-2 MAD escrow.
+- Arkade primitives in `src/ark` construct, verify, fund, and settle the 2-of-2 MAD escrow, including NIP-44 trade-key backup and a Lightning swap adapter. See `docs/arkade-primitives.md`. Live funded Mutinynet spends still need coins in both wallets.
 
 ### MadEscrowVtxo leaves
 

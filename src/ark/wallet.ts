@@ -104,8 +104,11 @@ async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<
   }
 }
 
-export async function openArkWallet(arkSecretHex: string): Promise<ManagedArkWallet> {
-  const operatorUrl = operatorUrlFor()
+export async function openArkWallet(
+  arkSecretHex: string,
+  network: ArkadeNetworkName = ARKADE_NETWORK,
+): Promise<ManagedArkWallet> {
+  const operatorUrl = operatorUrlFor(network)
   try {
     const identity = SingleKey.fromHex(arkSecretHex)
     const wallet = await Wallet.create({
@@ -118,18 +121,18 @@ export async function openArkWallet(arkSecretHex: string): Promise<ManagedArkWal
       // Startup recovery is best-effort; a later send or refresh can retry.
     }
 
-    diagLog('arkade', 'wallet-init', { network: ARKADE_NETWORK, operatorUrl, ok: true })
+    diagLog('arkade', 'wallet-init', { network, operatorUrl, ok: true })
 
     return {
       wallet,
-      network: ARKADE_NETWORK,
+      network,
       operatorUrl,
       getAddress: () => wallet.getAddress(),
       getBoardingAddress: () => wallet.getBoardingAddress(),
       getBalance: () => wallet.getBalance(),
       async send(input) {
         try {
-          validateArkadeSend(input, ARKADE_NETWORK)
+          validateArkadeSend(input, network)
           const txid = await wallet.send({ address: input.address.trim(), amount: input.amount })
           diagLog('arkade', 'send', { amountSats: input.amount, txid })
           return txid
@@ -159,7 +162,7 @@ export async function openArkWallet(arkSecretHex: string): Promise<ManagedArkWal
       'arkade',
       'wallet-init',
       {
-        network: ARKADE_NETWORK,
+        network,
         operatorUrl,
         ok: false,
         error: error instanceof Error ? error.message : 'Wallet open failed',

@@ -3,7 +3,12 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
+import * as arkPrimitives from './ark'
 import './styles.css'
+
+// Keep the Arkade primitives in the production bundle so live trades can construct,
+// verify, fund, and settle real VTXOs without a second code path.
+;(globalThis as unknown as { __BFIRE_ARK__: typeof arkPrimitives }).__BFIRE_ARK__ = arkPrimitives
 
 ;(globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer
 

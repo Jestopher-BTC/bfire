@@ -66,7 +66,7 @@ export async function forfeitScriptFor(destination: string): Promise<string> {
  * `deriveMadEscrow` and live funding/balance reads must use this so they encode the same address
  * for `networks[ARKADE_NETWORK].hrp`.
  *
- * Two-device co-signing to spend this 2-of-2 escrow is follow-up work and is not implemented here.
+ * Funding, cooperative settlement, timeout forfeit, and unilateral exit builders live in `src/ark`.
  */
 export function buildMadEscrowScript(input: {
   buyerPubkey: string
@@ -229,7 +229,7 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
         'Leaves follow Arkade operator shapes: Multisig, CLTV+server, CSV exit.',
         'Output pinning is enforced by the BFire client and recorded in the contract params. A future Arkade Script covenant can pin outputs[0] on the operator path.',
         'Invariant: timeoutAt <= batchExpiry - 48h.',
-        'Two-device co-signing to spend this 2-of-2 MAD escrow is follow-up work.',
+        'Two-device co-signing uses the Arkade primitives in src/ark/funding.ts and src/ark/settle.ts.',
       ],
     }
     diagLog('arkade', 'escrow-derive', {

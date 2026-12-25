@@ -31,6 +31,7 @@ vi.mock('../src/nostr/relays', async (importOriginal) => {
     fetchListings: (...args: unknown[]) => fetchListings(...args),
     publishEvent: (...args: unknown[]) => publishEvent(...args),
     fetchListingByShareId: (...args: unknown[]) => fetchListingByShareId(...args),
+    queryEvents: async () => [],
     onRelayReconnect: (...args: unknown[]) => onRelayReconnect(...args),
   }
 })

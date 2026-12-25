@@ -39,6 +39,7 @@ export interface ListingDraft {
   radiusKm?: number
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
+  reputationAttached?: boolean
 }
 
 function tag(event: NostrEvent, name: string): string | undefined {
@@ -125,6 +126,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     approxLng: decoded?.lon,
     scenarioId: parseScenarioId(tag(event, 'scenario')),
     scenarioBadge: tag(event, 'scenario_badge') ?? '',
+    reputationAttached: tag(event, 'reputation') !== 'off' && tag(event, 'reputation') !== 'anonymous',
     tradePubkey: (() => {
       const tp = event.tags.find((item) => item[0] === 'tp')
       const value = tp?.[1] ?? ''
@@ -220,6 +222,7 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ...(draft.radiusKm ? ([['radius', String(draft.radiusKm)]] as string[][]) : []),
       ...(draft.scenarioId ? ([['scenario', draft.scenarioId]] as string[][]) : []),
       ...(draft.scenarioBadge ? ([['scenario_badge', draft.scenarioBadge]] as string[][]) : []),
+      ['reputation', draft.reputationAttached === false ? 'off' : 'on'],
       ['published_at', String(now)],
       ['expiration', String(expiration)],
       ['alt', `BFire listing: ${draft.title}`],

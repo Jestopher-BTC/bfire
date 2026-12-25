@@ -35,6 +35,7 @@ export interface TradeSyncListingMeta {
   radiusKm?: number
   scenarioId?: Listing['scenarioId']
   scenarioBadge?: string
+  reputationAttached?: boolean
 }
 
 export interface TradeSyncPayload {
@@ -93,6 +94,7 @@ export function listingMetaFromListing(listing: Listing): TradeSyncListingMeta {
     radiusKm: listing.radiusKm,
     scenarioId: listing.scenarioId,
     scenarioBadge: listing.scenarioBadge,
+    reputationAttached: listing.reputationAttached,
   }
 }
 
@@ -155,6 +157,7 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
     radiusKm: meta.radiusKm,
     scenarioId: meta.scenarioId,
     scenarioBadge: meta.scenarioBadge,
+    reputationAttached: meta.reputationAttached,
   }
 }
 

@@ -308,7 +308,15 @@ export function createSignerConnectUri(clientSecretHex = getOrCreateNip46ClientS
     secret: pairingSecret(),
     name: APP_NAME,
     url: BFIRE_APP_URL,
-    perms: ['get_public_key', 'sign_event:30078', 'sign_event:30402', 'nip44_encrypt', 'nip44_decrypt'],
+    perms: [
+      'get_public_key',
+      'sign_event:30078',
+      'sign_event:30402',
+      'sign_event:30403',
+      'sign_event:30404',
+      'nip44_encrypt',
+      'nip44_decrypt',
+    ],
   })
 }
 

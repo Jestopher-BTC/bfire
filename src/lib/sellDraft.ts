@@ -23,6 +23,8 @@ export interface SellDraft {
   forfeitMode: 'verified' | 'custom'
   forfeitAddress: string
   forfeitLabel: string
+  attachReputation: boolean
+  bondRatio: number
 }
 
 const DEFAULT_BENEFICIARY = defaultVerifiedBeneficiary()
@@ -45,6 +47,8 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
   forfeitMode: 'verified',
   forfeitAddress: DEFAULT_FORFEIT,
   forfeitLabel: DEFAULT_BENEFICIARY.label,
+  attachReputation: true,
+  bondRatio: 1,
 }
 
 function draftImages(draft: Partial<SellDraft> | null | undefined): string[] {
@@ -99,6 +103,8 @@ export function loadSellDraft(): SellDraft | null {
     forfeitMode: draft.forfeitMode === 'custom' ? 'custom' : 'verified',
     forfeitAddress: typeof draft.forfeitAddress === 'string' && draft.forfeitAddress ? draft.forfeitAddress : DEFAULT_FORFEIT,
     forfeitLabel: typeof draft.forfeitLabel === 'string' && draft.forfeitLabel ? draft.forfeitLabel : DEFAULT_BENEFICIARY.label,
+    attachReputation: draft.attachReputation !== false,
+    bondRatio: draft.bondRatio === 0.5 || draft.bondRatio === 0.25 ? draft.bondRatio : 1,
   }
 }
 

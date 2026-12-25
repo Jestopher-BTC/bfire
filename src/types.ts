@@ -66,6 +66,7 @@ export interface Listing {
   approxLng?: number
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
+  reputationAttached?: boolean
 }
 
 export type VaultLock = 'none' | 'passphrase'

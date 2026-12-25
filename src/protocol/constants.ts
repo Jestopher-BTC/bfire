@@ -2,6 +2,8 @@ import { networks, OPERATOR_URL } from '@arkade-os/sdk'
 
 export const PROTOCOL_VERSION = '0.2'
 export const LISTING_KIND = 30402
+export const RECEIPT_KIND = 30403
+export const REVIEW_KIND = 30404
 export const HANDLER_KIND = 31990
 export const BACKUP_KIND = 30078
 export const IDENTITY_KIND = 30078

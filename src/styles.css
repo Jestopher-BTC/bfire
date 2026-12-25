@@ -386,6 +386,22 @@ pre {
   min-width: 0;
   max-width: 100%;
 }
+.listing-status-banner, .trade-complete-banner, .delivery-record, .delivery-history, .empty-market {
+  min-width: 0;
+  max-width: 100%;
+}
+.empty-market .primary { width: fit-content; max-width: 100%; }
+.listing-status-banner { border-color: var(--ember); }
+.trade-complete-banner { border-color: var(--good); }
+.delivery-history ol {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+.delivery-history li { min-width: 0; display: grid; gap: 6px; }
+.delivery-stamp { margin: 0; overflow-wrap: anywhere; }
 .sold-actions .primary, .sold-actions .ghost { max-width: 100%; }
 .sold-note { overflow-wrap: anywhere; }
 .exit-actions, .cancel-panel { min-width: 0; max-width: 100%; }

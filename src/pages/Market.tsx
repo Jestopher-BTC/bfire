@@ -3,9 +3,11 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
+import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
+import { sampleListings } from '../sandbox/samples'
 
 export function MarketPage() {
-  const { listings, refreshListings, startTrade } = useAppState()
+  const { listings, refreshListings, startTrade, trades, sandbox } = useAppState()
   const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [shareLink, setShareLink] = useState('')
@@ -16,9 +18,11 @@ export function MarketPage() {
     return listings.filter((item) => {
       const hay = `${item.title} ${item.summary} ${item.location}`.toLowerCase()
       if (query && !hay.includes(query.toLowerCase())) return false
-      return item.status === 'active'
+      if (!sandbox && item.sample) return false
+      if (!listingVisibleOnMarket(item)) return false
+      return !listingHiddenByLiveUserTrade(item, trades)
     })
-  }, [listings, query])
+  }, [listings, query, sandbox, trades])
 
   function openShareLink(event: FormEvent) {
     event.preventDefault()
@@ -32,7 +36,7 @@ export function MarketPage() {
   }
 
   async function startDemo() {
-    const listing = listings[0]
+    const listing = sampleListings()[0]
     if (!listing) return
     setDemoBusy(true)
     try {
@@ -100,7 +104,16 @@ export function MarketPage() {
           placeholder="Search items or cities"
         />
         {visible.length === 0 ? (
-          <p>No listings match that search. Try another word, or sell something yourself.</p>
+          query ? (
+            <p>No listings match that search. Try another word, or sell something yourself.</p>
+          ) : (
+            <div className="panel empty-market stack">
+              <p>No listings are active yet.</p>
+              <Link className="primary tap" to="/sell">
+                Post a listing
+              </Link>
+            </div>
+          )
         ) : (
           <div className="listing-grid">
             {visible.map((item) => (

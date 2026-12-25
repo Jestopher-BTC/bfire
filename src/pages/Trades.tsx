@@ -6,9 +6,10 @@ import { formatSats } from '../lib/format'
 import { tradeStatusLabel } from '../lib/tradeGuide'
 import { readTradeTimer } from '../lib/timers'
 import { useNow } from '../hooks/useNow'
+import { sampleListings } from '../sandbox/samples'
 
 export function TradesPage() {
-  const { trades, listings, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus } = useAppState()
+  const { trades, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus } = useAppState()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -21,16 +22,16 @@ export function TradesPage() {
 
   useEffect(() => {
     if (params.get('demo') !== '1' || busy) return
-    const listing = listings[0]
+    const listing = sampleListings()[0]
     if (!listing) return
     setBusy(true)
     void startTrade(listing, { demo: true, userRole: 'buyer' })
       .then((stored) => navigate(`/trades/${stored.id}`, { replace: true }))
       .finally(() => setBusy(false))
-  }, [params, listings, startTrade, navigate, busy])
+  }, [params, startTrade, navigate, busy])
 
   async function startDemo() {
-    const listing = listings[0]
+    const listing = sampleListings()[0]
     if (!listing) return
     setBusy(true)
     try {

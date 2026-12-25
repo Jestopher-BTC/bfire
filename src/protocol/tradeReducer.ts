@@ -12,7 +12,15 @@ import {
   type TradeEventType,
 } from './tradeEnvelope'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
-import type { Listing, Role, SplitRequest, TradeChatMessage, TradeStage, TradeState } from '../types'
+import type {
+  DeliveryHistoryEntry,
+  Listing,
+  Role,
+  SplitRequest,
+  TradeChatMessage,
+  TradeStage,
+  TradeState,
+} from '../types'
 
 export const TRADE_CHAT_MAX_LEN = 2000
 export const TRADE_DELIVERY_MAX_LEN = 2000
@@ -49,6 +57,7 @@ export interface ReducedTrade {
   deliveryMode: TradeState['handoffMode']
   deliveryDetails: string
   deliveryReady: boolean
+  deliveryHistory: DeliveryHistoryEntry[]
   shipped: boolean
   detailsReady: boolean
   chat: TradeChatMessage[]
@@ -107,6 +116,7 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     deliveryMode: 'meetup',
     deliveryDetails: '',
     deliveryReady: false,
+    deliveryHistory: [],
     shipped: false,
     detailsReady: false,
     chat: [],
@@ -153,6 +163,7 @@ function cloneState(state: ReducedTrade): ReducedTrade {
     splitRequest: state.splitRequest ? { ...state.splitRequest } : null,
     cancelRequest: state.cancelRequest ? { ...state.cancelRequest } : null,
     chat: state.chat.map((item) => ({ ...item })),
+    deliveryHistory: (state.deliveryHistory ?? []).map((item) => ({ ...item })),
   }
 }
 
@@ -402,12 +413,29 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push('Both deposits are locked.')
       break
     }
-    case 'trade.delivery_info':
-      next.deliveryMode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
-      next.deliveryDetails = bodyString(envelope.body, 'details').trim()
+    case 'trade.delivery_info': {
+      const mode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
+      const details = bodyString(envelope.body, 'details').trim()
+      const history = next.deliveryHistory ?? []
+      if (!history.some((item) => item.id === event.rumorId)) {
+        history.push({
+          id: event.rumorId,
+          mode,
+          details,
+          createdAt: event.createdAt,
+          seq: envelope.seq,
+        })
+        history.sort(
+          (a, b) => a.createdAt - b.createdAt || a.seq - b.seq || a.id.localeCompare(b.id),
+        )
+      }
+      next.deliveryHistory = history
+      next.deliveryMode = mode
+      next.deliveryDetails = details
       next.deliveryReady = true
-      next.log.push('Buyer shared delivery details.')
+      next.log.push(history.length > 1 ? 'Buyer updated delivery details.' : 'Buyer shared delivery details.')
       break
+    }
     case 'trade.chat': {
       const text = bodyString(envelope.body, 'text').trim()
       const msgId = bodyString(envelope.body, 'msgId').trim() || event.rumorId
@@ -671,6 +699,13 @@ export function tradeStateHash(state: ReducedTrade): string {
       deliveryMode: state.deliveryMode,
       deliveryDetails: state.deliveryDetails,
       deliveryReady: state.deliveryReady,
+      deliveryHistory: (state.deliveryHistory ?? []).map((item) => ({
+        id: item.id,
+        mode: item.mode,
+        details: item.details,
+        createdAt: item.createdAt,
+        seq: item.seq,
+      })),
       chat: state.chat.map((item) => ({ msgId: item.msgId, from: item.from, text: item.text, seq: item.seq, lamport: item.lamport })),
       splitRequest: state.splitRequest,
       cancelRequest: state.cancelRequest,
@@ -705,6 +740,7 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     deliveryMode: reduced.deliveryMode,
     deliveryDetails: reduced.deliveryDetails,
     deliveryReady: reduced.deliveryReady,
+    deliveryHistory: (reduced.deliveryHistory ?? []).map((item) => ({ ...item })),
     partialDelta: reduced.partialDelta,
     escrow: previous?.escrow ?? null,
     payoff:

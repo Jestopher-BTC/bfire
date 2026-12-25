@@ -304,13 +304,13 @@ describe('external-signer seller listing lifecycle', () => {
     seedState({ session: nip07Session(), listing, trade: liveTrade(listing, 'locked') })
 
     const locked = render(<AppRoutes path="/trades/trade_escrow" />)
-    await screen.findByRole('button', { name: 'Hide listing while in trade' })
+    await screen.findByRole('button', { name: 'Hide listing on relays' })
     expect(signEvent).not.toHaveBeenCalled()
     locked.unmount()
 
     seedState({ session: nip07Session(), listing, trade: liveTrade(listing, 'closed') })
     const closed = render(<AppRoutes path="/trades/trade_escrow" />)
-    await screen.findByRole('button', { name: 'Mark listing sold' })
+    await screen.findByRole('button', { name: 'Mark listing sold on relays' })
     expect(signEvent).not.toHaveBeenCalled()
     closed.unmount()
 
@@ -327,7 +327,7 @@ describe('external-signer seller listing lifecycle', () => {
       trade: liveTrade(pendingListing, 'canceled'),
     })
     render(<AppRoutes path="/trades/trade_escrow" />)
-    await screen.findByRole('button', { name: 'Relist item' })
+    await screen.findByRole('button', { name: 'Relist on relays' })
     expect(signEvent).not.toHaveBeenCalled()
   })
 })

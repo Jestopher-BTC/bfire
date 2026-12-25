@@ -5,6 +5,7 @@ import { mergeListings } from '../src/lib/listingsStore'
 import {
   desiredListingStatusForSeller,
   desiredListingStatusForTrade,
+  listingHiddenByLiveUserTrade,
   listingVisibleOnMarket,
 } from '../src/lib/markListingSold'
 import {
@@ -117,6 +118,15 @@ describe('listing status replacement events', () => {
     expect(listingVisibleOnMarket(listing)).toBe(true)
     expect(listingVisibleOnMarket({ status: 'pending' })).toBe(false)
     expect(listingVisibleOnMarket({ status: 'sold' })).toBe(false)
+  })
+
+  it('hides a listing when the current user already has a live bonded or completed trade', () => {
+    const listing = signedListing()
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'locked')])).toBe(true)
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'handoff')])).toBe(true)
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'closed')])).toBe(true)
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'offered')])).toBe(false)
+    expect(listingHiddenByLiveUserTrade(listing, [{ ...liveTrade(listing, 'closed'), demo: true }])).toBe(false)
   })
 })
 

@@ -24,21 +24,21 @@ import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
     return {
-      button: 'Hide listing while in trade',
+      button: 'Hide listing on relays',
       waiting: 'Waiting for your signer…',
       done: 'This listing is hidden while the trade is in escrow.',
     }
   }
   if (status === 'sold') {
     return {
-      button: 'Mark listing sold',
+      button: 'Mark listing sold on relays',
       waiting: 'Waiting for your signer…',
       done: 'This listing is marked sold and is off the market.',
     }
   }
   if (status === 'active') {
     return {
-      button: 'Relist item',
+      button: 'Relist on relays',
       waiting: 'Waiting for your signer…',
       done: 'This listing is active on the market again.',
     }
@@ -130,8 +130,62 @@ export function TradePage() {
     }
   }
 
+  const completeCopy =
+    trade.stage === 'closed'
+      ? `Seller gets the item payment. Buyer gets the refundable deposit back.`
+      : trade.stage === 'partial'
+        ? 'This trade finished with a split both sides accepted.'
+        : null
+
   return (
     <section className="stack">
+      {finished && (trade.stage === 'closed' || trade.stage === 'partial') ? (
+        <article className="panel receipt-card trade-complete-banner" data-trade-complete="true">
+          <p className="kicker">Done</p>
+          <h2>Trade complete</h2>
+          <p>{completeCopy}</p>
+          <Link className="primary tap" to="/trades">
+            Back to My Trades
+          </Link>
+        </article>
+      ) : null}
+
+      {needsRelayStatusPublish && desiredStatus && actionCopy ? (
+        <div className="panel sold-actions listing-status-banner" data-listing-status-banner="true">
+          <p className="kicker">Listing status</p>
+          <h2>
+            {desiredStatus === 'sold'
+              ? 'Mark this listing sold'
+              : desiredStatus === 'pending'
+                ? 'Hide this listing while the trade is open'
+                : 'Relist this item'}
+          </h2>
+          <p className="muted">
+            {desiredStatus === 'active'
+              ? 'This listing is available on this phone again. Publish the active status so it returns to the market on relays.'
+              : 'This listing is hidden on this phone. Publish the new status so it comes down on relays.'}
+          </p>
+          <button
+            type="button"
+            className="primary tap"
+            disabled={statusBusy}
+            onClick={() => {
+              setStatusBusy(true)
+              setStatusError('')
+              void setListingStatus(currentListing, desiredStatus)
+                .catch((err) => {
+                  setStatusError(err instanceof Error ? err.message : 'Could not update this listing.')
+                })
+                .finally(() => setStatusBusy(false))
+            }}
+          >
+            {statusBusy ? actionCopy.waiting : actionCopy.button}
+          </button>
+          {statusError ? <p className="error">{statusError}</p> : null}
+        </div>
+      ) : null}
+      {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
+
       <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
       <h1>{trade.listing.title}</h1>
 
@@ -207,39 +261,10 @@ export function TradePage() {
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
       {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
-      {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
-      {needsRelayStatusPublish && desiredStatus && actionCopy ? (
-        <div className="sold-actions">
-          <p className="muted">
-            {desiredStatus === 'active'
-              ? 'This listing is available on this phone again. Publish the active status so it returns to the market on relays.'
-              : 'This listing is hidden on this phone. Publish the new status so it comes down on relays.'}
-          </p>
-          <button
-            type="button"
-            className="primary tap"
-            disabled={statusBusy}
-            onClick={() => {
-              setStatusBusy(true)
-              setStatusError('')
-              void setListingStatus(currentListing, desiredStatus)
-                .catch((err) => {
-                  setStatusError(err instanceof Error ? err.message : 'Could not update this listing.')
-                })
-                .finally(() => setStatusBusy(false))
-            }}
-          >
-            {statusBusy ? actionCopy.waiting : actionCopy.button}
-          </button>
-          {statusError ? <p className="error">{statusError}</p> : null}
-        </div>
-      ) : null}
       {error ? <p className="error">{error}</p> : null}
-      {!finished ? (
-        <Link className="text-link tap" to="/trades">
-          Back to My Trades
-        </Link>
-      ) : null}
+      <Link className="text-link tap" to="/trades">
+        Back to My Trades
+      </Link>
     </section>
   )
 }

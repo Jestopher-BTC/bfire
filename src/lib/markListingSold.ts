@@ -33,6 +33,27 @@ export function listingVisibleOnMarket(listing: Pick<Listing, 'status'>): boolea
   return listing.status === 'active'
 }
 
+export function listingMatchesTrade(
+  listing: Pick<Listing, 'id' | 'd' | 'pubkey'>,
+  stored: Pick<StoredTrade, 'trade'>,
+): boolean {
+  return (
+    stored.trade.listing.id === listing.id ||
+    (stored.trade.listing.d === listing.d && stored.trade.listing.pubkey === listing.pubkey)
+  )
+}
+
+export function listingHiddenByLiveUserTrade(
+  listing: Pick<Listing, 'id' | 'd' | 'pubkey'>,
+  trades: StoredTrade[],
+): boolean {
+  return trades.some((stored) => {
+    if (stored.demo || stored.trade.sandbox) return false
+    if (!listingMatchesTrade(listing, stored)) return false
+    return isBondedTradeStage(stored.trade.stage) || isCompletedSaleStage(stored.trade.stage)
+  })
+}
+
 export function sellerOwnsLiveTrade(stored: StoredTrade, session: Session | null | undefined): boolean {
   if (!session?.pubkey || stored.demo || stored.trade.sandbox) return false
   if (roleForStoredTrade(stored, session) !== 'seller') return false

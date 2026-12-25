@@ -106,6 +106,10 @@ const SEEDS: SampleSeed[] = [
   },
 ]
 
+export function sampleListingsForMode(sandbox: boolean): Listing[] {
+  return sandbox ? sampleListings() : []
+}
+
 export function sampleListings(): Listing[] {
   const now = Math.floor(Date.now() / 1000)
   return SEEDS.map((seed) => {

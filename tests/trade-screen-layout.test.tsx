@@ -181,9 +181,42 @@ describe('trade screen layout', () => {
     expect(screen.getByText('handoff')).toBeTruthy()
     await user.clear(screen.getByLabelText('Discount (sats)'))
     await user.type(screen.getByLabelText('Discount (sats)'), '15000')
+    expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
+    expect(screen.getByText('Buyer receives')).toBeTruthy()
+    expect(screen.getByText('Seller receives')).toBeTruthy()
+    expect(screen.getByText('Partial refund')).toBeTruthy()
+    expect(screen.getByText('Remaining item payment')).toBeTruthy()
+    await user.clear(screen.getByLabelText('Discount (sats)'))
+    await user.type(screen.getByLabelText('Discount (sats)'), '42000')
+    expect(screen.getByText('10% item discount')).toBeTruthy()
+    expect(screen.getByText('90% item payment')).toBeTruthy()
+    await user.clear(screen.getByLabelText('Discount (sats)'))
+    await user.type(screen.getByLabelText('Discount (sats)'), '15000')
     await user.click(screen.getByRole('button', { name: 'Confirm discount' }))
-    expect(screen.getByText(/Proposed split/)).toBeTruthy()
+    expect(screen.getByText(/Proposed .* partial refund/)).toBeTruthy()
+    expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
     expect(screen.getByText(/Waiting on the other person/)).toBeTruthy()
+  })
+
+  it('shows the stacked partial-refund ledger on the incoming review card and accept modal', async () => {
+    const user = userEvent.setup()
+    let stored = lockAndShip(practice())
+    stored = applyLocalAction(stored, null, 'seller', 'trade.split_propose', {
+      buyerSats: stored.trade.payoff.happy.buyer + 15_000,
+      sellerSats: stored.trade.payoff.happy.seller - 15_000,
+    }).stored
+    render(<TradeScreenHarness initial={stored} startRole="buyer" />)
+
+    expect(screen.getByText(/Proposed .* partial refund/)).toBeTruthy()
+    expect(screen.getByText('Buyer receives')).toBeTruthy()
+    expect(screen.getByText('Seller receives')).toBeTruthy()
+    expect(document.querySelector('[data-deposit-ledger="buyer-payout"]')).toBeTruthy()
+    expect(document.querySelector('[data-deposit-ledger="seller-payout"]')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: /Approve .* discount & release/ }))
+    expect(screen.getByRole('dialog', { name: /Approve the .* discount and release/ })).toBeTruthy()
+    expect(document.querySelector('.trade-confirm [data-partial-refund-ledgers="true"]')).toBeTruthy()
+    expect(screen.getAllByText('Partial refund').length).toBeGreaterThan(0)
   })
 
   it('does not advance the trade when switching practice-mode views', async () => {

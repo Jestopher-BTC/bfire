@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { DepositLedger } from '../components/DepositLedger'
+import { DepositLedger, PartialRefundLedgers } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
 import {
   SWAP_CANCEL_LINE,
@@ -15,6 +15,7 @@ import {
   TUTORIAL_THUMBS_UP_MS,
   escrowBeatLine,
   tutorialBondSats,
+  tutorialDiscountSats,
   tutorialItemById,
   tutorialThumbsUpBeat,
   tutorialTraderFrame,
@@ -26,6 +27,16 @@ import {
 
 type SwapTap = 1 | 2 | 3
 type InspectChoice = 'as-is' | 'discount' | 'cancel' | null
+
+function scrollTutorialToTop() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+  document.documentElement.scrollTop = 0
+  document.body.scrollTop = 0
+  for (const selector of ['main', '.page', '.app-main', '.tutorial-page']) {
+    const node = document.querySelector(selector)
+    if (node instanceof HTMLElement) node.scrollTop = 0
+  }
+}
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
@@ -163,6 +174,20 @@ function EscrowPlate() {
   )
 }
 
+function DiscountMath({ item }: { item: TutorialItem }) {
+  const bond = tutorialBondSats(item.sats)
+  return (
+    <PartialRefundLedgers
+      itemSats={item.sats}
+      buyerBondSats={bond}
+      sellerBondSats={bond}
+      discountSats={tutorialDiscountSats(item.sats)}
+      tutorial
+      compact
+    />
+  )
+}
+
 function EscrowMath({ item }: { item: TutorialItem }) {
   const bond = tutorialBondSats(item.sats)
   return (
@@ -209,6 +234,10 @@ export function TutorialPage() {
       image.src = src
     }
   }, [])
+
+  useEffect(() => {
+    scrollTutorialToTop()
+  }, [beat])
 
   const spoken = useMemo(() => {
     if (beat === 3) return escrowBeatLine(item.name)
@@ -344,7 +373,7 @@ export function TutorialPage() {
 
       {beat === 4 ? (
         <div className="tutorial-swap stack">
-          <EscrowMath item={item} />
+          {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} />}
           {swapTap === 1 && !locked ? (
             <button type="button" className="primary tap" onClick={() => setLocked(true)}>
               Tap 1 — Lock deposits

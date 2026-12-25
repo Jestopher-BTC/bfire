@@ -106,6 +106,104 @@ describe('arrival and woodcut tutorial', () => {
     continueAfter(document.querySelector('.tutorial-escrow'))
   })
 
+  it('scrolls back to the top whenever the tutorial beat changes or replays', async () => {
+    const user = userEvent.setup()
+    const scrollTo = vi.fn()
+    window.scrollTo = scrollTo as typeof window.scrollTo
+    const main = document.createElement('main')
+    main.className = 'page'
+    main.scrollTop = 240
+    document.body.appendChild(main)
+
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' })
+    scrollTo.mockClear()
+    main.scrollTop = 180
+    document.documentElement.scrollTop = 180
+
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    expect(screen.getByRole('heading', { name: 'Gold that works on the Internet' })).toBeTruthy()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' })
+    expect(main.scrollTop).toBe(0)
+    expect(document.documentElement.scrollTop).toBe(0)
+
+    scrollTo.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: /Wagon Wheel/i }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
+    scrollTo.mockClear()
+    main.scrollTop = 320
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' })
+    expect(main.scrollTop).toBe(0)
+
+    scrollTo.mockClear()
+    main.scrollTop = 200
+    await user.click(screen.getByRole('button', { name: 'Replay' }))
+    expect(screen.getByRole('heading', { name: 'Pull up a log' })).toBeTruthy()
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' })
+    expect(main.scrollTop).toBe(0)
+    main.remove()
+  })
+
+  it('shows the stacked 10% partial-refund payout math on Beat 5', async () => {
+    const user = userEvent.setup()
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: /Wagon Wheel/i }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    expect(screen.getByRole('heading', { name: 'Run the swap' })).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Beat 5 of 6')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    expect(screen.queryByText('You receive back')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Propose 10% discount' }))
+    expect(screen.getByText('You receive back')).toBeTruthy()
+    expect(screen.getByText('Trader receives')).toBeTruthy()
+    expect(screen.getByText('10% item discount')).toBeTruthy()
+    expect(screen.getByText('90% item payment')).toBeTruthy()
+    expect(screen.getByText('Returned to you')).toBeTruthy()
+    expect(screen.getByText('Paid to trader')).toBeTruthy()
+    expect(screen.getByText('1,800 sats')).toBeTruthy()
+    expect(screen.getByText('19,800 sats')).toBeTruthy()
+    expect(screen.getByText('34,200 sats')).toBeTruthy()
+    expect(screen.getAllByText('16,200 sats').length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
+    expect(screen.queryByText('You lock')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    expect(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' })).toBeTruthy()
+    expect(screen.getByText('You receive back')).toBeTruthy()
+    expect(screen.getByText('19,800 sats')).toBeTruthy()
+  })
+
   it('holds a static Trail Trader expression per beat and grins after the swap releases', async () => {
     const user = userEvent.setup()
     render(

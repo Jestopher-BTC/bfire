@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatSatsWithUsd } from '../lib/btcPrice'
 import { CashAppHint } from './CashAppHint'
-import { DepositLedger } from './DepositLedger'
+import { DepositLedger, PartialRefundLedgers } from './DepositLedger'
 import {
   currentUserStep,
   defaultHandoffMode,
@@ -178,6 +178,16 @@ export function TradeStepper({
   const theirLud16 = partyLud16(trade, other)
   const delta = discountDeltaFromSplit(trade)
   const exitLabel = lockedSats ? 'Mutual cancel' : 'Exit trade'
+  const refundLedgers = (discountSats: number) => (
+    <PartialRefundLedgers
+      itemSats={trade.listing.priceSats}
+      buyerBondSats={trade.payoff.buyerBond}
+      sellerBondSats={trade.payoff.sellerBond}
+      discountSats={discountSats}
+      viewerRole={role}
+      compact
+    />
+  )
 
   const endedCopy = useMemo(() => {
     if (trade.stage === 'closed') {
@@ -603,10 +613,20 @@ export function TradeStepper({
           ) : null}
 
           {pendingMine && trade.splitRequest ? (
-            <p>
-              Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
-              {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
-            </p>
+            delta ? (
+              <>
+                <p>
+                  Proposed {formatSatsWithUsd(delta)} partial refund. Both deposits still return in full if the other
+                  person agrees.
+                </p>
+                {refundLedgers(delta)}
+              </>
+            ) : (
+              <p>
+                Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
+                {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
+              </p>
+            )
           ) : null}
 
           {pendingMine && trade.cancelRequest ? (
@@ -621,11 +641,22 @@ export function TradeStepper({
 
           {pendingTheirsSplit && trade.splitRequest ? (
             <div className="stack">
-              <p>
-                Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
-                {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
-              </p>
-              <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+              {delta ? (
+                <>
+                  <p>
+                    Proposed {formatSatsWithUsd(delta)} partial refund. Both deposits still return in full if you agree.
+                  </p>
+                  {refundLedgers(delta)}
+                </>
+              ) : (
+                <>
+                  <p>
+                    Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
+                    {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
+                  </p>
+                  <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+                </>
+              )}
               <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
                 {delta ? `Approve ${formatSatsWithUsd(delta)} discount & release` : 'Accept'}
               </button>
@@ -762,9 +793,7 @@ export function TradeStepper({
                 />
               </label>
               {discountValid && parsedDiscount !== null ? (
-                <p className="payout-preview">
-                  {payoutPreview(trade, splitFromDiscount(trade, parsedDiscount).buyerSats, splitFromDiscount(trade, parsedDiscount).sellerSats)}
-                </p>
+                refundLedgers(parsedDiscount)
               ) : (
                 <p className="error">Enter a discount of at least 1 sat and less than the item price.</p>
               )}
@@ -808,7 +837,11 @@ export function TradeStepper({
           ) : null}
           {confirm === 'accept-split' && trade.splitRequest ? (
             <>
-              <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+              {delta ? (
+                refundLedgers(delta)
+              ) : (
+                <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+              )}
               <p>
                 Buyer receives {formatSatsWithUsd(trade.splitRequest.buyerSats)} at {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
                 Seller receives {formatSatsWithUsd(trade.splitRequest.sellerSats)} at {partyLud16(trade, 'seller') || 'their Lightning Address'}.

@@ -1,0 +1,47 @@
+import { EscrowSeals } from './EscrowSeals'
+import { depositBackCopy, ledgerCostCopy, ledgerWhatLine } from '../lib/tradeLedger'
+import type { TradeTimer } from '../lib/timers'
+import type { Role, TradeState } from '../types'
+
+export function TradeLedgerStrip({
+  trade,
+  role,
+  timer,
+}: {
+  trade: TradeState
+  role: Role
+  timer: TradeTimer | null
+}) {
+  const cost = ledgerCostCopy(trade, role)
+  return (
+    <section className="trade-ledger" data-trade-ledger="true" aria-label="Trade ledger">
+      <div className="trade-ledger-what">
+        {trade.listing.image ? <img src={trade.listing.image} alt="" /> : null}
+        <div>
+          <p className="kicker">Trade ledger · What</p>
+          <h1>{trade.listing.title}</h1>
+          <p className="muted">{ledgerWhatLine(trade)}</p>
+        </div>
+        <div className="trade-ledger-seals">
+          <EscrowSeals kinds={['escrow']} />
+          {timer ? (
+            <span className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
+              {timer.label}
+            </span>
+          ) : null}
+        </div>
+      </div>
+      <div className="trade-ledger-grid">
+        <div>
+          <p className="kicker">Your cost ({role})</p>
+          <p>{cost.primary}</p>
+          <p className="muted">{cost.secondary}</p>
+        </div>
+        <div>
+          <p className="kicker">To get your deposit back</p>
+          <p>{depositBackCopy(trade, role)}</p>
+        </div>
+      </div>
+    </section>
+  )
+}

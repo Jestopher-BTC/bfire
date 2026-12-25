@@ -5,6 +5,8 @@ import { roleForStoredTrade } from '../protocol/tradeSync'
 import { applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { TradeStepper } from '../components/TradeStepper'
 import { TradeChat } from '../components/TradeChat'
+import { TradeLedgerStrip } from '../components/TradeLedgerStrip'
+import { TradeTimeline } from '../components/TradeTimeline'
 import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
 import { LowTimerBanner } from '../components/LowTimerBanner'
@@ -104,16 +106,16 @@ export function TradePage() {
         upsertTrade(applyPracticeAction(latest, { kind: 'timeout' }))
         return
       }
-      const action = nextPracticeAction(latest, demoRole)
+      const action = nextPracticeAction(latest, latest.userRole)
       if (!action) return
       try {
         upsertTrade(applyPracticeAction(latest, action))
       } catch {
-        // Manual role switches can race a scripted step; the next tick retries.
+        // Scripted steps can race a manual action; the next tick retries.
       }
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [demoRole, id, stored, trades, upsertTrade])
+  }, [id, stored, trades, upsertTrade])
 
   if (!stored) {
     return (
@@ -188,7 +190,7 @@ export function TradePage() {
     Boolean(receiptCounterparty && receiptTermsHash)
 
   return (
-    <section className="stack">
+    <section className="trade-screen">
       {finished && (trade.stage === 'closed' || trade.stage === 'partial') ? (
         <article className="panel receipt-card trade-complete-banner" data-trade-complete="true">
           <p className="kicker">Done</p>
@@ -247,11 +249,30 @@ export function TradePage() {
       ) : null}
       {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
 
-      <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
-      {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
-      <h1>{trade.listing.title}</h1>
+      <div className="trade-screen-meta">
+        <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
+        {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
+        {stored.demo ? (
+          <div className="demo-bar">
+            <div className="role-switch" role="group" aria-label="Viewing as">
+              <span className="muted">Viewing as:</span>
+              <button type="button" className={role === 'buyer' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('buyer')}>
+                Buyer
+              </button>
+              <button type="button" className={role === 'seller' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('seller')}>
+                Seller
+              </button>
+            </div>
+          </div>
+        ) : (
+          <p className="muted">You are the {role}.</p>
+        )}
+      </div>
+
+      <TradeLedgerStrip trade={trade} role={role} timer={finished ? null : timer} />
+
       {isBtcListing(trade.listing) ? (
-        <p className="muted">
+        <p className="muted trade-btc-note">
           Settle the {paymentRailLabel(listingPaymentRail(trade.listing))} payment in chat after both deposits lock.
           Mutual cancel, partial refund, and the countdown timers work the same as a goods trade.
         </p>
@@ -266,21 +287,21 @@ export function TradePage() {
         />
       ) : null}
 
-      {stored.demo ? (
-        <div className="demo-bar">
-          <div className="role-switch" role="group" aria-label="Viewing as">
-            <span className="muted">Viewing as:</span>
-            <button type="button" className={role === 'buyer' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('buyer')}>
-              Buyer
-            </button>
-            <button type="button" className={role === 'seller' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('seller')}>
-              Seller
-            </button>
-          </div>
-        </div>
-      ) : (
-        <p className="muted">You are the {role}.</p>
-      )}
+      {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
+
+      <TradeTimeline trade={trade} variant="mobile" />
+
+      <div className="trade-middle">
+        <TradeTimeline trade={trade} variant="desktop" />
+        <TradeChat
+          trade={trade}
+          role={role}
+          busy={busy}
+          onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
+        />
+      </div>
+
+      {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
 
       <TradeStepper
         trade={trade}
@@ -327,16 +348,6 @@ export function TradePage() {
           onCancelDecline: () => void act('trade.cancel_decline'),
         }}
       />
-
-      <TradeChat
-        trade={trade}
-        role={role}
-        busy={busy}
-        onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
-      />
-
-      {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} /> : null}
-      {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
       {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
       {error ? <p className="error">{error}</p> : null}

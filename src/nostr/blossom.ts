@@ -1,0 +1,195 @@
+import type { Event as NostrEvent, EventTemplate } from 'nostr-tools'
+import { BLOSSOM_AUTH_KIND, DEFAULT_BLOSSOM_SERVERS } from '../protocol/constants'
+import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
+import { signEventWithSession } from './auth'
+import type { Session } from '../types'
+
+export const BLOSSOM_UPLOAD_TIMEOUT_MS = 30_000
+export const BLOSSOM_AUTH_TTL_SEC = 300
+
+export interface BlossomBlobDescriptor {
+  url: string
+  sha256: string
+  size?: number
+  type?: string
+  uploaded?: number
+}
+
+export interface BlossomUploadResult {
+  url: string
+  sha256: string
+  server: string
+  descriptor: BlossomBlobDescriptor
+}
+
+export function isHttpsUrl(value: string): boolean {
+  try {
+    const parsed = new URL(value.trim())
+    return parsed.protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+export function normalizeBlossomServerUrl(value: string): string | null {
+  const trimmed = value.trim().replace(/\/+$/, '')
+  if (!trimmed) return null
+  if (!isHttpsUrl(trimmed)) return null
+  return trimmed
+}
+
+export function defaultBlossomServers(): string[] {
+  return [...DEFAULT_BLOSSOM_SERVERS]
+}
+
+export function loadBlossomServer(): string {
+  const stored = loadJson<string>(STORAGE_KEYS.blossomServer, DEFAULT_BLOSSOM_SERVERS[0])
+  return normalizeBlossomServerUrl(stored) ?? DEFAULT_BLOSSOM_SERVERS[0]
+}
+
+export function saveBlossomServer(value: string): string {
+  const normalized = normalizeBlossomServerUrl(value)
+  if (!normalized) {
+    throw new Error('Enter an https:// Blossom server URL.')
+  }
+  saveJson(STORAGE_KEYS.blossomServer, normalized)
+  return normalized
+}
+
+export function blossomUploadServers(preferred = loadBlossomServer()): string[] {
+  const servers = [preferred, ...DEFAULT_BLOSSOM_SERVERS]
+    .map((item) => normalizeBlossomServerUrl(item))
+    .filter((item): item is string => Boolean(item))
+  return [...new Set(servers)]
+}
+
+export function bytesToHex(bytes: ArrayBuffer | Uint8Array): string {
+  const view = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)
+  return Array.from(view, (byte) => byte.toString(16).padStart(2, '0')).join('')
+}
+
+export async function sha256Hex(data: BufferSource): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', data)
+  return bytesToHex(digest)
+}
+
+export function unsignedBlossomUploadAuth(sha256: string, now = Math.floor(Date.now() / 1000)): EventTemplate {
+  return {
+    kind: BLOSSOM_AUTH_KIND,
+    created_at: now,
+    content: 'Upload listing photo',
+    tags: [
+      ['t', 'upload'],
+      ['x', sha256.toLowerCase()],
+      ['expiration', String(now + BLOSSOM_AUTH_TTL_SEC)],
+    ],
+  }
+}
+
+export function encodeBlossomAuthHeader(event: NostrEvent): string {
+  const json = JSON.stringify(event)
+  const bytes = new TextEncoder().encode(json)
+  let binary = ''
+  for (const byte of bytes) binary += String.fromCharCode(byte)
+  const base64 = btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+  return `Nostr ${base64}`
+}
+
+export function decodeBlossomAuthHeader(header: string): NostrEvent {
+  const token = header.replace(/^Nostr\s+/i, '').trim()
+  const padded = token.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((token.length + 3) % 4)
+  const json = atob(padded)
+  return JSON.parse(json) as NostrEvent
+}
+
+export function parseBlossomUploadResponse(payload: unknown): BlossomBlobDescriptor {
+  if (!payload || typeof payload !== 'object') {
+    throw new Error('The photo server returned an unreadable response.')
+  }
+  const record = payload as Record<string, unknown>
+  const url = typeof record.url === 'string' ? record.url.trim() : ''
+  const sha256 = typeof record.sha256 === 'string' ? record.sha256.trim().toLowerCase() : ''
+  if (!url || !isHttpsUrl(url)) {
+    throw new Error('The photo server did not return an https:// image URL.')
+  }
+  return {
+    url,
+    sha256,
+    size: typeof record.size === 'number' ? record.size : undefined,
+    type: typeof record.type === 'string' ? record.type : undefined,
+    uploaded: typeof record.uploaded === 'number' ? record.uploaded : undefined,
+  }
+}
+
+function uploadErrorMessage(status: number, reason: string | null): string {
+  if (status === 401 || status === 403) return 'The photo server rejected the upload. Try another server in Settings.'
+  if (status === 413) return 'That photo is too large for the upload server.'
+  if (status === 415) return 'The photo server does not accept that image type.'
+  if (status === 429) return 'The photo server is busy. Wait a moment and try again.'
+  if (reason) return `The photo server rejected the upload (${status}).`
+  return `The photo server rejected the upload (${status}).`
+}
+
+async function putBlob(
+  server: string,
+  blob: Blob,
+  sha256: string,
+  authorization: string,
+  timeoutMs: number,
+): Promise<BlossomBlobDescriptor> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    const response = await fetch(`${server}/upload`, {
+      method: 'PUT',
+      headers: {
+        Authorization: authorization,
+        'Content-Type': blob.type || 'application/octet-stream',
+        'X-SHA-256': sha256,
+      },
+      body: blob,
+      signal: controller.signal,
+    })
+    if (!response.ok) {
+      throw new Error(uploadErrorMessage(response.status, response.headers.get('X-Reason')))
+    }
+    const payload = await response.json().catch(() => null)
+    return parseBlossomUploadResponse(payload)
+  } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('The photo upload timed out. Try again or paste an https:// image URL.')
+    }
+    if (error instanceof Error) throw error
+    throw new Error('Could not upload that photo.')
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function uploadBlobToBlossom(options: {
+  blob: Blob
+  session: Session
+  servers?: string[]
+  onStatus?: (message: string) => void
+  timeoutMs?: number
+}): Promise<BlossomUploadResult> {
+  const buffer = await options.blob.arrayBuffer()
+  const sha256 = await sha256Hex(buffer)
+  const unsigned = unsignedBlossomUploadAuth(sha256)
+  const signed = await signEventWithSession(options.session, unsigned, options.onStatus)
+  const authorization = encodeBlossomAuthHeader(signed)
+  const servers = options.servers?.length ? options.servers : blossomUploadServers()
+  const timeoutMs = options.timeoutMs ?? BLOSSOM_UPLOAD_TIMEOUT_MS
+  let lastError: Error | null = null
+
+  for (const server of servers) {
+    try {
+      const descriptor = await putBlob(server, options.blob, sha256, authorization, timeoutMs)
+      return { url: descriptor.url, sha256: descriptor.sha256 || sha256, server, descriptor }
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error('Could not upload that photo.')
+    }
+  }
+
+  throw lastError ?? new Error('Could not upload that photo. Try another Blossom server in Settings.')
+}

@@ -12,7 +12,7 @@ import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash, MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { formatSats } from '../lib/format'
-import { compressListingPhoto } from '../lib/photo'
+import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
 import {
   defaultVerifiedBeneficiary,
   forfeitLabelFor,
@@ -49,14 +49,15 @@ function initialDraft(sessionLud16: string): SellDraft {
 }
 
 export function SellPage() {
-  const { session, addLocalListing, saveLightningAddress, customRelays } = useAppState()
+  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
   const restored = initialDraft(session?.lud16 ?? '')
   const [step, setStep] = useState(restored.step)
   const [title, setTitle] = useState(restored.title)
   const [description, setDescription] = useState(restored.description)
   const [priceSats, setPriceSats] = useState(restored.priceSats)
   const [location, setLocation] = useState(restored.location)
-  const [image, setImage] = useState(restored.image)
+  const [images, setImages] = useState(restored.images)
+  const image = images[0] ?? DEFAULT_LISTING_IMAGE
   const [lud16, setLud16] = useState(restored.lud16)
   const [fulfillment, setFulfillment] = useState<FulfillmentKind>(restored.fulfillment)
   const [shippingRegion, setShippingRegion] = useState<ShippingRegion>(restored.shippingRegion)
@@ -71,7 +72,6 @@ export function SellPage() {
   const [share, setShare] = useState('')
   const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [photoBusy, setPhotoBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
   const verified = verifiedBeneficiariesFor()
   const defaultBeneficiary = defaultVerifiedBeneficiary()
@@ -83,6 +83,7 @@ export function SellPage() {
     description,
     location,
     image,
+    images,
     lud16,
     fulfillment,
     shippingRegion,
@@ -99,7 +100,7 @@ export function SellPage() {
   useEffect(() => {
     if (step === 3) return
     saveSellDraft(draft)
-  }, [step, title, priceSats, description, location, image, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel])
+  }, [step, title, priceSats, description, location, image, images, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel])
 
   const geohash = useMemo(() => {
     if (fulfillment === 'digital') return ''
@@ -123,7 +124,7 @@ export function SellPage() {
     setDescription('')
     setPriceSats(EMPTY_SELL_DRAFT.priceSats)
     setLocation(EMPTY_SELL_DRAFT.location)
-    setImage(DEFAULT_LISTING_IMAGE)
+    setImages([])
     setLud16(session?.lud16 ?? '')
     setFulfillment(EMPTY_SELL_DRAFT.fulfillment)
     setShippingRegion(EMPTY_SELL_DRAFT.shippingRegion)
@@ -138,20 +139,9 @@ export function SellPage() {
     setSavedListing(null)
   }
 
-  async function onPhoto(file: File | undefined) {
-    if (!file) {
-      setImage(DEFAULT_LISTING_IMAGE)
-      return
-    }
-    setPhotoBusy(true)
-    setStatus('')
-    try {
-      setImage(await compressListingPhoto(file))
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not use that photo.')
-    } finally {
-      setPhotoBusy(false)
-    }
+  async function ensureSession() {
+    if (session) return session
+    return signInEphemeral()
   }
 
   async function publish() {
@@ -178,6 +168,7 @@ export function SellPage() {
         forfeitLabel: forfeitLabelFor(chosenForfeit, forfeitLabel),
         expirationHours: 168,
         image,
+        images: images.length ? images : [DEFAULT_LISTING_IMAGE],
         category: 'goods',
         tradePubkey: active.tradePubkey,
         fulfillment,
@@ -276,12 +267,12 @@ export function SellPage() {
               placeholder="Condition, what’s included, pickup or shipping."
             />
           </label>
-          <label>
-            Photo (optional)
-            <input type="file" accept="image/*" onChange={(e) => void onPhoto(e.target.files?.[0])} />
-          </label>
-          {photoBusy ? <p className="muted">Preparing photo…</p> : null}
-          {image ? <img className="photo-preview" src={image} alt="" /> : null}
+          <ListingPhotoComposer
+            images={images}
+            onChange={setImages}
+            session={session}
+            ensureSession={ensureSession}
+          />
           <fieldset className="choice-set">
             <legend>How the buyer gets it</legend>
             {FULFILLMENT_OPTIONS.map((item) => (
@@ -351,7 +342,7 @@ export function SellPage() {
               </label>
             </>
           ) : null}
-          <button className="primary tap" type="submit" disabled={photoBusy}>
+          <button className="primary tap" type="submit">
             Continue
           </button>
           {draftPresent ? (

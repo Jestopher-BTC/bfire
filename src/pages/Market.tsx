@@ -14,6 +14,7 @@ import {
   listingRadiusKm,
 } from '../lib/listingLocation'
 import { MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
+import { listingCoverImage, listingImages } from '../protocol/listing'
 import type { FulfillmentKind } from '../types'
 
 export function MarketPage() {
@@ -175,7 +176,12 @@ export function MarketPage() {
           <div className="listing-grid">
             {visible.map((item) => (
               <Link key={item.id} to={listingSharePath(item)} className="listing-card">
-                <img src={item.image || '/listings/camera.svg'} alt="" />
+                <div className="listing-card-photo">
+                  <img src={listingCoverImage(item)} alt="" />
+                  {listingImages(item).length > 1 ? (
+                    <span className="photo-count-badge">{listingImages(item).length} photos</span>
+                  ) : null}
+                </div>
                 <div>
                   {item.scenarioBadge ? <span className="scenario-badge">{item.scenarioBadge}</span> : null}
                   <p className="kicker">{item.location || 'Nearby'}</p>

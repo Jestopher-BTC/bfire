@@ -94,7 +94,8 @@ try {
       priceSats: 42000,
       description: 'Works well',
       location: 'Austin',
-      image: 'data:image/jpeg;base64,abc',
+      image: 'https://blossom.primal.net/camera.jpg',
+      images: ['https://blossom.primal.net/camera.jpg', 'https://cdn.satellite.earth/side.jpg'],
       lud16: 'jesse@strike.me',
     }),
     'sell draft should save',
@@ -115,7 +116,8 @@ try {
   assert(restoredDraft?.priceSats === 42000, 'sell draft price must survive reload')
   assert(restoredDraft?.description === 'Works well', 'sell draft description must survive reload')
   assert(restoredDraft?.location === 'Austin', 'sell draft location must survive reload')
-  assert(restoredDraft?.image === 'data:image/jpeg;base64,abc', 'sell draft photo must survive reload')
+  assert(restoredDraft?.image === 'https://blossom.primal.net/camera.jpg', 'sell draft photo must survive reload')
+  assert(restoredDraft?.images?.[1] === 'https://cdn.satellite.earth/side.jpg', 'sell draft extra photos must survive reload')
   assert(restoredDraft?.step === 2, 'sell draft step must survive reload')
   assert(restoredDraft?.lud16 === 'jesse@strike.me', 'sell draft Lightning Address must survive reload')
   assert(drafts.isSellDraftPresent(restoredDraft), 'restored draft should count as present')

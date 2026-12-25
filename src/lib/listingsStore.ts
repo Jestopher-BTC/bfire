@@ -1,10 +1,24 @@
 import type { Listing } from '../types'
+import { listingImages } from '../protocol/listing'
 import { loadJson, saveJson, STORAGE_KEYS } from './storage'
+
+function slimListingImage(url: string): string {
+  return url.startsWith('data:') ? '/listings/camera.svg' : url
+}
+
+export function normalizeStoredListing(item: Listing): Listing {
+  const images = listingImages(item).map(slimListingImage)
+  return {
+    ...item,
+    images,
+    image: images[0] ?? slimListingImage(item.image || ''),
+  }
+}
 
 export function loadLocalListings(): Listing[] {
   const stored = loadJson<Listing[]>(STORAGE_KEYS.listings, [])
   if (!Array.isArray(stored)) return []
-  return stored.filter((item) => item && typeof item.id === 'string' && !item.sample)
+  return stored.filter((item) => item && typeof item.id === 'string' && !item.sample).map(normalizeStoredListing)
 }
 
 export function isLocallySavedListing(listing: Pick<Listing, 'id'>): boolean {
@@ -14,14 +28,18 @@ export function isLocallySavedListing(listing: Pick<Listing, 'id'>): boolean {
 export function saveLocalListings(listings: Listing[]): boolean {
   const local = listings.filter((item) => item && !item.sample)
   if (saveJson(STORAGE_KEYS.listings, local)) return true
-  const slim = local.map((item) => ({
-    ...item,
-    image: item.image.startsWith('data:') ? '/listings/camera.svg' : item.image,
-    event: {
-      ...item.event,
-      tags: item.event.tags.map((tag) => (tag[0] === 'image' && tag[1]?.startsWith('data:') ? ['image', '/listings/camera.svg'] : tag)),
-    },
-  }))
+  const slim = local.map((item) => {
+    const images = listingImages(item).map(slimListingImage)
+    return {
+      ...item,
+      images,
+      image: images[0] ?? '/listings/camera.svg',
+      event: {
+        ...item.event,
+        tags: item.event.tags.map((tag) => (tag[0] === 'image' && tag[1]?.startsWith('data:') ? ['image', '/listings/camera.svg'] : tag)),
+      },
+    }
+  })
   return saveJson(STORAGE_KEYS.listings, slim)
 }
 

@@ -33,7 +33,7 @@ export interface DiagnosticExport {
   entries: DiagEntry[]
 }
 
-const SECRET_FIELD_NAMES = new Set(['secret', 'nsec', 'privkey', 'privatekey'])
+const SECRET_FIELD_NAMES = new Set(['secret', 'nsec', 'privkey', 'privatekey', 'authorization', 'authheader'])
 
 const MESSAGE_FIELD_NAMES = new Set([
   'content',

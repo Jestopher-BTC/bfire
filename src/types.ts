@@ -52,6 +52,7 @@ export interface Listing {
   forfeitLabel?: string
   expiration: number
   image: string
+  images: string[]
   category: string
   event: NostrEvent
   naddr: string

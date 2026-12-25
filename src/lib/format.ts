@@ -22,3 +22,17 @@ export function shortNpub(npub: string): string {
 export function formatWhen(unix: number): string {
   return new Date(unix * 1000).toLocaleString()
 }
+
+export function formatChatWhen(unix: number): string {
+  return new Date(unix * 1000).toLocaleString(undefined, {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+export function lud16Handle(lud16: string | undefined | null): string {
+  const value = (lud16 ?? '').trim()
+  if (!value) return ''
+  return value.split('@')[0] || value
+}

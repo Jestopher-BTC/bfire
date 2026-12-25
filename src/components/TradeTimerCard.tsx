@@ -6,10 +6,12 @@ export function TradeTimerCard({
   timer,
   tradeId,
   title,
+  compact = false,
 }: {
   timer: TradeTimer
   tradeId: string
   title: string
+  compact?: boolean
 }) {
   const helper =
     timer.kind === 'offer'
@@ -19,9 +21,13 @@ export function TradeTimerCard({
         : 'Finish the trade before this deadline.'
 
   return (
-    <article className={`panel timer-card ${timer.urgency}`} role="timer" aria-live="polite">
-      <p className="kicker">{timer.kind === 'offer' ? 'Offer window' : timer.kind === 'boarding' ? 'Locking deposits' : 'Trade deadline'}</p>
-      <p className={`timer-pill ${timer.urgency}`}>{timer.label}</p>
+    <article className={`panel timer-card ${timer.urgency}${compact ? ' compact' : ''}`} role="timer" aria-live="polite">
+      {compact ? null : (
+        <>
+          <p className="kicker">{timer.kind === 'offer' ? 'Offer window' : timer.kind === 'boarding' ? 'Locking deposits' : 'Trade deadline'}</p>
+          <p className={`timer-pill ${timer.urgency}`}>{timer.label}</p>
+        </>
+      )}
       <p>{helper}</p>
       {timer.kind === 'locked' ? (
         <button

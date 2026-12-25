@@ -1,20 +1,31 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatSats, formatWhen } from '../lib/format'
+import { formatSats } from '../lib/format'
 import {
-  TRADE_STEPS,
   currentUserStep,
   defaultHandoffMode,
   isTradeFinished,
+  otherRole,
+  roleLabel,
   tradeHasLockedSats,
   whoseTurnLabel,
 } from '../lib/tradeGuide'
+import {
+  discountDeltaFromSplit,
+  myLockAmount,
+  partyHandle,
+  partyLud16,
+  payoutPreview,
+  splitFromDiscount,
+} from '../lib/tradeLedger'
+import { isValidPartialDelta } from '../protocol/payoff'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint } from '../lib/listingLocation'
 import { DeliveryLinks } from './DeliveryLinks'
 import { ForfeitBeneficiary } from './ForfeitBeneficiary'
 import { MeetupMap } from './MeetupMap'
+import { TradeConfirmModal } from './TradeConfirmModal'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
@@ -38,6 +49,23 @@ export interface TradeStepperActions {
   onCancelDecline?: () => void
 }
 
+type ConfirmKind =
+  | 'offer'
+  | 'accept'
+  | 'decline'
+  | 'withdraw'
+  | 'lock'
+  | 'delivery'
+  | 'handoff'
+  | 'release'
+  | 'discount'
+  | 'split'
+  | 'accept-split'
+  | 'decline-split'
+  | 'cancel'
+  | 'cancel-approve'
+  | 'cancel-decline'
+
 function modeLabel(mode: HandoffMode): string {
   return mode === 'ship' ? 'Ship' : 'Meetup'
 }
@@ -58,7 +86,7 @@ function DeliveryHistory({ trade }: { trade: TradeState }) {
       {latest ? <DeliveryLinks entry={latest} /> : null}
       {latest ? (
         <p className="muted delivery-stamp">
-          {history.length > 1 ? 'Latest' : 'Recorded'} {formatWhen(latest.createdAt)}
+          {history.length > 1 ? 'Latest' : 'Recorded'} {new Date(latest.createdAt * 1000).toLocaleString()}
           {latestMode ? ` · ${modeLabel(latestMode)}` : ''}
         </p>
       ) : null}
@@ -71,7 +99,7 @@ function DeliveryHistory({ trade }: { trade: TradeState }) {
               return (
                 <li key={entry.id}>
                   <p className="muted">
-                    {label} · Updated {formatWhen(entry.createdAt)} · {modeLabel(entry.mode)}
+                    {label} · Updated {new Date(entry.createdAt * 1000).toLocaleString()} · {modeLabel(entry.mode)}
                   </p>
                   <p className="delivery-note">{entry.details}</p>
                   <DeliveryLinks entry={entry} />
@@ -101,13 +129,14 @@ export function TradeStepper({
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
   const total = trade.payoff.totalLocked
-  const myLock = role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond
+  const myLock = myLockAmount(trade, role)
   const myLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
   const listingDefault = defaultHandoffMode(trade.listing)
   const submittedMode = trade.deliveryReady ? trade.deliveryMode ?? listingDefault : listingDefault
-  const [sheetOpen, setSheetOpen] = useState(false)
-  const [cancelOpen, setCancelOpen] = useState(false)
+  const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [cancelNote, setCancelNote] = useState('')
+  const [discountDraft, setDiscountDraft] = useState(String(Math.max(1, Math.min(trade.listing.priceSats - 1, 15000))))
+  const [customSplit, setCustomSplit] = useState(false)
   const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
   const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
   const latestPin = trade.deliveryHistory?.at(-1)
@@ -129,6 +158,8 @@ export function TradeStepper({
   const theirSplit = parsedMine !== null ? total - parsedMine : null
   const theirSplitText = theirSplit !== null && theirSplit >= 0 ? String(theirSplit) : ''
   const splitValid = parsedMine !== null && theirSplit !== null && parsedMine >= 0 && theirSplit >= 0 && parsedMine + theirSplit === total
+  const parsedDiscount = /^\d+$/.test(discountDraft.trim()) ? Number(discountDraft.trim()) : null
+  const discountValid = parsedDiscount !== null && isValidPartialDelta(trade.listing.priceSats, parsedDiscount)
   const turn = whoseTurnLabel(trade, role)
   const pendingMine = Boolean(
     (trade.cancelRequest && trade.cancelRequest.from === role) || (trade.splitRequest && trade.splitRequest.from === role),
@@ -137,22 +168,13 @@ export function TradeStepper({
   const pendingTheirsSplit = Boolean(trade.splitRequest && trade.splitRequest.from !== role)
   const lockedSats = tradeHasLockedSats(trade)
   const cancelNoteText = trade.cancelRequest?.note?.trim() ?? ''
-  const exitLabel = step === 3 && role === 'seller' ? "Can't deliver / Cancel trade" : lockedSats ? 'Cancel trade' : 'Exit trade'
-
-  function requestExit(note = '') {
-    actions.onCancelRequest?.(lockedSats ? trimCancelNote(note) : '')
-    setCancelOpen(false)
-    setSheetOpen(false)
-    setCancelNote('')
-  }
-
-  function startExit() {
-    if (!lockedSats) {
-      requestExit()
-      return
-    }
-    setCancelOpen(true)
-  }
+  const other = otherRole(role)
+  const myName = partyHandle(trade, role)
+  const theirName = partyHandle(trade, other)
+  const myLud16 = partyLud16(trade, role)
+  const theirLud16 = partyLud16(trade, other)
+  const delta = discountDeltaFromSplit(trade)
+  const exitLabel = lockedSats ? 'Mutual cancel' : 'Exit trade'
 
   const endedCopy = useMemo(() => {
     if (trade.stage === 'closed') {
@@ -184,6 +206,51 @@ export function TradeStepper({
     return null
   }, [finished, trade])
 
+  function closeConfirm() {
+    setConfirm(null)
+  }
+
+  function buyerSellerFromMine(mine: number): { buyerSats: number; sellerSats: number } {
+    return role === 'buyer' ? { buyerSats: mine, sellerSats: total - mine } : { buyerSats: total - mine, sellerSats: mine }
+  }
+
+  function runConfirm() {
+    if (!confirm) return
+    if (confirm === 'offer') actions.onSendOffer?.()
+    if (confirm === 'accept') actions.onAccept?.()
+    if (confirm === 'decline') actions.onDecline?.()
+    if (confirm === 'withdraw') actions.onWithdraw?.()
+    if (confirm === 'lock') actions.onLock?.()
+    if (confirm === 'delivery') {
+      actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim(), {
+        ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
+        ...(parsedWords ? { what3words: parsedWords.display } : {}),
+      })
+      setEditingDelivery(false)
+    }
+    if (confirm === 'handoff') {
+      actions.onHandoff?.(handoffMode, handoffDetails.trim() || trade.deliveryDetails || '')
+    }
+    if (confirm === 'release') actions.onRelease?.()
+    if (confirm === 'discount' && discountValid && parsedDiscount !== null) {
+      const split = splitFromDiscount(trade, parsedDiscount)
+      actions.onProposeSplit?.(split.buyerSats, split.sellerSats)
+    }
+    if (confirm === 'split' && splitValid && parsedMine !== null) {
+      const split = buyerSellerFromMine(parsedMine)
+      actions.onProposeSplit?.(split.buyerSats, split.sellerSats)
+    }
+    if (confirm === 'accept-split') actions.onAcceptSplit?.()
+    if (confirm === 'decline-split') actions.onDeclineSplit?.()
+    if (confirm === 'cancel') {
+      actions.onCancelRequest?.(lockedSats ? trimCancelNote(cancelNote) : '')
+      setCancelNote('')
+    }
+    if (confirm === 'cancel-approve') actions.onCancelApprove?.()
+    if (confirm === 'cancel-decline') actions.onCancelDecline?.()
+    setConfirm(null)
+  }
+
   if (endedCopy) {
     return (
       <article className="panel receipt-card" data-step="done">
@@ -203,432 +270,582 @@ export function TradeStepper({
     )
   }
 
-  function buyerSellerFromMine(mine: number): { buyerSats: number; sellerSats: number } {
-    return role === 'buyer' ? { buyerSats: mine, sellerSats: total - mine } : { buyerSats: total - mine, sellerSats: mine }
-  }
+  const theirTurnCopy = (() => {
+    if (pendingTheirsCancel) return `${theirName} asked to cancel. They are waiting on your review.`
+    if (pendingTheirsSplit) return `${theirName} proposed a split. They are waiting on your review.`
+    if (pendingMine && trade.cancelRequest) return `Waiting on ${theirName} to approve the cancel and refund everyone, or keep the trade going.`
+    if (pendingMine && trade.splitRequest) {
+      return delta
+        ? `Waiting on ${theirName} to approve the ${formatSats(delta)} discount and release.`
+        : `Waiting on ${theirName} to approve the split.`
+    }
+    if (step === 1 && trade.stage === 'idle') {
+      return role === 'buyer' ? `${theirName} is waiting for the offer.` : `Waiting on ${theirName} to send an offer.`
+    }
+    if (step === 1 && trade.stage === 'offered') {
+      return role === 'seller' ? `${theirName} is waiting for you to accept or decline.` : `Waiting on ${theirName} to accept or decline.`
+    }
+    if (step === 2) {
+      const theirsLocked = role === 'buyer' ? trade.sellerBoarded : trade.buyerBoarded
+      if (!myLocked && theirsLocked) return `${theirName} already locked. Waiting on you.`
+      if (!myLocked) return `${theirName} still needs to lock after you.`
+      if (!theirsLocked) return `Waiting on ${theirName} to lock ${formatSats(role === 'buyer' ? trade.payoff.sellerBond : trade.payoff.buyerLock)}.`
+    }
+    if (step === 3) {
+      if (!trade.deliveryReady) {
+        return role === 'buyer' ? `${theirName} is waiting for delivery details.` : `Waiting on ${theirName} for delivery details.`
+      }
+      return role === 'seller'
+        ? `${theirName} is waiting for you to confirm shipment or handoff.`
+        : `Waiting on ${theirName} to confirm shipment or handoff.`
+    }
+    if (step === 4) {
+      return role === 'buyer'
+        ? `${theirName} is waiting for you to confirm and release.`
+        : `Waiting on ${theirName} to confirm and release.`
+    }
+    return whoseTurnLabel(trade, other)
+  })()
+
+  const confirmTitle =
+    confirm === 'offer'
+      ? 'Send this offer?'
+      : confirm === 'accept'
+        ? 'Accept this offer?'
+        : confirm === 'decline'
+          ? 'Decline this offer?'
+          : confirm === 'withdraw'
+            ? 'Withdraw this offer?'
+            : confirm === 'lock'
+              ? `Lock ${formatSats(myLock)}?`
+              : confirm === 'delivery'
+                ? trade.deliveryReady
+                  ? 'Save these delivery details?'
+                  : 'Send these delivery details?'
+                : confirm === 'handoff'
+                  ? handoffMode === 'ship'
+                    ? 'Mark this item shipped?'
+                    : 'Mark this handoff complete?'
+                  : confirm === 'release'
+                    ? 'Confirm and release payment?'
+                    : confirm === 'discount'
+                      ? 'Propose this discount?'
+                      : confirm === 'split'
+                        ? 'Propose this split?'
+                        : confirm === 'accept-split'
+                          ? delta
+                            ? `Approve the ${formatSats(delta)} discount and release?`
+                            : 'Approve this split and settle?'
+                          : confirm === 'decline-split'
+                            ? 'Decline this split?'
+                            : confirm === 'cancel'
+                              ? lockedSats
+                                ? 'Ask to mutually cancel?'
+                                : 'Exit this trade?'
+                              : confirm === 'cancel-approve'
+                                ? 'Agree and refund everyone?'
+                                : confirm === 'cancel-decline'
+                                  ? trade.cancelRequest?.from === role
+                                    ? 'Withdraw this cancel request?'
+                                    : 'Keep this trade going?'
+                                  : 'Confirm'
+
+  const confirmLabel =
+    confirm === 'offer'
+      ? 'Confirm send offer'
+      : confirm === 'accept'
+        ? 'Confirm accept'
+        : confirm === 'decline'
+          ? 'Confirm decline'
+          : confirm === 'withdraw'
+            ? 'Confirm withdraw'
+            : confirm === 'lock'
+              ? 'Confirm lock deposit'
+              : confirm === 'delivery'
+                ? 'Confirm delivery details'
+                : confirm === 'handoff'
+                  ? 'Confirm handoff'
+                  : confirm === 'release'
+                    ? 'Confirm release'
+                    : confirm === 'discount'
+                      ? 'Confirm discount'
+                      : confirm === 'split'
+                        ? 'Confirm split'
+                        : confirm === 'accept-split'
+                          ? 'Confirm approve split'
+                          : confirm === 'decline-split'
+                            ? 'Confirm decline split'
+                            : confirm === 'cancel'
+                              ? lockedSats
+                                ? 'Confirm mutual cancel'
+                                : 'Confirm exit'
+                              : confirm === 'cancel-approve'
+                                ? 'Confirm refund everyone'
+                                : confirm === 'cancel-decline'
+                                  ? 'Confirm'
+                                  : 'Confirm'
+
+  const showBuyerDeliveryForm =
+    step === 3 && role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+  const showSellerHandoffForm =
+    step === 3 && role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
 
   return (
-    <div className="trade-stepper stack">
-      <ol className="progress" aria-label="Trade steps">
-        {TRADE_STEPS.map((item) => (
-          <li key={item.n} className={item.n < step ? 'done' : item.n === step ? 'now' : ''} data-expanded={item.n === step ? 'true' : 'false'}>
-            <span>{item.n}</span>
-            {item.label}
-          </li>
-        ))}
-      </ol>
+    <div className="trade-stepper">
+      <article className="panel trade-step trade-next-step active" data-step={step} data-expanded="true" data-next-step="true">
+        <div className="next-step-you">
+          <p className="kicker">
+            Your next step · {roleLabel(role)} ({myName})
+          </p>
+          <p className="whose-turn">{turn}</p>
 
-      {TRADE_STEPS.filter((item) => item.n === step).map((item) => {
-        return (
-          <article
-            key={item.n}
-            className="panel trade-step active"
-            data-step={item.n}
-            data-expanded="true"
-          >
-            <p className="kicker">
-              Step {item.n} · {item.label}
-            </p>
-            <p className="whose-turn">{turn}</p>
+          {step <= 2 ? <ForfeitBeneficiary listing={trade.listing} compact /> : null}
 
-            {item.n === 1 ? (
-              <div className="stack">
-                <ForfeitBeneficiary listing={trade.listing} />
-                <p>Agree on this item first. The offer expires in 24 hours.</p>
-                {trade.stage === 'idle' && role === 'buyer' ? (
-                  <button type="button" className="primary tap" disabled={busy} onClick={actions.onSendOffer}>
-                    Send offer
+          {step === 1 && trade.stage === 'idle' && role === 'buyer' ? (
+            <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('offer')}>
+              Send offer
+            </button>
+          ) : null}
+          {step === 1 && trade.stage === 'offered' && role === 'seller' && !pendingTheirsCancel && !pendingMine ? (
+            <>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept')}>
+                Accept
+              </button>
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline')}>
+                Decline
+              </button>
+            </>
+          ) : null}
+          {step === 1 && trade.stage === 'offered' && role === 'buyer' ? (
+            <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('withdraw')}>
+              Withdraw offer
+            </button>
+          ) : null}
+
+          {step === 2 && !myLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+            <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
+              Lock {formatSats(myLock)}
+            </button>
+          ) : null}
+
+          {showBuyerDeliveryForm ? (
+            <div className="stack next-step-form">
+              {trade.deliveryReady && !editingDelivery ? (
+                <>
+                  <p>You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
+                  <DeliveryHistory trade={trade} />
+                  <p>Waiting on the seller to confirm shipment or handoff. You can update these details until then.</p>
+                  <button
+                    type="button"
+                    className="ghost tap"
+                    disabled={busy}
+                    onClick={() => {
+                      setDeliveryMode(trade.deliveryMode ?? listingDefault)
+                      setDeliveryDetails(trade.deliveryDetails ?? '')
+                      const latest = trade.deliveryHistory?.at(-1)
+                      setPin(
+                        typeof latest?.lat === 'number' && typeof latest?.lng === 'number'
+                          ? { lat: latest.lat, lng: latest.lng }
+                          : null,
+                      )
+                      setWhat3words(latest?.what3words ?? '')
+                      setEditingDelivery(true)
+                    }}
+                  >
+                    Update delivery details
                   </button>
-                ) : null}
-                {trade.stage === 'offered' && role === 'seller' && !pendingTheirsCancel && !pendingMine ? (
-                  <>
-                    <button type="button" className="primary tap" disabled={busy} onClick={actions.onAccept}>
-                      Accept
-                    </button>
-                    <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onDecline}>
-                      Decline
-                    </button>
-                  </>
-                ) : null}
-                {trade.stage === 'offered' && role === 'buyer' ? (
-                  <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onWithdraw}>
-                    Withdraw offer
-                  </button>
-                ) : null}
-                {trade.stage === 'idle' && role === 'seller' ? <p>Waiting on buyer to send an offer.</p> : null}
-              </div>
-            ) : null}
-
-            {item.n === 2 ? (
-              <div className="stack">
-                <ForfeitBeneficiary listing={trade.listing} />
-                <dl className="spec-grid">
-                  <div>
-                    <dt>Price</dt>
-                    <dd>{formatSats(trade.listing.priceSats)}</dd>
-                  </div>
-                  <div>
-                    <dt>Refundable deposit</dt>
-                    <dd>{formatSats(role === 'buyer' ? trade.payoff.buyerBond : trade.payoff.sellerBond)}</dd>
-                  </div>
-                  <div>
-                    <dt>Total to lock</dt>
-                    <dd>{formatSats(myLock)}</dd>
-                  </div>
-                </dl>
-                <p>Both must lock within 10 minutes of accepting, or the trade ends and nothing moves.</p>
-                {!myLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-                  <button type="button" className="primary tap" disabled={busy} onClick={actions.onLock}>
-                    Lock {formatSats(myLock)}
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-
-            {item.n === 3 ? (
-              <div className="stack">
-                {trade.timeoutAt ? <p>Trade deadline: {new Date(trade.timeoutAt * 1000).toLocaleString()}</p> : null}
-                {role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-                  <>
-                    {trade.deliveryReady && !editingDelivery ? (
-                      <>
-                        <p>
-                          You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.
-                        </p>
-                        <DeliveryHistory trade={trade} />
-                        <p>Waiting on the seller to confirm shipment or handoff. You can update these details until then.</p>
-                        <button
-                          type="button"
-                          className="ghost tap"
-                          disabled={busy}
-                          onClick={() => {
-                            setDeliveryMode(trade.deliveryMode ?? listingDefault)
-                            setDeliveryDetails(trade.deliveryDetails ?? '')
-                            const latest = trade.deliveryHistory?.at(-1)
-                            setPin(
-                              typeof latest?.lat === 'number' && typeof latest?.lng === 'number'
-                                ? { lat: latest.lat, lng: latest.lng }
-                                : null,
-                            )
-                            setWhat3words(latest?.what3words ?? '')
-                            setEditingDelivery(true)
-                          }}
-                        >
-                          Update delivery details
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        {trade.deliveryReady ? <DeliveryHistory trade={trade} /> : null}
-                        <p>Tell the seller how you want to receive the item. You can also agree in chat first.</p>
-                        <label>
-                          Ship or meetup
-                          <select
-                            value={deliveryMode}
-                            onChange={(event) => setDeliveryMode(event.target.value as HandoffMode)}
-                          >
-                            <option value="ship">Ship</option>
-                            <option value="meetup">Meetup</option>
-                          </select>
-                        </label>
-                        <label>
-                          {deliveryMode === 'ship' ? 'Shipping address and instructions' : 'Preferred meetup time and place'}
-                          <textarea
-                            rows={3}
-                            value={deliveryDetails}
-                            onChange={(event) => setDeliveryDetails(event.target.value)}
-                            placeholder={
-                              deliveryMode === 'ship'
-                                ? 'Address, name, and any delivery notes'
-                                : 'Day, time, and a public place to meet'
-                            }
-                          />
-                        </label>
-                        <p className="muted">Optional exact pin or what3words stays private in this trade. It is never posted on the public listing.</p>
-                        <MeetupMap
-                          center={
-                            pin
-                              ? { lat: pin.lat, lon: pin.lng }
-                              : listingApproxPoint(trade.listing) ?? { lat: 37.77, lon: -122.42 }
-                          }
-                          pin={pin}
-                          onPick={(lat, lng) => setPin({ lat, lng })}
-                          height={200}
-                        />
-                        {pin ? (
-                          <p className="muted">
-                            Private pin {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
-                          </p>
-                        ) : (
-                          <p className="muted">Tap the map to drop an exact delivery pin.</p>
-                        )}
-                        <label>
-                          what3words (optional)
-                          <input
-                            value={what3words}
-                            onChange={(event) => setWhat3words(event.target.value)}
-                            placeholder="///filled.count.soap"
-                            autoCapitalize="none"
-                            autoCorrect="off"
-                          />
-                        </label>
-                        {wordsInvalid ? <p className="error">Enter a what3words address like ///filled.count.soap</p> : null}
-                        {parsedWords ? (
-                          <a className="text-link tap" href={parsedWords.url} target="_blank" rel="noreferrer">
-                            {parsedWords.display}
-                          </a>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="primary tap"
-                          disabled={busy || !deliveryDetails.trim() || wordsInvalid}
-                          onClick={() => {
-                            actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim(), {
-                              ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
-                              ...(parsedWords ? { what3words: parsedWords.display } : {}),
-                            })
-                            setEditingDelivery(false)
-                          }}
-                        >
-                          {trade.deliveryReady ? 'Save delivery details' : 'Send delivery details'}
-                        </button>
-                      </>
-                    )}
-                  </>
-                ) : null}
-                {role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-                  <>
-                    {trade.deliveryReady ? (
-                      <>
-                        <p>Buyer asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
-                        <DeliveryHistory trade={trade} />
-                      </>
-                    ) : (
-                      <p>Waiting for the buyer's delivery details. You can chat, or record what you already agreed.</p>
-                    )}
-                    <label>
-                      Ship or meetup
-                      <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
-                        <option value="ship">Ship</option>
-                        <option value="meetup">Meetup</option>
-                      </select>
-                    </label>
-                    <label>
-                      {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
-                      <textarea
-                        rows={3}
-                        value={handoffDetails}
-                        onChange={(event) => setHandoffDetails(event.target.value)}
-                        placeholder={
-                          handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="primary tap"
-                      disabled={busy}
-                      onClick={() =>
-                        actions.onHandoff?.(
-                          handoffMode,
-                          handoffDetails.trim() || trade.deliveryDetails || '',
-                        )
+                </>
+              ) : (
+                <>
+                  {trade.deliveryReady ? <DeliveryHistory trade={trade} /> : null}
+                  <p>Tell the seller how you want to receive the item. You can also agree in chat first.</p>
+                  <label>
+                    Ship or meetup
+                    <select value={deliveryMode} onChange={(event) => setDeliveryMode(event.target.value as HandoffMode)}>
+                      <option value="ship">Ship</option>
+                      <option value="meetup">Meetup</option>
+                    </select>
+                  </label>
+                  <label>
+                    {deliveryMode === 'ship' ? 'Shipping address and instructions' : 'Preferred meetup time and place'}
+                    <textarea
+                      rows={3}
+                      value={deliveryDetails}
+                      onChange={(event) => setDeliveryDetails(event.target.value)}
+                      placeholder={
+                        deliveryMode === 'ship' ? 'Address, name, and any delivery notes' : 'Day, time, and a public place to meet'
                       }
-                    >
-                      {handoffMode === 'ship' ? 'Confirm & mark shipped' : 'Confirm & mark handed off'}
-                    </button>
-                  </>
-                ) : null}
-              </div>
-            ) : null}
-
-            {item.n === 4 ? (
-              <div className="stack">
-                {trade.deliveryReady || deliveryHistoryOf(trade).length ? (
-                  <>
-                    <p>Buyer delivery details</p>
-                    <DeliveryHistory trade={trade} />
-                  </>
-                ) : null}
-                {trade.handoffDetails && trade.detailsReady ? (
-                  <>
-                    <p>Seller confirmed {modeLabel(trade.handoffMode).toLowerCase()}.</p>
-                    <p className="delivery-note">{trade.handoffDetails}</p>
-                  </>
-                ) : null}
-                {role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-                  <button type="button" className="primary tap" disabled={busy} onClick={actions.onRelease}>
-                    Release payment
+                    />
+                  </label>
+                  <p className="muted">Optional exact pin or what3words stays private in this trade. It is never posted on the public listing.</p>
+                  <MeetupMap
+                    center={
+                      pin ? { lat: pin.lat, lon: pin.lng } : listingApproxPoint(trade.listing) ?? { lat: 37.77, lon: -122.42 }
+                    }
+                    pin={pin}
+                    onPick={(lat, lng) => setPin({ lat, lng })}
+                    height={160}
+                  />
+                  {pin ? (
+                    <p className="muted">
+                      Private pin {pin.lat.toFixed(5)}, {pin.lng.toFixed(5)}
+                    </p>
+                  ) : (
+                    <p className="muted">Tap the map to drop an exact delivery pin.</p>
+                  )}
+                  <label>
+                    what3words (optional)
+                    <input
+                      value={what3words}
+                      onChange={(event) => setWhat3words(event.target.value)}
+                      placeholder="///filled.count.soap"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                    />
+                  </label>
+                  {wordsInvalid ? <p className="error">Enter a what3words address like ///filled.count.soap</p> : null}
+                  {parsedWords ? (
+                    <a className="text-link tap" href={parsedWords.url} target="_blank" rel="noreferrer">
+                      {parsedWords.display}
+                    </a>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="primary tap"
+                    disabled={busy || !deliveryDetails.trim() || wordsInvalid}
+                    onClick={() => setConfirm('delivery')}
+                  >
+                    {trade.deliveryReady ? 'Save delivery details' : 'Send delivery details'}
                   </button>
-                ) : null}
-              </div>
-            ) : null}
+                </>
+              )}
+            </div>
+          ) : null}
 
-            {pendingTheirsCancel ? (
-              <div className="stack">
-                <p>The other person asked to cancel. Approving returns every locked sat.</p>
-                {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
-                <button type="button" className="primary tap" disabled={busy} onClick={actions.onCancelApprove}>
-                  Accept
-                </button>
-                <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onCancelDecline}>
-                  Decline
-                </button>
-              </div>
-            ) : null}
+          {showSellerHandoffForm ? (
+            <div className="stack next-step-form">
+              {trade.deliveryReady ? (
+                <>
+                  <p>Buyer asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
+                  <DeliveryHistory trade={trade} />
+                </>
+              ) : (
+                <p>Waiting for the buyer's delivery details. You can chat, or record what you already agreed.</p>
+              )}
+              <label>
+                Ship or meetup
+                <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
+                  <option value="ship">Ship</option>
+                  <option value="meetup">Meetup</option>
+                </select>
+              </label>
+              <label>
+                {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
+                <textarea
+                  rows={3}
+                  value={handoffDetails}
+                  onChange={(event) => setHandoffDetails(event.target.value)}
+                  placeholder={handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'}
+                />
+              </label>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('handoff')}>
+                {handoffMode === 'ship' ? 'Confirm & mark shipped' : 'Confirm & mark handed off'}
+              </button>
+            </div>
+          ) : null}
 
-            {pendingMine && trade.splitRequest ? (
+          {step === 4 && (trade.deliveryReady || deliveryHistoryOf(trade).length) ? (
+            <details className="next-step-delivery">
+              <summary>
+                {modeLabel(trade.deliveryMode ?? trade.handoffMode ?? listingDefault)} · {trade.deliveryDetails || trade.handoffDetails || 'Delivery details'}
+              </summary>
+              <DeliveryHistory trade={trade} />
+              {trade.handoffDetails && trade.detailsReady ? (
+                <p className="delivery-note">{trade.handoffDetails}</p>
+              ) : null}
+            </details>
+          ) : null}
+
+          {step === 4 && role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+            <>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('release')}>
+                Release payment
+              </button>
+              <p className="payout-preview">
+                {formatSats(trade.payoff.happy.seller)} to {theirName} · {formatSats(trade.payoff.happy.buyer)} back to{' '}
+                {myLud16 || 'your Lightning Address'}
+              </p>
+            </>
+          ) : null}
+
+          {pendingTheirsCancel ? (
+            <div className="stack">
+              <p>The other person asked to cancel. Approving returns every locked sat.</p>
+              {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('cancel-approve')}>
+                Accept
+              </button>
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel-decline')}>
+                Decline
+              </button>
+            </div>
+          ) : null}
+
+          {pendingMine && trade.splitRequest ? (
+            <p>
+              Proposed split: buyer gets {formatSats(trade.splitRequest.buyerSats)} · seller gets{' '}
+              {formatSats(trade.splitRequest.sellerSats)}.
+            </p>
+          ) : null}
+
+          {pendingMine && trade.cancelRequest ? (
+            <div className="stack">
+              <p>You asked to cancel. The other person can approve and everyone gets their sats back.</p>
+              {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel-decline')}>
+                Withdraw request
+              </button>
+            </div>
+          ) : null}
+
+          {pendingTheirsSplit && trade.splitRequest ? (
+            <div className="stack">
               <p>
                 Proposed split: buyer gets {formatSats(trade.splitRequest.buyerSats)} · seller gets{' '}
                 {formatSats(trade.splitRequest.sellerSats)}.
               </p>
-            ) : null}
-
-            {pendingMine && trade.cancelRequest ? (
-              <div className="stack">
-                <p>You asked to cancel. The other person can approve and everyone gets their sats back.</p>
-                {cancelNoteText ? <p className="cancel-note">Reason: {cancelNoteText}</p> : null}
-                <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onCancelDecline}>
-                  Withdraw request
-                </button>
-              </div>
-            ) : null}
-
-            {pendingTheirsSplit && trade.splitRequest ? (
-              <div className="stack">
-                <p>
-                  Proposed split: buyer gets {formatSats(trade.splitRequest.buyerSats)} · seller gets{' '}
-                  {formatSats(trade.splitRequest.sellerSats)}.
-                </p>
-                <button type="button" className="primary tap" disabled={busy} onClick={actions.onAcceptSplit}>
-                  Accept
-                </button>
-                <button type="button" className="quiet-link tap" disabled={busy} onClick={actions.onDeclineSplit}>
-                  Decline
-                </button>
-              </div>
-            ) : null}
-
-            {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-              <div className="stack exit-actions">
-                {cancelOpen ? (
-                  <div className="stack cancel-panel">
-                    <p>Ask to cancel. The other person can approve and everyone gets their sats back.</p>
-                    <label>
-                      Reason (optional)
-                      <input
-                        value={cancelNote}
-                        maxLength={TRADE_CANCEL_NOTE_MAX_LEN}
-                        onChange={(event) => setCancelNote(event.target.value)}
-                        placeholder="Can't ship to that address"
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="ghost tap"
-                      disabled={busy}
-                      onClick={() => requestExit(cancelNote)}
-                    >
-                      Ask to cancel
-                    </button>
-                    <button type="button" className="quiet-link tap" onClick={() => setCancelOpen(false)}>
-                      Keep going
-                    </button>
-                  </div>
-                ) : (
-                  <button type="button" className="quiet-link tap" disabled={busy} onClick={startExit}>
-                    {exitLabel}
-                  </button>
-                )}
-                <button type="button" className="quiet-link tap" onClick={() => setSheetOpen(true)}>
-                  Something wrong?
-                </button>
-              </div>
-            ) : null}
-          </article>
-        )
-      })}
-
-      {sheetOpen ? (
-        <div className="trade-sheet" role="dialog" aria-label="Something wrong?">
-          <article className="panel stack">
-            <h2>Something wrong?</h2>
-            {step >= 2 && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-              <div className="stack">
-                <p>Propose a free-form split. The two amounts always add up to {formatSats(total)}.</p>
-                <label>
-                  You get
-                  <input
-                    inputMode="numeric"
-                    aria-label="You get"
-                    value={mySplit}
-                    onChange={(event) => setMySplit(event.target.value.replace(/[^\d]/g, ''))}
-                  />
-                </label>
-                <label>
-                  Other side gets
-                  <input
-                    inputMode="numeric"
-                    aria-label="Other side gets"
-                    value={theirSplitText}
-                    onChange={(event) => {
-                      const digits = event.target.value.replace(/[^\d]/g, '')
-                      const theirs = digits === '' ? null : Number(digits)
-                      setMySplit(theirs === null ? '' : String(Math.max(0, total - theirs)))
-                    }}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="ghost tap"
-                  disabled={!splitValid || busy}
-                  onClick={() => {
-                    if (!splitValid || parsedMine === null) return
-                    const split = buyerSellerFromMine(parsedMine)
-                    actions.onProposeSplit?.(split.buyerSats, split.sellerSats)
-                    setSheetOpen(false)
-                  }}
-                >
-                  Propose split
-                </button>
-              </div>
-            ) : null}
-            <div className="stack">
-              <p>
-                {lockedSats
-                  ? 'Ask for a full refund. The other person can approve and everyone gets their sats back.'
-                  : 'Exit now. No deposits are locked, so this ends the trade immediately.'}
-              </p>
-              {lockedSats ? (
-                <label>
-                  Reason (optional)
-                  <input
-                    value={cancelNote}
-                    maxLength={TRADE_CANCEL_NOTE_MAX_LEN}
-                    onChange={(event) => setCancelNote(event.target.value)}
-                    placeholder="Can't ship to that address"
-                    aria-label="Cancel reason"
-                  />
-                </label>
-              ) : null}
-              <button
-                type="button"
-                className="ghost tap"
-                disabled={busy}
-                onClick={() => requestExit(cancelNote)}
-              >
-                {lockedSats ? 'Ask for full refund' : 'Cancel'}
+              <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
+                {delta ? `Approve ${formatSats(delta)} discount & release` : 'Accept'}
+              </button>
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
+                Decline
               </button>
             </div>
-            <button type="button" className="quiet-link tap" onClick={() => setSheetOpen(false)}>
-              Close
-            </button>
-          </article>
-        </div>
-      ) : null}
+          ) : null}
 
-      {demo ? <p className="muted">Practice mode uses this same trade screen. Switch roles above to play the other side.</p> : null}
+          {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+            <div className="next-step-links">
+              {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                <button
+                  type="button"
+                  className="quiet-link tap"
+                  disabled={busy}
+                  onClick={() => {
+                    setCustomSplit(false)
+                    setConfirm('discount')
+                  }}
+                >
+                  Request discount
+                </button>
+              ) : null}
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
+                {exitLabel}
+              </button>
+              {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                <button
+                  type="button"
+                  className="quiet-link tap"
+                  disabled={busy}
+                  onClick={() => {
+                    setCustomSplit(true)
+                    setConfirm('split')
+                  }}
+                >
+                  Something wrong?
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="next-step-them">
+          <p className="kicker">
+            {roleLabel(other)} ({theirName})
+          </p>
+          <p>{theirTurnCopy}</p>
+        </div>
+      </article>
+
+      {demo ? <p className="muted trade-demo-note">Practice mode uses this same trade screen. Switch roles above to play the other side.</p> : null}
+
+      {confirm ? (
+        <TradeConfirmModal
+          title={confirmTitle}
+          confirmLabel={confirmLabel}
+          busy={busy}
+          danger={confirm === 'decline' || confirm === 'withdraw' || confirm === 'cancel' || confirm === 'cancel-approve'}
+          confirmDisabled={(confirm === 'discount' && !discountValid) || (confirm === 'split' && !splitValid)}
+          onCancel={closeConfirm}
+          onConfirm={runConfirm}
+        >
+          {confirm === 'offer' ? (
+            <>
+              <p>This sends a 24-hour offer for {trade.listing.title}. No sats move until both sides accept and lock deposits.</p>
+              <p>This step is reversible: you can withdraw before the seller accepts.</p>
+            </>
+          ) : null}
+          {confirm === 'accept' ? (
+            <>
+              <p>Accepting starts the 10-minute lock window. Both sides must lock deposits or the trade ends and nothing moves.</p>
+              <p>No sats move until you lock {formatSats(trade.payoff.sellerBond)}.</p>
+            </>
+          ) : null}
+          {confirm === 'decline' || confirm === 'withdraw' ? (
+            <>
+              <p>This ends the trade now. No deposits are locked, so nothing moves.</p>
+              <p>This cannot be undone.</p>
+            </>
+          ) : null}
+          {confirm === 'lock' ? (
+            <>
+              <p>
+                You will lock {formatSats(myLock)}
+                {role === 'buyer'
+                  ? ` (${formatSats(trade.listing.priceSats)} item + ${formatSats(trade.payoff.buyerBond)} refundable deposit)`
+                  : ' as your refundable deposit'}{' '}
+                into 2-of-2 escrow.
+              </p>
+              <p>
+                If the other person does not lock within 10 minutes, this auto-refunds to {myLud16 || 'your Lightning Address'}. After
+                both deposits lock, a refund needs the other person's agreement or the timeout path.
+              </p>
+            </>
+          ) : null}
+          {confirm === 'delivery' ? (
+            <>
+              <p>
+                Share {modeLabel(deliveryMode).toLowerCase()} details with {theirName}: {deliveryDetails.trim()}
+              </p>
+              <p>No sats move. You can update these details until the seller confirms handoff.</p>
+            </>
+          ) : null}
+          {confirm === 'handoff' ? (
+            <>
+              <p>
+                Record that the item is {handoffMode === 'ship' ? 'shipped' : 'handed off'}. The buyer can then inspect and release
+                payment.
+              </p>
+              <p>No sats move yet. Release still needs the buyer.</p>
+            </>
+          ) : null}
+          {confirm === 'release' ? (
+            <>
+              <p>
+                {formatSats(trade.payoff.happy.seller)} goes to {theirLud16 || theirName}. {formatSats(trade.payoff.happy.buyer)} returns
+                to {myLud16 || 'your Lightning Address'}.
+              </p>
+              <p>This settle is final.</p>
+            </>
+          ) : null}
+          {confirm === 'discount' ? (
+            <>
+              <p>Propose a discount off the item price. Both deposits still return in full if the other person agrees.</p>
+              <label>
+                Discount (sats)
+                <input
+                  inputMode="numeric"
+                  aria-label="Discount (sats)"
+                  value={discountDraft}
+                  onChange={(event) => setDiscountDraft(event.target.value.replace(/[^\d]/g, ''))}
+                />
+              </label>
+              {discountValid && parsedDiscount !== null ? (
+                <p className="payout-preview">
+                  {payoutPreview(trade, splitFromDiscount(trade, parsedDiscount).buyerSats, splitFromDiscount(trade, parsedDiscount).sellerSats)}
+                </p>
+              ) : (
+                <p className="error">Enter a discount of at least 1 sat and less than the item price.</p>
+              )}
+              <p>This does not settle until the other person approves. You can still decline later.</p>
+            </>
+          ) : null}
+          {confirm === 'split' ? (
+            <>
+              <p>Propose a free-form split. The two amounts always add up to {formatSats(total)}.</p>
+              {customSplit ? (
+                <>
+                  <label>
+                    You get
+                    <input
+                      inputMode="numeric"
+                      aria-label="You get"
+                      value={mySplit}
+                      onChange={(event) => setMySplit(event.target.value.replace(/[^\d]/g, ''))}
+                    />
+                  </label>
+                  <label>
+                    Other side gets
+                    <input
+                      inputMode="numeric"
+                      aria-label="Other side gets"
+                      value={theirSplitText}
+                      onChange={(event) => {
+                        const digits = event.target.value.replace(/[^\d]/g, '')
+                        const theirs = digits === '' ? null : Number(digits)
+                        setMySplit(theirs === null ? '' : String(Math.max(0, total - theirs)))
+                      }}
+                    />
+                  </label>
+                </>
+              ) : null}
+              {splitValid && parsedMine !== null ? (
+                <p className="payout-preview">{payoutPreview(trade, buyerSellerFromMine(parsedMine).buyerSats, buyerSellerFromMine(parsedMine).sellerSats)}</p>
+              ) : null}
+              <p>This does not settle until the other person approves.</p>
+            </>
+          ) : null}
+          {confirm === 'accept-split' && trade.splitRequest ? (
+            <>
+              <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+              <p>
+                Buyer receives {formatSats(trade.splitRequest.buyerSats)} at {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
+                Seller receives {formatSats(trade.splitRequest.sellerSats)} at {partyLud16(trade, 'seller') || 'their Lightning Address'}.
+              </p>
+              <p>This settle is final.</p>
+            </>
+          ) : null}
+          {confirm === 'decline-split' ? <p>The trade stays open at the original price. No sats move.</p> : null}
+          {confirm === 'cancel' ? (
+            <>
+              {lockedSats ? (
+                <>
+                  <p>
+                    Ask {theirName} to cancel. If they agree, {formatSats(trade.payoff.cancel.buyer)} returns to{' '}
+                    {partyLud16(trade, 'buyer') || 'the buyer'} and {formatSats(trade.payoff.cancel.seller)} returns to{' '}
+                    {partyLud16(trade, 'seller') || 'the seller'}.
+                  </p>
+                  <label>
+                    Reason (optional)
+                    <input
+                      value={cancelNote}
+                      maxLength={TRADE_CANCEL_NOTE_MAX_LEN}
+                      onChange={(event) => setCancelNote(event.target.value)}
+                      placeholder="Can't ship to that address"
+                    />
+                  </label>
+                  <p>This request is reversible until the other person approves. After lock, cancel is strictly 2-of-2.</p>
+                </>
+              ) : (
+                <>
+                  <p>Exit now. No deposits are locked, so this ends the trade immediately and nothing moves.</p>
+                  <p>This cannot be undone.</p>
+                </>
+              )}
+            </>
+          ) : null}
+          {confirm === 'cancel-approve' ? (
+            <>
+              <p>
+                Refund everyone: {formatSats(trade.payoff.cancel.buyer)} to {partyLud16(trade, 'buyer') || 'the buyer'} and{' '}
+                {formatSats(trade.payoff.cancel.seller)} to {partyLud16(trade, 'seller') || 'the seller'}.
+              </p>
+              <p>This settle is final.</p>
+            </>
+          ) : null}
+          {confirm === 'cancel-decline' ? <p>The trade stays open. No sats move.</p> : null}
+        </TradeConfirmModal>
+      ) : null}
     </div>
   )
 }
-

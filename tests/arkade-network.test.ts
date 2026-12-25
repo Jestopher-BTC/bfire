@@ -10,11 +10,12 @@ import {
 } from '../src/protocol/constants'
 
 describe('Arkade network mapping', () => {
-  it('defaults unknown values to mutinynet', () => {
-    expect(parseArkadeNetwork(undefined)).toBe('mutinynet')
-    expect(parseArkadeNetwork('')).toBe('mutinynet')
-    expect(parseArkadeNetwork('signet')).toBe('mutinynet')
+  it('defaults unknown values to bitcoin mainnet and keeps mutinynet optional', () => {
+    expect(parseArkadeNetwork(undefined)).toBe('bitcoin')
+    expect(parseArkadeNetwork('')).toBe('bitcoin')
+    expect(parseArkadeNetwork('signet')).toBe('bitcoin')
     expect(parseArkadeNetwork('bitcoin')).toBe('bitcoin')
+    expect(parseArkadeNetwork('mutinynet')).toBe('mutinynet')
   })
 
   it('maps mutinynet operator, prefix, and minimum send amount', () => {

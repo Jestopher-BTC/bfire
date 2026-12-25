@@ -4,9 +4,9 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 
 ## Network
 
-- Default: Mutinynet, operator `https://mutinynet.arkade.sh`, addresses `tark1`
-- Mainnet: `VITE_ARKADE_NETWORK=bitcoin`, operator `https://arkade.computer`, addresses `ark1`
-- Demo / offline: `VITE_ARKADE_MODE=demo` keeps operator and Lightning swaps offline
+- Default: Bitcoin mainnet, operator `https://arkade.computer`, addresses `ark1`, Lightning via the pinned mainnet swap solver
+- Optional developer network: `VITE_ARKADE_NETWORK=mutinynet`, operator `https://mutinynet.arkade.sh`, addresses `tark1`
+- Demo / offline: `VITE_ARKADE_MODE=demo` keeps operator and Lightning swaps offline. Live mode does not silently fall back to mock swaps.
 
 ## Modules
 
@@ -18,8 +18,8 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 | `src/ark/funding.ts` | Atomic 2-input funding Ark transaction |
 | `src/ark/settle.ts` | Cooperative `close` / `cancel` / `partial` / `rollover` |
 | `src/ark/forfeit.ts` | Timeout forfeit and unilateral CSV exit builder |
-| `src/ark/swap.ts` | Lightning ↔ Arkade adapter (`@arkade-os/swap`, mock fallback) |
-| `src/ark/health.ts` | Operator and solver-registry reachability |
+| `src/ark/swap.ts` | Lightning ↔ Arkade adapter (`@arkade-os/swap`, mainnet solver card by default) |
+| `src/ark/health.ts` | Operator and Lightning solver reachability |
 
 ## MadEscrowVtxo leaves
 
@@ -31,6 +31,6 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 
 ## Live vs constructed
 
-Unit tests derive scripts against the live Mutinynet operator, sign funding and settlement PSBTs, and check independent buyer verification. They do not submit funded spends: that needs Mutinynet coins in both wallets.
+Unit tests derive scripts against the live mainnet operator, sign funding and settlement PSBTs, and check independent buyer verification. They do not submit funded spends.
 
-`@arkade-os/boltz-swap` still depends on SDK 0.4.x, so Lightning uses `@arkade-os/swap` 0.1.27, which matches SDK 0.5.25. Mutinynet Lightning uses the public solver registry. Mainnet Lightning pins the documented beta solver card.
+`@arkade-os/boltz-swap` still depends on SDK 0.4.x, so Lightning uses `@arkade-os/swap` 0.1.27, which matches SDK 0.5.25. Mainnet Lightning pins the documented beta solver card because the public mainnet registry does not list that solver yet. Mutinynet Lightning uses the public solver registry.

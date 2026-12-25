@@ -1,6 +1,6 @@
 import type { IWallet } from '@arkade-os/sdk'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
-import type { ArkadeNetworkName } from '../protocol/constants'
+import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 
 export type SwapAdapterMode = 'live' | 'mock'
@@ -18,6 +18,7 @@ export interface LightningPayResult {
 
 export interface SwapAdapter {
   readonly mode: SwapAdapterMode
+  readonly network: ArkadeNetworkName
   receiveLightning(amountSats: number): Promise<LightningReceiveRequest>
   payLightning(invoiceOrLud16: string, amountSats?: number): Promise<LightningPayResult>
   dispose(): Promise<void>
@@ -31,10 +32,13 @@ interface LiveSwapClient {
     txid?: string
     swap?: { id: string }
   }>
+  markets(): Promise<Array<{ pair?: string; solver?: string }>>
+  quote(input: { via: 'lightning'; amount: bigint }): Promise<{ fee?: { amount?: bigint }; expiresAt?: number }>
   stop(): Promise<void>
 }
 
-const MAINNET_LIGHTNING_CARD = {
+/** Documented mainnet Lightning solver card. The public registry does not list this solver yet. */
+export const MAINNET_LIGHTNING_CARD = {
   version: 0,
   name: 'beta-solver',
   discovery_pubkey: '66422c952f8dcb96e4d0c3f049cd1e265b8461b916d9913c65c2494b64b4e3ce',
@@ -57,6 +61,13 @@ const MAINNET_LIGHTNING_CARD = {
   sig: 'b58e03f81b9533b9c76c16d170d7b092b9c67da77a5361c19b447e8f56086302667a49a620aa42beeeb6646c19de41744711b5561015a153a7feaaf9976e1912',
 }
 
+export function swapDiscoveryFor(network: ArkadeNetworkName) {
+  if (network === 'bitcoin') {
+    return { localCards: [{ card: MAINNET_LIGHTNING_CARD, network: 'bitcoin' as const }] }
+  }
+  return undefined
+}
+
 export async function invoiceFromLightningAddress(lud16: string, amountSats: number): Promise<string> {
   const address = normalizeLightningAddress(lud16)
   if (!isLightningAddress(address)) throw new Error('Not a Lightning Address')
@@ -77,9 +88,10 @@ export async function invoiceFromLightningAddress(lud16: string, amountSats: num
   return invoice.pr
 }
 
-function mockAdapter(): SwapAdapter {
+function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
   return {
     mode: 'mock',
+    network,
     async receiveLightning(amountSats) {
       return {
         invoice: `lnbcrt${amountSats}n1bfiredemomockinvoice`,
@@ -106,15 +118,13 @@ async function liveAdapter(input: {
   const client = swap.createSwapClient({
     wallet: input.wallet,
     repository,
-    discovery:
-      input.network === 'bitcoin'
-        ? { localCards: [{ card: MAINNET_LIGHTNING_CARD, network: 'bitcoin' }] }
-        : undefined,
+    discovery: swapDiscoveryFor(input.network),
   }) as unknown as LiveSwapClient
   await client.ready
 
   return {
     mode: 'live',
+    network: input.network,
     async receiveLightning(amountSats) {
       const request = await client.receive({ via: 'lightning', amount: BigInt(amountSats) })
       const invoice = request.artifact?.bolt11
@@ -144,14 +154,16 @@ export async function createSwapAdapter(input: {
   wallet?: IWallet
   network?: ArkadeNetworkName
   mode?: ArkadeRuntimeMode | SwapAdapterMode
-}): Promise<SwapAdapter> {
-  const config = arkadeRuntimeConfig({ network: input.network, mode: input.mode === 'mock' ? 'demo' : input.mode })
-  if (config.mode === 'demo' || input.mode === 'mock' || !input.wallet) {
-    return mockAdapter()
+} = {}): Promise<SwapAdapter> {
+  const config = arkadeRuntimeConfig({
+    network: input.network ?? ARKADE_NETWORK,
+    mode: input.mode === 'mock' ? 'demo' : input.mode,
+  })
+  if (config.mode === 'demo' || input.mode === 'mock') {
+    return mockAdapter(config.network)
   }
-  try {
-    return await liveAdapter({ wallet: input.wallet, network: config.network })
-  } catch {
-    return mockAdapter()
+  if (!input.wallet) {
+    throw new Error('Live Lightning swaps need an Arkade wallet on Bitcoin mainnet or Mutinynet')
   }
+  return liveAdapter({ wallet: input.wallet, network: config.network })
 }

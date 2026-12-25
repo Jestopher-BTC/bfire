@@ -54,7 +54,7 @@ export const ARKADE_MIN_SEND_SATS: Record<ArkadeNetworkName, number> = {
 }
 
 export function parseArkadeNetwork(value: string | undefined | null): ArkadeNetworkName {
-  return value === 'bitcoin' ? 'bitcoin' : 'mutinynet'
+  return value === 'mutinynet' ? 'mutinynet' : 'bitcoin'
 }
 
 export const ARKADE_NETWORK: ArkadeNetworkName = parseArkadeNetwork(

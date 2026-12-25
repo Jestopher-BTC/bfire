@@ -16,6 +16,7 @@ import {
 import { bytesToHex, hexToBytes, utf8 } from '../lib/bytes'
 import { assertTimeoutInvariant } from '../protocol/payoff'
 import {
+  ARKADE_NETWORK,
   BATCH_SAFETY_SEC,
   addressPrefixFor,
   operatorUrlFor,
@@ -83,7 +84,7 @@ export function exitDelayFromOperator(info: Pick<OperatorInfo, 'unilateralExitDe
   return sequenceToTimelock(Number(info.unilateralExitDelay))
 }
 
-export async function readLiveOperator(network: ArkadeNetworkName = 'mutinynet'): Promise<OperatorInfo> {
+export async function readLiveOperator(network: ArkadeNetworkName = ARKADE_NETWORK): Promise<OperatorInfo> {
   return new RestOperatorProvider(operatorUrlFor(network)).getInfo()
 }
 
@@ -114,7 +115,7 @@ export function assertEscrowTimeout(timeoutAt: number, batchExpiry?: number): vo
 }
 
 export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<MadEscrowVtxo> {
-  const network = params.network ?? 'mutinynet'
+  const network = params.network ?? ARKADE_NETWORK
   const buyer = hexToBytes(xonlyHex(params.buyerPubkey))
   const seller = hexToBytes(xonlyHex(params.sellerPubkey))
   const server = hexToBytes(xonlyHex(params.serverPubkey))

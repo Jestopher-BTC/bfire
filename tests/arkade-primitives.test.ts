@@ -31,6 +31,8 @@ import { countTapScriptSigs } from '../src/ark/offchain'
 import { checkArkadeHealth } from '../src/ark/health'
 import { createSwapAdapter } from '../src/ark/swap'
 import { buildMadEscrowScript } from '../src/protocol/madEscrow'
+import { ARKADE_NETWORK, operatorUrlFor } from '../src/protocol/constants'
+import type { ArkadeNetworkName } from '../src/protocol/constants'
 
 const PRICE = 10_000
 const BOND = 5_000
@@ -45,17 +47,17 @@ async function party(secretByte: string) {
   }
 }
 
-async function liveFixture() {
-  const info = await readLiveOperator('mutinynet')
+async function liveFixture(network: ArkadeNetworkName = 'bitcoin') {
+  const info = await readLiveOperator(network)
   const serverPubkey = operatorXOnlyHex(info.signerPubkey)
   const exitDelay = exitDelayFromOperator(info)
   const buyer = await party('11')
   const seller = await party('22')
   const forfeitKey = hexToBytes('33'.repeat(32))
   const operator = toXOnly(hexToBytes(info.signerPubkey), 'operator signer key')
-  const buyerAddress = new ArkAddress(operator, hexToBytes(buyer.pubkey), networks.mutinynet.hrp).encode()
-  const sellerAddress = new ArkAddress(operator, hexToBytes(seller.pubkey), networks.mutinynet.hrp).encode()
-  const forfeitAddress = new ArkAddress(operator, forfeitKey, networks.mutinynet.hrp).encode()
+  const buyerAddress = new ArkAddress(operator, hexToBytes(buyer.pubkey), networks[network].hrp).encode()
+  const sellerAddress = new ArkAddress(operator, hexToBytes(seller.pubkey), networks[network].hrp).encode()
+  const forfeitAddress = new ArkAddress(operator, forfeitKey, networks[network].hrp).encode()
   const escrow = await buildMadEscrowVtxo({
     buyerPubkey: buyer.pubkey,
     sellerPubkey: seller.pubkey,
@@ -63,10 +65,10 @@ async function liveFixture() {
     timeoutAt: TIMEOUT_AT,
     exitDelay,
     forfeitDestination: forfeitAddress,
-    network: 'mutinynet',
+    network,
     batchExpiry: TIMEOUT_AT + 48 * 60 * 60 + 10,
   })
-  return { info, buyer, seller, buyerAddress, sellerAddress, forfeitAddress, escrow, exitDelay, serverPubkey }
+  return { info, buyer, seller, buyerAddress, sellerAddress, forfeitAddress, escrow, exitDelay, serverPubkey, network }
 }
 
 function syntheticPrevout(script: Uint8Array, value: number) {
@@ -76,13 +78,16 @@ function syntheticPrevout(script: Uint8Array, value: number) {
 }
 
 describe('Arkade runtime config', () => {
-  it('defaults to live Mutinynet and treats demo flags as offline mode', () => {
+  it('defaults to live Bitcoin mainnet and treats demo flags as offline mode', () => {
+    expect(ARKADE_NETWORK).toBe('bitcoin')
+    expect(operatorUrlFor()).toBe('https://arkade.computer')
     expect(parseArkadeRuntimeMode(undefined)).toBe('live')
     expect(parseArkadeRuntimeMode('demo')).toBe('demo')
-    const live = arkadeRuntimeConfig({ network: 'mutinynet', mode: 'live' })
-    expect(live.operatorUrl).toBe('https://mutinynet.arkade.sh')
-    const mainnet = arkadeRuntimeConfig({ network: 'bitcoin', mode: 'live' })
+    const mainnet = arkadeRuntimeConfig({ mode: 'live' })
+    expect(mainnet.network).toBe('bitcoin')
     expect(mainnet.operatorUrl).toBe('https://arkade.computer')
+    const mutinynet = arkadeRuntimeConfig({ network: 'mutinynet', mode: 'live' })
+    expect(mutinynet.operatorUrl).toBe('https://mutinynet.arkade.sh')
     expect(arkadeRuntimeConfig({ mode: 'demo' }).mode).toBe('demo')
   })
 })
@@ -119,7 +124,7 @@ describe('trade Arkade keys and NIP-44 backup', () => {
 })
 
 describe('3-leaf MadEscrowVtxo', () => {
-  it('derives the same tark1 address as the protocol builder and verifies independently', async () => {
+  it('derives the same ark1 address as the protocol builder and verifies independently', async () => {
     const fixture = await liveFixture()
     const protocol = buildMadEscrowScript({
       buyerPubkey: fixture.buyer.pubkey,
@@ -127,9 +132,9 @@ describe('3-leaf MadEscrowVtxo', () => {
       serverPubkey: fixture.serverPubkey,
       timeoutAt: TIMEOUT_AT,
       exitDelay: fixture.exitDelay,
-      network: 'mutinynet',
+      network: 'bitcoin',
     })
-    expect(fixture.escrow.address.startsWith('tark1')).toBe(true)
+    expect(fixture.escrow.address.startsWith('ark1')).toBe(true)
     expect(fixture.escrow.address).toBe(protocol.address)
     expect(fixture.escrow.pkScriptHex).toBe(protocol.pkScript)
     expect(fixture.escrow.leaves.settle.keys).toHaveLength(3)
@@ -146,7 +151,7 @@ describe('3-leaf MadEscrowVtxo', () => {
         timeoutAt: TIMEOUT_AT,
         exitDelay: fixture.exitDelay,
         forfeitDestination: fixture.forfeitAddress,
-        network: 'mutinynet',
+        network: 'bitcoin',
       },
     })
     expect(verified.address).toBe(fixture.escrow.address)
@@ -164,7 +169,7 @@ describe('3-leaf MadEscrowVtxo', () => {
           timeoutAt: TIMEOUT_AT + 1,
           exitDelay: fixture.exitDelay,
           forfeitDestination: fixture.forfeitAddress,
-          network: 'mutinynet',
+          network: 'bitcoin',
         },
       }),
     ).rejects.toThrow(/mismatch/)
@@ -189,8 +194,8 @@ describe('atomic funding and cooperative settlement', () => {
       serverPubkey: fixture.serverPubkey,
       exitDelay: fixture.exitDelay,
     })
-    const sellerPrev = syntheticPrevout(sellerScript.pkScript, BOND + 100)
-    const buyerPrev = syntheticPrevout(buyerScript.pkScript, PRICE + BOND + 200)
+    const sellerPrev = syntheticPrevout(sellerScript.pkScript, BOND + 400)
+    const buyerPrev = syntheticPrevout(buyerScript.pkScript, PRICE + BOND + 500)
     const built = buildAtomicFundingTx({
       escrow: fixture.escrow,
       seller: {
@@ -202,7 +207,7 @@ describe('atomic funding and cooperative settlement', () => {
           {
             txid: sellerPrev.id,
             vout: 0,
-            value: BOND + 100,
+            value: BOND + 400,
             tapLeafScript: sellerScript.forfeit(),
             tapTree: sellerScript.encode(),
           },
@@ -217,7 +222,7 @@ describe('atomic funding and cooperative settlement', () => {
           {
             txid: buyerPrev.id,
             vout: 0,
-            value: PRICE + BOND + 200,
+            value: PRICE + BOND + 500,
             tapLeafScript: buyerScript.forfeit(),
             tapTree: buyerScript.encode(),
           },
@@ -230,8 +235,8 @@ describe('atomic funding and cooperative settlement', () => {
     })
     expect(built.unsigned.arkTx.inputsLength).toBe(2)
     expect(Number(built.unsigned.arkTx.getOutput(0)?.amount)).toBe(TOTAL)
-    expect(built.sellerChange).toBe(100)
-    expect(built.buyerChange).toBe(200)
+    expect(built.sellerChange).toBe(400)
+    expect(built.buyerChange).toBe(500)
 
     const signed = await coSignFundingTx(built, fixture.seller.identity, fixture.buyer.identity, 1, 1)
     expect(countTapScriptSigs(signed.arkTx, 0)).toBeGreaterThan(0)
@@ -353,24 +358,70 @@ describe('timeout forfeit and unilateral exit', () => {
 })
 
 describe('health and swap adapter', () => {
-  it('reads live Mutinynet operator health', async () => {
+  it('reads live Bitcoin mainnet operator and Lightning solver health', async () => {
+    const health = await checkArkadeHealth({ mode: 'live' })
+    expect(health.network).toBe('bitcoin')
+    expect(health.operatorUrl).toBe('https://arkade.computer')
+    expect(health.operatorReachable).toBe(true)
+    expect(health.operatorNetwork).toBe('bitcoin')
+    expect(health.signerPubkey).toBeTruthy()
+    expect(health.vtxoMinAmount).toBe('330')
+    expect(health.swapPair).toBe('BTC/lightning:BTC')
+    expect(health.swapperReachable).toBe(true)
+  })
+
+  it('lists the live mainnet Lightning pair and gets a quote without funding', async () => {
+    const { SingleKey, Wallet, InMemoryWalletRepository, InMemoryContractRepository } = await import('@arkade-os/sdk')
+    const { createSwapClient, InMemoryAssetSwapRepository } = await import('@arkade-os/swap')
+    const { MAINNET_LIGHTNING_CARD, swapDiscoveryFor } = await import('../src/ark/swap')
+    const wallet = await Wallet.create({
+      identity: SingleKey.fromRandomBytes(),
+      service: { operatorUrl: 'https://arkade.computer' },
+      storage: {
+        walletRepository: new InMemoryWalletRepository(),
+        contractRepository: new InMemoryContractRepository(),
+      },
+      settlementConfig: false,
+    })
+    const client = createSwapClient({
+      wallet,
+      repository: new InMemoryAssetSwapRepository(),
+      discovery: swapDiscoveryFor('bitcoin'),
+    })
+    await client.ready
+    const markets = await client.markets()
+    expect(markets.some((market) => market.pair === 'BTC/lightning:BTC')).toBe(true)
+    expect(MAINNET_LIGHTNING_CARD.name).toBe('beta-solver')
+    const quote = await client.quote({ via: 'lightning', amount: 10_000n, amountOn: 'take' })
+    expect(quote.market.pair).toBe('BTC/lightning:BTC')
+    expect(quote.take.amount).toBe(10_000n)
+    expect(quote.artifact?.kind).toBe('invoice')
+    if (quote.artifact?.kind === 'invoice') {
+      expect(quote.artifact.bolt11.startsWith('lnbc')).toBe(true)
+    }
+    await client.stop()
+    await wallet.dispose()
+  }, 30_000)
+
+  it('keeps Mutinynet available as an optional live network', async () => {
     const health = await checkArkadeHealth({ network: 'mutinynet', mode: 'live' })
     expect(health.operatorReachable).toBe(true)
     expect(health.operatorNetwork).toBe('mutinynet')
-    expect(health.signerPubkey).toBeTruthy()
     expect(health.vtxoMinAmount).toBe('1')
   })
 
-  it('keeps demo mode offline and uses the mock swap adapter', async () => {
+  it('uses the mock swap adapter only in demo mode', async () => {
     const health = await checkArkadeHealth({ mode: 'demo' })
     expect(health.mode).toBe('demo')
     expect(health.operatorReachable).toBe(false)
     const adapter = await createSwapAdapter({ mode: 'mock' })
+    expect(adapter.network).toBe('bitcoin')
     const receive = await adapter.receiveLightning(1_000)
     expect(receive.mode).toBe('mock')
     expect(receive.invoice.startsWith('lnbcrt')).toBe(true)
     const paid = await adapter.payLightning(receive.invoice, 1_000)
     expect(paid.mode).toBe('mock')
     await adapter.dispose()
+    await expect(createSwapAdapter({ mode: 'live' })).rejects.toThrow(/wallet/)
   })
 })

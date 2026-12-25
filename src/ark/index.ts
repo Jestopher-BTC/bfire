@@ -64,6 +64,8 @@ export {
 export {
   createSwapAdapter,
   invoiceFromLightningAddress,
+  MAINNET_LIGHTNING_CARD,
+  swapDiscoveryFor,
   type LightningPayResult,
   type LightningReceiveRequest,
   type SwapAdapter,

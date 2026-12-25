@@ -11,6 +11,6 @@ describe('network-aware forfeit defaults', () => {
   })
 
   it('uses the configured Arkade network for DEFAULT_FORFEIT', () => {
-    expect(DEFAULT_FORFEIT).toBe(defaultForfeitForNetwork('mutinynet'))
+    expect(DEFAULT_FORFEIT).toBe(defaultForfeitForNetwork('bitcoin'))
   })
 })

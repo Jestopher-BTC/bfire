@@ -15,6 +15,7 @@
   "dependencies": {
     "@arkade-os/compiler": "0.2.0",
     "@arkade-os/sdk": "^0.5.25",
+    "@arkade-os/swap": "^0.1.27",
     "buffer": "^6.0.3",
     "leaflet": "^1.9.4",
     "nostr-tools": "^2.26.1",

@@ -47,7 +47,7 @@ async function setupEscrow(forfeitSecret = '33'): Promise<{
   terms: MadEscrowTerms
   coin: { txid: string; vout: number; value: number; script: string; sourceTx: Uint8Array }
 }> {
-  const info = await readOperatorInfo()
+  const info = await readOperatorInfo('https://mutinynet.arkade.sh')
   const operator = toXOnly(hexToBytes(info.signerPubkey), 'operator signer key')
   const buyer = await party('11')
   const seller = await party('22')
@@ -249,7 +249,7 @@ describe('forfeit address pinning', () => {
 
 describe('Mutinynet operator read', () => {
   it('reads RestArkProvider.getInfo and derives a contract against the live signer', async () => {
-    const info = await readOperatorInfo()
+    const info = await readOperatorInfo('https://mutinynet.arkade.sh')
     expect(info.network).toBe('mutinynet')
     expect(info.signerPubkey.length).toBeGreaterThan(0)
     const { escrow } = await setupEscrow()

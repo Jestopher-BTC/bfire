@@ -12,6 +12,7 @@ import { compile, type CompileOutput } from '@arkade-os/sdk/compiler'
 import madEscrowSource from '../../contracts/BFireMadEscrow.ark?raw'
 import { bytesToHex, hexToBytes, utf8 } from '../lib/bytes'
 import {
+  ARKADE_NETWORK,
   addressPrefixFor,
   minSendAmountFor,
   operatorUrlFor,
@@ -138,7 +139,7 @@ export function decodeArkPayout(
 }
 
 export function assertMadEscrowTerms(terms: MadEscrowTerms): void {
-  const network = terms.network ?? 'mutinynet'
+  const network = terms.network ?? ARKADE_NETWORK
   xonlyHex(terms.buyerPubkey)
   xonlyHex(terms.sellerPubkey)
   if (xonlyHex(terms.buyerPubkey) === xonlyHex(terms.sellerPubkey)) {
@@ -164,7 +165,7 @@ export function resolveForfeitArkAddress(input: {
   forfeitAddress?: string
   env?: Record<string, string | undefined>
 }): string {
-  const network = input.network ?? 'mutinynet'
+  const network = input.network ?? ARKADE_NETWORK
   if (network === 'bitcoin') {
     if (input.forfeitAddress) {
       decodeArkPayout(input.forfeitAddress, 'bitcoin', 'forfeitAddress')
@@ -196,7 +197,7 @@ export async function computeTermsHash(terms: MadEscrowTerms): Promise<Uint8Arra
     terms.buyerAddress,
     terms.sellerAddress,
     terms.forfeitAddress,
-    terms.network ?? 'mutinynet',
+    terms.network ?? ARKADE_NETWORK,
   ].join('|')
   const encoded = utf8(canonical)
   const copy = new Uint8Array(encoded.byteLength)
@@ -219,7 +220,7 @@ export async function connectMadEscrowClient(input: {
   indexer?: Pick<RestIndexerProvider, 'getVtxos' | 'getVirtualTxs'>
   identity?: Identity
 } = {}): Promise<Arkade> {
-  const network = input.network ?? 'mutinynet'
+  const network = input.network ?? ARKADE_NETWORK
   const operatorUrl = input.operatorUrl ?? operatorUrlFor(network)
   const provider = input.provider ?? new RestArkProvider(operatorUrl)
   const indexer = input.indexer ?? new RestIndexerProvider(operatorUrl)
@@ -236,7 +237,7 @@ export async function instantiateMadEscrow(input: {
   client: Arkade
   compiled?: CompileOutput
 }): Promise<CompiledMadEscrow> {
-  const network = input.terms.network ?? 'mutinynet'
+  const network = input.terms.network ?? ARKADE_NETWORK
   const terms = { ...input.terms, network }
   assertMadEscrowTerms(terms)
   const compiled = input.compiled ?? (await compileMadEscrowProgram())
@@ -286,7 +287,7 @@ function sameScript(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 export function verifyCloseOutputs(escrow: CompiledMadEscrow, outputs: SpendOutput[]): void {
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   const seller = decodeArkPayout(escrow.terms.sellerAddress, network)
   const buyer = decodeArkPayout(escrow.terms.buyerAddress, network)
   if (outputs.length < 2) throw new Error('close must pay seller then buyer')
@@ -308,7 +309,7 @@ export function verifyCloseOutputs(escrow: CompiledMadEscrow, outputs: SpendOutp
 }
 
 export function verifyCancelOutputs(escrow: CompiledMadEscrow, outputs: SpendOutput[]): void {
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   const seller = decodeArkPayout(escrow.terms.sellerAddress, network)
   const buyer = decodeArkPayout(escrow.terms.buyerAddress, network)
   if (outputs.length < 2) throw new Error('cancel must pay buyer then seller')
@@ -341,7 +342,7 @@ export function verifySplitOutputs(
   if (buyerAmount + sellerAmount !== escrow.payoff.totalSats) {
     throw new Error('split amounts must sum to price + 2 * bond')
   }
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   const seller = decodeArkPayout(escrow.terms.sellerAddress, network)
   const buyer = decodeArkPayout(escrow.terms.buyerAddress, network)
   if (outputs.length < 2) throw new Error('split must pay seller then buyer')
@@ -367,7 +368,7 @@ export function verifyForfeitOutputs(
   if (destinationAddress !== escrow.terms.forfeitAddress) {
     throw new Error('forfeit destination must match the pinned address')
   }
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   const pinned = decodeArkPayout(escrow.terms.forfeitAddress, network)
   if (outputs.length < 1) throw new Error('forfeit must pay the pinned destination')
   if (outputs[0].amount < escrow.payoff.forfeit.destinationSats) {
@@ -383,7 +384,7 @@ function payoutOutputs(
   path: 'close' | 'cancel' | 'split',
   split?: { buyerAmount: number; sellerAmount: number },
 ): Array<{ script: Uint8Array; amount: bigint }> {
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   const buyer = decodeArkPayout(escrow.terms.buyerAddress, network)
   const seller = decodeArkPayout(escrow.terms.sellerAddress, network)
   if (path === 'close') {
@@ -419,7 +420,7 @@ export async function buildMadEscrowSpend(
   if (coin.value !== escrow.payoff.totalSats) {
     throw new Error('escrow coin value must equal price + 2 * bond')
   }
-  const network = escrow.terms.network ?? 'mutinynet'
+  const network = escrow.terms.network ?? ARKADE_NETWORK
   if (path === 'close') {
     const outputs = payoutOutputs(escrow, 'close')
     verifyCloseOutputs(
@@ -483,7 +484,7 @@ export async function buildMadEscrowSpend(
     .build()
 }
 
-export async function readOperatorInfo(operatorUrl = operatorUrlFor('mutinynet')): Promise<OperatorInfo> {
+export async function readOperatorInfo(operatorUrl = operatorUrlFor(ARKADE_NETWORK)): Promise<OperatorInfo> {
   return new RestArkProvider(operatorUrl).getInfo()
 }
 

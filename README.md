@@ -18,12 +18,12 @@ npm run build
 
 Set `VITE_ARKADE_NETWORK` before `npm run dev` or `npm run build`:
 
-- `mutinynet` (default): operator `https://mutinynet.arkade.sh`, addresses start with `tark1`, minimum send 1 sat. Timeout forfeit / burn defaults to the Mutinynet faucet return address `refund@lnurl.mutinynet.com`.
-- `bitcoin`: operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats. Timeout forfeit / donation defaults to `opensats@npub.cash`.
+- `bitcoin` (default): operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats. Timeout forfeit / donation defaults to the BFire Maintainers Lightning Address. Live Lightning boarding and sweeps use the mainnet Arkade swap solver.
+- `mutinynet`: optional developer network. Operator `https://mutinynet.arkade.sh`, addresses start with `tark1`, minimum send 1 sat. Timeout forfeit / burn defaults to the Mutinynet faucet return address `refund@lnurl.mutinynet.com`.
 
 These minima match the operator `vtxoMinAmount` advertised at `/v1/info`.
 
-To fund a Mutinynet wallet, send faucet coins from [https://faucet.mutinynet.com](https://faucet.mutinynet.com) to the wallet boarding address shown on **Payout** in Live mode. The running wallet settles confirmed boarding deposits on its own. The faucet publishes `refund@lnurl.mutinynet.com` as its official return Lightning Address; Mutinynet listings use that address as the default forfeit destination.
+To fund a Mutinynet wallet during developer testing, send faucet coins from [https://faucet.mutinynet.com](https://faucet.mutinynet.com) to the wallet boarding address shown on **Payout** in Live mode. The running wallet settles confirmed boarding deposits on its own.
 
 ## Beginner demo
 
@@ -39,7 +39,7 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 - Live mode: a persistent Arkade wallet opens from the local session key. **Payout** shows the Arkade address, boarding address, available balance, real sends, and MAD escrow funding plus a live escrow virtual-output balance check.
 - Simulated in Practice mode: Lightning invoice payment, Ark boarding credit, operator co-signatures, trade settlement, and `lud16` auto-sweep. Practice mode never opens the real wallet or sends sats.
 - Live trades publish and receive `NIP-17` gift-wrapped (`kind 1059`) BFire trade updates so a buyer on one device and a seller on another can see the same trade in **My Trades**. Practice / demo trades stay on this device and never publish or subscribe.
-- Still follow-up work: Lightning swaps (`@arkade-os/swap` Lightning routes are mainnet-only and are not wired here) and two-device co-signing to spend the 2-of-2 MAD escrow.
+- Arkade primitives in `src/ark` construct, verify, fund, and settle the 2-of-2 MAD escrow, including NIP-44 trade-key backup and a Lightning swap adapter. See `docs/arkade-primitives.md`. Live funded mainnet spends still need coins in both wallets.
 
 ### MadEscrowVtxo leaves
 
@@ -53,7 +53,8 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 
 - Bond ratio `1.0x` for goods listings; BTC / fiat offers default to `0.15x` and can be set from `5%` to `100%`
 - BTC offers publish as `kind 30402` with `t` tags `bfire`, `bfire-btc`, and the payment rail (`zelle` by default)
-- Forfeit / donation: Mutinynet defaults to the faucet return address `refund@lnurl.mutinynet.com`; mainnet uses `opensats@npub.cash`
+- Default network: Bitcoin mainnet (`https://arkade.computer`) with Lightning swaps. Mutinynet remains available with `VITE_ARKADE_NETWORK=mutinynet`.
+- Forfeit / donation: mainnet defaults to the BFire Maintainers Lightning Address; Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
 - Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 

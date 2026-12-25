@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
@@ -181,8 +181,9 @@ describe('arrival and woodcut tutorial', () => {
     expect(portrait()?.getAttribute('data-frame')).toBe('loop')
     expect(portrait()?.getAttribute('data-loop')).toBe('listen')
     expect(activeLoop()).toBe('/tutorial/trader-loop.webp')
-    expect(document.querySelectorAll('.trader-loop')).toHaveLength(3)
-    expect(document.querySelectorAll('.trader-frame')).toHaveLength(0)
+    expect(document.querySelectorAll('.trader-loop')).toHaveLength(2)
+    expect(document.querySelector('.trader-frame')?.getAttribute('src')).toBe('/tutorial/trader-frame-3.webp')
+    expect(document.querySelector('.trader-frame.on')).toBeNull()
     expect(document.querySelector('.tutorial-continue')?.closest('.tutorial-nav')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
     expect(screen.getByText('Woodcut tutorial · Beat 1 of 6')).toBeTruthy()
@@ -218,11 +219,27 @@ describe('arrival and woodcut tutorial', () => {
     await finishAndContinue()
     expect(portrait()?.getAttribute('data-loop')).toBe('speak')
     await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
-    expect(portrait()?.getAttribute('data-loop')).toBe('grin')
-    expect(activeLoop()).toBe('/tutorial/trader-grin-loop.webp')
+    expect(portrait()?.getAttribute('data-loop')).toBe('thumbs-up')
+    expect(document.querySelector('.trader-frame.on')?.getAttribute('src')).toBe('/tutorial/trader-frame-3.webp')
+    expect(activeLoop()).toBeUndefined()
+    await waitFor(
+      () => {
+        expect(portrait()?.getAttribute('data-loop')).toBe('listen')
+        expect(activeLoop()).toBe('/tutorial/trader-loop.webp')
+        expect(document.querySelector('.trader-frame.on')).toBeNull()
+      },
+      { timeout: 2500 },
+    )
     await finishAndContinue()
     expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
-    expect(portrait()?.getAttribute('data-loop')).toBe('grin')
-    expect(activeLoop()).toBe('/tutorial/trader-grin-loop.webp')
+    expect(portrait()?.getAttribute('data-loop')).toBe('thumbs-up')
+    expect(document.querySelector('.trader-frame.on')?.getAttribute('src')).toBe('/tutorial/trader-frame-3.webp')
+    await waitFor(
+      () => {
+        expect(portrait()?.getAttribute('data-loop')).toBe('listen')
+        expect(activeLoop()).toBe('/tutorial/trader-loop.webp')
+      },
+      { timeout: 2500 },
+    )
   })
 })

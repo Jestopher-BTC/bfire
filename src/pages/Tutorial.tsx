@@ -11,10 +11,12 @@ import {
   TUTORIAL_BEATS,
   TUTORIAL_ITEMS,
   TUTORIAL_PRELOAD,
+  TUTORIAL_THUMBS_UP_MS,
   escrowBeatLine,
   tutorialBondSats,
   tutorialBuyerLockSats,
   tutorialItemById,
+  tutorialThumbsUpBeat,
   tutorialTraderFrame,
   tutorialTraderLoop,
   type TraderFrame,
@@ -78,13 +80,32 @@ function useTypewriter(text: string, resetKey: string) {
 
 const TRADER_FRAMES: TraderFrame[] = [1, 2, 3]
 
-function TraderPortrait({ frame, loop }: { frame: TraderFrame; loop: TraderLoop }) {
+function useFleetingThumbsUp(beat: number, released: boolean): boolean {
   const reducedMotion = usePrefersReducedMotion()
+  const active = !reducedMotion && tutorialThumbsUpBeat(beat, released)
+  const token = `${beat}:${released ? '1' : '0'}`
+  const [expiredToken, setExpiredToken] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!active) {
+      setExpiredToken(null)
+      return
+    }
+    const timer = window.setTimeout(() => setExpiredToken(token), TUTORIAL_THUMBS_UP_MS)
+    return () => window.clearTimeout(timer)
+  }, [active, token])
+
+  return active && expiredToken !== token
+}
+
+function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: TraderLoop; thumbsUp: boolean }) {
+  const reducedMotion = usePrefersReducedMotion()
+  const showThumbsUp = !reducedMotion && thumbsUp
   return (
     <div
       className={reducedMotion ? 'trader-portrait' : 'trader-portrait looping'}
-      data-frame={reducedMotion ? String(frame) : 'loop'}
-      data-loop={reducedMotion ? undefined : loop}
+      data-frame={reducedMotion ? String(frame) : showThumbsUp ? '3' : 'loop'}
+      data-loop={reducedMotion ? undefined : showThumbsUp ? 'thumbs-up' : loop}
       aria-hidden="true"
     >
       {reducedMotion ? (
@@ -97,14 +118,21 @@ function TraderPortrait({ frame, loop }: { frame: TraderFrame; loop: TraderLoop 
           />
         ))
       ) : (
-        TRADER_LOOPS.map((entry) => (
+        <>
+          {TRADER_LOOPS.map((entry) => (
+            <img
+              key={entry}
+              className={entry === loop && !showThumbsUp ? 'trader-loop on' : 'trader-loop'}
+              src={TRADER_LOOP_SRC[entry]}
+              alt=""
+            />
+          ))}
           <img
-            key={entry}
-            className={entry === loop ? 'trader-loop on' : 'trader-loop'}
-            src={TRADER_LOOP_SRC[entry]}
+            className={showThumbsUp ? 'trader-frame on' : 'trader-frame'}
+            src="/tutorial/trader-frame-3.webp"
             alt=""
           />
-        ))
+        </>
       )}
       <span className="trader-who">Trail Trader</span>
     </div>
@@ -174,6 +202,7 @@ export function TutorialPage() {
   const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
   const traderFrame = tutorialTraderFrame(beat, released)
   const traderLoop = tutorialTraderLoop(beat, released)
+  const thumbsUp = useFleetingThumbsUp(beat, released)
 
   useEffect(() => {
     for (const src of TUTORIAL_PRELOAD) {
@@ -253,7 +282,7 @@ export function TutorialPage() {
           if (!done) finish()
         }}
       >
-        <TraderPortrait frame={traderFrame} loop={traderLoop} />
+        <TraderPortrait frame={traderFrame} loop={traderLoop} thumbsUp={thumbsUp} />
         <div className="tutorial-say">
           <p className="tutorial-speaker">Trail Trader · at the fire</p>
           <blockquote>

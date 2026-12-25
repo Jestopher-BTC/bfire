@@ -1752,7 +1752,7 @@ pre {
   object-fit: cover;
   object-position: center top;
   opacity: 0;
-  transition: opacity 280ms ease-in-out;
+  transition: opacity 300ms ease-in-out;
 }
 .trader-frame.on { opacity: 1; }
 .trader-loop {
@@ -1763,7 +1763,7 @@ pre {
   object-fit: cover;
   object-position: center top;
   opacity: 0;
-  transition: opacity 280ms ease-in-out;
+  transition: opacity 300ms ease-in-out;
 }
 .trader-loop.on { opacity: 1; }
 .trader-portrait.looping::after {

@@ -94,6 +94,8 @@ describe('arrival and woodcut tutorial', () => {
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'No Sheriff. No Standoff.' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
+    expect(document.querySelector('.tutorial-scene img')?.getAttribute('src')).toBe('/tutorial/art-mad-escrow-scene.webp')
+    expect(document.querySelector('.escrow-loop')).toBeNull()
     expect(screen.getByText(/hand over the Ox first/)).toBeTruthy()
     expect(screen.getByText('You lock')).toBeTruthy()
     continueAfter(document.querySelector('.tutorial-escrow'))
@@ -116,6 +118,7 @@ describe('arrival and woodcut tutorial', () => {
     expect(portrait()?.classList.contains('talking')).toBe(false)
     expect(portrait()?.getAttribute('data-frame')).toBe('1')
     expect(document.querySelectorAll('.trader-frame')).toHaveLength(3)
+    expect(document.querySelectorAll('.trader-loop')).toHaveLength(0)
 
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
@@ -141,7 +144,7 @@ describe('arrival and woodcut tutorial', () => {
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
   })
 
-  it('plays the looping Trail Trader portrait when motion is allowed', () => {
+  it('plays beat-matched Trail Trader loops and the escrow plate when motion is allowed', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -154,6 +157,7 @@ describe('arrival and woodcut tutorial', () => {
         dispatchEvent: vi.fn(),
       })),
     )
+    const user = userEvent.setup()
     render(
       <BtcPriceProvider>
         <MemoryRouter initialEntries={['/tutorial']}>
@@ -165,13 +169,60 @@ describe('arrival and woodcut tutorial', () => {
       </BtcPriceProvider>,
     )
 
-    const portrait = document.querySelector('.trader-portrait')
-    expect(portrait?.classList.contains('looping')).toBe(true)
-    expect(portrait?.getAttribute('data-frame')).toBe('loop')
-    expect(document.querySelector('.trader-loop')?.getAttribute('src')).toBe('/tutorial/trader-loop.webp')
+    const portrait = () => document.querySelector('.trader-portrait')
+    const activeLoop = () => document.querySelector('.trader-loop.on')?.getAttribute('src')
+    const finishAndContinue = async () => {
+      const finish = screen.queryByRole('button', { name: 'Finish line' })
+      if (finish) await user.click(finish)
+      await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    }
+
+    expect(portrait()?.classList.contains('looping')).toBe(true)
+    expect(portrait()?.getAttribute('data-frame')).toBe('loop')
+    expect(portrait()?.getAttribute('data-loop')).toBe('listen')
+    expect(activeLoop()).toBe('/tutorial/trader-loop.webp')
+    expect(document.querySelectorAll('.trader-loop')).toHaveLength(3)
     expect(document.querySelectorAll('.trader-frame')).toHaveLength(0)
     expect(document.querySelector('.tutorial-continue')?.closest('.tutorial-nav')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
     expect(screen.getByText('Woodcut tutorial · Beat 1 of 6')).toBeTruthy()
+
+    await finishAndContinue()
+    expect(screen.getByRole('heading', { name: 'Gold that works on the Internet' })).toBeTruthy()
+    expect(portrait()?.getAttribute('data-loop')).toBe('speak')
+    expect(activeLoop()).toBe('/tutorial/trader-speaking-loop.webp')
+
+    await finishAndContinue()
+    expect(screen.getByRole('heading', { name: 'Pick your practice trade' })).toBeTruthy()
+    expect(portrait()?.getAttribute('data-loop')).toBe('listen')
+    expect(activeLoop()).toBe('/tutorial/trader-loop.webp')
+
+    await user.click(screen.getByRole('button', { name: /Ox/i }))
+    await finishAndContinue()
+    expect(screen.getByRole('heading', { name: 'No Sheriff. No Standoff.' })).toBeTruthy()
+    expect(portrait()?.getAttribute('data-loop')).toBe('speak')
+    expect(activeLoop()).toBe('/tutorial/trader-speaking-loop.webp')
+    expect(document.querySelector('.tutorial-scene img')?.getAttribute('src')).toBe('/tutorial/escrow-loop.webp')
+    expect(document.querySelector('.escrow-loop')?.getAttribute('width')).toBe('720')
+    expect(document.querySelector('.escrow-loop')?.getAttribute('height')).toBe('408')
+
+    await finishAndContinue()
+    expect(screen.getByRole('heading', { name: 'Run the swap' })).toBeTruthy()
+    expect(portrait()?.getAttribute('data-loop')).toBe('speak')
+    expect(activeLoop()).toBe('/tutorial/trader-speaking-loop.webp')
+
+    await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    expect(portrait()?.getAttribute('data-loop')).toBe('speak')
+    await finishAndContinue()
+    await user.click(screen.getByRole('button', { name: 'Confirm as-is' }))
+    await finishAndContinue()
+    expect(portrait()?.getAttribute('data-loop')).toBe('speak')
+    await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
+    expect(portrait()?.getAttribute('data-loop')).toBe('grin')
+    expect(activeLoop()).toBe('/tutorial/trader-grin-loop.webp')
+    await finishAndContinue()
+    expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
+    expect(portrait()?.getAttribute('data-loop')).toBe('grin')
+    expect(activeLoop()).toBe('/tutorial/trader-grin-loop.webp')
   })
 })

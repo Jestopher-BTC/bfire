@@ -85,6 +85,8 @@ describe('trade.chat and trade.delivery_info', () => {
     expect(stored.trade.deliveryReady).toBe(true)
     expect(stored.trade.deliveryMode).toBe('ship')
     expect(stored.trade.deliveryDetails).toBe('12 Market Street, leave with concierge')
+    expect(stored.trade.deliveryHistory).toHaveLength(1)
+    expect(stored.trade.deliveryHistory?.[0]?.details).toBe('12 Market Street, leave with concierge')
     expect(stored.trade.shipped).toBeFalsy()
 
     stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', {
@@ -92,6 +94,11 @@ describe('trade.chat and trade.delivery_info', () => {
       details: '14 Market Street, ring twice',
     }).stored
     expect(stored.trade.deliveryDetails).toBe('14 Market Street, ring twice')
+    expect(stored.trade.deliveryHistory).toHaveLength(2)
+    expect(stored.trade.deliveryHistory?.map((item) => item.details)).toEqual([
+      '12 Market Street, leave with concierge',
+      '14 Market Street, ring twice',
+    ])
 
     const sellerBlocked = applyLocalAction(stored, null, 'seller', 'trade.delivery_info', {
       mode: 'meetup',

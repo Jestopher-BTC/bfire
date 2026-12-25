@@ -218,6 +218,7 @@ export function createOfferTrade(options: {
       deliveryMode: 'meetup',
       deliveryDetails: '',
       deliveryReady: false,
+      deliveryHistory: [],
       partialDelta: 0,
       escrow: null,
       payoff: viewTradeState(createReducedTrade(options.tradeId, options.listing), null, options.demo).payoff,

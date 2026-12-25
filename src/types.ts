@@ -172,6 +172,7 @@ export interface TradeState {
   deliveryMode?: HandoffMode
   deliveryDetails?: string
   deliveryReady?: boolean
+  deliveryHistory?: DeliveryHistoryEntry[]
   partialDelta: number
   escrow: MadEscrowContract | null
   payoff: Payoff
@@ -203,6 +204,14 @@ export interface TradeChatMessage {
   createdAt: number
   seq: number
   lamport: number
+}
+
+export interface DeliveryHistoryEntry {
+  id: string
+  mode: HandoffMode
+  details: string
+  createdAt: number
+  seq: number
 }
 
 export interface StoredTrade {

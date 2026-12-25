@@ -157,6 +157,7 @@ export function createTrade(
     deliveryMode: 'meetup',
     deliveryDetails: '',
     deliveryReady: false,
+    deliveryHistory: [],
     partialDelta: 0,
     escrow: null,
     payoff: computePayoff(listing.priceSats, listing.bondRatio),

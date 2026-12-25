@@ -48,6 +48,7 @@ const MESSAGE_FIELD_NAMES = new Set([
   'details',
   'handoffdetails',
   'deliverydetails',
+  'deliveryhistory',
   'address',
   'shippingaddress',
   'note',

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { formatSats } from '../lib/format'
+import { formatSats, formatWhen } from '../lib/format'
 import {
   TRADE_STEPS,
   currentUserStep,
@@ -10,7 +10,7 @@ import {
   whoseTurnLabel,
 } from '../lib/tradeGuide'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
-import type { HandoffMode, Role, TradeState } from '../types'
+import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
   onSendOffer?: () => void
@@ -31,6 +31,47 @@ export interface TradeStepperActions {
 
 function modeLabel(mode: HandoffMode): string {
   return mode === 'ship' ? 'Ship' : 'Meetup'
+}
+
+function deliveryHistoryOf(trade: TradeState): DeliveryHistoryEntry[] {
+  return trade.deliveryHistory ?? []
+}
+
+function DeliveryHistory({ trade }: { trade: TradeState }) {
+  const history = deliveryHistoryOf(trade)
+  if (!history.length && !trade.deliveryDetails) return null
+  const latest = history.at(-1)
+  const latestDetails = trade.deliveryDetails || latest?.details || ''
+  const latestMode = trade.deliveryMode ?? latest?.mode
+  return (
+    <div className="delivery-record stack">
+      {latestDetails ? <p className="delivery-note">{latestDetails}</p> : null}
+      {latest ? (
+        <p className="muted delivery-stamp">
+          {history.length > 1 ? 'Latest' : 'Recorded'} {formatWhen(latest.createdAt)}
+          {latestMode ? ` · ${modeLabel(latestMode)}` : ''}
+        </p>
+      ) : null}
+      {history.length > 1 ? (
+        <section className="delivery-history" aria-label="Delivery update history">
+          <h3>Delivery update history</h3>
+          <ol>
+            {history.map((entry, index) => {
+              const label = index === 0 ? 'Original' : index === history.length - 1 ? 'Latest' : 'Previous'
+              return (
+                <li key={entry.id}>
+                  <p className="muted">
+                    {label} · Updated {formatWhen(entry.createdAt)} · {modeLabel(entry.mode)}
+                  </p>
+                  <p className="delivery-note">{entry.details}</p>
+                </li>
+              )
+            })}
+          </ol>
+        </section>
+      ) : null}
+    </div>
+  )
 }
 
 export function TradeStepper({
@@ -129,6 +170,12 @@ export function TradeStepper({
         <p className="kicker">Done</p>
         <h2>{endedCopy.title}</h2>
         <p>{endedCopy.body}</p>
+        {trade.deliveryReady || deliveryHistoryOf(trade).length ? (
+          <div className="stack">
+            <p>Delivery details on record</p>
+            <DeliveryHistory trade={trade} />
+          </div>
+        ) : null}
         <Link className="primary tap" to={endedCopy.back}>
           {endedCopy.backLabel}
         </Link>
@@ -226,7 +273,7 @@ export function TradeStepper({
                         <p>
                           You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.
                         </p>
-                        <p className="delivery-note">{trade.deliveryDetails}</p>
+                        <DeliveryHistory trade={trade} />
                         <p>Waiting on the seller to confirm shipment or handoff. You can update these details until then.</p>
                         <button
                           type="button"
@@ -243,6 +290,7 @@ export function TradeStepper({
                       </>
                     ) : (
                       <>
+                        {trade.deliveryReady ? <DeliveryHistory trade={trade} /> : null}
                         <p>Tell the seller how you want to receive the item. You can also agree in chat first.</p>
                         <label>
                           Ship or meetup
@@ -287,7 +335,7 @@ export function TradeStepper({
                     {trade.deliveryReady ? (
                       <>
                         <p>Buyer asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
-                        <p className="delivery-note">{trade.deliveryDetails}</p>
+                        <DeliveryHistory trade={trade} />
                       </>
                     ) : (
                       <p>Waiting for the buyer's delivery details. You can chat, or record what you already agreed.</p>
@@ -330,6 +378,12 @@ export function TradeStepper({
 
             {item.n === 4 ? (
               <div className="stack">
+                {trade.deliveryReady || deliveryHistoryOf(trade).length ? (
+                  <>
+                    <p>Buyer delivery details</p>
+                    <DeliveryHistory trade={trade} />
+                  </>
+                ) : null}
                 {trade.handoffDetails && trade.detailsReady ? (
                   <>
                     <p>Seller confirmed {modeLabel(trade.handoffMode).toLowerCase()}.</p>

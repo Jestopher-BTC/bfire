@@ -20,7 +20,7 @@ import {
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
 import { listingFromEvent, listingPublishedStatus } from '../protocol/listing'
-import { sampleListings } from '../sandbox/samples'
+import { sampleListingsForMode } from '../sandbox/samples'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
 import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
@@ -158,7 +158,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [session, setSessionState] = useState<Session | null>(() => readStoredSession())
   const [localListings, setLocalListings] = useState<Listing[]>(() => loadLocalListings())
-  const [listings, setListings] = useState<Listing[]>(() => mergeListings([], loadLocalListings(), sampleListings()))
+  const [listings, setListings] = useState<Listing[]>(() =>
+    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, true))),
+  )
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []))
   const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
@@ -368,7 +370,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .filter((item): item is Listing => Boolean(item))
     const local = loadLocalListings()
     setLocalListings(local)
-    setListings(mergeListings(parsed, local, sampleListings()))
+    setListings(mergeListings(parsed, local, sampleListingsForMode(sandboxRef.current)))
   }, [customRelays])
 
   useEffect(() => {
@@ -893,6 +895,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setSandbox: (value: boolean) => {
         diagLog('ui', 'mode-switch', { mode: value ? 'practice' : 'live' })
         setSandboxState(value)
+        setListings((prev) => {
+          const real = prev.filter((item) => !item.sample)
+          const merged = mergeListings(real, loadLocalListings(), sampleListingsForMode(value))
+          listingsRef.current = merged
+          return merged
+        })
       },
       advanced,
       setAdvanced: setAdvancedState,

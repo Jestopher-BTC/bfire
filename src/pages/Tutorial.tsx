@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { PriceAmount } from '../components/PriceAmount'
 import {
@@ -13,6 +13,8 @@ import {
   tutorialBondSats,
   tutorialBuyerLockSats,
   tutorialItemById,
+  tutorialTraderFrame,
+  type TraderFrame,
   type TutorialItem,
 } from '../lib/tutorial'
 
@@ -56,18 +58,22 @@ function useTypewriter(text: string, resetKey: string) {
     setDone(true)
   }
 
-  return { shown, done, finish, talking: !done && !prefersReducedMotion() }
+  return { shown, done, finish }
 }
 
-function TraderPortrait({ talking, grin }: { talking: boolean; grin: boolean }) {
-  const reduced = prefersReducedMotion()
-  const frame = grin ? 3 : 1
+const TRADER_FRAMES: TraderFrame[] = [1, 2, 3]
+
+function TraderPortrait({ frame }: { frame: TraderFrame }) {
   return (
-    <div
-      className={talking && !reduced ? 'trader-portrait talking' : 'trader-portrait'}
-      data-frame={talking && !reduced ? undefined : String(frame)}
-      aria-hidden="true"
-    >
+    <div className="trader-portrait" data-frame={String(frame)} aria-hidden="true">
+      {TRADER_FRAMES.map((entry) => (
+        <img
+          key={entry}
+          className={entry === frame ? 'trader-frame on' : 'trader-frame'}
+          src={`/tutorial/trader-frame-${entry}.webp`}
+          alt=""
+        />
+      ))}
       <span className="trader-who">Trail Trader</span>
     </div>
   )
@@ -109,9 +115,8 @@ export function TutorialPage() {
   const [locked, setLocked] = useState(false)
   const [released, setReleased] = useState(false)
   const [inspectChoice, setInspectChoice] = useState<InspectChoice>(null)
-  const [grin, setGrin] = useState(false)
-  const grinTimer = useRef<number | null>(null)
   const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
+  const traderFrame = tutorialTraderFrame(beat, released)
 
   useEffect(() => {
     for (const src of TUTORIAL_PRELOAD) {
@@ -133,19 +138,7 @@ export function TutorialPage() {
   }, [beat, inspectChoice, item.inspect, item.name, locked, released, swapTap])
 
   const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${item.id}`
-  const { shown, done, finish, talking } = useTypewriter(spoken, typeKey)
-
-  useEffect(() => {
-    if (!done || prefersReducedMotion()) {
-      setGrin(false)
-      return
-    }
-    setGrin(true)
-    grinTimer.current = window.setTimeout(() => setGrin(false), 900)
-    return () => {
-      if (grinTimer.current) window.clearTimeout(grinTimer.current)
-    }
-  }, [done, typeKey])
+  const { shown, done, finish } = useTypewriter(spoken, typeKey)
 
   function replay() {
     setBeat(0)
@@ -203,7 +196,7 @@ export function TutorialPage() {
           if (!done) finish()
         }}
       >
-        <TraderPortrait talking={talking} grin={grin} />
+        <TraderPortrait frame={traderFrame} />
         <div className="tutorial-say">
           <p className="tutorial-speaker">Trail Trader · at the fire</p>
           <blockquote>

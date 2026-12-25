@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
+import { DepositLedger } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
 import {
   SWAP_CANCEL_LINE,
@@ -11,7 +12,6 @@ import {
   TUTORIAL_PRELOAD,
   escrowBeatLine,
   tutorialBondSats,
-  tutorialBuyerLockSats,
   tutorialItemById,
   tutorialTraderFrame,
   type TraderFrame,
@@ -101,23 +101,22 @@ function TraderPortrait({ frame }: { frame: TraderFrame }) {
 
 function EscrowMath({ item }: { item: TutorialItem }) {
   const bond = tutorialBondSats(item.sats)
-  const youLock = tutorialBuyerLockSats(item.sats)
   return (
     <div className="tutorial-math">
       <div className="tutorial-math-cell">
         <div className="tutorial-math-label">You lock</div>
-        <div className="tutorial-math-value">
-          Your bond + Item
-          <PriceAmount sats={youLock} compact />
-        </div>
+        <DepositLedger role="buyer" itemSats={item.sats} bondSats={bond} compact />
       </div>
       <div className="tutorial-math-vs">vs</div>
       <div className="tutorial-math-cell">
         <div className="tutorial-math-label">Trader locks</div>
-        <div className="tutorial-math-value">
-          Trader’s bond
-          <PriceAmount sats={bond} compact />
-        </div>
+        <DepositLedger
+          role="seller"
+          itemSats={item.sats}
+          bondSats={bond}
+          compact
+          note="Matched bond. Comes back on mutual sign-off."
+        />
       </div>
       <div className="tutorial-math-released">
         <span className="tutorial-math-label">On mutual sign-off</span>

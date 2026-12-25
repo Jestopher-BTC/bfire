@@ -1,6 +1,7 @@
+import { DepositLedger } from './DepositLedger'
 import { EscrowSeals } from './EscrowSeals'
 import { PriceAmount } from './PriceAmount'
-import { depositBackCopy, ledgerCostCopy, ledgerWhatLine } from '../lib/tradeLedger'
+import { depositBackCopy, ledgerCostCopy, ledgerWhatLine, myBondAmount } from '../lib/tradeLedger'
 import type { TradeTimer } from '../lib/timers'
 import type { Role, TradeState } from '../types'
 
@@ -36,7 +37,14 @@ export function TradeLedgerStrip({
       <div className="trade-ledger-grid">
         <div>
           <p className="kicker">Your cost ({role})</p>
-          <p>{cost.primary}</p>
+          <DepositLedger
+            role={role}
+            itemSats={trade.listing.priceSats}
+            bondSats={myBondAmount(trade, role)}
+            locked={role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded}
+            compact
+            note={role === 'buyer' ? 'Your bond comes back on mutual sign-off' : 'Your matched bond comes back on mutual sign-off'}
+          />
           <p className="muted">{cost.secondary}</p>
         </div>
         <div>

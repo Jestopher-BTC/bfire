@@ -37,7 +37,7 @@ function practice(): StoredTrade {
 describe('trade ledger copy', () => {
   it('describes buyer and seller cost from the current lock state', () => {
     let stored = practice()
-    expect(ledgerCostCopy(stored.trade, 'buyer').primary).toMatch(/item \+ .* refundable deposit = .* to lock/)
+    expect(ledgerCostCopy(stored.trade, 'buyer').primary).toMatch(/Item price \+ refundable bond = .* to lock/)
     expect(ledgerCostCopy(stored.trade, 'seller').primary).toMatch(/refundable deposit to lock/)
 
     stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored

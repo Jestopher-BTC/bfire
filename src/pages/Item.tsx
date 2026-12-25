@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { RebroadcastListing } from '../components/RebroadcastListing'
+import { DepositLedger } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
@@ -30,6 +31,7 @@ import {
   isBtcListing,
   listingBtcSide,
   listingPaymentRail,
+  listingPublisherRole,
   paymentRailLabel,
   takerRoleForListing,
 } from '../lib/btcOffers'
@@ -116,6 +118,12 @@ export function ItemPage() {
     session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample,
   )
   const listingUnavailable = listing.status !== 'active'
+  const publisherRole = listingPublisherRole(listing)
+  const takerRole = listing.sample ? defaultPracticeRole(listing) : takerRoleForListing(listing)
+  const viewerRole = ownListing ? publisherRole : takerRole
+  const viewerBond = viewerRole === 'buyer' ? payoff.buyerBond : payoff.sellerBond
+  const counterpartyRole = viewerRole === 'buyer' ? 'seller' : 'buyer'
+  const counterpartyBond = counterpartyRole === 'buyer' ? payoff.buyerBond : payoff.sellerBond
 
   async function buy() {
     if (ownListing) return
@@ -123,7 +131,7 @@ export function ItemPage() {
     setBuyError('')
     try {
       const stored = await startTrade(current, {
-        userRole: current.sample ? defaultPracticeRole(current) : takerRoleForListing(current),
+        userRole: takerRole,
       })
       navigate(`/trades/${stored.id}`)
     } catch (error) {
@@ -181,24 +189,19 @@ export function ItemPage() {
         <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>
-            <dl className="spec-grid">
-              <div>
-                <dt>Price</dt>
-                <dd><PriceAmount sats={listing.priceSats} /></dd>
-              </div>
-              <div>
-                <dt>Your refundable deposit</dt>
-                <dd><PriceAmount sats={payoff.sellerBond} /></dd>
-              </div>
-              <div>
-                <dt>Buyer deposit</dt>
-                <dd><PriceAmount sats={payoff.buyerBond} /></dd>
-              </div>
-              <div>
-                <dt>Buyer locks</dt>
-                <dd><PriceAmount sats={payoff.buyerLock} /></dd>
-              </div>
-            </dl>
+            <p className="kicker">You lock</p>
+            <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
+            <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
+            <DepositLedger
+              role={counterpartyRole}
+              itemSats={listing.priceSats}
+              bondSats={counterpartyBond}
+              note={
+                counterpartyRole === 'buyer'
+                  ? 'The buyer’s bond comes back on mutual sign-off'
+                  : 'The seller’s matched bond comes back on mutual sign-off'
+              }
+            />
             <p className="muted">
               {isBtcListing(listing)
                 ? 'Share this link so a counterparty can take the offer. Both sides lock a refundable deposit, then settle the fiat payment in chat.'
@@ -254,24 +257,19 @@ export function ItemPage() {
           </>
         ) : (
           <>
-            <dl className="spec-grid">
-              <div>
-                <dt>Price</dt>
-                <dd><PriceAmount sats={listing.priceSats} /></dd>
-              </div>
-              <div>
-                <dt>Your refundable deposit</dt>
-                <dd><PriceAmount sats={payoff.buyerBond} /></dd>
-              </div>
-              <div>
-                <dt>You pay now</dt>
-                <dd><PriceAmount sats={payoff.buyerLock} /></dd>
-              </div>
-              <div>
-                <dt>Seller deposit</dt>
-                <dd><PriceAmount sats={payoff.sellerBond} /></dd>
-              </div>
-            </dl>
+            <p className="kicker">You lock</p>
+            <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
+            <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
+            <DepositLedger
+              role={counterpartyRole}
+              itemSats={listing.priceSats}
+              bondSats={counterpartyBond}
+              note={
+                counterpartyRole === 'buyer'
+                  ? 'The buyer’s bond comes back on mutual sign-off'
+                  : 'The seller’s matched bond comes back on mutual sign-off'
+              }
+            />
             <p className="muted">
               {isBtcListing(listing)
                 ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`

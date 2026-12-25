@@ -1,14 +1,23 @@
 export const APP_NAV = [
   { to: '/about', label: 'About' },
-  { to: '/', label: 'Listings', end: true },
+  { to: '/listings', label: 'Listings' },
   { to: '/btc', label: 'Buy/Sell BTC' },
   { to: '/trades', label: 'Your Trades' },
   { to: '/settings', label: 'Settings' },
 ] as const
 
+export function isPublicBrowsePath(pathname: string): boolean {
+  if (pathname === '/' || pathname === '/listings' || pathname === '/about' || pathname === '/tutorial' || pathname === '/btc') {
+    return true
+  }
+  return pathname.startsWith('/item/')
+}
+
 export function viewTitleForPath(pathname: string): string {
+  if (pathname === '/') return 'Arrival'
   if (pathname === '/about') return 'About'
-  if (pathname === '/' || pathname === '/listings') return 'Listings'
+  if (pathname === '/listings') return 'Listings'
+  if (pathname === '/tutorial') return 'Tutorial'
   if (pathname.startsWith('/sell')) return 'Sell an item'
   if (pathname === '/btc') return 'Buy/Sell BTC'
   if (pathname.startsWith('/btc/')) return 'Post BTC offer'
@@ -18,7 +27,7 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname.startsWith('/settings')) return 'Settings'
   if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Payout'
   if (pathname.startsWith('/welcome')) return 'Welcome'
-  return 'BFire'
+  return '₿Fire'
 }
 
 export function sellActionForPath(pathname: string): { to: string; label: string } {

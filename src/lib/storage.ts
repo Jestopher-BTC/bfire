@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   blossomServer: 'blossomServer',
   userLocation: 'userLocation',
   distanceUnit: 'distanceUnit',
+  btcUsd: 'btcUsd',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { listingCoverImage } from '../protocol/listing'
@@ -153,7 +153,7 @@ export function BtcMarketPage() {
                   </Link>
                 </td>
                 <td className="tabular" data-label="Amount">
-                  <Link to={listingSharePath(item)}>{formatSats(item.priceSats)}</Link>
+                  <Link to={listingSharePath(item)}><PriceAmount sats={item.priceSats} compact /></Link>
                 </td>
                 <td className="tabular" data-label="Premium">
                   <Link to={listingSharePath(item)}>{formatPremium(item.premiumPct)}</Link>
@@ -201,7 +201,7 @@ export function BtcMarketPage() {
                 <div>
                   <p className="kicker">{item.location || 'Nearby'}</p>
                   <h2>{item.title}</h2>
-                  <p className="price">{formatSats(item.priceSats)}</p>
+                  <p className="price"><PriceAmount sats={item.priceSats} /></p>
                   <EscrowSeals kinds={['escrow']} />
                 </div>
               </Link>

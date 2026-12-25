@@ -1,4 +1,5 @@
 import { EscrowSeals } from './EscrowSeals'
+import { PriceAmount } from './PriceAmount'
 import { depositBackCopy, ledgerCostCopy, ledgerWhatLine } from '../lib/tradeLedger'
 import type { TradeTimer } from '../lib/timers'
 import type { Role, TradeState } from '../types'
@@ -21,6 +22,7 @@ export function TradeLedgerStrip({
           <p className="kicker">Trade ledger · What</p>
           <h1>{trade.listing.title}</h1>
           <p className="muted">{ledgerWhatLine(trade)}</p>
+          <p className="price"><PriceAmount sats={trade.listing.priceSats} /></p>
         </div>
         <div className="trade-ledger-seals">
           <EscrowSeals kinds={['escrow']} />

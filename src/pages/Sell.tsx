@@ -22,7 +22,9 @@ import { searchBuiltInPlaces, searchPlaces, type PlaceHit } from '../lib/placeSe
 import { loadLocationPrefs } from '../lib/userLocation'
 import { useUserLocation } from '../hooks/useUserLocation'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
-import { formatSats } from '../lib/format'
+import { PriceAmount } from '../components/PriceAmount'
+import { satsFromUsd } from '../lib/btcPrice'
+import { useBtcPrice } from '../state/BtcPrice'
 import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
 import {
   defaultVerifiedBeneficiary,
@@ -66,6 +68,8 @@ export function SellPage() {
   const [title, setTitle] = useState(restored.title)
   const [description, setDescription] = useState(restored.description)
   const [priceSats, setPriceSats] = useState(restored.priceSats)
+  const [priceUsd, setPriceUsd] = useState('')
+  const { usdPerBtc } = useBtcPrice()
   const [location, setLocation] = useState(restored.location)
   const [images, setImages] = useState(restored.images)
   const image = images[0] ?? DEFAULT_LISTING_IMAGE
@@ -300,10 +304,30 @@ export function SellPage() {
               type="number"
               min={1000}
               value={priceSats}
-              onChange={(e) => setPriceSats(Number(e.target.value))}
+              onChange={(e) => {
+                setPriceSats(Number(e.target.value))
+                setPriceUsd('')
+              }}
             />
           </label>
-          <p className="muted">{formatSats(priceSats)}</p>
+          <p className="muted"><PriceAmount sats={priceSats} /></p>
+          <label>
+            Or enter USD
+            <input
+              type="number"
+              min={0}
+              step="0.01"
+              value={priceUsd}
+              onChange={(e) => {
+                const next = e.target.value
+                setPriceUsd(next)
+                const usd = Number(next)
+                if (usdPerBtc && Number.isFinite(usd) && usd > 0) setPriceSats(satsFromUsd(usd, usdPerBtc))
+              }}
+              placeholder={usdPerBtc ? 'Auto-fills sats from the live rate' : 'USD needs a live BTC rate'}
+              disabled={!usdPerBtc}
+            />
+          </label>
           <label>
             Short description
             <textarea

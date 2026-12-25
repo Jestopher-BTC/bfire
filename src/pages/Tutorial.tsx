@@ -1,0 +1,357 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { PriceAmount } from '../components/PriceAmount'
+import {
+  SWAP_CANCEL_LINE,
+  SWAP_DISCOUNT_LINE,
+  SWAP_LOCK_LINE,
+  SWAP_RELEASE_LINE,
+  TUTORIAL_BEATS,
+  TUTORIAL_ITEMS,
+  TUTORIAL_PRELOAD,
+  escrowBeatLine,
+  tutorialBondSats,
+  tutorialBuyerLockSats,
+  tutorialItemById,
+  type TutorialItem,
+} from '../lib/tutorial'
+
+type SwapTap = 1 | 2 | 3
+type InspectChoice = 'as-is' | 'discount' | 'cancel' | null
+
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+}
+
+function useTypewriter(text: string, resetKey: string) {
+  const [shown, setShown] = useState(() => (prefersReducedMotion() ? text : ''))
+  const [done, setDone] = useState(() => prefersReducedMotion())
+
+  useEffect(() => {
+    if (prefersReducedMotion()) {
+      setShown(text)
+      setDone(true)
+      return
+    }
+    setShown('')
+    setDone(false)
+    if (!text) {
+      setDone(true)
+      return
+    }
+    let index = 0
+    const timer = window.setInterval(() => {
+      index += 1
+      setShown(text.slice(0, index))
+      if (index >= text.length) {
+        window.clearInterval(timer)
+        setDone(true)
+      }
+    }, 22)
+    return () => window.clearInterval(timer)
+  }, [resetKey, text])
+
+  function finish() {
+    setShown(text)
+    setDone(true)
+  }
+
+  return { shown, done, finish, talking: !done && !prefersReducedMotion() }
+}
+
+function TraderPortrait({ talking, grin }: { talking: boolean; grin: boolean }) {
+  const reduced = prefersReducedMotion()
+  const frame = grin ? 3 : 1
+  return (
+    <div
+      className={talking && !reduced ? 'trader-portrait talking' : 'trader-portrait'}
+      data-frame={talking && !reduced ? undefined : String(frame)}
+      aria-hidden="true"
+    >
+      <span className="trader-who">Trail Trader</span>
+    </div>
+  )
+}
+
+function EscrowMath({ item }: { item: TutorialItem }) {
+  const bond = tutorialBondSats(item.sats)
+  const youLock = tutorialBuyerLockSats(item.sats)
+  return (
+    <div className="tutorial-math">
+      <div className="tutorial-math-cell">
+        <div className="tutorial-math-label">You lock</div>
+        <div className="tutorial-math-value">
+          Your bond + Item
+          <PriceAmount sats={youLock} compact />
+        </div>
+      </div>
+      <div className="tutorial-math-vs">vs</div>
+      <div className="tutorial-math-cell">
+        <div className="tutorial-math-label">Trader locks</div>
+        <div className="tutorial-math-value">
+          Trader’s bond
+          <PriceAmount sats={bond} compact />
+        </div>
+      </div>
+      <div className="tutorial-math-released">
+        <span className="tutorial-math-label">On mutual sign-off</span>
+        <span>Both released</span>
+      </div>
+    </div>
+  )
+}
+
+export function TutorialPage() {
+  const navigate = useNavigate()
+  const [beat, setBeat] = useState(0)
+  const [itemId, setItemId] = useState<TutorialItem['id'] | null>(null)
+  const [swapTap, setSwapTap] = useState<SwapTap>(1)
+  const [locked, setLocked] = useState(false)
+  const [released, setReleased] = useState(false)
+  const [inspectChoice, setInspectChoice] = useState<InspectChoice>(null)
+  const [grin, setGrin] = useState(false)
+  const grinTimer = useRef<number | null>(null)
+  const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
+
+  useEffect(() => {
+    for (const src of TUTORIAL_PRELOAD) {
+      const image = new Image()
+      image.src = src
+    }
+  }, [])
+
+  const spoken = useMemo(() => {
+    if (beat === 3) return escrowBeatLine(item.name)
+    if (beat === 4) {
+      if (swapTap === 1) return locked ? SWAP_LOCK_LINE : 'Both sides lock into the firepit lockbox. Tap Lock deposits when you’re ready.'
+      if (swapTap === 2 && inspectChoice === 'discount') return SWAP_DISCOUNT_LINE
+      if (swapTap === 2 && inspectChoice === 'cancel') return SWAP_CANCEL_LINE
+      if (swapTap === 2) return item.inspect
+      return released ? SWAP_RELEASE_LINE : 'Both deposits are in. Confirm the swap to release the lockbox.'
+    }
+    return TUTORIAL_BEATS[beat]?.line ?? ''
+  }, [beat, inspectChoice, item.inspect, item.name, locked, released, swapTap])
+
+  const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${item.id}`
+  const { shown, done, finish, talking } = useTypewriter(spoken, typeKey)
+
+  useEffect(() => {
+    if (!done || prefersReducedMotion()) {
+      setGrin(false)
+      return
+    }
+    setGrin(true)
+    grinTimer.current = window.setTimeout(() => setGrin(false), 900)
+    return () => {
+      if (grinTimer.current) window.clearTimeout(grinTimer.current)
+    }
+  }, [done, typeKey])
+
+  function replay() {
+    setBeat(0)
+    setItemId(null)
+    setSwapTap(1)
+    setLocked(false)
+    setReleased(false)
+    setInspectChoice(null)
+  }
+
+  function goNext() {
+    if (!done) {
+      finish()
+      return
+    }
+    if (beat === 2 && !itemId) return
+    if (beat === 4) {
+      if (swapTap === 1) {
+        if (!locked) return
+        setSwapTap(2)
+        setInspectChoice(null)
+        return
+      }
+      if (swapTap === 2) {
+        if (!inspectChoice || inspectChoice === 'cancel') return
+        setSwapTap(3)
+        return
+      }
+      if (swapTap === 3) {
+        if (!released) return
+        setBeat(5)
+        return
+      }
+    }
+    setBeat((value) => Math.min(TUTORIAL_BEATS.length - 1, value + 1))
+  }
+
+  const continueReady =
+    done &&
+    !(beat === 2 && !itemId) &&
+    !(beat === 4 && swapTap === 1 && !locked) &&
+    !(beat === 4 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel')) &&
+    !(beat === 4 && swapTap === 3 && !released)
+
+  return (
+    <section className="tutorial-page">
+      <header className="tutorial-head">
+        <p className="kicker">Woodcut tutorial · Beat {beat + 1} of 6</p>
+        <h1>{TUTORIAL_BEATS[beat]?.title}</h1>
+      </header>
+
+      <article
+        className="tutorial-dialogue"
+        onClick={() => {
+          if (!done) finish()
+        }}
+      >
+        <TraderPortrait talking={talking} grin={grin} />
+        <div className="tutorial-say">
+          <p className="tutorial-speaker">Trail Trader · at the fire</p>
+          <blockquote>
+            “{shown}
+            {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
+          </blockquote>
+          <div className="tutorial-dialogue-row">
+            <button
+              type="button"
+              className="quiet-link tap"
+              onClick={(event) => {
+                event.stopPropagation()
+                navigate('/listings')
+              }}
+            >
+              Skip tutorial
+            </button>
+            <div className="tutorial-progress" aria-label={`Beat ${beat + 1} of 6`}>
+              {TUTORIAL_BEATS.map((entry, index) => (
+                <i key={entry.id} className={index <= beat ? 'on' : undefined} />
+              ))}
+            </div>
+            {beat < 5 ? (
+              <button
+                type="button"
+                className="primary tap"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  goNext()
+                }}
+                disabled={done && !continueReady}
+              >
+                {done ? 'Continue →' : 'Finish line'}
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </article>
+
+      {beat === 1 ? (
+        <aside className="tutorial-callout">
+          <p className="kicker">Don’t have Bitcoin yet?</p>
+          <p>You can just use Cash App—it already pays Bitcoin Lightning invoices straight out of the box.</p>
+        </aside>
+      ) : null}
+
+      {beat === 2 ? (
+        <div className="tutorial-goods">
+          {TUTORIAL_ITEMS.map((entry) => {
+            const selected = itemId === entry.id
+            return (
+              <button
+                key={entry.id}
+                type="button"
+                className={selected ? 'tutorial-card selected' : 'tutorial-card'}
+                aria-pressed={selected}
+                onClick={() => setItemId(entry.id)}
+              >
+                <span className="tutorial-card-art">
+                  <img src={entry.image} alt="" />
+                </span>
+                <strong>{entry.name}</strong>
+                {entry.detail ? <span className="muted">{entry.detail}</span> : null}
+                <PriceAmount sats={entry.sats} compact />
+                <span className="tutorial-card-pick">{selected ? 'Selected' : 'Pick to practice'}</span>
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
+
+      {beat === 3 ? (
+        <div className="tutorial-escrow">
+          <figure className="tutorial-scene">
+            <img
+              src="/tutorial/art-mad-escrow-scene.webp"
+              alt="Woodcut of two travelers dropping matching gold deposits into a shared lockbox"
+            />
+          </figure>
+          <div className="tutorial-ledger">
+            <p className="kicker">Escrow beat</p>
+            <h2>
+              No Sheriff.
+              <br />
+              No Standoff.
+            </h2>
+            <p>
+              Both travelers drop matching deposits into the shared firepit lockbox. Ride off early and you burn your own
+              bond; finish the trade and both deposits walk home safe.
+            </p>
+            <EscrowMath item={item} />
+          </div>
+        </div>
+      ) : null}
+
+      {beat === 4 ? (
+        <div className="tutorial-swap stack">
+          <EscrowMath item={item} />
+          {swapTap === 1 && !locked ? (
+            <button type="button" className="primary tap" onClick={() => setLocked(true)}>
+              Tap 1 — Lock deposits
+            </button>
+          ) : null}
+          {swapTap === 2 && inspectChoice !== 'cancel' ? (
+            <div className="tutorial-choices">
+              <p className="kicker">Tap 2 — Inspect the {item.name}</p>
+              <button type="button" className="primary tap" onClick={() => setInspectChoice('as-is')}>
+                Confirm as-is
+              </button>
+              <button type="button" className="ghost tap" onClick={() => setInspectChoice('discount')}>
+                Propose 10% discount
+              </button>
+              <button type="button" className="ghost tap" onClick={() => setInspectChoice('cancel')}>
+                Mutual cancel
+              </button>
+            </div>
+          ) : null}
+          {swapTap === 2 && inspectChoice === 'cancel' ? (
+            <div className="tutorial-choices">
+              <button type="button" className="primary tap" onClick={() => setBeat(5)}>
+                Continue
+              </button>
+              <button type="button" className="ghost tap" onClick={replay}>
+                Replay
+              </button>
+            </div>
+          ) : null}
+          {swapTap === 3 && !released ? (
+            <button type="button" className="primary tap" onClick={() => setReleased(true)}>
+              Tap 3 — Confirm & release
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {beat === 5 ? (
+        <div className="tutorial-end hero-actions">
+          <Link className="primary tap" to="/listings">
+            Start trading
+          </Link>
+          <Link className="ghost tap" to="/btc">
+            Buy / Sell BTC
+          </Link>
+          <button type="button" className="ghost tap" onClick={replay}>
+            Replay
+          </button>
+        </div>
+      ) : null}
+    </section>
+  )
+}

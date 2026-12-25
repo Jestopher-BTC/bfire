@@ -17,9 +17,16 @@ import {
   paymentRailLabel,
 } from '../lib/btcOffers'
 import type { BtcSide, PaymentRail } from '../types'
+import { useUserLocation } from '../hooks/useUserLocation'
+import { useDistanceUnit } from '../hooks/useDistanceUnit'
+import { listingDistanceLabel, originFromLocation } from '../lib/listingProximity'
+import { LocationBar } from '../components/LocationBar'
 
 export function BtcMarketPage() {
   const { listings, refreshListings, trades, sandbox } = useAppState()
+  const { location } = useUserLocation()
+  const { unit } = useDistanceUnit()
+  const origin = originFromLocation(location)
   const [side, setSide] = useState<BtcSide | 'all'>('all')
   const [rail, setRail] = useState<PaymentRail | 'all'>('all')
   const [query, setQuery] = useState('')
@@ -70,6 +77,14 @@ export function BtcMarketPage() {
       </header>
 
       <ShelterCallout />
+
+      <LocationBar
+        shown={visible.length}
+        total={visible.length}
+        filterActive={false}
+        filterSummary=""
+        onShowAll={() => undefined}
+      />
 
       <div className="market-toolbar">
         <div className="filter-pills" role="group" aria-label="Offer side">
@@ -153,7 +168,12 @@ export function BtcMarketPage() {
                   <Link to={listingSharePath(item)}>{formatFiatRange(item.fiatMinUsd, item.fiatMaxUsd) ?? '—'}</Link>
                 </td>
                 <td className="hide-mobile">
-                  <Link to={listingSharePath(item)}>{item.location || '—'}</Link>
+                  <Link to={listingSharePath(item)}>
+                    {item.location || '—'}
+                    {listingPaymentRail(item) === 'cash' && listingDistanceLabel({ ...item, fulfillment: 'meetup' }, origin, unit)
+                      ? ` · ${listingDistanceLabel({ ...item, fulfillment: 'meetup' }, origin, unit)}`
+                      : ''}
+                  </Link>
                 </td>
                 <td className="offer-take">
                   <Link className="primary tap" to={listingSharePath(item)}>

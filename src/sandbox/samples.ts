@@ -176,6 +176,7 @@ interface BtcSampleSeed {
   rail: PaymentRail
   bondRatio: number
   location: string
+  geohash?: string
   fiatMinUsd?: number
   fiatMaxUsd?: number
   summary: string
@@ -222,6 +223,7 @@ const BTC_SEEDS: BtcSampleSeed[] = [
     rail: 'cash',
     bondRatio: 0.25,
     location: 'San Francisco · Cash',
+    geohash: '9q8yy',
     fiatMinUsd: 50,
     fiatMaxUsd: 150,
     summary: 'Selling 0.01 BTC for cash in person. 25% bond, public meetup.',
@@ -249,7 +251,7 @@ export function sampleBtcOffers(): Listing[] {
           ['title', title],
           ['summary', seed.summary],
           ['price', String(seed.amountSats), 'sat'],
-          ['g', ''],
+          ['g', seed.geohash ?? ''],
           ['location', seed.location],
           ['status', 'active'],
           ['ark_server', DEFAULT_ARK_SERVER],

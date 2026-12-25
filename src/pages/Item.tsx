@@ -19,6 +19,9 @@ import { SellerReputation } from '../components/SellerReputation'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
+import { listingDistanceLabel, originFromLocation } from '../lib/listingProximity'
+import { loadUserLocation } from '../lib/userLocation'
+import { loadDistanceUnit } from '../lib/distanceUnits'
 import { defaultPracticeRole } from '../sandbox/samples'
 import {
   btcSideLabel,
@@ -155,7 +158,16 @@ export function ItemPage() {
         <p className="muted">
           {isBtcListing(listing)
             ? `${paymentRailLabel(listingPaymentRail(listing))} · ${formatPremium(listing.premiumPct)} · ${Math.round(listing.bondRatio * 100)}% bond`
-            : fulfillmentLabel(listing)}
+            : fulfillmentLabel(listing, loadDistanceUnit())}
+          {(() => {
+            const origin = originFromLocation(loadUserLocation())
+            const unit = loadDistanceUnit()
+            const distance =
+              isBtcListing(listing) && listingPaymentRail(listing) === 'cash'
+                ? listingDistanceLabel({ ...listing, fulfillment: 'meetup' }, origin, unit)
+                : listingDistanceLabel(listing, origin, unit)
+            return distance ? ` · ${distance}` : ''
+          })()}
         </p>
         {isBtcListing(listing) && formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd) ? (
           <p className="muted">Fiat range {formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd)}</p>

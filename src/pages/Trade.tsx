@@ -17,6 +17,12 @@ import {
 } from '../lib/markListingSold'
 import { listingPublishedStatus } from '../protocol/listing'
 import { sessionUsesLocalKey } from '../nostr/auth'
+import { SellerReputation } from '../components/SellerReputation'
+import { TradeReceiptPrompt } from '../components/TradeReceiptPrompt'
+import { useSellerReputation } from '../hooks/useSellerReputation'
+import { currentUserStep } from '../lib/tradeGuide'
+import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
+import { activeRelays } from '../nostr/relayList'
 import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
 import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScript'
@@ -50,7 +56,7 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus } =
+  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays } =
     useAppState()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
@@ -61,6 +67,15 @@ export function TradePage() {
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
   const now = useNow()
+  const tradeStep = stored ? currentUserStep(stored.trade) : 1
+  const reputationAttached = Boolean(
+    stored && stored.trade.listing.reputationAttached !== false && !stored.trade.listing.sample && !stored.demo,
+  )
+  const { reputation, loading: reputationLoading } = useSellerReputation(
+    stored?.trade.listing.pubkey,
+    customRelays,
+    Boolean(reputationAttached && stored && (tradeStep === 1 || tradeStep === 2) && !isTradeFinished(stored.trade)),
+  )
 
   useEffect(() => {
     if (!stored) return
@@ -164,6 +179,14 @@ export function TradePage() {
       : trade.stage === 'partial'
         ? 'This trade finished with a split both sides accepted.'
         : null
+  const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
+  const receiptTermsHash =
+    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, trade.timeoutAt ?? 0))
+  const receiptCounterparty = role === 'buyer' ? trade.listing.pubkey : stored.actors.buyerPubkey
+  const showReceiptPrompt =
+    !stored.demo &&
+    (trade.stage === 'closed' || trade.stage === 'partial') &&
+    Boolean(receiptCounterparty && receiptTermsHash)
 
   return (
     <section className="stack">
@@ -176,6 +199,17 @@ export function TradePage() {
             Back to My Trades
           </Link>
         </article>
+      ) : null}
+      {showReceiptPrompt ? (
+        <TradeReceiptPrompt
+          session={session}
+          tradeId={trade.tradeId}
+          termsHash={receiptTermsHash}
+          counterpartyPubkey={receiptCounterparty}
+          role={role}
+          outcome={receiptOutcome}
+          relays={activeRelays(customRelays)}
+        />
       ) : null}
 
       {needsRelayStatusPublish && desiredStatus && actionCopy ? (
@@ -217,6 +251,15 @@ export function TradePage() {
       <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
       {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
       <h1>{trade.listing.title}</h1>
+      {(tradeStep === 1 || tradeStep === 2) && !finished ? (
+        <SellerReputation
+          reputation={reputation}
+          listingBondRatio={trade.listing.bondRatio}
+          attached={reputationAttached}
+          loading={reputationLoading}
+          compact
+        />
+      ) : null}
 
       {stored.demo ? (
         <div className="demo-bar">

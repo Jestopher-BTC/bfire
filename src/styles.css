@@ -342,6 +342,54 @@ img { max-width: 100%; display: block; }
   color: var(--warn);
   overflow-wrap: anywhere;
 }
+.seller-reputation, .trade-receipt-card, .reputation-opt-in, .reputation-reviews, .review-list, .review-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.reputation-badge, .review-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+.reputation-badge {
+  width: fit-content;
+  border: 1px solid var(--ember);
+  color: var(--ember);
+}
+.reputation-trusted { border-color: var(--good); color: var(--good); }
+.reputation-counts, .review-meta { overflow-wrap: anywhere; }
+.bond-warning {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--warn) 16%, var(--surface));
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+.bond-tier-picks, .review-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.bond-tier-picks .chip { max-width: 100%; }
+.review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.review-item {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 12px;
+}
+.review-pill.verified { background: color-mix(in srgb, var(--good) 18%, var(--surface)); color: var(--good); }
+.review-pill.new { background: color-mix(in srgb, var(--muted) 16%, var(--surface)); color: var(--muted); }
+.review-positive { color: var(--good); font-weight: 640; }
+.review-negative { color: var(--bad); font-weight: 640; }
+.trade-receipt-card textarea { width: 100%; max-width: 100%; }
 .choice-set {
   border: 1px solid var(--line);
   border-radius: 16px;

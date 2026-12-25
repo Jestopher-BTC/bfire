@@ -7,7 +7,13 @@ import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
-import { DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import { DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import {
+  allowedBondRatios,
+  bondUnlockExplanation,
+  clampBondRatio,
+} from '../protocol/reputation'
+import { useSellerReputation } from '../hooks/useSellerReputation'
 import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash, MEETUP_RADIUS_OPTIONS } from '../lib/geohash'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
@@ -40,17 +46,17 @@ const CITIES: Record<string, { lat: number; lon: number }> = {
   Tokyo: { lat: 35.68, lon: 139.69 },
 }
 
-function initialDraft(sessionLud16: string): SellDraft {
+function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
   if (saved) {
     return { ...saved, lud16: saved.lud16 || sessionLud16 }
   }
-  return { ...EMPTY_SELL_DRAFT, lud16: sessionLud16 }
+  return { ...EMPTY_SELL_DRAFT, lud16: sessionLud16, attachReputation: hasIdentity }
 }
 
 export function SellPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
-  const restored = initialDraft(session?.lud16 ?? '')
+  const restored = initialDraft(session?.lud16 ?? '', Boolean(session?.pubkey))
   const [step, setStep] = useState(restored.step)
   const [title, setTitle] = useState(restored.title)
   const [description, setDescription] = useState(restored.description)
@@ -68,6 +74,11 @@ export function SellPage() {
   const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
   const [forfeitAddress, setForfeitAddress] = useState(restored.forfeitAddress)
   const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
+  const [attachReputation, setAttachReputation] = useState(restored.attachReputation)
+  const [bondRatio, setBondRatio] = useState(restored.bondRatio)
+  const { reputation } = useSellerReputation(session?.pubkey, customRelays, Boolean(session?.pubkey && attachReputation))
+  const allowedBonds = attachReputation ? allowedBondRatios(reputation.tier) : [1]
+  const selectedBond = attachReputation ? clampBondRatio(bondRatio, reputation.tier) : 1
   const [status, setStatus] = useState('')
   const [share, setShare] = useState('')
   const [copied, setCopied] = useState(false)
@@ -94,13 +105,15 @@ export function SellPage() {
     forfeitMode,
     forfeitAddress,
     forfeitLabel,
+    attachReputation,
+    bondRatio: selectedBond,
   }
   const draftPresent = isSellDraftPresent(draft)
 
   useEffect(() => {
     if (step === 3) return
     saveSellDraft(draft)
-  }, [step, title, priceSats, description, location, image, images, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel])
+  }, [step, title, priceSats, description, location, image, images, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel, attachReputation, selectedBond])
 
   const geohash = useMemo(() => {
     if (fulfillment === 'digital') return ''
@@ -135,6 +148,8 @@ export function SellPage() {
     setForfeitMode('verified')
     setForfeitAddress(DEFAULT_FORFEIT)
     setForfeitLabel(defaultBeneficiary.label)
+    setAttachReputation(Boolean(session?.pubkey))
+    setBondRatio(1)
     setStatus('')
     setSavedListing(null)
   }
@@ -162,7 +177,8 @@ export function SellPage() {
         priceSats,
         geohash,
         location: fulfillment === 'digital' ? 'Remote' : location,
-        bondRatio: DEFAULT_BOND_RATIO,
+        bondRatio: selectedBond,
+        reputationAttached: attachReputation,
         timeoutSec: DEFAULT_TIMEOUT_SEC,
         forfeit: chosenForfeit,
         forfeitLabel: forfeitLabelFor(chosenForfeit, forfeitLabel),
@@ -413,6 +429,50 @@ export function SellPage() {
             </label>
           ) : null}
           <ForfeitBeneficiary listing={previewListing} />
+          <fieldset className="choice-set reputation-opt-in">
+            <legend>Nostr reputation</legend>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={attachReputation}
+                onChange={(event) => {
+                  const next = event.target.checked
+                  setAttachReputation(next)
+                  if (!next) setBondRatio(1)
+                }}
+              />
+              Attach my Nostr reputation to this listing
+            </label>
+            <p className="muted">
+              {attachReputation
+                ? 'Buyers will see your verified trade history and reviews.'
+                : 'Trade anonymously at the 100% standard bond. Your receipts stay unpublished on this listing.'}
+            </p>
+            {attachReputation ? (
+              <>
+                <p className="muted">{reputation.tier.badge}</p>
+                <p className="muted">{bondUnlockExplanation(reputation.tier, reputation.uniqueCounterparties)}</p>
+                <div className="bond-tier-picks" role="group" aria-label="Bond tier">
+                  {[1, 0.5, 0.25].map((ratio) => {
+                    const unlocked = allowedBonds.includes(ratio)
+                    return (
+                      <button
+                        key={ratio}
+                        type="button"
+                        className={selectedBond === ratio ? 'chip on tap' : 'chip tap'}
+                        disabled={!unlocked}
+                        onClick={() => setBondRatio(ratio)}
+                      >
+                        {Math.round(ratio * 100)}% bond
+                      </button>
+                    )
+                  })}
+                </div>
+              </>
+            ) : (
+              <p className="muted">Anonymous listings use a 100% bond.</p>
+            )}
+          </fieldset>
           <div className="hero-actions">
             <button type="button" className="ghost tap" onClick={() => setStep(1)}>
               Back

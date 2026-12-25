@@ -14,6 +14,8 @@ import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { ListingGallery } from '../components/ListingGallery'
+import { SellerReputation } from '../components/SellerReputation'
+import { useSellerReputation } from '../hooks/useSellerReputation'
 import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
 import { defaultPracticeRole } from '../sandbox/samples'
@@ -35,6 +37,12 @@ export function ItemPage() {
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
   const cachedId = cached?.id
+  const reputationAttached = Boolean(listing && listing.reputationAttached !== false && !listing.sample)
+  const { reputation, loading: reputationLoading } = useSellerReputation(
+    listing?.pubkey,
+    customRelays,
+    reputationAttached,
+  )
 
   useEffect(() => {
     setFetched(null)
@@ -132,6 +140,12 @@ export function ItemPage() {
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
         <p className="muted">{fulfillmentLabel(listing)}</p>
+        <SellerReputation
+          reputation={reputation}
+          listingBondRatio={listing.bondRatio}
+          attached={reputationAttached}
+          loading={reputationLoading}
+        />
         <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>

@@ -78,7 +78,7 @@ describe('arrival and woodcut tutorial', () => {
       expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
     }
 
-    expect(screen.getByRole('heading', { name: 'Pull up a log' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Take a seat by the fire' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('1')
     continueAfter(document.querySelector('.tutorial-dialogue'))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
@@ -156,7 +156,7 @@ describe('arrival and woodcut tutorial', () => {
     scrollTo.mockClear()
     main.scrollTop = 200
     await user.click(screen.getByRole('button', { name: 'Replay' }))
-    expect(screen.getByRole('heading', { name: 'Pull up a log' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Take a seat by the fire' })).toBeTruthy()
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, left: 0, behavior: 'instant' })
     expect(main.scrollTop).toBe(0)
     main.remove()

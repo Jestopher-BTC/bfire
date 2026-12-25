@@ -77,10 +77,6 @@ export function tutorialBondSats(priceSats: number): number {
   return Math.round(priceSats * TUTORIAL_BOND_RATIO)
 }
 
-export function tutorialBuyerLockSats(priceSats: number): number {
-  return priceSats + tutorialBondSats(priceSats)
-}
-
 export const TUTORIAL_BEATS = [
   {
     id: 'log',

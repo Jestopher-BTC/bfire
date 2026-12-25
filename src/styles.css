@@ -2005,6 +2005,115 @@ pre {
 }
 .tutorial-end { margin-top: 4px; }
 
+.deposit-ledger {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.15em auto auto;
+  column-gap: 8px;
+  row-gap: 5px;
+  align-items: baseline;
+  width: 100%;
+  margin: 8px 0 0;
+  padding: 10px 12px 11px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 1.25;
+}
+.deposit-ledger.compact {
+  padding: 8px 10px 9px;
+  font-size: 12px;
+  row-gap: 4px;
+}
+.deposit-ledger.sats-only {
+  grid-template-columns: minmax(0, 1fr) 1.15em auto;
+}
+.deposit-ledger-row {
+  display: contents;
+}
+.deposit-ledger-label {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  color: var(--ink);
+  min-width: 0;
+}
+.deposit-ledger-op {
+  text-align: center;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 1.15em;
+}
+.deposit-ledger-amounts {
+  display: contents;
+}
+.deposit-ledger-usd,
+.deposit-ledger-sats {
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  justify-self: end;
+}
+.deposit-ledger-usd {
+  color: var(--ink);
+  font-weight: 600;
+}
+.deposit-ledger-sats {
+  color: var(--muted);
+}
+.deposit-ledger-rule {
+  grid-column: 1 / -1;
+  height: 0;
+  margin: 3px 0 1px;
+  border: 0;
+  border-top: 2px solid var(--ink);
+}
+.deposit-ledger-total .deposit-ledger-label,
+.deposit-ledger-total .deposit-ledger-op,
+.deposit-ledger-total .deposit-ledger-usd,
+.deposit-ledger-total .deposit-ledger-sats {
+  font-weight: 700;
+  color: var(--ink);
+}
+.deposit-ledger-note {
+  grid-column: 1 / -1;
+  margin: 6px 0 0;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.trade-ledger .deposit-ledger,
+.trade-confirm .deposit-ledger,
+.next-step-you .deposit-ledger,
+.item-layout .deposit-ledger {
+  margin-top: 6px;
+}
+.tutorial-math-cell .deposit-ledger {
+  margin-top: 8px;
+  background: var(--surface);
+}
+
+@media (max-width: 430px) {
+  .deposit-ledger,
+  .deposit-ledger.sats-only {
+    grid-template-columns: minmax(0, 1fr) 1.15em auto;
+    column-gap: 6px;
+    padding: 9px 10px 10px;
+  }
+  .deposit-ledger-amounts {
+    display: grid;
+    justify-items: end;
+    gap: 1px;
+    min-width: 0;
+  }
+  .deposit-ledger-sats {
+    font-size: 11px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .trader-frame { transition: none; }
   .trader-portrait::after,

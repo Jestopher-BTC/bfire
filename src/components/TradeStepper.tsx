@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { formatSatsWithUsd } from '../lib/btcPrice'
 import { CashAppHint } from './CashAppHint'
-import { PriceAmount } from './PriceAmount'
+import { DepositLedger } from './DepositLedger'
 import {
   currentUserStep,
   defaultHandoffMode,
@@ -14,6 +14,7 @@ import {
 } from '../lib/tradeGuide'
 import {
   discountDeltaFromSplit,
+  myBondAmount,
   myLockAmount,
   partyHandle,
   partyLud16,
@@ -429,9 +430,11 @@ export function TradeStepper({
               <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
                 Lock {formatSatsWithUsd(myLock)}
               </button>
-              <p className="muted">
-                <PriceAmount sats={myLock} />
-              </p>
+              <DepositLedger
+                role={role}
+                itemSats={trade.listing.priceSats}
+                bondSats={myBondAmount(trade, role)}
+              />
               <CashAppHint />
             </>
           ) : null}
@@ -707,13 +710,12 @@ export function TradeStepper({
           ) : null}
           {confirm === 'lock' ? (
             <>
-              <p>
-                You will lock {formatSatsWithUsd(myLock)}
-                {role === 'buyer'
-                  ? ` (${formatSatsWithUsd(trade.listing.priceSats)} item + ${formatSatsWithUsd(trade.payoff.buyerBond)} refundable deposit)`
-                  : ' as your refundable deposit'}{' '}
-                into 2-of-2 escrow.
-              </p>
+              <p>You will lock this amount into 2-of-2 escrow.</p>
+              <DepositLedger
+                role={role}
+                itemSats={trade.listing.priceSats}
+                bondSats={myBondAmount(trade, role)}
+              />
               <p>
                 If the other person does not lock within 10 minutes, this auto-refunds to {myLud16 || 'your Lightning Address'}. After
                 both deposits lock, a refund needs the other person's agreement or the timeout path.

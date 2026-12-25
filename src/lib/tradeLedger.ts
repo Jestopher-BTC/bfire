@@ -81,7 +81,6 @@ export function ledgerWhatLine(trade: TradeState): string {
 }
 
 export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string; secondary: string } {
-  const price = trade.listing.priceSats
   const bond = myBondAmount(trade, role)
   const lock = myLockAmount(trade, role)
   const theirLock = theirLockAmount(trade, role)
@@ -93,7 +92,7 @@ export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string
   if (role === 'buyer') {
     const verb = mineLocked ? 'locked' : 'to lock'
     return {
-      primary: `${formatSatsWithUsd(price)} item + ${formatSatsWithUsd(bond)} refundable deposit = ${formatSatsWithUsd(lock)} ${verb}`,
+      primary: `Item price + refundable bond = ${formatSatsWithUsd(lock)} ${verb}`,
       secondary: theirsLocked
         ? `${other} also locked ${formatSatsWithUsd(theirLock)}`
         : locked

@@ -96,6 +96,11 @@ describe('arrival and woodcut tutorial', () => {
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
     expect(screen.getByText(/hand over the Ox first/)).toBeTruthy()
     expect(screen.getByText('You lock')).toBeTruthy()
+    expect(screen.getByText('Item price')).toBeTruthy()
+    expect(screen.getAllByText('Refundable bond').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Total to lock').length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
+    expect(document.querySelector('[data-deposit-ledger="seller"]')).toBeTruthy()
     continueAfter(document.querySelector('.tutorial-escrow'))
   })
 

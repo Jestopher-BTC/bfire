@@ -1,3 +1,5 @@
+import { partialPresetDelta } from '../protocol/payoff'
+
 export const TUTORIAL_BOND_RATIO = 1
 
 export interface TutorialItem {
@@ -100,6 +102,10 @@ export function tutorialItemById(id: string | null | undefined): TutorialItem | 
 
 export function tutorialBondSats(priceSats: number): number {
   return Math.round(priceSats * TUTORIAL_BOND_RATIO)
+}
+
+export function tutorialDiscountSats(priceSats: number): number {
+  return partialPresetDelta(priceSats, 10)
 }
 
 export const TUTORIAL_BEATS = [

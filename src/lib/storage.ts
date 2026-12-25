@@ -17,6 +17,7 @@ export const STORAGE_KEYS = {
   onboarding: 'onboarding',
   displayName: 'displayName',
   listingStatusTrades: 'listingStatusTrades',
+  blossomServer: 'blossomServer',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

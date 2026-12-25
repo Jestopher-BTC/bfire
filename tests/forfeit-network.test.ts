@@ -6,8 +6,8 @@ describe('network-aware forfeit defaults', () => {
     expect(defaultForfeitForNetwork('mutinynet')).toBe('refund@lnurl.mutinynet.com')
   })
 
-  it('returns the OpenSats donation address on bitcoin', () => {
-    expect(defaultForfeitForNetwork('bitcoin')).toBe('opensats@npub.cash')
+  it('returns the BFire Maintainers destination on bitcoin', () => {
+    expect(defaultForfeitForNetwork('bitcoin')).toBe('maintainers@bfire.org')
   })
 
   it('uses the configured Arkade network for DEFAULT_FORFEIT', () => {

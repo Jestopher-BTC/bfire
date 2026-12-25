@@ -4,6 +4,14 @@ export type Theme = 'dark' | 'light'
 export type AuthMethod = 'ephemeral' | 'local' | 'nip07' | 'nip46'
 export type ListingStatus = 'active' | 'pending' | 'sold'
 export type HandoffMode = 'meetup' | 'ship'
+export type FulfillmentKind = 'shipping' | 'meetup' | 'both' | 'digital'
+export type ShippingRegion = 'worldwide' | 'us' | 'eu' | 'custom'
+export type PracticeScenarioId =
+  | 'reliable'
+  | 'address-changer'
+  | 'ghost'
+  | 'last-minute'
+  | 'refund-50'
 export type TradeStage =
   | 'idle'
   | 'offered'
@@ -40,13 +48,25 @@ export interface Listing {
   bondRatio: number
   timeoutSec: number
   forfeit: string
+  forfeitAddress?: string
+  forfeitLabel?: string
   expiration: number
   image: string
+  images: string[]
   category: string
   event: NostrEvent
   naddr: string
   sample: boolean
   tradePubkey?: string
+  fulfillment?: FulfillmentKind
+  shippingRegion?: ShippingRegion
+  customRegion?: string
+  radiusKm?: number
+  approxLat?: number
+  approxLng?: number
+  scenarioId?: PracticeScenarioId
+  scenarioBadge?: string
+  reputationAttached?: boolean
 }
 
 export type VaultLock = 'none' | 'passphrase'
@@ -212,6 +232,9 @@ export interface DeliveryHistoryEntry {
   details: string
   createdAt: number
   seq: number
+  lat?: number
+  lng?: number
+  what3words?: string
 }
 
 export interface StoredTrade {

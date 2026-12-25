@@ -28,6 +28,8 @@ import {
   setDiagRemoteEnabled,
   subscribeDiagLog,
 } from '../lib/diagLog'
+import { DEFAULT_BLOSSOM_SERVERS } from '../protocol/constants'
+import { loadBlossomServer, saveBlossomServer } from '../nostr/blossom'
 
 function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => void }) {
   const [settings, setSettings] = useState(() => getDiagSettings())
@@ -149,6 +151,7 @@ export function SettingsPage() {
   const [pairingQr, setPairingQr] = useState('')
   const [pairingBusy, setPairingBusy] = useState(false)
   const [relayText, setRelayText] = useState(customRelays.join('\n'))
+  const [blossomServer, setBlossomServer] = useState(() => loadBlossomServer())
   const [ark, setArk] = useState<ArkWalletStatus | null>(null)
   const [passphrase, setPassphrase] = useState('')
   const [passphraseConfirm, setPassphraseConfirm] = useState('')
@@ -515,6 +518,39 @@ export function SettingsPage() {
           </label>
           <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
             Connect pasted signer
+          </button>
+        </article>
+
+        <article className="stack" id="blossom">
+          <h3>Blossom photo server</h3>
+          <p className="muted">
+            Listing photos upload to this https:// server. Default is {DEFAULT_BLOSSOM_SERVERS[0]}, with fallback{' '}
+            {DEFAULT_BLOSSOM_SERVERS[1]}.
+          </p>
+          <label>
+            Blossom server URL
+            <input
+              value={blossomServer}
+              onChange={(event) => setBlossomServer(event.target.value)}
+              placeholder={DEFAULT_BLOSSOM_SERVERS[0]}
+              inputMode="url"
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+          </label>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              try {
+                setBlossomServer(saveBlossomServer(blossomServer))
+                setStatus('Blossom server saved.')
+              } catch (error) {
+                setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
+              }
+            }}
+          >
+            Save Blossom server
           </button>
         </article>
 

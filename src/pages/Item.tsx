@@ -12,6 +12,13 @@ import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
+import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
+import { ListingGallery } from '../components/ListingGallery'
+import { SellerReputation } from '../components/SellerReputation'
+import { useSellerReputation } from '../hooks/useSellerReputation'
+import { listingImages } from '../protocol/listing'
+import { fulfillmentLabel } from '../lib/listingLocation'
+import { defaultPracticeRole } from '../sandbox/samples'
 import type { Listing } from '../types'
 
 export function ItemPage() {
@@ -30,6 +37,12 @@ export function ItemPage() {
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
   const cachedId = cached?.id
+  const reputationAttached = Boolean(listing && listing.reputationAttached !== false && !listing.sample)
+  const { reputation, loading: reputationLoading } = useSellerReputation(
+    listing?.pubkey,
+    customRelays,
+    reputationAttached,
+  )
 
   useEffect(() => {
     setFetched(null)
@@ -95,7 +108,9 @@ export function ItemPage() {
     setBusy(true)
     setBuyError('')
     try {
-      const stored = await startTrade(current, { userRole: 'buyer' })
+      const stored = await startTrade(current, {
+        userRole: current.sample ? defaultPracticeRole(current) : 'buyer',
+      })
       navigate(`/trades/${stored.id}`)
     } catch (error) {
       setBuyError(error instanceof Error ? error.message : 'Could not start this trade.')
@@ -111,7 +126,7 @@ export function ItemPage() {
 
   return (
     <section className="item-layout">
-      <img className="item-hero" src={listing.image || '/listings/camera.svg'} alt="" />
+      <ListingGallery images={listingImages(listing)} alt="" />
       <div className="stack">
         {ownListing ? (
           <div className="item-kicker">
@@ -121,8 +136,17 @@ export function ItemPage() {
         ) : (
           <p className="kicker">{listing.location || 'Listed item'}</p>
         )}
+        {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
         <h1>{listing.title}</h1>
         <p>{listing.description}</p>
+        <p className="muted">{fulfillmentLabel(listing)}</p>
+        <SellerReputation
+          reputation={reputation}
+          listingBondRatio={listing.bondRatio}
+          attached={reputationAttached}
+          loading={reputationLoading}
+        />
+        <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>
             <dl className="spec-grid">
@@ -228,7 +252,7 @@ export function ItemPage() {
             ) : (
               <div className="hero-actions">
                 <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                  {busy ? 'Starting…' : 'Buy this item'}
+                  {busy ? 'Starting…' : listing.sample && defaultPracticeRole(listing) === 'seller' ? 'Practice as seller' : 'Buy this item'}
                 </button>
                 <button
                   type="button"

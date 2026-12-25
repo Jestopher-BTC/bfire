@@ -2,6 +2,8 @@ import { networks, OPERATOR_URL } from '@arkade-os/sdk'
 
 export const PROTOCOL_VERSION = '0.2'
 export const LISTING_KIND = 30402
+export const RECEIPT_KIND = 30403
+export const REVIEW_KIND = 30404
 export const HANDLER_KIND = 31990
 export const BACKUP_KIND = 30078
 export const IDENTITY_KIND = 30078
@@ -20,11 +22,26 @@ export type ArkadeNetworkName = 'bitcoin' | 'mutinynet'
 
 /** Official Mutinynet faucet return Lightning Address from https://faucet.mutinynet.com */
 export const MUTINYNET_FORFEIT = 'refund@lnurl.mutinynet.com'
-/** Mainnet timeout-forfeit / donation Lightning Address. */
+/** OpenSats donation Lightning Address, kept as a verified mainnet beneficiary. */
 export const MAINNET_FORFEIT = 'opensats@npub.cash'
+/** Placeholder Brink destination, ready for a later verified-registry update. */
+export const BRINK_FORFEIT = 'donate@brink.dev'
+
+function readMaintainerForfeit(): string {
+  try {
+    const fromEnv = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_BFIRE_MAINTAINER_FORFEIT : undefined
+    if (typeof fromEnv === 'string' && fromEnv.trim()) return fromEnv.trim().toLowerCase()
+  } catch {
+    // Fall through to the labeled placeholder.
+  }
+  return 'maintainers@bfire.org'
+}
+
+/** Configurable mainnet maintainer destination, labeled BFire Maintainers. */
+export const BFIRE_MAINTAINERS_FORFEIT = readMaintainerForfeit()
 
 export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {
-  return network === 'bitcoin' ? MAINNET_FORFEIT : MUTINYNET_FORFEIT
+  return network === 'bitcoin' ? BFIRE_MAINTAINERS_FORFEIT : MUTINYNET_FORFEIT
 }
 
 /**
@@ -90,3 +107,8 @@ export const HANDLER_D = 'bfire'
 export const MAX_LISTING_EVENT_BYTES = 48_000
 /** Compressed JPEG budget so a listing with a photo still fits in MAX_LISTING_EVENT_BYTES. */
 export const MAX_LISTING_PHOTO_BYTES = 14_000
+export const BLOSSOM_AUTH_KIND = 24242
+export const MAX_LISTING_PHOTOS = 6
+export const MAX_LISTING_PHOTO_FILE_BYTES = 10 * 1024 * 1024
+export const LISTING_PHOTO_MAX_EDGE = 1600
+export const DEFAULT_BLOSSOM_SERVERS = ['https://blossom.primal.net', 'https://cdn.satellite.earth'] as const

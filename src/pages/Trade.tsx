@@ -8,7 +8,7 @@ import { TradeChat } from '../components/TradeChat'
 import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
 import { LowTimerBanner } from '../components/LowTimerBanner'
-import { readTradeTimer } from '../lib/timers'
+import { liveNow, readTradeTimer } from '../lib/timers'
 import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
 import {
   desiredListingStatusForTrade,
@@ -17,8 +17,16 @@ import {
 } from '../lib/markListingSold'
 import { listingPublishedStatus } from '../protocol/listing'
 import { sessionUsesLocalKey } from '../nostr/auth'
+import { SellerReputation } from '../components/SellerReputation'
+import { TradeReceiptPrompt } from '../components/TradeReceiptPrompt'
+import { useSellerReputation } from '../hooks/useSellerReputation'
+import { currentUserStep } from '../lib/tradeGuide'
+import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
+import { activeRelays } from '../nostr/relayList'
 import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
+import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScript'
+import { practiceScenarioFor } from '../sandbox/samples'
 import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
@@ -48,7 +56,7 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus } =
+  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays } =
     useAppState()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
@@ -59,6 +67,15 @@ export function TradePage() {
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
   const now = useNow()
+  const tradeStep = stored ? currentUserStep(stored.trade) : 1
+  const reputationAttached = Boolean(
+    stored && stored.trade.listing.reputationAttached !== false && !stored.trade.listing.sample && !stored.demo,
+  )
+  const { reputation, loading: reputationLoading } = useSellerReputation(
+    stored?.trade.listing.pubkey,
+    customRelays,
+    Boolean(reputationAttached && stored && (tradeStep === 1 || tradeStep === 2) && !isTradeFinished(stored.trade)),
+  )
 
   useEffect(() => {
     if (!stored) return
@@ -70,6 +87,32 @@ export function TradePage() {
     const next = trades.find((item) => item.id === id)
     if (next?.demo) setDemoRole(next.userRole)
   }, [id])
+
+  useEffect(() => {
+    if (!stored?.demo) return
+    const scenario = practiceScenarioFor(stored.trade.listing)
+    if (!scenario) return
+    const timer = window.setTimeout(() => {
+      const latest = trades.find((item) => item.id === id)
+      if (!latest?.demo) return
+      if (
+        latest.trade.timeoutAt &&
+        liveNow(latest.trade) >= latest.trade.timeoutAt &&
+        (latest.trade.stage === 'locked' || latest.trade.stage === 'handoff' || latest.trade.stage === 'rolled')
+      ) {
+        upsertTrade(applyPracticeAction(latest, { kind: 'timeout' }))
+        return
+      }
+      const action = nextPracticeAction(latest, demoRole)
+      if (!action) return
+      try {
+        upsertTrade(applyPracticeAction(latest, action))
+      } catch {
+        // Manual role switches can race a scripted step; the next tick retries.
+      }
+    }, 450)
+    return () => window.clearTimeout(timer)
+  }, [demoRole, id, stored, trades, upsertTrade])
 
   if (!stored) {
     return (
@@ -136,6 +179,14 @@ export function TradePage() {
       : trade.stage === 'partial'
         ? 'This trade finished with a split both sides accepted.'
         : null
+  const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
+  const receiptTermsHash =
+    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, trade.timeoutAt ?? 0))
+  const receiptCounterparty = role === 'buyer' ? trade.listing.pubkey : stored.actors.buyerPubkey
+  const showReceiptPrompt =
+    !stored.demo &&
+    (trade.stage === 'closed' || trade.stage === 'partial') &&
+    Boolean(receiptCounterparty && receiptTermsHash)
 
   return (
     <section className="stack">
@@ -148,6 +199,17 @@ export function TradePage() {
             Back to My Trades
           </Link>
         </article>
+      ) : null}
+      {showReceiptPrompt ? (
+        <TradeReceiptPrompt
+          session={session}
+          tradeId={trade.tradeId}
+          termsHash={receiptTermsHash}
+          counterpartyPubkey={receiptCounterparty}
+          role={role}
+          outcome={receiptOutcome}
+          relays={activeRelays(customRelays)}
+        />
       ) : null}
 
       {needsRelayStatusPublish && desiredStatus && actionCopy ? (
@@ -187,7 +249,17 @@ export function TradePage() {
       {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
 
       <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
+      {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
       <h1>{trade.listing.title}</h1>
+      {(tradeStep === 1 || tradeStep === 2) && !finished ? (
+        <SellerReputation
+          reputation={reputation}
+          listingBondRatio={trade.listing.bondRatio}
+          attached={reputationAttached}
+          loading={reputationLoading}
+          compact
+        />
+      ) : null}
 
       {stored.demo ? (
         <div className="demo-bar">
@@ -224,7 +296,8 @@ export function TradePage() {
               role,
               sats: role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond,
             }),
-          onDeliveryInfo: (mode: HandoffMode, details: string) => void act('trade.delivery_info', { mode, details }),
+          onDeliveryInfo: (mode: HandoffMode, details: string, extra) =>
+            void act('trade.delivery_info', { mode, details, ...extra }),
           onHandoff: (mode: HandoffMode, details: string) => void act('trade.fulfill', { mode, details }),
           onRelease: () => void act('trade.release'),
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),

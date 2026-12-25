@@ -33,7 +33,7 @@ export interface DiagnosticExport {
   entries: DiagEntry[]
 }
 
-const SECRET_FIELD_NAMES = new Set(['secret', 'nsec', 'privkey', 'privatekey'])
+const SECRET_FIELD_NAMES = new Set(['secret', 'nsec', 'privkey', 'privatekey', 'authorization', 'authheader'])
 
 const MESSAGE_FIELD_NAMES = new Set([
   'content',
@@ -53,6 +53,17 @@ const MESSAGE_FIELD_NAMES = new Set([
   'shippingaddress',
   'note',
   'cancelnote',
+  'lat',
+  'lng',
+  'lon',
+  'latitude',
+  'longitude',
+  'what3words',
+  'w3w',
+  'coordinates',
+  'pin',
+  'approxlat',
+  'approxlng',
 ])
 
 const PUBKEY_FIELD_NAMES = new Set([

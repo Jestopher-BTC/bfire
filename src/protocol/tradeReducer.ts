@@ -12,6 +12,7 @@ import {
   type TradeEventType,
 } from './tradeEnvelope'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
+import { parseCoordinatePair, parseWhat3Words } from '../lib/what3words'
 import type {
   DeliveryHistoryEntry,
   Listing,
@@ -181,6 +182,32 @@ function bodyNumber(body: Record<string, unknown>, key: string): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null
 }
 
+function deliveryPinFromBody(body: Record<string, unknown>): {
+  lat?: number
+  lng?: number
+  what3words?: string
+  error?: string
+} {
+  const hasLat = body.lat !== undefined && body.lat !== null && body.lat !== ''
+  const hasLng = body.lng !== undefined && body.lng !== null && body.lng !== ''
+  let lat: number | undefined
+  let lng: number | undefined
+  if (hasLat || hasLng) {
+    const parsed = parseCoordinatePair(body.lat, body.lng)
+    if (!parsed) return { error: 'Drop a valid map pin with latitude and longitude' }
+    lat = parsed.lat
+    lng = parsed.lng
+  }
+  const rawWords = bodyString(body, 'what3words').trim()
+  let what3words: string | undefined
+  if (rawWords) {
+    const parsed = parseWhat3Words(rawWords)
+    if (!parsed) return { error: 'Enter a what3words address like ///filled.count.soap' }
+    what3words = parsed.display
+  }
+  return { lat, lng, what3words }
+}
+
 function listingFromOfferBody(body: Record<string, unknown>, fallback?: Listing | null): Listing | null {
   const meta = body.listing
   if (meta && typeof meta === 'object') {
@@ -271,6 +298,8 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       const details = bodyString(envelope.body, 'details').trim()
       if (!details) return 'Delivery details are required'
       if (details.length > TRADE_DELIVERY_MAX_LEN) return 'Delivery details are too long'
+      const pin = deliveryPinFromBody(envelope.body)
+      if (pin.error) return pin.error
       return null
     }
     case 'trade.chat': {
@@ -417,6 +446,7 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       const mode = envelope.body.mode === 'ship' ? 'ship' : 'meetup'
       const details = bodyString(envelope.body, 'details').trim()
       const history = next.deliveryHistory ?? []
+      const pin = deliveryPinFromBody(envelope.body)
       if (!history.some((item) => item.id === event.rumorId)) {
         history.push({
           id: event.rumorId,
@@ -424,6 +454,8 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
           details,
           createdAt: event.createdAt,
           seq: envelope.seq,
+          ...(pin.lat !== undefined ? { lat: pin.lat, lng: pin.lng } : {}),
+          ...(pin.what3words ? { what3words: pin.what3words } : {}),
         })
         history.sort(
           (a, b) => a.createdAt - b.createdAt || a.seq - b.seq || a.id.localeCompare(b.id),
@@ -705,6 +737,9 @@ export function tradeStateHash(state: ReducedTrade): string {
         details: item.details,
         createdAt: item.createdAt,
         seq: item.seq,
+        lat: item.lat,
+        lng: item.lng,
+        what3words: item.what3words,
       })),
       chat: state.chat.map((item) => ({ msgId: item.msgId, from: item.from, text: item.text, seq: item.seq, lamport: item.lamport })),
       splitRequest: state.splitRequest,

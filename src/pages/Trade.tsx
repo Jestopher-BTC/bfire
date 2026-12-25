@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
@@ -62,6 +62,7 @@ export function TradePage() {
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
+  const demoRoleRef = useRef(demoRole)
   const role = stored?.demo ? demoRole : resolvedRole
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -90,9 +91,17 @@ export function TradePage() {
   }, [id])
 
   useEffect(() => {
+    demoRoleRef.current = demoRole
+  }, [demoRole])
+
+  useEffect(() => {
     if (!stored?.demo) return
     const scenario = practiceScenarioFor(stored.trade.listing)
     if (!scenario) return
+    // Read the latest viewed role without listing demoRole as a dependency.
+    // Buyer/Seller toggles must not reschedule this effect, or the newly viewed
+    // counterparty would auto-act.
+    const viewedRole = demoRoleRef.current
     const timer = window.setTimeout(() => {
       const latest = trades.find((item) => item.id === id)
       if (!latest?.demo) return
@@ -104,16 +113,17 @@ export function TradePage() {
         upsertTrade(applyPracticeAction(latest, { kind: 'timeout' }))
         return
       }
-      const action = nextPracticeAction(latest, demoRole)
+      const action = nextPracticeAction(latest, viewedRole)
       if (!action) return
       try {
         upsertTrade(applyPracticeAction(latest, action))
       } catch {
-        // Manual role switches can race a scripted step; the next tick retries.
+        // A scripted step can race a later user action; the next trade update retries.
       }
     }, 450)
     return () => window.clearTimeout(timer)
-  }, [demoRole, id, stored, trades, upsertTrade])
+    // demoRole is omitted on purpose: switching views must not advance the trade.
+  }, [id, stored, trades, upsertTrade])
 
   if (!stored) {
     return (

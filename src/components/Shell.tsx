@@ -50,7 +50,7 @@ export function Shell() {
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', theme === 'light' ? '#f3f4f6' : '#111418')
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#F3F0EA' : '#141210')
   }, [theme])
 
   useEffect(() => {
@@ -74,6 +74,14 @@ export function Shell() {
         <nav className="sidebar-nav">
           <NavItems unreadTradeCount={unreadTradeCount} />
         </nav>
+        <p className="sidebar-note">
+          <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
+          <span>
+            {theme === 'dark'
+              ? 'Same shelter, lit by the hearth.'
+              : 'Both sides lock a refundable deposit before the trade.'}
+          </span>
+        </p>
       </aside>
 
       <div className="app-main">
@@ -129,6 +137,14 @@ export function Shell() {
             <nav className="drawer-nav">
               <NavItems unreadTradeCount={unreadTradeCount} onNavigate={() => setMenuOpen(false)} />
             </nav>
+            <p className="sidebar-note">
+              <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
+              <span>
+                {theme === 'dark'
+                  ? 'Same shelter, lit by the hearth.'
+                  : 'Both sides lock a refundable deposit before the trade.'}
+              </span>
+            </p>
           </div>
         </>
       ) : null}

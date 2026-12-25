@@ -5,6 +5,7 @@ import { formatSats } from '../lib/format'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
+import { EscrowSeals, ShelterCallout } from '../components/EscrowSeals'
 import {
   FULFILLMENT_OPTIONS,
   fulfillmentLabel,
@@ -55,19 +56,23 @@ export function MarketPage() {
   }
 
   return (
-    <section className="stack">
-      <div className="hero-panel compact">
-        <h1>Listings</h1>
-        <p>Physical goods with a refundable deposit on both sides. Pay with a Lightning Address.</p>
+    <section className="stack market-page">
+      <header className="page-head">
+        <div>
+          <p className="kicker">Trading post · Physical goods</p>
+          <h1>Listings</h1>
+          <p>Physical goods with a refundable deposit on both sides. Pay with a Lightning Address.</p>
+        </div>
         <div className="hero-actions">
-          <Link className="primary tap" to="/sell">
-            Sell an Item
-          </Link>
           <Link className="ghost tap" to="/about">
             How it works
           </Link>
+          <Link className="primary tap" to="/sell">
+            Sell an Item
+          </Link>
         </div>
-      </div>
+      </header>
+      <ShelterCallout compact />
 
       <form className="panel share-box" onSubmit={openShareLink}>
         <label>
@@ -151,7 +156,7 @@ export function MarketPage() {
         ) : (
           <div className="listing-grid">
             {visible.map((item) => (
-              <Link key={item.id} to={listingSharePath(item)} className="listing-card">
+              <Link key={item.id} to={listingSharePath(item)} className="listing-card protected">
                 <div className="listing-card-photo">
                   <img src={listingCoverImage(item)} alt="" />
                   {listingImages(item).length > 1 ? (
@@ -165,6 +170,7 @@ export function MarketPage() {
                   <p>{item.summary}</p>
                   <p className="muted">{fulfillmentLabel(item)}</p>
                   <p className="price">{formatSats(item.priceSats)}</p>
+                  <EscrowSeals kinds={['escrow']} />
                 </div>
               </Link>
             ))}

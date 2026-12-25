@@ -51,8 +51,11 @@ export function WalletPage() {
 
       <article className="panel stack">
         <h2>Appearance</h2>
+        <p className="muted">
+          {theme === 'dark' ? 'Night Watch is on.' : 'Daylight Post is on.'} Appearance also lives in Settings.
+        </p>
         <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          Switch to {theme === 'dark' ? 'light' : 'dark'} mode
+          Switch to {theme === 'dark' ? 'Daylight Post' : 'Night Watch'}
         </button>
         <Link className="text-link tap" to="/about">
           How BFire works

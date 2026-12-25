@@ -48,24 +48,29 @@ export function TradesPage() {
 
   return (
     <section className="stack">
-      <div className="hero-panel compact">
-        <h1>Your Trades</h1>
-        <p>See what to do next on every buy or sale. New here? Run the demo first.</p>
+      <header className="page-head">
+        <div>
+          <p className="kicker">Trading post · Open trades</p>
+          <h1>Your Trades</h1>
+          <p>See what to do next on every buy or sale. New here? Run the demo first.</p>
+          {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
+        </div>
         {!sandbox ? (
-          <button
-            type="button"
-            className="ghost tap"
-            disabled={refreshing}
-            onClick={() => {
-              setRefreshing(true)
-              void refreshTradeSync().finally(() => setRefreshing(false))
-            }}
-          >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
-          </button>
+          <div className="hero-actions">
+            <button
+              type="button"
+              className="ghost tap"
+              disabled={refreshing}
+              onClick={() => {
+                setRefreshing(true)
+                void refreshTradeSync().finally(() => setRefreshing(false))
+              }}
+            >
+              {refreshing ? 'Refreshing…' : 'Refresh'}
+            </button>
+          </div>
         ) : null}
-        {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
-      </div>
+      </header>
 
       <article className="panel demo-card">
         <p className="kicker">Practice</p>

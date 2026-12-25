@@ -4,6 +4,8 @@ import { useAppState } from '../state/AppState'
 import { formatSats } from '../lib/format'
 import { listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
+import { listingCoverImage } from '../protocol/listing'
+import { ShelterCallout, EscrowSeals } from '../components/EscrowSeals'
 import {
   PAYMENT_RAILS,
   btcSideLabel,
@@ -36,41 +38,58 @@ export function BtcMarketPage() {
     })
   }, [listings, query, rail, sandbox, side, trades])
 
+  const goods = useMemo(() => {
+    return listings.filter((item) => {
+      if (isBtcListing(item)) return false
+      if (!sandbox && item.sample) return false
+      if (!listingVisibleOnMarket(item)) return false
+      if (listingHiddenByLiveUserTrade(item, trades)) return false
+      return true
+    }).slice(0, 3)
+  }, [listings, sandbox, trades])
+
   return (
-    <section className="stack">
-      <div className="hero-panel compact">
-        <h1>Buy/Sell BTC</h1>
-        <p>
-          Post or take a Bitcoin offer. Zelle is the default payment method. Both sides still lock a refundable deposit,
-          then finish the fiat payment in the trade chat.
-        </p>
+    <section className="stack market-page">
+      <header className="page-head">
+        <div>
+          <p className="kicker">Trading post · Bitcoin offers</p>
+          <h1>Buy/Sell BTC</h1>
+          <p>
+            Post or take a Bitcoin offer. Zelle is the default payment method. Both sides still lock a refundable deposit,
+            then finish the fiat payment in the trade chat.
+          </p>
+        </div>
         <div className="hero-actions">
-          <Link className="primary tap" to="/btc/new">
-            Post an offer
-          </Link>
           <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
             Refresh
           </button>
+          <Link className="primary tap" to="/btc/new">
+            Post an offer
+          </Link>
         </div>
-      </div>
+      </header>
 
-      <input
-        className="search"
-        value={query}
-        onChange={(event) => setQuery(event.target.value)}
-        placeholder="Search offers, rails, or cities"
-      />
-      <div className="filter-pills" role="group" aria-label="Offer side">
-        {(['all', 'buy', 'sell'] as const).map((item) => (
-          <button
-            key={item}
-            type="button"
-            className={side === item ? 'chip on tap' : 'chip tap'}
-            onClick={() => setSide(item)}
-          >
-            {item === 'all' ? 'All sides' : btcSideLabel(item)}
-          </button>
-        ))}
+      <ShelterCallout />
+
+      <div className="market-toolbar">
+        <div className="filter-pills" role="group" aria-label="Offer side">
+          {(['all', 'buy', 'sell'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={side === item ? 'chip on tap' : 'chip tap'}
+              onClick={() => setSide(item)}
+            >
+              {item === 'all' ? 'All sides' : btcSideLabel(item)}
+            </button>
+          ))}
+        </div>
+        <input
+          className="search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Search offers, rails, or cities"
+        />
       </div>
       <div className="filter-pills" role="group" aria-label="Payment rail">
         <button type="button" className={rail === 'all' ? 'chip on tap' : 'chip tap'} onClick={() => setRail('all')}>
@@ -105,37 +124,71 @@ export function BtcMarketPage() {
               <th>Rail</th>
               <th className="hide-mobile">Bond</th>
               <th className="hide-mobile">Range</th>
+              <th className="hide-mobile">Location</th>
+              <th></th>
             </tr>
           </thead>
           <tbody>
             {visible.map((item) => (
               <tr key={item.id}>
-                <td>
+                <td data-label="Side">
                   <Link to={listingSharePath(item)}>
                     <strong>{btcSideLabel(listingBtcSide(item))}</strong>
                     <div className="muted">{item.summary}</div>
                   </Link>
                 </td>
-                <td className="tabular">
+                <td className="tabular" data-label="Amount">
                   <Link to={listingSharePath(item)}>{formatSats(item.priceSats)}</Link>
                 </td>
-                <td>
+                <td className="tabular" data-label="Premium">
                   <Link to={listingSharePath(item)}>{formatPremium(item.premiumPct)}</Link>
                 </td>
-                <td>
+                <td data-label="Rail">
                   <Link to={listingSharePath(item)}>{paymentRailLabel(listingPaymentRail(item))}</Link>
                 </td>
                 <td className="hide-mobile tabular">
                   <Link to={listingSharePath(item)}>{Math.round(item.bondRatio * 100)}%</Link>
                 </td>
-                <td className="hide-mobile">
+                <td className="hide-mobile tabular">
                   <Link to={listingSharePath(item)}>{formatFiatRange(item.fiatMinUsd, item.fiatMaxUsd) ?? '—'}</Link>
+                </td>
+                <td className="hide-mobile">
+                  <Link to={listingSharePath(item)}>{item.location || '—'}</Link>
+                </td>
+                <td className="offer-take">
+                  <Link className="primary tap" to={listingSharePath(item)}>
+                    Take offer
+                  </Link>
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+
+      {goods.length > 0 ? (
+        <section className="stack">
+          <div className="section-head">
+            <h2>Listings</h2>
+            <p className="kicker">Physical goods · both sides deposit</p>
+          </div>
+          <div className="listing-grid listing-strip">
+            {goods.map((item) => (
+              <Link key={item.id} to={listingSharePath(item)} className="listing-card protected">
+                <div className="listing-card-photo">
+                  <img src={listingCoverImage(item)} alt="" />
+                </div>
+                <div>
+                  <p className="kicker">{item.location || 'Nearby'}</p>
+                  <h2>{item.title}</h2>
+                  <p className="price">{formatSats(item.priceSats)}</p>
+                  <EscrowSeals kinds={['escrow']} />
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
     </section>
   )
 }

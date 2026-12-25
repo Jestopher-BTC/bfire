@@ -279,9 +279,12 @@ export function SettingsPage() {
 
       <article className="panel stack" id="appearance">
         <h2>Appearance</h2>
-        <p className="muted">BFire defaults to a bright, high-contrast layout. Dark mode stays available here.</p>
+        <p className="muted">
+          Daylight Post is the light default. Night Watch is the dark ledger. Switch anytime; the rest of BFire stays the
+          same.
+        </p>
         <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          Switch to {theme === 'dark' ? 'light' : 'dark'} mode
+          Switch to {theme === 'dark' ? 'Daylight Post' : 'Night Watch'}
         </button>
       </article>
 

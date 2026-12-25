@@ -1,25 +1,70 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { useAppState } from '../state/AppState'
+import { sampleListings } from '../sandbox/samples'
 
 export function AboutPage() {
+  const { startTrade } = useAppState()
+  const navigate = useNavigate()
+  const [demoBusy, setDemoBusy] = useState(false)
+
+  async function startDemo() {
+    const listing = sampleListings()[0]
+    if (!listing) return
+    setDemoBusy(true)
+    try {
+      const stored = await startTrade(listing, { demo: true, userRole: 'buyer' })
+      navigate(`/trades/${stored.id}`)
+    } finally {
+      setDemoBusy(false)
+    }
+  }
+
   return (
     <section className="stack narrow">
-      <p className="kicker">How it works</p>
-      <h1>A safer way to buy and sell in person or by mail</h1>
-      <ol className="how-list">
-        <li>The seller posts an item and shares a BFire link.</li>
-        <li>Buyer and seller each lock a refundable deposit with a Lightning invoice.</li>
-        <li>They share a meetup spot or shipping details in a private chat.</li>
-        <li>The buyer confirms the item arrived. The seller gets paid, and both deposits return.</li>
-      </ol>
+      <p className="kicker">About BFire</p>
+      <h1>Buy and sell with a refundable deposit on both sides</h1>
       <p>
-        If the other person never pays their deposit, yours comes back automatically. If something is a little off, either
-        person can propose a partial refund: both deposits still come back, and the item price is split by the discount
-        you agree on. If you both agree to stop, you can cancel together and everyone gets a full refund. If a trade
-        stalls and nobody agrees on a fix, the deposits are donated so neither side can profit by walking away.
+        BFire is a peer-to-peer market for physical goods and Bitcoin. You pay and get paid with a Lightning Address.
+        There is no company holding the money in the middle.
       </p>
-      <Link className="primary tap" to="/">
-        Back home
-      </Link>
+
+      <article className="panel stack">
+        <h2>How the shared deposit works</h2>
+        <ol className="how-list">
+          <li>The seller posts a listing and shares a BFire link.</li>
+          <li>Buyer and seller each lock a refundable deposit.</li>
+          <li>They arrange pickup, shipping, or a fiat payment such as Zelle in a private chat.</li>
+          <li>The buyer confirms. The seller is paid, and both deposits come back.</li>
+        </ol>
+        <p>
+          If the other person never locks their deposit, yours comes back. If something is a little off, either person
+          can propose a partial refund. If you both agree to stop, you can cancel together and everyone gets a full
+          refund. If a trade stalls and nobody agrees on a fix, the deposits are donated so neither side can profit by
+          walking away.
+        </p>
+      </article>
+
+      <article className="panel demo-card">
+        <p className="kicker">New here?</p>
+        <h2>Try the 60-second interactive demo</h2>
+        <p>
+          Click through a pretend trade step by step. No real sats needed. After both deposits lock, try a partial
+          refund or canceling together for a full refund.
+        </p>
+        <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={demoBusy}>
+          {demoBusy ? 'Starting demo…' : 'Start the demo'}
+        </button>
+      </article>
+
+      <div className="hero-actions">
+        <Link className="primary tap" to="/">
+          Browse listings
+        </Link>
+        <Link className="ghost tap" to="/btc">
+          Buy/Sell BTC
+        </Link>
+      </div>
     </section>
   )
 }

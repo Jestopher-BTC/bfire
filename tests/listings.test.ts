@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { getPublicKey } from 'nostr-tools/pure'
 import { hexToBytes } from '../src/lib/bytes'
 import { unsignedListingEvent } from '../src/protocol/listing'
-import { sampleListings } from '../src/sandbox/samples'
+import { sampleBtcOffers, sampleListings } from '../src/sandbox/samples'
 import { buildHandlerEvent } from '../src/protocol/handler'
 import { createBackupEvent } from '../src/nostr/backup'
 import { wrapHandshake } from '../src/nostr/messages'
@@ -39,6 +39,13 @@ describe('public event tags', () => {
   it('does not mark sample listings as NIP-70 protected', () => {
     for (const listing of sampleListings()) {
       expect(hasProtectedTag(listing.event.tags)).toBe(false)
+    }
+  })
+
+  it('does not mark sample BTC offers as NIP-70 protected', () => {
+    for (const listing of sampleBtcOffers()) {
+      expect(hasProtectedTag(listing.event.tags)).toBe(false)
+      expect(listing.event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire-btc')).toBe(true)
     }
   })
 

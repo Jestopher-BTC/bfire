@@ -49,7 +49,7 @@ export function TradesPage() {
   return (
     <section className="stack">
       <div className="hero-panel compact">
-        <h1>My Trades</h1>
+        <h1>Your Trades</h1>
         <p>See what to do next on every buy or sale. New here? Run the demo first.</p>
         {!sandbox ? (
           <button

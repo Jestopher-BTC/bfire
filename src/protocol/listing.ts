@@ -4,10 +4,27 @@ import { hexToBytes } from '../lib/bytes'
 import { decodeGeohash, parseRadiusKm } from '../lib/geohash'
 import { forfeitLabelFor } from '../lib/forfeitRegistry'
 import { parseFulfillment, parseShippingRegion } from '../lib/listingLocation'
-import type { FulfillmentKind, Listing, ListingStatus, PracticeScenarioId, ShippingRegion } from '../types'
+import {
+  BTC_MARKET_TAG,
+  clampBtcBondRatio,
+  listingBtcSide,
+  listingPaymentRail,
+  parsePaymentRail,
+} from '../lib/btcOffers'
+import type {
+  BtcSide,
+  FulfillmentKind,
+  Listing,
+  ListingMarket,
+  ListingStatus,
+  PaymentRail,
+  PracticeScenarioId,
+  ShippingRegion,
+} from '../types'
 import {
   DEFAULT_ARK_SERVER,
   DEFAULT_BOND_RATIO,
+  DEFAULT_BTC_BOND_RATIO,
   DEFAULT_FORFEIT,
   DEFAULT_TIMEOUT_SEC,
   LISTING_KIND,
@@ -40,6 +57,12 @@ export interface ListingDraft {
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
   reputationAttached?: boolean
+  market?: ListingMarket
+  btcSide?: BtcSide
+  paymentRail?: PaymentRail
+  premiumPct?: number
+  fiatMinUsd?: number
+  fiatMaxUsd?: number
 }
 
 function tag(event: NostrEvent, name: string): string | undefined {
@@ -69,6 +92,23 @@ function imageUrlsFromEvent(event: NostrEvent): string[] {
   return event.tags
     .filter((item) => item[0] === 'image' && item[1]?.trim())
     .map((item) => item[1].trim())
+}
+
+function eventHasTag(event: Pick<NostrEvent, 'tags'>, name: string, value?: string): boolean {
+  return event.tags.some((item) => item[0] === name && (value == null || item[1] === value))
+}
+
+function parseOptionalNumber(value: string | undefined): number | undefined {
+  if (value == null || value === '') return undefined
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
+function listingMarketFromEvent(event: NostrEvent): ListingMarket {
+  if (eventHasTag(event, 't', BTC_MARKET_TAG) || tag(event, 'market') === 'btc' || tag(event, 't') === 'btc') {
+    return 'btc'
+  }
+  return 'goods'
 }
 
 function parseScenarioId(value: string | undefined): PracticeScenarioId | undefined {
@@ -109,7 +149,10 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     location: tag(event, 'location') ?? '',
     status: listingStatusFromEvent(event),
     arkServer: tag(event, 'ark_server') ?? DEFAULT_ARK_SERVER,
-    bondRatio: Number(tag(event, 'bond_ratio') ?? DEFAULT_BOND_RATIO),
+    bondRatio: Number(
+      tag(event, 'bond_ratio') ??
+        (listingMarketFromEvent(event) === 'btc' ? DEFAULT_BTC_BOND_RATIO : DEFAULT_BOND_RATIO),
+    ),
     timeoutSec: Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC),
     forfeit,
     forfeitAddress: forfeit,
@@ -117,7 +160,16 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     expiration,
     image: images[0] ?? '',
     images,
-    category: tag(event, 't') ?? 'goods',
+    category: listingMarketFromEvent(event) === 'btc' ? 'btc' : (tag(event, 't') ?? 'goods'),
+    market: listingMarketFromEvent(event),
+    btcSide: listingMarketFromEvent(event) === 'btc' ? listingBtcSide({ event, market: 'btc', category: 'btc' }) : undefined,
+    paymentRail:
+      listingMarketFromEvent(event) === 'btc'
+        ? listingPaymentRail({ event, paymentRail: parsePaymentRail(tag(event, 'rail')) })
+        : undefined,
+    premiumPct: listingMarketFromEvent(event) === 'btc' ? parseOptionalNumber(tag(event, 'premium')) ?? 0 : undefined,
+    fiatMinUsd: listingMarketFromEvent(event) === 'btc' ? parseOptionalNumber(tag(event, 'fiat_min')) : undefined,
+    fiatMaxUsd: listingMarketFromEvent(event) === 'btc' ? parseOptionalNumber(tag(event, 'fiat_max')) : undefined,
     fulfillment,
     shippingRegion: parseShippingRegion(tag(event, 'region')),
     customRegion: tag(event, 'custom_region') ?? '',
@@ -196,6 +248,11 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
   const now = Math.floor(Date.now() / 1000)
   const d = draft.d ?? `bfire-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const expiration = now + Math.max(1, draft.expirationHours) * 3600
+  const btc = draft.market === 'btc' || draft.category === 'btc'
+  const rail = draft.paymentRail ?? 'zelle'
+  const bondRatio = btc
+    ? clampBtcBondRatio(draft.bondRatio || DEFAULT_BTC_BOND_RATIO)
+    : draft.bondRatio || DEFAULT_BOND_RATIO
   return {
     kind: LISTING_KIND,
     created_at: now,
@@ -209,14 +266,26 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ['location', draft.location],
       ['status', draft.status ?? 'active'],
       ['ark_server', draft.arkServer ?? DEFAULT_ARK_SERVER],
-      ['bond_ratio', String(draft.bondRatio || DEFAULT_BOND_RATIO)],
+      ['bond_ratio', String(bondRatio)],
       ['timeout_sec', String(draft.timeoutSec || DEFAULT_TIMEOUT_SEC)],
       ['forfeit', draft.forfeit || DEFAULT_FORFEIT],
       ...(draft.forfeitLabel ? ([['forfeit_label', draft.forfeitLabel]] as string[][]) : []),
       ...listingImageTagsFromDraft(draft),
-      ['t', draft.category || 'goods'],
+      ['t', btc ? 'btc' : draft.category || 'goods'],
       ['t', 'bfire'],
-      ['fulfillment', draft.fulfillment ?? 'meetup'],
+      ...(btc
+        ? ([
+            ['t', BTC_MARKET_TAG],
+            ['t', rail],
+            ['market', 'btc'],
+            ['side', draft.btcSide ?? 'sell'],
+            ['rail', rail],
+            ['premium', String(draft.premiumPct ?? 0)],
+            ...(draft.fiatMinUsd != null ? ([['fiat_min', String(draft.fiatMinUsd)]] as string[][]) : []),
+            ...(draft.fiatMaxUsd != null ? ([['fiat_max', String(draft.fiatMaxUsd)]] as string[][]) : []),
+          ] as string[][])
+        : []),
+      ['fulfillment', btc ? 'digital' : (draft.fulfillment ?? 'meetup')],
       ...(draft.shippingRegion ? ([['region', draft.shippingRegion]] as string[][]) : []),
       ...(draft.customRegion ? ([['custom_region', draft.customRegion]] as string[][]) : []),
       ...(draft.radiusKm ? ([['radius', String(draft.radiusKm)]] as string[][]) : []),

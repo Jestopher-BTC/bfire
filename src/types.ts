@@ -5,6 +5,9 @@ export type AuthMethod = 'ephemeral' | 'local' | 'nip07' | 'nip46'
 export type ListingStatus = 'active' | 'pending' | 'sold'
 export type HandoffMode = 'meetup' | 'ship'
 export type FulfillmentKind = 'shipping' | 'meetup' | 'both' | 'digital'
+export type ListingMarket = 'goods' | 'btc'
+export type BtcSide = 'buy' | 'sell'
+export type PaymentRail = 'zelle' | 'cashapp' | 'venmo' | 'ach' | 'sepa' | 'cash'
 export type ShippingRegion = 'worldwide' | 'us' | 'eu' | 'custom'
 export type PracticeScenarioId =
   | 'reliable'
@@ -67,6 +70,12 @@ export interface Listing {
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
   reputationAttached?: boolean
+  market?: ListingMarket
+  btcSide?: BtcSide
+  paymentRail?: PaymentRail
+  premiumPct?: number
+  fiatMinUsd?: number
+  fiatMaxUsd?: number
 }
 
 export type VaultLock = 'none' | 'passphrase'

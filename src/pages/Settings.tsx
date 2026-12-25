@@ -141,6 +141,8 @@ export function SettingsPage() {
     setLud16Draft,
     saveLightningAddress,
     trade,
+    theme,
+    setTheme,
   } = useAppState()
   const location = useLocation()
   const copy = modeCopy(sandbox)
@@ -265,7 +267,7 @@ export function SettingsPage() {
     <section className="stack settings-page">
       <p className="kicker">Settings</p>
       <h1>Account and vault</h1>
-      <p>Name, payouts, vault lock, and devices. Relays and network plumbing live under Advanced.</p>
+      <p>Payout address, relays, signer pairing, and appearance. Protocol details stay under Advanced.</p>
 
       <article className="panel stack" id="profile">
         <h2>Display name</h2>
@@ -273,6 +275,14 @@ export function SettingsPage() {
           Name shown on this device
           <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Jesse" />
         </label>
+      </article>
+
+      <article className="panel stack" id="appearance">
+        <h2>Appearance</h2>
+        <p className="muted">BFire defaults to a bright, high-contrast layout. Dark mode stays available here.</p>
+        <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
+          Switch to {theme === 'dark' ? 'light' : 'dark'} mode
+        </button>
       </article>
 
       <article className="panel stack" id="payout">
@@ -472,6 +482,57 @@ export function SettingsPage() {
         </>
       ) : null}
 
+      <article className="panel stack" id="signer">
+        <h2>External signer</h2>
+        <p className="muted">Pair Primal, Amber, or another signer app. One approval stays on this device for the session.</p>
+        <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
+          {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
+        </button>
+        {pairingUri ? (
+          <div className="stack pairing-box">
+            {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => {
+                void navigator.clipboard.writeText(pairingUri)
+                setStatus('Pairing link copied.')
+              }}
+            >
+              Copy pairing link
+            </button>
+          </div>
+        ) : null}
+        <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
+          Connect browser extension
+        </button>
+        <label>
+          Or paste a signer link
+          <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
+        </label>
+        <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
+          Connect pasted signer
+        </button>
+      </article>
+
+      <article className="panel stack" id="relays">
+        <h2>Nostr relays</h2>
+        <label>
+          One relay URL per line
+          <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
+        </label>
+        <button
+          type="button"
+          className="ghost tap"
+          onClick={() => {
+            setCustomRelays(relayText.split('\n'))
+            setStatus('Custom relays saved.')
+          }}
+        >
+          Save relays
+        </button>
+      </article>
+
       <details className="panel advanced-box" id="advanced">
         <summary>Advanced</summary>
         <p className="muted">Relays, Arkade internals, Practice or Live mode, signer reconnect, and diagnostic logs.</p>
@@ -489,37 +550,7 @@ export function SettingsPage() {
           </div>
         </article>
 
-        <article className="stack" id="signer">
-          <h3>Signer</h3>
-          <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
-            {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
-          </button>
-          {pairingUri ? (
-            <div className="stack pairing-box">
-              {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => {
-                  void navigator.clipboard.writeText(pairingUri)
-                  setStatus('Pairing link copied.')
-                }}
-              >
-                Copy pairing link
-              </button>
-            </div>
-          ) : null}
-          <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
-            Connect browser extension
-          </button>
-          <label>
-            Or paste a signer link
-            <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
-          </label>
-          <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
-            Connect pasted signer
-          </button>
-        </article>
+        <p className="muted">Signer pairing now lives above, next to relays.</p>
 
         <article className="stack" id="blossom">
           <h3>Blossom photo server</h3>
@@ -554,23 +585,7 @@ export function SettingsPage() {
           </button>
         </article>
 
-        <article className="stack" id="relays">
-          <h3>Relays</h3>
-          <label>
-            One relay URL per line
-            <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
-          </label>
-          <button
-            type="button"
-            className="ghost tap"
-            onClick={() => {
-              setCustomRelays(relayText.split('\n'))
-              setStatus('Custom relays saved.')
-            }}
-          >
-            Save relays
-          </button>
-        </article>
+        <p className="muted">Relay URLs are edited in Nostr relays above.</p>
 
         <article className="stack" id="arkade">
           <h3>Arkade wallet</h3>

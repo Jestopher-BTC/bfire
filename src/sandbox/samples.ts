@@ -1,9 +1,10 @@
 import { finalizeEvent } from 'nostr-tools/pure'
 import { hexToBytes } from '../lib/bytes'
 import { listingFromEvent } from '../protocol/listing'
-import type { FulfillmentKind, Listing, PracticeScenarioId, ShippingRegion } from '../types'
-import { DEFAULT_ARK_SERVER, DEFAULT_FORFEIT, LISTING_KIND } from '../protocol/constants'
+import type { BtcSide, FulfillmentKind, Listing, PaymentRail, PracticeScenarioId, ShippingRegion } from '../types'
+import { DEFAULT_ARK_SERVER, DEFAULT_BTC_BOND_RATIO, DEFAULT_FORFEIT, LISTING_KIND } from '../protocol/constants'
 import { defaultVerifiedBeneficiary } from '../lib/forfeitRegistry'
+import { BTC_MARKET_TAG, btcOfferTitle } from '../lib/btcOffers'
 
 export interface PracticeScenario {
   id: PracticeScenarioId
@@ -166,8 +167,119 @@ const SEEDS: SampleSeed[] = [
   },
 ]
 
+interface BtcSampleSeed {
+  secret: string
+  d: string
+  side: BtcSide
+  amountSats: number
+  premiumPct: number
+  rail: PaymentRail
+  bondRatio: number
+  location: string
+  fiatMinUsd?: number
+  fiatMaxUsd?: number
+  summary: string
+  description: string
+}
+
+const BTC_SEEDS: BtcSampleSeed[] = [
+  {
+    secret: '66'.repeat(32),
+    d: 'btc-sell-zelle-austin',
+    side: 'sell',
+    amountSats: 5_000_000,
+    premiumPct: 2.5,
+    rail: 'zelle',
+    bondRatio: DEFAULT_BTC_BOND_RATIO,
+    location: 'Austin · Zelle',
+    fiatMinUsd: 200,
+    fiatMaxUsd: 800,
+    summary: 'Selling 0.05 BTC for Zelle at a 2.5% premium. 15% refundable bond.',
+    description:
+      'Practice offer: seller wants Zelle after both deposits lock. Confirm in chat when the bank transfer lands, then finish the trade. Mutual cancel and partial refund still work.',
+  },
+  {
+    secret: '77'.repeat(32),
+    d: 'btc-buy-cashapp-brooklyn',
+    side: 'buy',
+    amountSats: 2_500_000,
+    premiumPct: -1,
+    rail: 'cashapp',
+    bondRatio: 0.15,
+    location: 'Brooklyn · Cash App',
+    fiatMinUsd: 100,
+    fiatMaxUsd: 400,
+    summary: 'Buying 0.025 BTC with Cash App at 1% under spot. 15% bond.',
+    description:
+      'Practice offer: buyer pays Cash App after deposits lock. Take this offer if you want to sell BTC for Cash App.',
+  },
+  {
+    secret: '88'.repeat(32),
+    d: 'btc-sell-cash-sf',
+    side: 'sell',
+    amountSats: 1_000_000,
+    premiumPct: 4,
+    rail: 'cash',
+    bondRatio: 0.25,
+    location: 'San Francisco · Cash',
+    fiatMinUsd: 50,
+    fiatMaxUsd: 150,
+    summary: 'Selling 0.01 BTC for cash in person. 25% bond, public meetup.',
+    description:
+      'Practice offer: meet in a public place after both deposits lock. Keep the cash handoff in the trade chat.',
+  },
+]
+
 export function sampleListingsForMode(sandbox: boolean): Listing[] {
-  return sandbox ? sampleListings() : []
+  return sandbox ? [...sampleListings(), ...sampleBtcOffers()] : []
+}
+
+export function sampleBtcOffers(): Listing[] {
+  const now = Math.floor(Date.now() / 1000)
+  const beneficiary = defaultVerifiedBeneficiary()
+  return BTC_SEEDS.map((seed) => {
+    const title = btcOfferTitle(seed.side, seed.amountSats, seed.rail)
+    const event = finalizeEvent(
+      {
+        kind: LISTING_KIND,
+        created_at: now - 1800,
+        content: seed.description,
+        tags: [
+          ['d', seed.d],
+          ['title', title],
+          ['summary', seed.summary],
+          ['price', String(seed.amountSats), 'sat'],
+          ['g', ''],
+          ['location', seed.location],
+          ['status', 'active'],
+          ['ark_server', DEFAULT_ARK_SERVER],
+          ['bond_ratio', String(seed.bondRatio)],
+          ['timeout_sec', '86400'],
+          ['forfeit', DEFAULT_FORFEIT],
+          ['forfeit_label', beneficiary.label],
+          ['image', '/listings/btc.svg'],
+          ['t', 'btc'],
+          ['t', 'bfire'],
+          ['t', BTC_MARKET_TAG],
+          ['t', seed.rail],
+          ['market', 'btc'],
+          ['side', seed.side],
+          ['rail', seed.rail],
+          ['premium', String(seed.premiumPct)],
+          ...(seed.fiatMinUsd != null ? [['fiat_min', String(seed.fiatMinUsd)]] : []),
+          ...(seed.fiatMaxUsd != null ? [['fiat_max', String(seed.fiatMaxUsd)]] : []),
+          ['fulfillment', 'digital'],
+          ['published_at', String(now - 1800)],
+          ['expiration', String(now + 60 * 60 * 24 * 14)],
+          ['alt', `BFire BTC offer: ${title}`],
+        ],
+      },
+      hexToBytes(seed.secret),
+    )
+    const listing = listingFromEvent(event, true)
+    if (!listing) throw new Error('sample BTC offer failed')
+    return listing
+  })
 }
 
 export function sampleListings(): Listing[] {
@@ -214,7 +326,7 @@ export function sampleListings(): Listing[] {
 }
 
 export function sampleSecretFor(listing: Listing): string | undefined {
-  return SEEDS.find((s) => s.d === listing.d)?.secret
+  return SEEDS.find((s) => s.d === listing.d)?.secret ?? BTC_SEEDS.find((s) => s.d === listing.d)?.secret
 }
 
 export function practiceScenarioFor(listing: Pick<Listing, 'd' | 'scenarioId' | 'sample'>): PracticeScenario | undefined {
@@ -224,5 +336,8 @@ export function practiceScenarioFor(listing: Pick<Listing, 'd' | 'scenarioId' | 
 }
 
 export function defaultPracticeRole(listing: Listing): 'buyer' | 'seller' {
+  if (listing.market === 'btc' || listing.category === 'btc') {
+    return listing.btcSide === 'buy' ? 'seller' : 'buyer'
+  }
   return practiceScenarioFor(listing)?.defaultUserRole ?? 'buyer'
 }

@@ -279,8 +279,12 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
         return 'Locking deposits requires an accepted trade'
       }
       if (!role) return 'Unknown funder'
-      if (role === 'buyer' && state.buyerBoarded) return 'Buyer already locked'
-      if (role === 'seller' && state.sellerBoarded) return 'Seller already locked'
+      if (role === 'buyer' && state.buyerBoarded && typeof envelope.body.signedArkTxPsbt !== 'string') {
+        return 'Buyer already locked'
+      }
+      if (role === 'seller' && state.sellerBoarded && typeof envelope.body.signedArkTxPsbt !== 'string') {
+        return 'Seller already locked'
+      }
       return null
     case 'trade.fund_finalize':
       if (!(state.buyerBoarded && state.sellerBoarded)) return 'Both deposits must be locked first'
@@ -353,6 +357,12 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
     case 'trade.split_decline':
       if (!state.splitRequest) return 'No split to decline'
       if (!role || role === state.splitRequest.from) return 'The other person must decline the split'
+      return null
+    case 'trade.forfeit':
+      if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled')) {
+        return 'Forfeit requires locked deposits'
+      }
+      if (!role) return 'Unknown party'
       return null
     case 'trade.ack':
     case 'trade.resync':
@@ -554,6 +564,12 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
     case 'trade.split_decline':
       next.splitRequest = null
       next.log.push('The split proposal was declined.')
+      break
+    case 'trade.forfeit':
+      next.stage = 'forfeit'
+      next.cancelRequest = null
+      next.splitRequest = null
+      next.log.push('Timeout forfeit sent the locked sats to the pinned beneficiary.')
       break
     case 'trade.ack':
     case 'trade.resync':

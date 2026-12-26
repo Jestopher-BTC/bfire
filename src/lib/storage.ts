@@ -21,6 +21,8 @@ export const STORAGE_KEYS = {
   userLocation: 'userLocation',
   distanceUnit: 'distanceUnit',
   btcUsd: 'btcUsd',
+  pendingSwaps: 'pendingSwaps',
+  tradeArkBackups: 'tradeArkBackups',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([
@@ -30,6 +32,8 @@ const PROTECTED_KEYS = new Set<string>([
   STORAGE_KEYS.nip46ClientSecret,
   STORAGE_KEYS.schemaVersion,
   STORAGE_KEYS.onboarding,
+  STORAGE_KEYS.pendingSwaps,
+  STORAGE_KEYS.tradeArkBackups,
 ])
 
 const SACRIFICE_ORDER = [STORAGE_KEYS.sellDraft, STORAGE_KEYS.listings, STORAGE_KEYS.relays, STORAGE_KEYS.theme]

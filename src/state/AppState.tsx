@@ -354,11 +354,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const signInWithNsec = useCallback(
     async (nsec: string) => {
-      const next = await restoreLocalSession(nsec, lud16Draft, session?.arkSecretHex)
+      const next = await restoreLocalSession(nsec, lud16Draft)
       persistSession(next)
       return next
     },
-    [lud16Draft, persistSession, session?.arkSecretHex],
+    [lud16Draft, persistSession],
   )
 
   useEffect(() => {
@@ -852,6 +852,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         buyerLud16: userRole === 'buyer' ? payout : 'buyer@wallet.com',
         sellerLud16: userRole === 'seller' ? payout : demo ? (listing.sample ? 'seller@wallet.com' : payout) : '',
       })
+      if (!demo && session) {
+        const { ensureTradeArkKeypair } = await import('../ark/tradeKeys')
+        await ensureTradeArkKeypair({ tradeId: stored.id, session })
+      }
       upsertTrade(stored, { created: true, publish: false })
       return stored
     },

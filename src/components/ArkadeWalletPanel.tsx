@@ -9,10 +9,14 @@ import {
   minSendAmountFor,
   networkLabelFor,
   operatorUrlFor,
+  parseArkadeNetwork,
 } from '../protocol/constants'
 import { deriveMadEscrow } from '../protocol/madEscrow'
 import { fundMadEscrow, getEscrowBalance } from '../ark/escrow'
 import { validateArkadeSend } from '../ark/wallet'
+import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
+import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap } from '../ark/recoveryStore'
+import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 
@@ -51,15 +55,23 @@ export function ArkadeWalletPanel() {
   const [escrowBuyerDraft, setEscrowBuyerDraft] = useState('')
   const escrowBuyer = escrowBuyerDraft || session?.arkPubkey || ''
   const [escrowSeller, setEscrowSeller] = useState('')
-  const [escrowAmount, setEscrowAmount] = useState('')
   const [escrow, setEscrow] = useState<MadEscrowContract | null>(null)
   const [escrowBalance, setEscrowBalance] = useState<number | null>(null)
   const [escrowBusy, setEscrowBusy] = useState(false)
+  const [swapAmount, setSwapAmount] = useState('')
+  const [swapInvoice, setSwapInvoice] = useState('')
+  const [swapQuote, setSwapQuote] = useState<{ netSats: number; invoiceSats: number; feeSats: number } | null>(null)
+  const [swapOutDest, setSwapOutDest] = useState('')
+  const [swapBusy, setSwapBusy] = useState(false)
+  const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
+  const [liveSwaps, setLiveSwaps] = useState<SwapRecordView[]>([])
+  const pendingSwaps = loadPendingSwaps()
 
-  const networkLabel = networkLabelFor()
-  const prefix = addressPrefixFor()
-  const minimum = minSendAmountFor()
-  const operator = operatorUrlFor()
+  const liveNetwork = parseArkadeNetwork(arkStatus?.network ?? arkWallet?.network ?? ARKADE_NETWORK)
+  const networkLabel = networkLabelFor(liveNetwork)
+  const prefix = addressPrefixFor(liveNetwork)
+  const minimum = minSendAmountFor(liveNetwork)
+  const operator = arkStatus?.operator || operatorUrlFor(liveNetwork)
 
   useEffect(() => {
     let cancelled = false
@@ -100,7 +112,34 @@ export function ArkadeWalletPanel() {
     }
   }, [arkWallet, refreshArkWallet])
 
+  useEffect(() => {
+    if (!arkWallet || sandbox) return
+    let cancelled = false
+    void createSwapAdapter({ wallet: arkWallet.wallet, network: arkWallet.network, mode: 'live' })
+      .then(async (next) => {
+        if (cancelled) {
+          await next.dispose()
+          return
+        }
+        setAdapter(next)
+        setLiveSwaps(await next.listSwaps().catch(() => []))
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) setStatus(error instanceof Error ? error.message : 'Lightning solver unreachable')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [arkWallet, sandbox])
+
+  useEffect(() => {
+    return () => {
+      void adapter?.dispose()
+    }
+  }, [adapter])
+
   const parsedAmount = useMemo(() => Number.parseInt(sendAmount, 10), [sendAmount])
+  const parsedSwapAmount = useMemo(() => Number.parseInt(swapAmount, 10), [swapAmount])
 
   if (sandbox) {
     return (
@@ -152,6 +191,105 @@ export function ArkadeWalletPanel() {
     }
   }
 
+  async function settleBoarding() {
+    if (!arkWallet) return
+    setSendBusy(true)
+    try {
+      const txid = await arkWallet.settleBoarding()
+      setStatus(`Boarding settled. Transaction ${txid}`)
+      await refreshArkWallet()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not settle boarding deposits.')
+    } finally {
+      setSendBusy(false)
+    }
+  }
+
+  async function renewVtxos() {
+    if (!arkWallet) return
+    setSendBusy(true)
+    try {
+      const txid = await arkWallet.renewExpiringVtxos()
+      setStatus(`Renewed expiring virtual outputs. Transaction ${txid}`)
+      await refreshArkWallet()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not renew virtual outputs.')
+    } finally {
+      setSendBusy(false)
+    }
+  }
+
+  async function recoverVtxos() {
+    if (!arkWallet) return
+    setSendBusy(true)
+    try {
+      const txid = await arkWallet.recoverVtxos()
+      setStatus(`Recovered virtual outputs. Transaction ${txid}`)
+      await refreshArkWallet()
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not recover virtual outputs.')
+    } finally {
+      setSendBusy(false)
+    }
+  }
+
+  async function swapIn() {
+    if (!adapter) return
+    setSwapBusy(true)
+    try {
+      const request = await adapter.receiveLightning(parsedSwapAmount)
+      setSwapInvoice(request.invoice)
+      setSwapQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
+      setStatus(
+        `You receive ${formatSats(request.netSats)}. Pay ${formatSats(request.invoiceSats)} including the solver fee.`,
+      )
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Lightning solver unreachable')
+    } finally {
+      setSwapBusy(false)
+    }
+  }
+
+  async function swapOut() {
+    if (!adapter) return
+    setSwapBusy(true)
+    try {
+      const result = await adapter.payLightning(swapOutDest.trim(), parsedSwapAmount)
+      setStatus(`Lightning swap submitted. ${result.txid}`)
+      await refreshArkWallet()
+      setLiveSwaps(await adapter.listSwaps().catch(() => []))
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Lightning solver unreachable')
+    } finally {
+      setSwapBusy(false)
+    }
+  }
+
+  async function resumeSwap(id: string) {
+    if (!adapter) return
+    setSwapBusy(true)
+    try {
+      const recovered = await adapter.recoverSwap(id)
+      upsertPendingSwap({
+        id,
+        direction: 'out',
+        amountSats: recovered.amountSats ?? 0,
+        invoice: recovered.invoice,
+        refundLocktime: recovered.refundLocktime,
+        preimageHash: recovered.preimageHash,
+        status: recovered.status,
+        createdAt: Math.floor(Date.now() / 1000),
+        updatedAt: Math.floor(Date.now() / 1000),
+      })
+      setStatus(`Swap ${id} is ${recovered.status}.`)
+      setLiveSwaps(await adapter.listSwaps().catch(() => []))
+    } catch (error) {
+      setStatus(error instanceof Error ? error.message : 'Could not resume that swap.')
+    } finally {
+      setSwapBusy(false)
+    }
+  }
+
   async function deriveEscrow() {
     setEscrowBusy(true)
     try {
@@ -175,17 +313,11 @@ export function ArkadeWalletPanel() {
   }
 
   async function fundEscrow() {
-    if (!arkWallet || !escrow) return
-    const amount = Number.parseInt(escrowAmount, 10)
     setEscrowBusy(true)
     try {
-      const txid = await fundMadEscrow(arkWallet, escrow.address, amount)
-      const balance = await getEscrowBalance(escrow.pkScript, operator)
-      setEscrowBalance(balance.availableSats)
-      setStatus(`Escrow funded. Transaction ${txid}`)
-      await refreshArkWallet()
+      await fundMadEscrow(arkWallet!, escrow?.address ?? '', 0)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not fund the escrow.')
+      setStatus(error instanceof Error ? error.message : ONE_SIDED_ESCROW_REFUSED)
     } finally {
       setEscrowBusy(false)
     }
@@ -244,10 +376,19 @@ export function ArkadeWalletPanel() {
           Refresh balance
         </button>
       </div>
+      <p className="muted">
+        Boarding: {formatSats(arkStatus?.boardingSats ?? 0)}
+        {arkStatus?.boardingConfirmedSats != null
+          ? ` (${formatSats(arkStatus.boardingConfirmedSats)} confirmed, ${formatSats(arkStatus.boardingUnconfirmedSats ?? 0)} unconfirmed)`
+          : ''}
+        .
+      </p>
       {arkStatus?.boardingSats ? (
-        <p className="muted">Boarding deposits waiting to settle: {formatSats(arkStatus.boardingSats)}.</p>
+        <button type="button" className="ghost tap" onClick={() => void settleBoarding()} disabled={!arkWallet || sendBusy}>
+          Settle boarding deposits
+        </button>
       ) : null}
-      {ARKADE_NETWORK === 'mutinynet' ? (
+      {liveNetwork === 'mutinynet' ? (
         <p className="muted">
           Fund this wallet from the Mutinynet faucet at https://faucet.mutinynet.com using the boarding address.
         </p>
@@ -298,11 +439,91 @@ export function ArkadeWalletPanel() {
         </div>
       )}
 
+      <h3>Lightning swaps</h3>
+      <p className="muted">Swap a BOLT11 invoice into this Arkade wallet, or pay a BOLT11 invoice or Lightning Address from it.</p>
+      <label>
+        Lightning swap amount in sats
+        <input value={swapAmount} onChange={(e) => setSwapAmount(e.target.value)} inputMode="numeric" />
+      </label>
+      <button type="button" className="primary tap" onClick={() => void swapIn()} disabled={!adapter || swapBusy || !parsedSwapAmount}>
+        Create Lightning swap-in invoice
+      </button>
+      {swapQuote ? (
+        <div className="stack">
+          <p>
+            You receive <strong>{formatSats(swapQuote.netSats)}</strong> in this Arkade wallet.
+          </p>
+          <p>
+            Invoice amount <strong>{formatSats(swapQuote.invoiceSats)}</strong>
+            {swapQuote.feeSats ? ` (includes ${formatSats(swapQuote.feeSats)} solver fee)` : ''}.
+          </p>
+        </div>
+      ) : null}
+      {swapInvoice ? <p className="mono break">{swapInvoice}</p> : null}
+      <label>
+        BOLT11 invoice or Lightning Address
+        <input
+          value={swapOutDest}
+          onChange={(e) => setSwapOutDest(e.target.value)}
+          placeholder="lnbc… or you@wallet.com"
+          autoCapitalize="none"
+        />
+      </label>
+      <button type="button" className="ghost tap" onClick={() => void swapOut()} disabled={!adapter || swapBusy || !swapOutDest.trim()}>
+        Swap out over Lightning
+      </button>
+
+      <details className="panel advanced-box">
+        <summary>Pending swaps and recovery</summary>
+        {pendingSwaps.filter(isPendingSwapOpen).length === 0 && liveSwaps.length === 0 ? (
+          <p className="muted">No pending Lightning swaps.</p>
+        ) : null}
+        {pendingSwaps.map((swap) => (
+          <div key={swap.id} className="stack">
+            <p>
+              {swap.direction === 'in' ? 'Swap in' : 'Swap out'} {formatSats(swap.amountSats)} · {swap.status}
+            </p>
+            {swap.invoice ? <p className="mono break">{swap.invoice}</p> : null}
+            {swap.refundLocktime ? <p className="muted">Refund locktime {swap.refundLocktime}</p> : null}
+            <button type="button" className="ghost tap" onClick={() => void resumeSwap(swap.id)} disabled={!adapter || swapBusy}>
+              Resume / refund
+            </button>
+          </div>
+        ))}
+        {liveSwaps.map((swap) => (
+          <p key={swap.id} className="muted">
+            Solver swap {swap.id}: {swap.status}
+          </p>
+        ))}
+      </details>
+
+      <details className="panel advanced-box">
+        <summary>Recovery and diagnostics</summary>
+        <p className="muted">Virtual outputs: {arkStatus?.vtxoCount ?? '—'}.</p>
+        <p className="muted">
+          Expiring soon: {arkStatus?.expiringVtxoCount ?? 0} output(s)
+          {arkStatus?.expiringSats ? ` totaling ${formatSats(arkStatus.expiringSats)}` : ''}.
+        </p>
+        <p className="muted">Recoverable: {formatSats(arkStatus?.recoverableSats ?? 0)}.</p>
+        <p className="muted">Unrolled: {formatSats(arkStatus?.unrolledSats ?? 0)}.</p>
+        {arkStatus?.exitDelay ? <p className="muted">Unilateral exit delay: {arkStatus.exitDelay}.</p> : null}
+        <p className="muted">
+          Unilateral exit needs both buyer and seller signatures on the CSV leaf. Timeout forfeit spends the pinned
+          beneficiary output after the trade deadline.
+        </p>
+        <button type="button" className="ghost tap" onClick={() => void renewVtxos()} disabled={!arkWallet || sendBusy}>
+          Renew expiring virtual outputs
+        </button>
+        <button type="button" className="ghost tap" onClick={() => void recoverVtxos()} disabled={!arkWallet || sendBusy}>
+          Recover virtual outputs
+        </button>
+      </details>
+
       <details className="panel advanced-box">
         <summary>Escrow contract</summary>
         <p className="muted">
-          Derive a MAD escrow address, fund it from this wallet, and read its live virtual-output balance. Two-device
-          co-signing to spend the 2-of-2 escrow is follow-up work.
+          Derive a MAD escrow address and read its live virtual-output balance. Funding is atomic: both buyer and seller
+          sign the 2-of-2 transaction on the trade screen. One-sided sends into escrow are refused.
         </p>
         <label>
           Buyer Arkade pubkey
@@ -324,11 +545,7 @@ export function ArkadeWalletPanel() {
           <div className="stack">
             <p className="mono break">{escrow.address}</p>
             <p className="muted">Source: {escrow.source}</p>
-            <label>
-              Fund amount in sats
-              <input value={escrowAmount} onChange={(e) => setEscrowAmount(e.target.value)} inputMode="numeric" />
-            </label>
-            <button type="button" className="primary tap" onClick={() => void fundEscrow()} disabled={escrowBusy || !arkWallet}>
+            <button type="button" className="primary tap" onClick={() => void fundEscrow()} disabled={escrowBusy}>
               Fund escrow from wallet
             </button>
             <button type="button" className="ghost tap" onClick={() => void inspectEscrow()} disabled={escrowBusy}>

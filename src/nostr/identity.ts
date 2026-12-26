@@ -11,6 +11,7 @@ import { DEFAULT_RELAYS, IDENTITY_D, IDENTITY_KIND } from '../protocol/constants
 import { activeRelays } from './relayList'
 import { publishEvent, queryEvents, type RelayClient } from './relays'
 import { pubkeyFromSecret, randomSecretHex } from './keys'
+import { applyVaultRecovery } from '../ark/recoveryStore'
 import type { Session, VaultLock as SessionVaultLock } from '../types'
 
 export const IDENTITY_ALT = 'BFire identity: trade key binding + encrypted vault'
@@ -143,6 +144,7 @@ export function rotateTradeKey(current: VaultSecrets, now = Math.floor(Date.now(
       arkSeedHex: current.arkSeedHex,
       createdAt: now,
       rotatedFrom: previousTradePubkey,
+      ...(current.recovery ? { recovery: current.recovery } : {}),
     },
   }
 }
@@ -156,6 +158,7 @@ export function vaultRelaysFromIdentity(record: BfireIdentityRecord, fallback: s
 }
 
 export function applyVaultToSession(session: Session, secrets: VaultSecrets, lock: SessionVaultLock): Session {
+  if (secrets.recovery) applyVaultRecovery(secrets.recovery)
   return {
     ...session,
     tradeSecretHex: secrets.tradeSecretHex,

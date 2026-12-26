@@ -17,6 +17,12 @@ export function tradeHasFundFinalize(stored: StoredTrade): boolean {
   return (stored.events ?? []).some((event) => event.envelope.type === 'trade.fund_finalize')
 }
 
+function liveEscrowCoinsPresent(stored: StoredTrade): boolean {
+  return (stored.events ?? []).some(
+    (event) => event.envelope.type === 'trade.fund_psbt' && Array.isArray(event.envelope.body.coins) && event.envelope.body.coins.length > 0,
+  )
+}
+
 export function shouldSynthesizeFundFinalize(stored: StoredTrade): boolean {
   return (
     !stored.demo &&
@@ -24,7 +30,8 @@ export function shouldSynthesizeFundFinalize(stored: StoredTrade): boolean {
     stored.trade.buyerBoarded &&
     stored.trade.sellerBoarded &&
     stored.trade.stage === 'boarded' &&
-    !tradeHasFundFinalize(stored)
+    !tradeHasFundFinalize(stored) &&
+    !liveEscrowCoinsPresent(stored)
   )
 }
 

@@ -2,18 +2,34 @@ import type { IWallet } from '@arkade-os/sdk'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
+import { upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
+import { swapInQuote } from '../lib/bolt11'
 
 export type SwapAdapterMode = 'live' | 'mock'
 
 export interface LightningReceiveRequest {
   invoice: string
   amountSats: number
+  netSats: number
+  invoiceSats: number
+  feeSats: number
   mode: SwapAdapterMode
+  swapId?: string
 }
 
 export interface LightningPayResult {
   txid: string
   mode: SwapAdapterMode
+  swapId?: string
+}
+
+export interface SwapRecordView {
+  id: string
+  status: string
+  amountSats?: number
+  invoice?: string
+  refundLocktime?: number
+  preimageHash?: string
 }
 
 export interface SwapAdapter {
@@ -21,12 +37,18 @@ export interface SwapAdapter {
   readonly network: ArkadeNetworkName
   receiveLightning(amountSats: number): Promise<LightningReceiveRequest>
   payLightning(invoiceOrLud16: string, amountSats?: number): Promise<LightningPayResult>
+  listSwaps(): Promise<SwapRecordView[]>
+  recoverSwap(id: string): Promise<SwapRecordView>
   dispose(): Promise<void>
 }
 
 interface LiveSwapClient {
   ready: Promise<void>
-  receive(options: { via: 'lightning'; amount: bigint }): Promise<{ artifact?: { bolt11?: string } }>
+  receive(options: { via: 'lightning'; amount: bigint }): Promise<{
+    artifact?: { bolt11?: string }
+    id?: string
+    swap?: { id?: string }
+  }>
   pay(destination: string, options?: { maxFee?: { amount: bigint; asset: unknown } }): Promise<{
     kind: string
     txid?: string
@@ -34,6 +56,9 @@ interface LiveSwapClient {
   }>
   markets(): Promise<Array<{ pair?: string; solver?: string }>>
   quote(input: { via: 'lightning'; amount: bigint }): Promise<{ fee?: { amount?: bigint }; expiresAt?: number }>
+  swaps(filter?: unknown): Promise<Array<Record<string, unknown>>>
+  recover(swapId: string): Promise<unknown>
+  start(): Promise<void>
   stop(): Promise<void>
 }
 
@@ -88,22 +113,60 @@ export async function invoiceFromLightningAddress(lud16: string, amountSats: num
   return invoice.pr
 }
 
+function persistSwap(record: PendingSwapRecord): void {
+  upsertPendingSwap(record)
+}
+
+function nowSec(): number {
+  return Math.floor(Date.now() / 1000)
+}
+
+function viewFromUnknown(raw: Record<string, unknown>): SwapRecordView {
+  const id = String(raw.id ?? raw.swapId ?? '')
+  const status = String(raw.status ?? raw.outcome ?? 'pending')
+  const amount = raw.amount ?? raw.amountSats
+  return {
+    id,
+    status,
+    amountSats: typeof amount === 'bigint' ? Number(amount) : typeof amount === 'number' ? amount : undefined,
+    invoice: typeof raw.invoice === 'string' ? raw.invoice : typeof raw.bolt11 === 'string' ? raw.bolt11 : undefined,
+    refundLocktime: typeof raw.refundLocktime === 'number' ? raw.refundLocktime : undefined,
+    preimageHash: typeof raw.preimageHash === 'string' ? raw.preimageHash : undefined,
+  }
+}
+
 function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
   return {
     mode: 'mock',
     network,
     async receiveLightning(amountSats) {
+      const invoice = `lnbcrt${amountSats * 10}n1bfiredemomockinvoice`
       return {
-        invoice: `lnbcrt${amountSats}n1bfiredemomockinvoice`,
+        invoice,
         amountSats,
+        ...swapInQuote(amountSats, invoice),
         mode: 'mock',
       }
     },
     async payLightning() {
       return { txid: `mock-swap-${Date.now()}`, mode: 'mock' }
     },
+    async listSwaps() {
+      return []
+    },
+    async recoverSwap(id) {
+      return { id, status: 'refunded' }
+    },
     async dispose() {},
   }
+}
+
+function solverError(error: unknown): Error {
+  const message = error instanceof Error ? error.message : 'Lightning solver unreachable'
+  if (/solver|unreachable|network|fetch|timeout|ECONN/i.test(message)) {
+    return new Error(`Lightning solver unreachable: ${message}`)
+  }
+  return error instanceof Error ? error : new Error(message)
 }
 
 async function liveAdapter(input: {
@@ -121,27 +184,91 @@ async function liveAdapter(input: {
     discovery: swapDiscoveryFor(input.network),
   }) as unknown as LiveSwapClient
   await client.ready
+  try {
+    await client.start()
+  } catch {
+    // start() is best-effort; receive/pay still surface solver errors.
+  }
 
   return {
     mode: 'live',
     network: input.network,
     async receiveLightning(amountSats) {
-      const request = await client.receive({ via: 'lightning', amount: BigInt(amountSats) })
-      const invoice = request.artifact?.bolt11
-      if (!invoice) throw new Error('Swap client did not return a Lightning invoice')
-      return { invoice, amountSats, mode: 'live' }
+      try {
+        const request = await client.receive({ via: 'lightning', amount: BigInt(amountSats) })
+        const invoice = request.artifact?.bolt11
+        if (!invoice) throw new Error('Swap client did not return a Lightning invoice')
+        const swapId = request.id ?? request.swap?.id ?? `swap-in-${nowSec()}`
+        const quote = swapInQuote(amountSats, invoice)
+        persistSwap({
+          id: swapId,
+          direction: 'in',
+          invoice,
+          amountSats: quote.invoiceSats,
+          status: 'pending',
+          createdAt: nowSec(),
+          updatedAt: nowSec(),
+        })
+        return { invoice, amountSats, ...quote, mode: 'live', swapId }
+      } catch (error) {
+        throw solverError(error)
+      }
     },
     async payLightning(invoiceOrLud16, amountSats) {
-      const destination = isLightningAddress(invoiceOrLud16)
-        ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
-        : invoiceOrLud16
-      const swap = await import('@arkade-os/swap')
-      const result = await client.pay(destination, {
-        maxFee: { amount: 500n, asset: swap.btcOn('arkade', input.network) },
-      })
-      return {
-        txid: result.txid ?? result.swap?.id ?? 'swap-submitted',
-        mode: 'live',
+      try {
+        const destination = isLightningAddress(invoiceOrLud16)
+          ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
+          : invoiceOrLud16
+        const swapSdk = await import('@arkade-os/swap')
+        const result = await client.pay(destination, {
+          maxFee: { amount: 500n, asset: swapSdk.btcOn('arkade', input.network) },
+        })
+        const swapId = result.swap?.id ?? result.txid ?? `swap-out-${nowSec()}`
+        persistSwap({
+          id: swapId,
+          direction: 'out',
+          invoice: destination,
+          amountSats: amountSats ?? 0,
+          status: result.kind || 'pending',
+          createdAt: nowSec(),
+          updatedAt: nowSec(),
+        })
+        return {
+          txid: result.txid ?? result.swap?.id ?? 'swap-submitted',
+          mode: 'live',
+          swapId,
+        }
+      } catch (error) {
+        throw solverError(error)
+      }
+    },
+    async listSwaps() {
+      try {
+        const rows = await client.swaps()
+        return rows.map(viewFromUnknown)
+      } catch (error) {
+        throw solverError(error)
+      }
+    },
+    async recoverSwap(id) {
+      try {
+        await client.recover(id)
+        const rows = await client.swaps()
+        const found = rows.map(viewFromUnknown).find((item) => item.id === id)
+        persistSwap({
+          id,
+          direction: 'out',
+          amountSats: found?.amountSats ?? 0,
+          invoice: found?.invoice,
+          refundLocktime: found?.refundLocktime,
+          preimageHash: found?.preimageHash,
+          status: found?.status ?? 'recovering',
+          createdAt: nowSec(),
+          updatedAt: nowSec(),
+        })
+        return found ?? { id, status: 'recovering' }
+      } catch (error) {
+        throw solverError(error)
       }
     },
     async dispose() {

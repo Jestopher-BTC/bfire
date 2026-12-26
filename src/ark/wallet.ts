@@ -17,6 +17,13 @@ export interface ArkWalletStatus {
   boardingAddress?: string
   balanceSats?: number
   boardingSats?: number
+  boardingConfirmedSats?: number
+  boardingUnconfirmedSats?: number
+  recoverableSats?: number
+  unrolledSats?: number
+  vtxoCount?: number
+  expiringVtxoCount?: number
+  expiringSats?: number
   serverPubkey?: string
   exitDelay?: string
   error?: string
@@ -35,6 +42,9 @@ export interface ManagedArkWallet {
   getBoardingAddress(): Promise<string>
   getBalance(): Promise<WalletBalance>
   send(input: ArkSendInput): Promise<string>
+  settleBoarding(): Promise<string>
+  renewExpiringVtxos(): Promise<string>
+  recoverVtxos(): Promise<string>
   notifyIncomingFunds(callback: (funds: IncomingFunds) => void): Promise<() => void>
   refresh(): Promise<ArkWalletStatus>
   dispose(): Promise<void>
@@ -86,12 +96,24 @@ export async function probeOperator(): Promise<ArkWalletStatus> {
 }
 
 async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<ArkWalletStatus> {
-  const [address, boardingAddress, balance, info] = await Promise.all([
+  const [address, boardingAddress, balance, info, vtxos] = await Promise.all([
     wallet.getAddress(),
     wallet.getBoardingAddress(),
     wallet.getBalance(),
     wallet.getOperatorInfo(),
+    wallet.getVtxos().catch(() => []),
   ])
+  let expiringVtxoCount = 0
+  let expiringSats = 0
+  try {
+    const manager = await wallet.getVtxoManager()
+    const expiring = await manager.getExpiringVtxos()
+    expiringVtxoCount = expiring.length
+    expiringSats = expiring.reduce((total, vtxo) => total + vtxo.value, 0)
+  } catch {
+    // Diagnostics stay best-effort if the manager is unavailable.
+  }
+  const delay = sequenceToTimelock(Number(info.unilateralExitDelay))
   return {
     connected: true,
     network: info.network,
@@ -100,7 +122,15 @@ async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<
     boardingAddress,
     balanceSats: availableBalanceSats(balance),
     boardingSats: balance.boarding.total,
+    boardingConfirmedSats: balance.boarding.confirmed,
+    boardingUnconfirmedSats: balance.boarding.unconfirmed,
+    recoverableSats: balance.recoverable,
+    unrolledSats: balance.unrolled,
+    vtxoCount: vtxos.length,
+    expiringVtxoCount,
+    expiringSats,
     serverPubkey: info.signerPubkey,
+    exitDelay: `${delay.value} ${delay.type}`,
   }
 }
 
@@ -148,6 +178,23 @@ export async function openArkWallet(
           )
           throw error
         }
+      },
+      async settleBoarding() {
+        const txid = await wallet.settle()
+        diagLog('arkade', 'boarding-settle', { txid })
+        return txid
+      },
+      async renewExpiringVtxos() {
+        const manager = await wallet.getVtxoManager()
+        const txid = await manager.renewVtxos()
+        diagLog('arkade', 'vtxo-renew', { txid })
+        return txid
+      },
+      async recoverVtxos() {
+        const manager = await wallet.getVtxoManager()
+        const txid = await manager.recoverVtxos()
+        diagLog('arkade', 'vtxo-recover', { txid })
+        return txid
       },
       notifyIncomingFunds: (callback) => wallet.notifyIncomingFunds(callback),
       async refresh() {

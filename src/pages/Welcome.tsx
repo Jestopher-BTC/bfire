@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { SignerPreflightCard } from '../components/SignerPreflightCard'
 import { launchSignerApp } from '../nostr/auth'
@@ -25,7 +25,7 @@ import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
 
 type Journey = 'A' | 'B'
-type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup'
+type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup' | 'vault-miss'
 type LocalIntent = 'create' | 'restore' | null
 
 function isLocalAccount(session: { method?: string; secretHex?: string } | null): boolean {
@@ -125,6 +125,12 @@ export function WelcomePage() {
       await finishLocalUnlock(nextSession, plaintext)
       return
     }
+    if (localIntent.current === 'restore') {
+      setJourney('B')
+      setStep('vault-miss')
+      setStatus('Could not find your vault on relays')
+      return
+    }
     const nextSecrets = createVaultSecrets()
     setSecrets(nextSecrets)
     setJourney('A')
@@ -132,11 +138,6 @@ export function WelcomePage() {
     const sealed = await sealVaultWithLocalKey(nextSession, nextSecrets, relays)
     setSession(sealed.session)
     setEnvelope(sealed.envelope)
-    if (localIntent.current === 'restore') {
-      completeOnboarding()
-      navigate('/')
-      return
-    }
     setStep('backup')
     setStatus('')
   }
@@ -183,6 +184,12 @@ export function WelcomePage() {
         if (isLocalAccount(session)) {
           if (localSetupPubkey.current === session.pubkey) return
           localSetupPubkey.current = session.pubkey
+          if (localIntent.current === 'restore') {
+            setJourney('B')
+            setStep('vault-miss')
+            setStatus('Could not find your vault on relays')
+            return
+          }
           void setupLocalAccount(session, null).catch((setupError: unknown) => {
             localSetupPubkey.current = null
             setStatus(setupError instanceof Error ? setupError.message : 'Could not set up this account.')
@@ -662,6 +669,50 @@ export function WelcomePage() {
           ) : null}
           <button type="button" className="primary tap" onClick={() => void continueFromBackup()} disabled={busy}>
             Continue to Market
+          </button>
+        </article>
+      ) : null}
+
+      {step === 'vault-miss' && session ? (
+        <article className="panel stack">
+          <h2>Could not find your vault on relays</h2>
+          <p>
+            Restoring this recovery key did not return your BFire vault. Retry, check relays, or explicitly create a
+            fresh wallet. Creating a fresh wallet makes a new Arkade seed and cannot recover sats from the missing vault.
+          </p>
+          <button
+            type="button"
+            className="primary tap"
+            onClick={() => {
+              localSetupPubkey.current = null
+              setStatus('Checking relays for an existing BFire account…')
+              void fetchBfireIdentity(session.pubkey, relays)
+                .then((found) => setupLocalAccount(session, found))
+                .catch(() => {
+                  setStep('vault-miss')
+                  setStatus('Could not find your vault on relays')
+                })
+            }}
+          >
+            Retry
+          </button>
+          <Link className="ghost tap" to="/settings">
+            Check relays
+          </Link>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              const confirmed = window.confirm(
+                'Create a fresh wallet? This mints a new Arkade seed. Sats in the missing vault will not be recovered.',
+              )
+              if (!confirmed) return
+              localIntent.current = 'create'
+              localSetupPubkey.current = session.pubkey
+              void setupLocalAccount(session, null)
+            }}
+          >
+            Explicitly create fresh wallet (warning)
           </button>
         </article>
       ) : null}

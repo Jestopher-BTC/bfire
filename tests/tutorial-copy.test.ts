@@ -50,6 +50,10 @@ describe('tutorial Oregon Trail voice', () => {
     expect(TUTORIAL_ITEMS.find((item) => item.id === 'bitcoin')?.inspect).toBe(
       'Zelle receipt landed clean—want to haggle 10% off or test a mutual cancel?',
     )
+    expect(TUTORIAL_ITEMS.find((item) => item.id === 'bullets')?.inspect).toBe(
+      'Box is a little dented and two rounds are tarnished—want to ask for 10% off?',
+    )
+    expect(TUTORIAL_ITEMS.map((item) => item.inspect).join('\n')).not.toMatch(/dry powder/i)
   })
 
   it('lowercases the practice item and uses Buyer, Seller, and bond in the escrow line', () => {
@@ -77,7 +81,7 @@ describe('tutorial Oregon Trail voice', () => {
       'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.',
     )
     expect(SWAP_COSIGN_LINE).toBe(
-      'Fair enough—I’ll sign my half. Both signatures are in; release the lockbox whenever you’re ready.',
+      'Fair enough—I’ll sign my half. Both signatures are in; confirm you received the goods to release the lockbox.',
     )
   })
 })

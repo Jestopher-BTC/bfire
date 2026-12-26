@@ -432,7 +432,7 @@ export function TutorialPage() {
       }
       if (swapTap === 2 && inspectChoice === 'cancel') return SWAP_CANCEL_LINE
       if (swapTap === 2) return item.inspect
-      return released ? SWAP_RELEASE_LINE : 'Both deposits are in. Confirm the swap to release the lockbox.'
+      return released ? SWAP_RELEASE_LINE : 'You’ve got the goods in hand. Confirm you received them to release the lockbox.'
     }
     return TUTORIAL_BEATS[beat]?.line ?? ''
   }, [beat, inspectChoice, item.inspect, item.name, locked, released, sellerCosigned, swapTap])
@@ -644,7 +644,7 @@ export function TutorialPage() {
           ) : null}
           {swapTap === 3 && !released ? (
             <button type="button" className="primary tap" onClick={() => setReleased(true)}>
-              {inspectChoice === 'discount' ? 'Confirm & release (10% off)' : 'Tap 3 — Confirm & release'}
+              {inspectChoice === 'discount' ? 'Confirm goods received (10% off)' : 'Tap 3 — Confirm goods received'}
             </button>
           ) : null}
           {swapTap === 3 && released ? (

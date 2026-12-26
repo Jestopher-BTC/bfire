@@ -33,7 +33,7 @@ export const TUTORIAL_ITEMS: TutorialItem[] = [
     name: 'Bullets',
     sats: 12_000,
     image: '/tutorial/item-bullets.webp',
-    inspect: 'Dry powder, honest count—unless you want to test a 10% trail discount?',
+    inspect: 'Box is a little dented and two rounds are tarnished—want to ask for 10% off?',
   },
   {
     id: 'food',
@@ -185,4 +185,4 @@ export const SWAP_LOWBALL_DECLINE_LINE =
 export const SWAP_HAGGLE_REVIEW_LINE =
   'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.'
 export const SWAP_COSIGN_LINE =
-  'Fair enough—I’ll sign my half. Both signatures are in; release the lockbox whenever you’re ready.'
+  'Fair enough—I’ll sign my half. Both signatures are in; confirm you received the goods to release the lockbox.'

@@ -154,21 +154,35 @@ export function combineSignedOffchainTx(
   }
 }
 
+function isAlreadyFinalizedError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error)
+  return /already\s+finali[sz]ed/i.test(message)
+}
+
 export async function submitSignedOffchainTx(input: {
   provider: Pick<OperatorProvider, 'submitTx' | 'finalizeTx'>
   signed: SignedOffchainTx
 }): Promise<string> {
   const response = await input.provider.submitTx(input.signed.arkTxPsbt, input.signed.checkpointPsbts)
-  if (response.finalArkTx) {
+  // Live arkd always returns finalArkTx from submitTx. That only means the operator
+  // accepted and co-signed the Ark tx. Unsigned arkadeOnlyLeaf checkpoints still
+  // need finalizeTx with the operator-signed checkpoints.
+  const signedCheckpointTxs = response.signedCheckpointTxs ?? []
+  if (signedCheckpointTxs.length === 0) {
     return response.arkTxid
   }
-  const finalized = response.signedCheckpointTxs.map((serverPsbt, index) => {
+  const finalized = signedCheckpointTxs.map((serverPsbt, index) => {
     const server = decodePsbt(serverPsbt)
     const local = input.signed.checkpoints[index]
     if (local) server.combine(local)
     return encodePsbt(server)
   })
-  await input.provider.finalizeTx(response.arkTxid, finalized)
+  try {
+    await input.provider.finalizeTx(response.arkTxid, finalized)
+  } catch (error) {
+    // Cooperative one-shot spends can already be finalized when submitTx returns.
+    if (!isAlreadyFinalizedError(error)) throw error
+  }
   return response.arkTxid
 }
 

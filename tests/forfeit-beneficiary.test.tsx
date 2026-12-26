@@ -101,6 +101,8 @@ describe('default forfeit beneficiary UI', () => {
     await user.type(screen.getByPlaceholderText('What are you selling?'), 'Film camera')
     await user.type(screen.getByPlaceholderText('Condition, what’s included, pickup or shipping.'), 'Works well.')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(await screen.findByText(/Default forfeit: bfire@ambosspay\.com/)).toBeTruthy()
+    await user.click(screen.getByText('Advanced listing options ▾'))
 
     const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers · bfire@ambosspay.com' })
     const opensats = screen.getByRole('radio', { name: 'OpenSats · opensats@npub.cash' })

@@ -10,6 +10,7 @@ import {
   signerDisplayName,
 } from '../nostr/auth'
 import { shortNpub } from '../lib/format'
+import { useActionFeedback } from '../state/ActionFeedback'
 import { npubFromPubkey } from '../nostr/keys'
 import type { Session } from '../types'
 
@@ -84,6 +85,7 @@ export function SignerPreflightCard({
     session.pubkey !== owner ? 'wrong_account' : 'ready',
   )
   const [copied, setCopied] = useState(false)
+  const { notify } = useActionFeedback()
   const [showOpenHint, setShowOpenHint] = useState(false)
   const [signerNpub, setSignerNpub] = useState(npub)
   const startedAt = useRef(0)
@@ -106,6 +108,7 @@ export function SignerPreflightCard({
     try {
       await navigator.clipboard.writeText(npub)
       setCopied(true)
+      notify('Copied ✓')
     } catch {
       setCopied(false)
     }
@@ -191,7 +194,7 @@ export function SignerPreflightCard({
             <span>Your account</span>
             <span className="mono">{npub}</span>
             <button type="button" className="ghost tap copy-npub" onClick={() => void copyNpub()}>
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? 'Copied ✓' : 'Copy'}
             </button>
           </p>
           <p className="muted">{request.why}</p>

@@ -47,6 +47,9 @@ import {
   type SellDraft,
 } from '../lib/sellDraft'
 import { signEventWithSession } from '../nostr/auth'
+import { useActionFeedback } from '../state/ActionFeedback'
+import { useCopyFeedback } from '../hooks/useCopyFeedback'
+import { InlineConfirm } from '../components/InlineConfirm'
 
 function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
@@ -67,6 +70,8 @@ function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
 
 export function SellPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral, sandbox } = useAppState()
+  const { notify } = useActionFeedback()
+  const { copied, copy } = useCopyFeedback()
   const restored = initialDraft(session?.lud16 ?? '', Boolean(session?.pubkey))
   const [step, setStep] = useState(restored.step)
   const [title, setTitle] = useState(restored.title)
@@ -100,7 +105,6 @@ export function SellPage() {
   const selectedBond = attachReputation ? clampBondRatio(bondRatio, reputation.tier) : 1
   const [status, setStatus] = useState('')
   const [share, setShare] = useState('')
-  const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
   const verified = verifiedBeneficiariesFor()
@@ -254,10 +258,13 @@ export function SellPage() {
       const link = `${window.location.origin}${listingSharePath(listing)}`
       setShare(link)
       setStatus(published.message)
+      notify(published.live ? 'Published ✓' : published.message)
       if (published.live) clearSellDraft()
       setStep(3)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not publish.')
+      const message = error instanceof Error ? error.message : 'Could not publish.'
+      setStatus(message)
+      notify(message, 'error')
     } finally {
       setBusy(false)
     }
@@ -495,125 +502,136 @@ export function SellPage() {
             This is where you get paid, like you@strike.me. Strike, Primal, Wallet of Satoshi, Phoenix, and Zeus all
             give you one.
           </p>
-          <fieldset className="choice-set">
-            <legend>If the trade times out, locked sats go to</legend>
-            {verified.map((item) => {
-              const pinned = pinnedArkForBeneficiary(item)
-              const unavailable = !sandbox && !pinned
-              return (
-                <label key={item.id} className="check">
-                  <input
-                    type="radio"
-                    name="forfeit"
-                    disabled={unavailable}
-                    checked={forfeitMode === 'verified' && forfeitAddress === item.address}
-                    onChange={() => {
-                      setForfeitMode('verified')
-                      setForfeitAddress(item.address)
-                      setForfeitLabel(item.label)
-                    }}
-                  />
-                  {item.label} · {item.lightningAddress}
-                  {unavailable ? ' · awaiting Arkade address' : sandbox ? '' : ' · Verified'}
-                </label>
-              )
-            })}
-            <label className="check">
-              <input
-                type="radio"
-                name="forfeit"
-                checked={forfeitMode === 'custom'}
-                onChange={() => {
-                  setForfeitMode('custom')
-                  if (isVerifiedForfeitAddress(forfeitAddress)) setForfeitAddress('')
-                  setForfeitLabel('Custom forfeit address')
-                }}
-              />
-              Custom / unverified forfeit address
-            </label>
-          </fieldset>
-          {forfeitMode === 'verified' && !sandbox && !pinnedArkForBeneficiary(verified.find((item) => item.address === forfeitAddress) ?? defaultBeneficiary) ? (
-            <p className="muted">{AWAITING_ARK_FORFEIT_WARNING}</p>
-          ) : null}
-          {forfeitMode === 'custom' ? (
-            <details className="panel advanced-box">
-              <summary>Advanced: custom unverified forfeit</summary>
-              {sandbox ? (
-                <label>
-                  Custom forfeit Lightning Address
-                  <input
-                    value={forfeitAddress}
-                    onChange={(e) => setForfeitAddress(e.target.value)}
-                    placeholder="name@wallet.com"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                  />
-                </label>
+          <div className="disclosure-chips">
+            <span className="disclosure-chip">
+              Default forfeit: {forfeitMode === 'custom' ? forfeitAddress || 'custom' : (verified.find((item) => item.address === forfeitAddress)?.lightningAddress ?? defaultBeneficiary.lightningAddress)}
+            </span>
+            <span className="disclosure-chip">
+              {attachReputation ? `${Math.round(selectedBond * 100)}% bond · reputation on` : '100% bond · anonymous'}
+            </span>
+          </div>
+          <details className="panel advanced-box" data-disclosure="sell-advanced" open={forfeitMode === 'custom'}>
+            <summary>Advanced listing options ▾</summary>
+            <fieldset className="choice-set">
+              <legend>If the trade times out, locked sats go to</legend>
+              {verified.map((item) => {
+                const pinned = pinnedArkForBeneficiary(item)
+                const unavailable = !sandbox && !pinned
+                return (
+                  <label key={item.id} className="check">
+                    <input
+                      type="radio"
+                      name="forfeit"
+                      disabled={unavailable}
+                      checked={forfeitMode === 'verified' && forfeitAddress === item.address}
+                      onChange={() => {
+                        setForfeitMode('verified')
+                        setForfeitAddress(item.address)
+                        setForfeitLabel(item.label)
+                      }}
+                    />
+                    {item.label} · {item.lightningAddress}
+                    {unavailable ? ' · awaiting Arkade address' : sandbox ? '' : ' · Verified'}
+                  </label>
+                )
+              })}
+              <label className="check">
+                <input
+                  type="radio"
+                  name="forfeit"
+                  checked={forfeitMode === 'custom'}
+                  onChange={() => {
+                    setForfeitMode('custom')
+                    if (isVerifiedForfeitAddress(forfeitAddress)) setForfeitAddress('')
+                    setForfeitLabel('Custom forfeit address')
+                  }}
+                />
+                Custom / unverified forfeit address
+              </label>
+            </fieldset>
+            {forfeitMode === 'verified' && !sandbox && !pinnedArkForBeneficiary(verified.find((item) => item.address === forfeitAddress) ?? defaultBeneficiary) ? (
+              <p className="muted">{AWAITING_ARK_FORFEIT_WARNING}</p>
+            ) : null}
+            {forfeitMode === 'custom' ? (
+              <details className="panel advanced-box" open>
+                <summary>Advanced: custom unverified forfeit</summary>
+                {sandbox ? (
+                  <label>
+                    Custom forfeit Lightning Address
+                    <input
+                      value={forfeitAddress}
+                      onChange={(e) => setForfeitAddress(e.target.value)}
+                      placeholder="name@wallet.com"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                    />
+                  </label>
+                ) : (
+                  <label>
+                    Custom {addressPrefixFor(ARKADE_NETWORK)} forfeit address (unverified)
+                    <input
+                      value={liveForfeitArk}
+                      onChange={(e) => {
+                        setLiveForfeitArk(e.target.value)
+                        setForfeitAddress(e.target.value)
+                      }}
+                      placeholder={`${addressPrefixFor()}…`}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                    />
+                  </label>
+                )}
+              </details>
+            ) : null}
+            {!sandbox && forfeitMode === 'custom' && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
+              <p className="muted">Live funded escrow needs a valid {addressPrefixFor()} forfeit address.</p>
+            ) : null}
+            <ForfeitBeneficiary listing={previewListing} />
+            <fieldset className="choice-set reputation-opt-in">
+              <legend>Nostr reputation</legend>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={attachReputation}
+                  onChange={(event) => {
+                    const next = event.target.checked
+                    setAttachReputation(next)
+                    if (!next) setBondRatio(1)
+                  }}
+                />
+                Attach my Nostr reputation to this listing
+              </label>
+              <p className="muted">
+                {attachReputation
+                  ? 'Buyers will see your verified trade history and reviews.'
+                  : 'Trade anonymously at the 100% standard bond. Your receipts stay unpublished on this listing.'}
+              </p>
+              {attachReputation ? (
+                <>
+                  <p className="muted">{reputation.tier.badge}</p>
+                  <p className="muted">{bondUnlockExplanation(reputation.tier, reputation.uniqueCounterparties)}</p>
+                  <div className="bond-tier-picks" role="group" aria-label="Bond tier">
+                    {[1, 0.5, 0.25].map((ratio) => {
+                      const unlocked = allowedBonds.includes(ratio)
+                      return (
+                        <button
+                          key={ratio}
+                          type="button"
+                          className={selectedBond === ratio ? 'chip on tap' : 'chip tap'}
+                          disabled={!unlocked}
+                          onClick={() => setBondRatio(ratio)}
+                        >
+                          {Math.round(ratio * 100)}% bond
+                        </button>
+                      )
+                    })}
+                  </div>
+                </>
               ) : (
-                <label>
-                  Custom {addressPrefixFor(ARKADE_NETWORK)} forfeit address (unverified)
-                  <input
-                    value={liveForfeitArk}
-                    onChange={(e) => {
-                      setLiveForfeitArk(e.target.value)
-                      setForfeitAddress(e.target.value)
-                    }}
-                    placeholder={`${addressPrefixFor()}…`}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                  />
-                </label>
+                <p className="muted">Anonymous listings use a 100% bond.</p>
               )}
-            </details>
-          ) : null}
-          {!sandbox && forfeitMode === 'custom' && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
-            <p className="muted">Live funded escrow needs a valid {addressPrefixFor()} forfeit address.</p>
-          ) : null}
-          <ForfeitBeneficiary listing={previewListing} />
-          <fieldset className="choice-set reputation-opt-in">
-            <legend>Nostr reputation</legend>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={attachReputation}
-                onChange={(event) => {
-                  const next = event.target.checked
-                  setAttachReputation(next)
-                  if (!next) setBondRatio(1)
-                }}
-              />
-              Attach my Nostr reputation to this listing
-            </label>
-            <p className="muted">
-              {attachReputation
-                ? 'Buyers will see your verified trade history and reviews.'
-                : 'Trade anonymously at the 100% standard bond. Your receipts stay unpublished on this listing.'}
-            </p>
-            {attachReputation ? (
-              <>
-                <p className="muted">{reputation.tier.badge}</p>
-                <p className="muted">{bondUnlockExplanation(reputation.tier, reputation.uniqueCounterparties)}</p>
-                <div className="bond-tier-picks" role="group" aria-label="Bond tier">
-                  {[1, 0.5, 0.25].map((ratio) => {
-                    const unlocked = allowedBonds.includes(ratio)
-                    return (
-                      <button
-                        key={ratio}
-                        type="button"
-                        className={selectedBond === ratio ? 'chip on tap' : 'chip tap'}
-                        disabled={!unlocked}
-                        onClick={() => setBondRatio(ratio)}
-                      >
-                        {Math.round(ratio * 100)}% bond
-                      </button>
-                    )
-                  })}
-                </div>
-              </>
-            ) : (
-              <p className="muted">Anonymous listings use a 100% bond.</p>
-            )}
-          </fieldset>
+            </fieldset>
+          </details>
           <div className="hero-actions">
             <button type="button" className="ghost tap" onClick={() => setStep(1)}>
               Back
@@ -632,11 +650,10 @@ export function SellPage() {
             type="button"
             className="primary tap"
             onClick={() => {
-              void navigator.clipboard.writeText(share)
-              setCopied(true)
+              void copy(share)
             }}
           >
-            {copied ? 'Link copied' : 'Copy Link to Share'}
+            {copied ? 'Copied ✓' : 'Copy Link to Share'}
           </button>
           <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
             View listing
@@ -655,7 +672,7 @@ export function SellPage() {
         />
       ) : null}
 
-      {status && step !== 3 ? <p>{status}</p> : null}
+      {status && step !== 3 ? <InlineConfirm message={status} tone={busy ? 'working' : 'ok'} /> : null}
     </section>
   )
 }

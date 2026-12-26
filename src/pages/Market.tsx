@@ -5,7 +5,7 @@ import { PriceAmount } from '../components/PriceAmount'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
-import { EscrowSeals, ShelterCallout } from '../components/EscrowSeals'
+import { ShelterCallout } from '../components/EscrowSeals'
 import { LocationBar } from '../components/LocationBar'
 import { fulfillmentLabel, listingMatchesFulfillment } from '../lib/listingLocation'
 import {
@@ -96,7 +96,7 @@ export function MarketPage() {
         <div>
           <p className="kicker">Trading post · Physical goods</p>
           <h1>Listings</h1>
-          <p>Physical goods with a refundable deposit on both sides. Pay with a Lightning Address.</p>
+          <p>Physical goods. Both sides lock a refundable deposit.</p>
         </div>
         <div className="hero-actions">
           <Link className="ghost tap" to="/about">
@@ -107,7 +107,10 @@ export function MarketPage() {
           </Link>
         </div>
       </header>
-      <ShelterCallout compact />
+      <details className="panel advanced-box" data-disclosure="market-how">
+        <summary>How escrow works ▾</summary>
+        <ShelterCallout compact />
+      </details>
 
       <LocationBar
         shown={visible.length}
@@ -165,7 +168,7 @@ export function MarketPage() {
             </button>
           ))}
         </div>
-        <div className="filter-pills" role="group" aria-label="Sort listings">
+        <div className="filter-pills" role="group" aria-label="Sort and view">
           {(
             [
               ['nearest', 'Nearest'],
@@ -183,8 +186,6 @@ export function MarketPage() {
               {label}
             </button>
           ))}
-        </div>
-        <div className="filter-pills" role="group" aria-label="Market view">
           <button type="button" className={view === 'list' ? 'chip on tap' : 'chip tap'} onClick={() => setView('list')}>
             List
           </button>
@@ -244,7 +245,6 @@ export function MarketPage() {
                     <p>{item.summary}</p>
                     <p className="muted">{fulfillmentLabel(item, unit)}</p>
                     <p className="price"><PriceAmount sats={item.priceSats} /></p>
-                    <EscrowSeals kinds={['escrow']} />
                   </div>
                 </Link>
               )

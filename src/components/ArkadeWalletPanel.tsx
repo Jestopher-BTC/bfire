@@ -21,6 +21,7 @@ import { LightningPayoutPanel } from './LightningPayoutPanel'
 import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 function AddressBlock({
   label,
@@ -47,6 +48,7 @@ function AddressBlock({
 
 export function ArkadeWalletPanel() {
   const { sandbox, session, arkWallet, arkStatus, arkError, arkOpening, refreshArkWallet } = useAppState()
+  const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
   const [addressQr, setAddressQr] = useState('')
   const [boardingQr, setBoardingQr] = useState('')
@@ -162,9 +164,10 @@ export function ArkadeWalletPanel() {
     )
   }
 
-  async function copy(value: string, label: string) {
+  async function copy(value: string, _label: string) {
     await navigator.clipboard.writeText(value)
-    setStatus(`${label} copied.`)
+    setStatus('Copied ✓')
+    notify('Copied ✓')
   }
 
   async function reviewSend() {

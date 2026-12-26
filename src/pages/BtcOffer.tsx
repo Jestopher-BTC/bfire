@@ -29,9 +29,13 @@ import {
 import type { BtcSide, Listing, PaymentRail } from '../types'
 import { encodeGeohash } from '../lib/geohash'
 import { loadUserLocation } from '../lib/userLocation'
+import { useCopyFeedback } from '../hooks/useCopyFeedback'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 export function BtcOfferPage() {
   const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral, sandbox } = useAppState()
+  const { copied, copy } = useCopyFeedback()
+  const { notify } = useActionFeedback()
   const [side, setSide] = useState<BtcSide>('sell')
   const [amountSats, setAmountSats] = useState(1_000_000)
   const [amountUsd, setAmountUsd] = useState('')
@@ -45,7 +49,6 @@ export function BtcOfferPage() {
   const [notes, setNotes] = useState('')
   const [status, setStatus] = useState('')
   const [share, setShare] = useState('')
-  const [copied, setCopied] = useState(false)
   const [busy, setBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
   const defaultBeneficiary = defaultVerifiedBeneficiary()
@@ -118,8 +121,11 @@ export function BtcOfferPage() {
       const published = await publishListingEvent(listing, activeRelays(customRelays))
       setShare(`${window.location.origin}${listingSharePath(listing)}`)
       setStatus(published.message)
+      notify(published.live ? 'Published ✓' : published.message)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not publish.')
+      const message = error instanceof Error ? error.message : 'Could not publish.'
+      setStatus(message)
+      notify(message, 'error')
     } finally {
       setBusy(false)
     }
@@ -136,11 +142,10 @@ export function BtcOfferPage() {
             type="button"
             className="primary tap"
             onClick={() => {
-              void navigator.clipboard.writeText(share)
-              setCopied(true)
+              void copy(share)
             }}
           >
-            {copied ? 'Link copied' : 'Copy link to share'}
+            {copied ? 'Copied ✓' : 'Copy link to share'}
           </button>
           <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
             View offer

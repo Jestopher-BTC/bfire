@@ -3,6 +3,8 @@ import { MeetupMap } from './MeetupMap'
 import { lookupZip, reversePlace, searchBuiltInPlaces, searchPlaces, type PlaceHit } from '../lib/placeSearch'
 import { coarsenPoint } from '../lib/userLocation'
 import type { LocationKind } from '../lib/userLocation'
+import { useActionFeedback } from '../state/ActionFeedback'
+import { InlineConfirm } from './InlineConfirm'
 
 export type LocationDraft = {
   label?: string
@@ -40,6 +42,8 @@ export function LocationAdder({
   const [pinLabel, setPinLabel] = useState('')
   const [localError, setLocalError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [saved, setSaved] = useState(false)
+  const { notify } = useActionFeedback()
   const listId = useId()
   const seq = useRef(0)
 
@@ -68,6 +72,7 @@ export function LocationAdder({
 
   async function finish(draft: LocationDraft): Promise<boolean> {
     setSaving(true)
+    setSaved(false)
     try {
       const ok = await onAdd(draft)
       if (ok) {
@@ -80,6 +85,8 @@ export function LocationAdder({
         setPinLabel('')
         setPicking(false)
         setLocalError('')
+        setSaved(true)
+        notify('Saved ✓')
       }
       return ok
     } finally {
@@ -198,7 +205,7 @@ export function LocationAdder({
         />
         <div className="role-switch">
           <button type="button" className="primary tap" onClick={() => void submitPin()} disabled={disabled}>
-            Save this spot
+            {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Save this spot'}
           </button>
           <button
             type="button"
@@ -335,13 +342,14 @@ export function LocationAdder({
       )}
       <div className="role-switch">
         <button type="button" className="primary tap" onClick={() => void (mode === 'zip' ? submitZip() : submitCity())} disabled={disabled}>
-          Add location
+          {saving ? 'Saving…' : saved ? 'Saved ✓' : 'Add location'}
         </button>
         <button type="button" className="ghost tap" onClick={useCurrentLocation} disabled={disabled}>
           Use my current location
         </button>
       </div>
       <p className="muted">Saved on this device only. Place search uses a built-in city list, with OpenStreetMap when you are online.</p>
+      {saved ? <InlineConfirm message="Saved ✓" /> : null}
       {localError ? <p className="error">{localError}</p> : null}
     </div>
   )

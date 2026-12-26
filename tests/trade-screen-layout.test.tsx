@@ -122,14 +122,9 @@ describe('trade screen layout', () => {
 
     expect(screen.getByLabelText('Trade ledger')).toBeTruthy()
     expect(screen.getByText('Trade ledger · What')).toBeTruthy()
-    expect(screen.getByText(/Your cost \(buyer\)/)).toBeTruthy()
-    expect(screen.getByText('To get your deposit back')).toBeTruthy()
-    expect(screen.getByText('Item price')).toBeTruthy()
-    expect(screen.getByText('Refundable bond')).toBeTruthy()
-    expect(screen.getByText('Total locked')).toBeTruthy()
-    expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Breakdown/ })).toBeTruthy()
+    expect(document.querySelector('[data-trade-breakdown="true"]')).toBeNull()
     expect(screen.getByText(/2-of-2 Escrow Protected/)).toBeTruthy()
-    expect(screen.getByText(/Withdraw to maya@strike.me from Payout/)).toBeTruthy()
 
     expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
     expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)
@@ -146,6 +141,24 @@ describe('trade screen layout', () => {
     expect(screen.getByText(/Your next step · Buyer/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
     expect(screen.getByText(/Seller \(dan\)/)).toBeTruthy()
+    expect((document.querySelector('[data-disclosure="trade-more-options"]') as HTMLDetailsElement).open).toBe(false)
+  })
+
+  it('expands the ledger breakdown and more-options actions on tap', async () => {
+    const user = userEvent.setup()
+    const stored = lockAndShip(practice())
+    render(<TradeScreenHarness initial={stored} />)
+
+    await user.click(screen.getByRole('button', { name: /Breakdown/ }))
+    expect(screen.getByText(/Your cost \(buyer\)/)).toBeTruthy()
+    expect(screen.getByText('To get your deposit back')).toBeTruthy()
+    expect(screen.getByText('Item price')).toBeTruthy()
+    expect(screen.getByText('Refundable bond')).toBeTruthy()
+    expect(screen.getByText('Total locked')).toBeTruthy()
+    expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
+    expect(screen.getByText(/Withdraw to maya@strike.me from Payout/)).toBeTruthy()
+
+    await user.click(screen.getByText('More options ▾'))
     expect(screen.getByRole('button', { name: 'Request discount' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
   })
@@ -175,6 +188,7 @@ describe('trade screen layout', () => {
     const stored = lockAndShip(practice())
     render(<TradeScreenHarness initial={stored} startRole="seller" />)
 
+    await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Request discount' }))
     expect(screen.getByRole('dialog', { name: 'Propose this discount?' })).toBeTruthy()
     expect(screen.getByLabelText('Discount (sats)')).toBeTruthy()

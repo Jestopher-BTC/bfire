@@ -24,6 +24,7 @@ import { qrDataUrl } from '../lib/qr'
 import { shortNpub } from '../lib/format'
 import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 type Journey = 'A' | 'B'
 type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup' | 'vault-miss'
@@ -50,6 +51,7 @@ export function WelcomePage() {
     completeOnboarding,
     onboardingNeeded,
   } = useAppState()
+  const { notify } = useActionFeedback()
   const navigate = useNavigate()
   const relays = useMemo(() => activeRelays(customRelays), [customRelays])
   const [status, setStatus] = useState('')
@@ -403,7 +405,8 @@ export function WelcomePage() {
     try {
       await navigator.clipboard.writeText(recoveryKey)
       setCopiedNsec(true)
-      setStatus('Recovery key copied.')
+      setStatus('Copied ✓')
+      notify('Copied ✓')
     } catch {
       setCopiedNsec(false)
       setStatus('Could not copy the recovery key. Reveal it and copy it yourself.')
@@ -651,7 +654,7 @@ export function WelcomePage() {
               {revealNsec ? 'Hide recovery key' : 'Reveal'}
             </button>
             <button type="button" className="ghost tap" onClick={() => void copyRecoveryKey()}>
-              {copiedNsec ? 'Copied' : 'Copy'}
+              {copiedNsec ? 'Copied ✓' : 'Copy'}
             </button>
           </div>
           <label className="check">

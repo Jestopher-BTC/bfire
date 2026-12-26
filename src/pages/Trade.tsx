@@ -65,6 +65,8 @@ import { LightningFundingPanel } from '../components/LightningFundingPanel'
 import { LightningPayoutPanel } from '../components/LightningPayoutPanel'
 import { myLockAmount } from '../lib/tradeLedger'
 import { canLockWithBalance } from '../ark/partialFill'
+import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
@@ -96,6 +98,7 @@ export function TradePage() {
   const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox } =
     useAppState()
   const [lockReady, setLockReady] = useState(true)
+  const { notify } = useActionFeedback()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
@@ -333,8 +336,11 @@ export function TradePage() {
         next = await continueLiveEscrow(next)
       }
       await commit(next)
+      if (type !== 'trade.chat') notify('Updated ✓')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'That step failed. Try again.')
+      const message = err instanceof Error ? err.message : 'That step failed. Try again.'
+      setError(message)
+      notify(message, 'error')
     } finally {
       setBusy(false)
     }
@@ -373,6 +379,7 @@ export function TradePage() {
       })
       await commit(started.stored)
       await publishSettlementWrap(session, started.stored, started.proposal, customRelays)
+      notify('Updated ✓')
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Settlement failed. The escrow is still locked.')
     } finally {
@@ -477,44 +484,10 @@ export function TradePage() {
 
       <TradeLedgerStrip trade={trade} role={role} timer={finished ? null : timer} />
 
-      {isBtcListing(trade.listing) ? (
-        <p className="muted trade-btc-note">
-          Settle the {paymentRailLabel(listingPaymentRail(trade.listing))} payment in chat after both deposits lock.
-          Mutual cancel, partial refund, and the countdown timers work the same as a goods trade.
-        </p>
-      ) : null}
-      {(tradeStep === 1 || tradeStep === 2) && !finished ? (
-        <SellerReputation
-          reputation={reputation}
-          listingBondRatio={trade.listing.bondRatio}
-          attached={reputationAttached}
-          loading={reputationLoading}
-          compact
-        />
-      ) : null}
-
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
-
-      <TradeTimeline trade={trade} variant="mobile" />
-
-      <div className="trade-middle">
-        <TradeTimeline trade={trade} variant="desktop" />
-        <TradeChat
-          trade={trade}
-          role={role}
-          busy={busy}
-          onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
-        />
-      </div>
-
-      {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
 
       {!sandbox && !stored.demo && currentUserStep(trade) === 2 && !(role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded) ? (
         <LightningFundingPanel lockSats={myLockAmount(trade, role)} onReadyChange={setLockReady} />
-      ) : null}
-
-      {finished && (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') && !sandbox && !stored.demo ? (
-        <LightningPayoutPanel heading="Withdraw settled funds" />
       ) : null}
 
       <TradeStepper
@@ -564,7 +537,44 @@ export function TradePage() {
         }}
       />
 
-      {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
+      {finished && (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') && !sandbox && !stored.demo ? (
+        <LightningPayoutPanel heading="Withdraw settled funds" />
+      ) : null}
+
+      <TradeTimeline trade={trade} variant="mobile" />
+
+      <div className="trade-middle">
+        <TradeTimeline trade={trade} variant="desktop" />
+        <TradeChat
+          trade={trade}
+          role={role}
+          busy={busy}
+          onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
+        />
+      </div>
+
+      <details className="panel advanced-box trade-more" data-disclosure="trade-details">
+        <summary>Trade details ▾</summary>
+        {isBtcListing(trade.listing) ? (
+          <p className="muted trade-btc-note">
+            Settle the {paymentRailLabel(listingPaymentRail(trade.listing))} payment in chat after both deposits lock.
+            Mutual cancel, partial refund, and the countdown timers work the same as a goods trade.
+          </p>
+        ) : null}
+        {(tradeStep === 1 || tradeStep === 2) && !finished ? (
+          <SellerReputation
+            reputation={reputation}
+            listingBondRatio={trade.listing.bondRatio}
+            attached={reputationAttached}
+            loading={reputationLoading}
+            compact
+          />
+        ) : null}
+        <ForfeitBeneficiary listing={trade.listing} compact />
+        {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
+        {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
+      </details>
+
       {error ? <p className="error">{error}</p> : null}
       <Link className="text-link tap" to="/trades">
         Back to Your Trades

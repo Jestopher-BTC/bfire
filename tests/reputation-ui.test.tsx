@@ -201,6 +201,7 @@ describe('Sell reputation opt-in', () => {
     await user.type(screen.getByPlaceholderText('What are you selling?'), 'Film camera')
     await user.type(screen.getByPlaceholderText('Condition, what’s included, pickup or shipping.'), 'Works well')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.click(await screen.findByText('Advanced listing options ▾'))
 
     expect(await screen.findByText('Attach my Nostr reputation to this listing')).toBeTruthy()
     expect((screen.getByLabelText('Attach my Nostr reputation to this listing') as HTMLInputElement).checked).toBe(true)
@@ -288,6 +289,7 @@ describe('Trade reputation and receipts', () => {
   it('shows the seller badge on trade steps 1–2', async () => {
     const listing = signedListing()
     seed({ session: buyerSession(), listing, trade: liveTrade(listing, 'offered', 'buyer') })
+    const user = userEvent.setup()
     render(
       <AppStateProvider>
         <MemoryRouter initialEntries={['/trades/trade_reputation']}>
@@ -297,6 +299,7 @@ describe('Trade reputation and receipts', () => {
         </MemoryRouter>
       </AppStateProvider>,
     )
+    await user.click(await screen.findByText('Trade details ▾'))
     expect(await screen.findByText('Seller reputation')).toBeTruthy()
     expect(screen.getByText('New / Anonymous · 100% bond')).toBeTruthy()
   })

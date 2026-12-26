@@ -168,7 +168,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) lets boarded funds return to the funded party’s Lightning Address.',
+            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet; withdraw them to the saved Lightning Address from Payout.',
           },
         ],
       },
@@ -281,7 +281,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. You can also pick OpenSats or enter a custom Lightning Address. Live listings need a valid Arkade forfeit address (`ark1…` on mainnet, `tark1…` on Mutinynet) because a Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
+            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. You can also pick OpenSats or enter a custom Lightning Address. Live listings resolve the maintainer Lightning Address to the pinned `ark1…flame` forfeit address on `https://arkade.computer`. OpenSats and Brink stay awaiting their own pinned `ark1` until they supply one. A Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
           },
         ],
       },
@@ -370,8 +370,8 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              'Mainnet default: ₿Fire Protocol Maintainers (`bfire@ambosspay.com`).',
-              'Mainnet alternative: OpenSats (`opensats@npub.cash`). Brink (`donate@brink.dev`) is listed as a later verified-registry placeholder.',
+              'Mainnet default: ₿Fire Protocol Maintainers (`bfire@ambosspay.com`, or `VITE_BFIRE_MAINTAINER_FORFEIT`) pin the official `ark1…flame` forfeit address on `https://arkade.computer`, with `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` as an override.',
+              'Mainnet alternative: OpenSats (`opensats@npub.cash`) and Brink (`donate@brink.dev`) stay verified Lightning beneficiaries and await their own pinned `ark1` addresses in Live mode.',
               'Mutinynet: faucet return `refund@lnurl.mutinynet.com`.',
             ],
           },

@@ -14,7 +14,7 @@ export function WalletPage() {
   async function savePayout() {
     try {
       await saveLightningAddress(lud16Draft)
-      setStatus('Saved. Refunds and payments will use this Lightning Address.')
+      setStatus('Saved. Withdrawals from your embedded BFire wallet will use this Lightning Address.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save that address.')
     }
@@ -24,7 +24,7 @@ export function WalletPage() {
     <section className="stack narrow">
       <p className="kicker">Payout</p>
       <h1>Your Lightning Address</h1>
-      <p>This is where BFire sends your Bitcoin, like <strong>you@strike.me</strong>.</p>
+      <p>This is where you withdraw Bitcoin from your embedded BFire wallet, like <strong>you@strike.me</strong>.</p>
       <label>
         Lightning Address
         <input

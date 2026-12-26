@@ -87,9 +87,9 @@ describe('default forfeit beneficiary UI', () => {
     await user.type(screen.getByPlaceholderText('Condition, what’s included, pickup or shipping.'), 'Works well.')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers' })
-    const opensats = screen.getByRole('radio', { name: 'OpenSats' })
-    const custom = screen.getByRole('radio', { name: 'Custom forfeit address' })
+    const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers · bfire@ambosspay.com' })
+    const opensats = screen.getByRole('radio', { name: 'OpenSats · opensats@npub.cash' })
+    const custom = screen.getByRole('radio', { name: 'Custom / unverified forfeit address' })
 
     expect(maintainers).toHaveProperty('checked', true)
     expect(opensats).toHaveProperty('checked', false)
@@ -101,6 +101,7 @@ describe('default forfeit beneficiary UI', () => {
     expect(screen.getByText(/opensats@npub\.cash/)).toBeTruthy()
 
     await user.click(custom)
+    await user.click(screen.getByText('Advanced: custom unverified forfeit'))
     const customField = screen.getByLabelText('Custom forfeit Lightning Address')
     await user.type(customField, 'neutral@example.com')
     expect((customField as HTMLInputElement).value).toBe('neutral@example.com')

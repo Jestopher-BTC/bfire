@@ -70,3 +70,39 @@ export async function unlockVaultWithLocalKey(
   const opened = await unlockVaultSecrets(parsed, passphrase)
   return applyVaultToSession(session, opened, parsed.lock)
 }
+
+const PASSPHRASE_SESSION_KEY = 'bfire:vaultPassphrase'
+
+export function rememberVaultPassphrase(passphrase?: string): void {
+  try {
+    if (passphrase?.trim()) sessionStorage.setItem(PASSPHRASE_SESSION_KEY, passphrase)
+    else sessionStorage.removeItem(PASSPHRASE_SESSION_KEY)
+  } catch {
+    // Private mode can block sessionStorage; continuous reseal then works only for unlocked lock-none vaults.
+  }
+}
+
+export function recalledVaultPassphrase(): string | undefined {
+  try {
+    return sessionStorage.getItem(PASSPHRASE_SESSION_KEY) || undefined
+  } catch {
+    return undefined
+  }
+}
+
+export async function persistPendingSwapsToVault(session: Session, relays: string[]): Promise<void> {
+  if (!sessionUsesLocalKey(session) || !session.vaultUnlocked || !session.tradeSecretHex || !session.arkSecretHex) {
+    return
+  }
+  if (session.vaultLock === 'passphrase' && !recalledVaultPassphrase()) return
+  await sealVaultWithLocalKey(
+    session,
+    {
+      tradeSecretHex: session.tradeSecretHex,
+      arkSeedHex: session.arkSecretHex,
+      createdAt: Math.floor(Date.now() / 1000),
+    },
+    relays,
+    session.vaultLock === 'passphrase' ? recalledVaultPassphrase() : undefined,
+  )
+}

@@ -14,7 +14,7 @@ export function ModeBanner() {
         <span className="mode-banner-detail mode-banner-detail-full">
           {copy.kind === 'practice'
             ? 'simulated payments · no real sats'
-            : `${networkLabelFor()} Arkade · Lightning still simulated`}
+            : `${networkLabelFor()} · Lightning`}
         </span>
         <span className="mode-banner-detail mode-banner-detail-short">
           {copy.kind === 'practice' ? 'no real sats' : networkLabelFor()}

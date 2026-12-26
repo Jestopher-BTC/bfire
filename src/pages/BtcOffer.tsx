@@ -20,15 +20,18 @@ import {
   clampBtcBondRatio,
 } from '../lib/btcOffers'
 import {
+  AWAITING_ARK_FORFEIT_WARNING,
   defaultVerifiedBeneficiary,
   forfeitLabelFor,
+  pinnedArkForBeneficiary,
+  resolveListingForfeit,
 } from '../lib/forfeitRegistry'
 import type { BtcSide, Listing, PaymentRail } from '../types'
 import { encodeGeohash } from '../lib/geohash'
 import { loadUserLocation } from '../lib/userLocation'
 
 export function BtcOfferPage() {
-  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
+  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral, sandbox } = useAppState()
   const [side, setSide] = useState<BtcSide>('sell')
   const [amountSats, setAmountSats] = useState(1_000_000)
   const [amountUsd, setAmountUsd] = useState('')
@@ -68,6 +71,10 @@ export function BtcOfferPage() {
       const summary =
         notes.trim().slice(0, 90) ||
         `${side === 'sell' ? 'Selling' : 'Buying'} Bitcoin via ${PAYMENT_RAILS.find((item) => item.id === rail)?.label}.`
+      const resolvedForfeit = resolveListingForfeit({
+        sandbox,
+        chosen: defaultBeneficiary.lightningAddress || DEFAULT_FORFEIT,
+      })
       const listingDraft = {
         title,
         summary,
@@ -83,8 +90,8 @@ export function BtcOfferPage() {
         bondRatio: selectedBond,
         reputationAttached: false,
         timeoutSec: DEFAULT_TIMEOUT_SEC,
-        forfeit: DEFAULT_FORFEIT,
-        forfeitLabel: forfeitLabelFor(DEFAULT_FORFEIT, defaultBeneficiary.label),
+        forfeit: resolvedForfeit.forfeit,
+        forfeitLabel: resolvedForfeit.forfeitLabel || forfeitLabelFor(resolvedForfeit.forfeit, defaultBeneficiary.label),
         expirationHours: 168,
         image: '/listings/btc.svg',
         images: ['/listings/btc.svg'],
@@ -269,11 +276,14 @@ export function BtcOfferPage() {
         </label>
         <ForfeitBeneficiary
           listing={{
-            forfeit: DEFAULT_FORFEIT,
-            forfeitAddress: DEFAULT_FORFEIT,
+            forfeit: defaultBeneficiary.lightningAddress,
+            forfeitAddress: defaultBeneficiary.lightningAddress,
             forfeitLabel: defaultBeneficiary.label,
           }}
         />
+        {!sandbox && !pinnedArkForBeneficiary(defaultBeneficiary) ? (
+          <p className="muted">{AWAITING_ARK_FORFEIT_WARNING}</p>
+        ) : null}
         <button className="primary tap" type="submit" disabled={busy}>
           {busy ? 'Publishing…' : 'Publish offer'}
         </button>

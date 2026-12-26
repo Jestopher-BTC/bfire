@@ -23,7 +23,7 @@ export function modeCopy(sandbox: boolean): ModeCopy {
   return {
     kind: 'live',
     label: 'Live mode',
-    short: `Live · ${network} Arkade wallet · Lightning still simulated`,
+    short: `Live · ${network} · Arkade wallet · Lightning funding and payouts`,
     detail:
       ARKADE_NETWORK === 'bitcoin'
         ? 'Live mode opens a real Arkade wallet on Bitcoin mainnet. You can receive to the Arkade or boarding address, swap Lightning in or out, and lock a two-device MAD escrow. Live trades sync across devices with private Nostr messages.'

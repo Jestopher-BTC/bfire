@@ -16,6 +16,8 @@ import { fundMadEscrow, getEscrowBalance } from '../ark/escrow'
 import { validateArkadeSend } from '../ark/wallet'
 import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap } from '../ark/recoveryStore'
+import { LightningInvoiceCard } from './LightningInvoiceCard'
+import { LightningPayoutPanel } from './LightningPayoutPanel'
 import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
@@ -58,10 +60,11 @@ export function ArkadeWalletPanel() {
   const [escrow, setEscrow] = useState<MadEscrowContract | null>(null)
   const [escrowBalance, setEscrowBalance] = useState<number | null>(null)
   const [escrowBusy, setEscrowBusy] = useState(false)
-  const [swapAmount, setSwapAmount] = useState('')
+  const [swapInAmount, setSwapInAmount] = useState('')
+  const [swapOutAmount, setSwapOutAmount] = useState('')
   const [swapInvoice, setSwapInvoice] = useState('')
   const [swapQuote, setSwapQuote] = useState<{ netSats: number; invoiceSats: number; feeSats: number } | null>(null)
-  const [swapOutDest, setSwapOutDest] = useState('')
+  const [swapOutDest, setSwapOutDest] = useState(session?.lud16 ?? '')
   const [swapBusy, setSwapBusy] = useState(false)
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [liveSwaps, setLiveSwaps] = useState<SwapRecordView[]>([])
@@ -139,7 +142,8 @@ export function ArkadeWalletPanel() {
   }, [adapter])
 
   const parsedAmount = useMemo(() => Number.parseInt(sendAmount, 10), [sendAmount])
-  const parsedSwapAmount = useMemo(() => Number.parseInt(swapAmount, 10), [swapAmount])
+  const parsedSwapInAmount = useMemo(() => Number.parseInt(swapInAmount, 10), [swapInAmount])
+  const parsedSwapOutAmount = useMemo(() => Number.parseInt(swapOutAmount, 10), [swapOutAmount])
 
   if (sandbox) {
     return (
@@ -237,7 +241,7 @@ export function ArkadeWalletPanel() {
     if (!adapter) return
     setSwapBusy(true)
     try {
-      const request = await adapter.receiveLightning(parsedSwapAmount)
+      const request = await adapter.receiveLightning(parsedSwapInAmount)
       setSwapInvoice(request.invoice)
       setSwapQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
       setStatus(
@@ -254,7 +258,7 @@ export function ArkadeWalletPanel() {
     if (!adapter) return
     setSwapBusy(true)
     try {
-      const result = await adapter.payLightning(swapOutDest.trim(), parsedSwapAmount)
+      const result = await adapter.payLightning(swapOutDest.trim(), parsedSwapOutAmount)
       setStatus(`Lightning swap submitted. ${result.txid}`)
       await refreshArkWallet()
       setLiveSwaps(await adapter.listSwaps().catch(() => []))
@@ -340,32 +344,14 @@ export function ArkadeWalletPanel() {
   return (
     <article className="panel stack">
       <div className="section-head">
-        <h2>Arkade wallet</h2>
+        <h2>BFire wallet</h2>
         <span className="network-badge">{networkLabel}</span>
       </div>
       <p className="muted">
-        Live {networkLabel} wallet on {operator}. Addresses use the {prefix} prefix. Minimum send is {minimum} sat
-        {minimum === 1 ? '' : 's'}.
+        Fund and withdraw with Lightning. The embedded Arkade wallet holds custody and escrow underneath.
       </p>
-      {arkOpening ? <p>Opening the Arkade wallet…</p> : null}
+      {arkOpening ? <p>Opening the BFire wallet…</p> : null}
       {arkError ? <p className="error">{arkError}</p> : null}
-
-      {arkStatus?.address ? (
-        <AddressBlock
-          label="Arkade address"
-          value={arkStatus.address}
-          qr={addressQr}
-          onCopy={() => void copy(arkStatus.address!, 'Arkade address')}
-        />
-      ) : null}
-      {arkStatus?.boardingAddress ? (
-        <AddressBlock
-          label="Boarding address"
-          value={arkStatus.boardingAddress}
-          qr={boardingQr}
-          onCopy={() => void copy(arkStatus.boardingAddress!, 'Boarding address')}
-        />
-      ) : null}
 
       <div className="section-head">
         <p>
@@ -376,82 +362,23 @@ export function ArkadeWalletPanel() {
           Refresh balance
         </button>
       </div>
+
+      <h3>Add funds over Lightning</h3>
       <p className="muted">
-        Boarding: {formatSats(arkStatus?.boardingSats ?? 0)}
-        {arkStatus?.boardingConfirmedSats != null
-          ? ` (${formatSats(arkStatus.boardingConfirmedSats)} confirmed, ${formatSats(arkStatus.boardingUnconfirmedSats ?? 0)} unconfirmed)`
-          : ''}
-        .
+        Create a swap-in invoice. Large amounts can be split because the solver currently allows 335–400,000 sats per
+        swap.
       </p>
-      {arkStatus?.boardingSats ? (
-        <button type="button" className="ghost tap" onClick={() => void settleBoarding()} disabled={!arkWallet || sendBusy}>
-          Settle boarding deposits
-        </button>
-      ) : null}
-      {liveNetwork === 'mutinynet' ? (
-        <p className="muted">
-          Fund this wallet from the Mutinynet faucet at https://faucet.mutinynet.com using the boarding address.
-        </p>
-      ) : (
-        <p className="muted">Mainnet sends need at least 330 sats. This wallet uses real bitcoin.</p>
-      )}
-
-      <h3>Send</h3>
       <label>
-        Destination Arkade address
-        <input
-          value={sendAddress}
-          onChange={(e) => {
-            setSendAddress(e.target.value)
-            setConfirmSend(false)
-          }}
-          placeholder={`${prefix}…`}
-          autoCapitalize="none"
-          autoCorrect="off"
-        />
+        Swap-in amount in sats
+        <input value={swapInAmount} onChange={(e) => setSwapInAmount(e.target.value)} inputMode="numeric" />
       </label>
-      <label>
-        Amount in sats
-        <input
-          value={sendAmount}
-          onChange={(e) => {
-            setSendAmount(e.target.value)
-            setConfirmSend(false)
-          }}
-          inputMode="numeric"
-        />
-      </label>
-      {!confirmSend ? (
-        <button type="button" className="primary tap" onClick={() => void reviewSend()} disabled={!arkWallet}>
-          Review send
-        </button>
-      ) : (
-        <div className="stack">
-          <p>
-            Send {formatSats(parsedAmount)} to <span className="mono break">{sendAddress.trim()}</span>?
-          </p>
-          <button type="button" className="primary tap" onClick={() => void submitSend()} disabled={sendBusy}>
-            {sendBusy ? 'Sending…' : 'Confirm send'}
-          </button>
-          <button type="button" className="ghost tap" onClick={() => setConfirmSend(false)}>
-            Cancel
-          </button>
-        </div>
-      )}
-
-      <h3>Lightning swaps</h3>
-      <p className="muted">Swap a BOLT11 invoice into this Arkade wallet, or pay a BOLT11 invoice or Lightning Address from it.</p>
-      <label>
-        Lightning swap amount in sats
-        <input value={swapAmount} onChange={(e) => setSwapAmount(e.target.value)} inputMode="numeric" />
-      </label>
-      <button type="button" className="primary tap" onClick={() => void swapIn()} disabled={!adapter || swapBusy || !parsedSwapAmount}>
+      <button type="button" className="primary tap" onClick={() => void swapIn()} disabled={!adapter || swapBusy || !parsedSwapInAmount}>
         Create Lightning swap-in invoice
       </button>
       {swapQuote ? (
         <div className="stack">
           <p>
-            You receive <strong>{formatSats(swapQuote.netSats)}</strong> in this Arkade wallet.
+            You receive <strong>{formatSats(swapQuote.netSats)}</strong> in this BFire wallet.
           </p>
           <p>
             Invoice amount <strong>{formatSats(swapQuote.invoiceSats)}</strong>
@@ -459,7 +386,22 @@ export function ArkadeWalletPanel() {
           </p>
         </div>
       ) : null}
-      {swapInvoice ? <p className="mono break">{swapInvoice}</p> : null}
+      {swapInvoice ? (
+        <LightningInvoiceCard
+          invoice={swapInvoice}
+          netSats={swapQuote?.netSats}
+          invoiceSats={swapQuote?.invoiceSats}
+          feeSats={swapQuote?.feeSats}
+        />
+      ) : null}
+
+      <LightningPayoutPanel heading="Withdraw over Lightning" compact />
+
+      <h3>Swap out a custom amount</h3>
+      <label>
+        Swap-out amount in sats
+        <input value={swapOutAmount} onChange={(e) => setSwapOutAmount(e.target.value)} inputMode="numeric" />
+      </label>
       <label>
         BOLT11 invoice or Lightning Address
         <input
@@ -474,7 +416,91 @@ export function ArkadeWalletPanel() {
       </button>
 
       <details className="panel advanced-box">
-        <summary>Pending swaps and recovery</summary>
+        <summary>Advanced / Arkade wallet</summary>
+        <p className="muted">
+          Live {networkLabel} wallet on {operator}. Addresses use the {prefix} prefix. Minimum send is {minimum} sat
+          {minimum === 1 ? '' : 's'}.
+        </p>
+        {arkStatus?.address ? (
+          <AddressBlock
+            label="Arkade address"
+            value={arkStatus.address}
+            qr={addressQr}
+            onCopy={() => void copy(arkStatus.address!, 'Arkade address')}
+          />
+        ) : null}
+        {arkStatus?.boardingAddress ? (
+          <AddressBlock
+            label="Boarding address"
+            value={arkStatus.boardingAddress}
+            qr={boardingQr}
+            onCopy={() => void copy(arkStatus.boardingAddress!, 'Boarding address')}
+          />
+        ) : null}
+        <p className="muted">
+          Boarding: {formatSats(arkStatus?.boardingSats ?? 0)}
+          {arkStatus?.boardingConfirmedSats != null
+            ? ` (${formatSats(arkStatus.boardingConfirmedSats)} confirmed, ${formatSats(arkStatus.boardingUnconfirmedSats ?? 0)} unconfirmed)`
+            : ''}
+          .
+        </p>
+        {arkStatus?.boardingSats ? (
+          <button type="button" className="ghost tap" onClick={() => void settleBoarding()} disabled={!arkWallet || sendBusy}>
+            Settle boarding deposits
+          </button>
+        ) : null}
+        {liveNetwork === 'mutinynet' ? (
+          <p className="muted">
+            Fund this wallet from the Mutinynet faucet at https://faucet.mutinynet.com using the boarding address.
+          </p>
+        ) : (
+          <p className="muted">Mainnet sends need at least 330 sats. This wallet uses real bitcoin.</p>
+        )}
+
+        <h3>Send</h3>
+        <label>
+          Destination Arkade address
+          <input
+            value={sendAddress}
+            onChange={(e) => {
+              setSendAddress(e.target.value)
+              setConfirmSend(false)
+            }}
+            placeholder={`${prefix}…`}
+            autoCapitalize="none"
+            autoCorrect="off"
+          />
+        </label>
+        <label>
+          Amount in sats
+          <input
+            value={sendAmount}
+            onChange={(e) => {
+              setSendAmount(e.target.value)
+              setConfirmSend(false)
+            }}
+            inputMode="numeric"
+          />
+        </label>
+        {!confirmSend ? (
+          <button type="button" className="primary tap" onClick={() => void reviewSend()} disabled={!arkWallet}>
+            Review send
+          </button>
+        ) : (
+          <div className="stack">
+            <p>
+              Send {formatSats(parsedAmount)} to <span className="mono break">{sendAddress.trim()}</span>?
+            </p>
+            <button type="button" className="primary tap" onClick={() => void submitSend()} disabled={sendBusy}>
+              {sendBusy ? 'Sending…' : 'Confirm send'}
+            </button>
+            <button type="button" className="ghost tap" onClick={() => setConfirmSend(false)}>
+              Cancel
+            </button>
+          </div>
+        )}
+
+        <h3>Pending swaps and recovery</h3>
         {pendingSwaps.filter(isPendingSwapOpen).length === 0 && liveSwaps.length === 0 ? (
           <p className="muted">No pending Lightning swaps.</p>
         ) : null}
@@ -495,10 +521,8 @@ export function ArkadeWalletPanel() {
             Solver swap {swap.id}: {swap.status}
           </p>
         ))}
-      </details>
 
-      <details className="panel advanced-box">
-        <summary>Recovery and diagnostics</summary>
+        <h3>Recovery and diagnostics</h3>
         <p className="muted">Virtual outputs: {arkStatus?.vtxoCount ?? '—'}.</p>
         <p className="muted">
           Expiring soon: {arkStatus?.expiringVtxoCount ?? 0} output(s)
@@ -517,10 +541,8 @@ export function ArkadeWalletPanel() {
         <button type="button" className="ghost tap" onClick={() => void recoverVtxos()} disabled={!arkWallet || sendBusy}>
           Recover virtual outputs
         </button>
-      </details>
 
-      <details className="panel advanced-box">
-        <summary>Escrow contract</summary>
+        <h3>Escrow contract</h3>
         <p className="muted">
           Derive a MAD escrow address and read its live virtual-output balance. Funding is atomic: both buyer and seller
           sign the 2-of-2 transaction on the trade screen. One-sided sends into escrow are refused.

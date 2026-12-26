@@ -67,7 +67,7 @@ import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
-import { DEFAULT_FORFEIT } from '../protocol/constants'
+import { ARKADE_DUST_SATS, DEFAULT_FORFEIT } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
 import {
   disposeArkWallet,
@@ -76,6 +76,12 @@ import {
   type ArkWalletStatus,
   type ManagedArkWallet,
 } from '../ark/wallet'
+import { setVaultPersistListener } from '../ark/vaultPersist'
+import { persistPendingSwapsToVault } from '../nostr/localAccount'
+import { loadAutoWithdraw } from '../lib/autoWithdraw'
+import { createSwapAdapter } from '../ark/swap'
+import { payoutSweepInFlight, runPayoutSweep, startPayoutSweep } from '../ark/payoutSweep'
+import { lightningSolverLimitsFor } from '../ark/solverLimits'
 
 interface AppStateValue {
   theme: Theme
@@ -347,6 +353,47 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       cancelled = true
     }
   }, [sandbox, session?.arkSecretHex, session?.vaultUnlocked])
+
+  useEffect(() => {
+    setVaultPersistListener(async () => {
+      const current = sessionRef.current
+      if (!current) return
+      await persistPendingSwapsToVault(current, activeRelays(customRelaysRef.current))
+    })
+    return () => setVaultPersistListener(null)
+  }, [])
+
+  const autoWithdrawBusy = useRef(false)
+  useEffect(() => {
+    if (sandbox || !loadAutoWithdraw() || !arkWallet || !session?.lud16 || !isLightningAddress(session.lud16)) return
+    const balanceSats = arkStatus?.balanceSats ?? 0
+    if (balanceSats < lightningSolverLimitsFor().minSats) return
+    if (autoWithdrawBusy.current) return
+    if (payoutSweepInFlight()) return
+    autoWithdrawBusy.current = true
+    void createSwapAdapter({ wallet: arkWallet.wallet, network: arkWallet.network, mode: 'live' })
+      .then(async (adapter) => {
+        try {
+          const record = startPayoutSweep({
+            destination: session.lud16,
+            balanceSats,
+            drain: true,
+            limits: lightningSolverLimitsFor(),
+            dustSats: ARKADE_DUST_SATS,
+          })
+          if (record.chunks.length) await runPayoutSweep({ adapter, record, limits: lightningSolverLimitsFor() })
+          await refreshArkWallet()
+        } finally {
+          await adapter.dispose()
+        }
+      })
+      .catch(() => {
+        // Auto-withdraw stays pending until the next balance refresh; the payout panel shows chunk status.
+      })
+      .finally(() => {
+        autoWithdrawBusy.current = false
+      })
+  }, [sandbox, arkWallet, arkStatus?.balanceSats, session?.lud16, refreshArkWallet])
 
   const signInEphemeral = useCallback(async () => {
     const next = await createEphemeralSession(lud16Draft)

@@ -7,6 +7,7 @@ import {
 } from '../protocol/constants'
 import type { Listing, Role, StoredTrade } from '../types'
 import { decodeArkPayout, resolveForfeitArkAddress } from './madEscrow'
+import { findVerifiedBeneficiary, liveForfeitArkFor } from '../lib/forfeitRegistry'
 import type { FundingCoin } from './funding'
 import type { SignedOffchainTx } from './offchain'
 
@@ -89,6 +90,17 @@ export function assertLiveForfeitDestination(
   if (isArkadeAddressForNetwork(candidate, network)) {
     decodeArkPayout(candidate, network, 'forfeitAddress')
     return candidate
+  }
+  const verifiedArk = liveForfeitArkFor(candidate, network)
+  if (verifiedArk && isArkadeAddressForNetwork(verifiedArk, network)) {
+    decodeArkPayout(verifiedArk, network, 'forfeitAddress')
+    return verifiedArk
+  }
+  const verified = findVerifiedBeneficiary(candidate, network)
+  if (verified) {
+    throw new Error(
+      `${verified.label} is awaiting a pinned ${addressPrefixFor(network)} forfeit address. Set the matching VITE forfeit Arkade override before locking Live escrow.`,
+    )
   }
   if (network === 'mutinynet') {
     try {

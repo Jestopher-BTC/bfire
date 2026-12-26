@@ -6,6 +6,7 @@ import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
+import { resetBtcPriceCacheForTests } from '../src/lib/btcPrice'
 import { ArrivalPage } from '../src/pages/Arrival'
 import { TutorialPage } from '../src/pages/Tutorial'
 import { BrandMark } from '../src/components/BrandMark'
@@ -13,6 +14,8 @@ import { Wordmark } from '../src/components/Wordmark'
 
 beforeEach(() => {
   localStorage.clear()
+  localStorage.setItem('bfire:btcUsd', JSON.stringify({ usdPerBtc: 100_000, fetchedAt: Date.now(), source: 'test' }))
+  resetBtcPriceCacheForTests()
   vi.stubGlobal(
     'matchMedia',
     vi.fn().mockImplementation((query: string) => ({
@@ -25,11 +28,13 @@ beforeEach(() => {
       dispatchEvent: vi.fn(),
     })),
   )
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')))
 })
 
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  resetBtcPriceCacheForTests()
   vi.unstubAllGlobals()
 })
 
@@ -104,6 +109,15 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getAllByText('Total to lock').length).toBeGreaterThan(0)
     expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
     expect(document.querySelector('[data-deposit-ledger="seller"]')).toBeTruthy()
+    expect(screen.getByText('Why lock double?')).toBeTruthy()
+    expect(screen.getByText(/Why the extra bond\?/)).toBeTruthy()
+    expect(screen.getByText(/skin in the game/)).toBeTruthy()
+    expect(screen.getByText('You get 100% of it back.')).toBeTruthy()
+    expect(
+      screen.getAllByText(
+        'Not a fee—you get 100% of your ~$95 · 95,000 sats bond back the moment you both sign off. You only pay the ~$95 item price.',
+      ).length,
+    ).toBeGreaterThan(0)
     continueAfter(document.querySelector('.tutorial-escrow'))
   })
 
@@ -182,7 +196,13 @@ describe('arrival and woodcut tutorial', () => {
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Run the swap' })).toBeTruthy()
     expect(screen.getByText('Woodcut tutorial · Beat 5 of 6')).toBeTruthy()
+    expect(
+      screen.getByText('You only pay the item price—your ~$18 bond comes straight back when the deal finishes.'),
+    ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    expect(
+      screen.getByText('You only pay the item price—your ~$18 bond comes straight back when the deal finishes.'),
+    ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.queryByText('You receive back')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Propose 10% discount' }))
@@ -203,6 +223,13 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' })).toBeTruthy()
     expect(screen.getByText('You receive back')).toBeTruthy()
     expect(screen.getByText('19,800 sats')).toBeTruthy()
+    expect(screen.queryByText('Swap receipt')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
+    expect(screen.getByText('Swap receipt')).toBeTruthy()
+    expect(screen.getByText('Bond returned to you')).toBeTruthy()
+    expect(screen.getByText('100% (~$18 · 18,000 sats)')).toBeTruthy()
+    expect(screen.getByText('Actual net cost paid')).toBeTruthy()
+    expect(screen.getByText('~$16 · 16,200 sats')).toBeTruthy()
   })
 
   it('holds a static Trail Trader expression per beat and grins after the swap releases', async () => {
@@ -243,6 +270,9 @@ describe('arrival and woodcut tutorial', () => {
     expect(portrait()?.getAttribute('data-frame')).toBe('2')
     await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
+    expect(screen.getByText('Swap receipt')).toBeTruthy()
+    expect(screen.getByText('100% (~$95 · 95,000 sats)')).toBeTruthy()
+    expect(screen.getByText('~$95 · 95,000 sats')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
@@ -345,5 +375,103 @@ describe('arrival and woodcut tutorial', () => {
       },
       { timeout: 2500 },
     )
+  })
+
+  it('shows the scroll-down cue only while the Continue footer sits below the viewport', async () => {
+    const observers: Array<{
+      callback: IntersectionObserverCallback
+      observe: ReturnType<typeof vi.fn>
+      disconnect: ReturnType<typeof vi.fn>
+    }> = []
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        callback: IntersectionObserverCallback
+        observe = vi.fn()
+        disconnect = vi.fn()
+        unobserve = vi.fn()
+        takeRecords = vi.fn()
+        root = null
+        rootMargin = ''
+        thresholds = [0]
+        constructor(callback: IntersectionObserverCallback) {
+          this.callback = callback
+          observers.push(this)
+        }
+      },
+    )
+
+    const user = userEvent.setup()
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    const footer = document.querySelector('.tutorial-nav') as HTMLElement
+    const continueButton = document.querySelector('.tutorial-continue') as HTMLElement
+    const cue = () => document.querySelector('.tutorial-scroll-cue')
+    const setContinueTop = (top: number) => {
+      continueButton.getBoundingClientRect = () =>
+        ({
+          top,
+          bottom: top + 44,
+          left: 16,
+          right: 374,
+          width: 358,
+          height: 44,
+          x: 16,
+          y: top,
+          toJSON: () => ({}),
+        }) as DOMRect
+    }
+
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 740 })
+    setContinueTop(920)
+    window.dispatchEvent(new Event('resize'))
+    await waitFor(() => {
+      expect(cue()?.classList.contains('on')).toBe(true)
+    })
+    expect(screen.getByRole('button', { name: 'Scroll down to Continue' })).toBeTruthy()
+    expect(cue()?.textContent).toMatch(/Scroll down/)
+    expect(document.querySelector('.tutorial-scroll-cue-chevron')?.textContent).toBe('↓')
+
+    const scrollIntoView = vi.fn()
+    continueButton.scrollIntoView = scrollIntoView
+    footer.scrollIntoView = vi.fn()
+    await user.click(screen.getByRole('button', { name: 'Scroll down to Continue' }))
+    expect(scrollIntoView).toHaveBeenCalledWith({ behavior: 'auto', block: 'end' })
+
+    observers[0]?.callback(
+      [
+        {
+          isIntersecting: true,
+          boundingClientRect: continueButton.getBoundingClientRect(),
+        } as IntersectionObserverEntry,
+      ],
+      observers[0] as unknown as IntersectionObserver,
+    )
+    await waitFor(() => {
+      expect(cue()?.classList.contains('on')).toBe(false)
+    })
+
+    setContinueTop(920)
+    observers[0]?.callback(
+      [
+        {
+          isIntersecting: false,
+          boundingClientRect: continueButton.getBoundingClientRect(),
+        } as IntersectionObserverEntry,
+      ],
+      observers[0] as unknown as IntersectionObserver,
+    )
+    await waitFor(() => {
+      expect(cue()?.classList.contains('on')).toBe(true)
+    })
   })
 })

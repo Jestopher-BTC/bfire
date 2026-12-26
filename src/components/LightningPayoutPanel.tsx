@@ -144,7 +144,6 @@ export function LightningPayoutPanel({
 
   return (
     <article className="panel stack" data-lightning-payout="true">
-      <p className="kicker">Payout</p>
       <h2>{heading}</h2>
       {!compact ? (
         <p>

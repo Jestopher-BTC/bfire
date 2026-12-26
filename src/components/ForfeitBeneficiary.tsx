@@ -27,7 +27,7 @@ export function ForfeitBeneficiary({
       <p className="kicker">If this trade times out</p>
       <p>
         Locked sats go to <strong>{label}</strong>
-        {compact ? null : <> · {shown}</>}
+        {compact || !shown ? null : <> · {shown}</>}
       </p>
       {verified ? (
         <span className="verified-badge">Verified beneficiary</span>

@@ -79,6 +79,21 @@ describe('default forfeit beneficiary UI', () => {
     expect(screen.getByText('Verified beneficiary')).toBeTruthy()
   })
 
+  it('omits the address separator when a custom forfeit address is still empty', () => {
+    render(
+      <ForfeitBeneficiary
+        listing={{
+          forfeit: '',
+          forfeitAddress: '',
+          forfeitLabel: 'Custom forfeit address',
+        }}
+      />,
+    )
+    expect(screen.getByText('Custom forfeit address')).toBeTruthy()
+    expect(screen.queryByText(/Custom forfeit address ·/)).toBeNull()
+    expect(screen.getByText(/if the seller controls this address/i)).toBeTruthy()
+  })
+
   it('defaults the sell form to ₿Fire Protocol Maintainers and keeps OpenSats plus custom input', async () => {
     const user = userEvent.setup()
     renderSell()

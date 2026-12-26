@@ -11,6 +11,14 @@ export function isPendingSwapOpen(record: PendingSwapRecord): boolean {
   return !TERMINAL_SWAP.has(record.status)
 }
 
+export function openPendingSwapIn(): PendingSwapRecord | null {
+  return (
+    loadPendingSwaps().find(
+      (item) => item.direction === 'in' && isPendingSwapOpen(item) && typeof item.invoice === 'string' && item.invoice.trim(),
+    ) ?? null
+  )
+}
+
 export function loadPendingSwaps(): PendingSwapRecord[] {
   const stored = loadJson<PendingSwapRecord[]>(STORAGE_KEYS.pendingSwaps, [])
   return Array.isArray(stored) ? stored.filter((item) => item && typeof item.id === 'string') : []

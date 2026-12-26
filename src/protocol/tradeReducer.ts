@@ -177,8 +177,33 @@ function cloneState(state: ReducedTrade): ReducedTrade {
   }
 }
 
-function expectedTermsHash(state: ReducedTrade, timeoutAt = state.termsTimeoutAt): string {
+function expectedTermsHash(state: ReducedTrade, timeoutAt = 0): string {
   return computeTermsHash(termsFromListing(state.listing, timeoutAt))
+}
+
+function immutableTermsHash(state: ReducedTrade): string {
+  return expectedTermsHash(state, 0)
+}
+
+function termsHashAccepted(state: ReducedTrade, envelope: TradeEnvelope): boolean {
+  const openHash = immutableTermsHash(state)
+  if (envelope.termsHash === openHash || envelope.termsHash === state.termsHash) return true
+  if (state.termsTimeoutAt) {
+    if (envelope.termsHash === expectedTermsHash(state, state.termsTimeoutAt)) return true
+  }
+  if (state.acceptedAt) {
+    const agreedTimeoutAt = state.acceptedAt + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
+    if (envelope.termsHash === expectedTermsHash(state, agreedTimeoutAt)) return true
+  }
+  const timeoutAt = bodyNumber(envelope.body, 'timeoutAt') ?? 0
+  if (timeoutAt && envelope.termsHash === expectedTermsHash(state, timeoutAt)) return true
+  return false
+}
+
+function canonicalAcceptedAt(event: VerifiedTradeEvent): number {
+  const fromBody = bodyNumber(event.envelope.body, 'acceptedAt')
+  if (fromBody && Number.isInteger(fromBody) && fromBody > 0) return fromBody
+  return event.createdAt
 }
 
 function bodyString(body: Record<string, unknown>, key: string): string {
@@ -251,12 +276,7 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
   if (!CONTROL_TYPES.has(envelope.type) && envelope.type !== 'trade.offer' && !role) {
     return 'Author is not a party to this trade'
   }
-  if (envelope.type === 'trade.fund_finalize') {
-    const timeoutAt = bodyNumber(envelope.body, 'timeoutAt') ?? 0
-    const lockedHash = expectedTermsHash(state, timeoutAt)
-    const openHash = expectedTermsHash(state, 0)
-    if (envelope.termsHash !== lockedHash && envelope.termsHash !== openHash) return 'termsHash mismatch'
-  } else if (envelope.termsHash !== expectedTermsHash(state)) {
+  if (!termsHashAccepted(state, envelope)) {
     if (!(state.stage === 'idle' && envelope.type === 'trade.offer')) {
       return 'termsHash mismatch'
     }
@@ -442,8 +462,8 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
     }
     case 'trade.accept':
       next.stage = 'accepted'
-      next.acceptedAt = event.createdAt
-      next.lockDeadline = event.createdAt + FLAKE_SEC
+      next.acceptedAt = canonicalAcceptedAt(event)
+      next.lockDeadline = next.acceptedAt + FLAKE_SEC
       next.sellerArkPk = bodyString(envelope.body, 'sellerArkPk') || next.sellerArkPk
       next.sellerLud16 = bodyString(envelope.body, 'sellerLud16') || next.sellerLud16
       next.log.push('Seller accepted the offer.')
@@ -481,7 +501,7 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
         (next.acceptedAt ?? event.createdAt) + Math.min(next.listing.timeoutSec, 60 * 60 * 24 * 7)
       next.timeoutAt = timeoutAt
       next.termsTimeoutAt = timeoutAt
-      next.termsHash = computeTermsHash(termsFromListing(next.listing, timeoutAt))
+      next.termsHash = immutableTermsHash(next)
       next.stage = 'locked'
       next.lockDeadline = null
       next.log.push('Both deposits are locked.')

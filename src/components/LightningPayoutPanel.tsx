@@ -16,9 +16,10 @@ export function LightningPayoutPanel({
   heading?: string
   compact?: boolean
 }) {
-  const { sandbox, session, arkWallet, arkStatus, refreshArkWallet } = useAppState()
+  const { sandbox, session, arkWallet, arkStatus, arkOpening, refreshArkWallet } = useAppState()
   const saved = session?.lud16 ?? ''
   const limits = lightningSolverLimitsFor()
+  const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats ?? 0
   const [destination, setDestination] = useState(saved)
   const [amount, setAmount] = useState('')
@@ -152,7 +153,7 @@ export function LightningPayoutPanel({
         </p>
       ) : null}
       <p>
-        Available: <strong>{formatSats(balanceSats)}</strong>
+        Available: <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats)}</strong>
       </p>
       <label>
         Lightning Address

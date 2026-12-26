@@ -6,6 +6,7 @@ export interface VaultPendingSwap {
   direction: 'in' | 'out'
   invoice?: string
   amountSats: number
+  netSats?: number
   preimageHash?: string
   refundLocktime?: number
   status: string

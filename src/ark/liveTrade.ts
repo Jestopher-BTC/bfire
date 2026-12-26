@@ -1,4 +1,4 @@
-import { ArkAddress, RestIndexerProvider, type OperatorInfo } from '@arkade-os/sdk'
+import { ArkAddress, RestIndexerProvider, getAllNormalizedVtxos, isVtxoSpent, type OperatorInfo } from '@arkade-os/sdk'
 import { computePayoff } from '../protocol/payoff'
 import { dustAmountFromOperator, operatorUrlFor, type ArkadeNetworkName } from '../protocol/constants'
 import type { Role, StoredTrade } from '../types'
@@ -251,5 +251,20 @@ export function liveFundingFinalizeBody(input: {
     escrowAddress: input.context.escrow.address,
     escrowPkScript: input.context.escrow.pkScriptHex,
     forfeitAddress: input.context.escrow.forfeitDestination,
+  }
+}
+
+export async function recoverLiveFundingFromIndexer(input: {
+  context: LiveEscrowContext
+  indexer?: Pick<RestIndexerProvider, 'getVtxos'>
+}): Promise<string | null> {
+  try {
+    const indexer = input.indexer ?? new RestIndexerProvider(operatorUrlFor(input.context.escrow.network))
+    const expectedValue = input.context.priceSats + 2 * input.context.bondSats
+    const vtxos = await getAllNormalizedVtxos(indexer, [input.context.escrow.pkScriptHex])
+    const coin = vtxos.find((vtxo) => !isVtxoSpent(vtxo) && !vtxo.isSwept && vtxo.value === expectedValue)
+    return coin?.txid ?? null
+  } catch {
+    return null
   }
 }

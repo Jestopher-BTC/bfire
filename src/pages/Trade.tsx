@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
-import { applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
+import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { TradeStepper } from '../components/TradeStepper'
 import { TradeChat } from '../components/TradeChat'
 import { TradeLedgerStrip } from '../components/TradeLedgerStrip'
@@ -41,6 +41,7 @@ import {
   mergeLiveFundingSignatures,
   signedFromShare,
   liveFundingFinalizeBody,
+  recoverLiveFundingFromIndexer,
 } from '../ark/liveTrade'
 import {
   assertLiveForfeitDestination,
@@ -187,9 +188,8 @@ export function TradePage() {
       }
       return current
     }
-    const timeoutAt =
-      (current.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
-      Math.min(current.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+    const timeoutAt = agreedTradeTimeoutAt(current)
+    if (!timeoutAt) return current
     const operator = await readLiveOperator(ARKADE_NETWORK)
     const context = await buildLiveEscrowContext({
       stored: current,
@@ -197,6 +197,10 @@ export function TradePage() {
       network: ARKADE_NETWORK,
       operator,
     })
+    const recoveredTxid = await recoverLiveFundingFromIndexer({ context })
+    if (recoveredTxid) {
+      return applyLocalAction(current, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid })).stored
+    }
     const built = buildLiveFundingTx(context)
     let next = current
     const mine = latestFundingShare(next, role)
@@ -228,6 +232,10 @@ export function TradePage() {
         const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
         next = applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid })).stored
       } catch (error) {
+        const recoveredTxid = await recoverLiveFundingFromIndexer({ context })
+        if (recoveredTxid) {
+          return applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid })).stored
+        }
         if (!arkWallet || !session.arkPubkey) throw error
         const amount = role === 'buyer' ? next.trade.payoff.buyerLock : next.trade.payoff.sellerBond
         const share = await collectLiveFundingShare({
@@ -328,9 +336,8 @@ export function TradePage() {
           (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') ||
           next.trade.stage === 'boarded'
         ) {
-          const timeoutAt =
-            (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
-          next = applyLocalAction(next, session, role, 'trade.fund_finalize', { timeoutAt }).stored
+          const timeoutAt = agreedTradeTimeoutAt(next)
+          if (timeoutAt) next = applyLocalAction(next, session, role, 'trade.fund_finalize', { timeoutAt }).stored
         }
       } else {
         next = await continueLiveEscrow(next)
@@ -395,7 +402,7 @@ export function TradePage() {
         : null
   const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
   const receiptTermsHash =
-    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, trade.timeoutAt ?? 0))
+    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, 0))
   const receiptCounterparty = role === 'buyer' ? trade.listing.pubkey : stored.actors.buyerPubkey
   const showReceiptPrompt =
     !stored.demo &&

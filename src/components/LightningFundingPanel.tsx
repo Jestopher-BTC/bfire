@@ -3,6 +3,8 @@ import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type SwapAdapter } from '../ark/swap'
 import { canLockWithBalance, chooseFillChunk, fillProgress, lockupNeed, planFillChunk } from '../ark/partialFill'
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
+import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn } from '../ark/recoveryStore'
+import { swapInQuote } from '../lib/bolt11'
 import { formatSats } from '../lib/format'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
@@ -14,8 +16,9 @@ export function LightningFundingPanel({
   lockSats: number
   onReadyChange?: (ready: boolean) => void
 }) {
-  const { sandbox, arkWallet, arkStatus, refreshArkWallet } = useAppState()
+  const { sandbox, arkWallet, arkStatus, arkOpening, refreshArkWallet } = useAppState()
   const limits = lightningSolverLimitsFor()
+  const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats ?? 0
   const need = lockupNeed({ lockSats, balanceSats, dustSats: ARKADE_DUST_SATS })
   const progress = fillProgress(balanceSats, Math.max(lockSats, balanceSats + need.remainingSats))
@@ -64,6 +67,31 @@ export function LightningFundingPanel({
 
   const parsedCustom = useMemo(() => Number.parseInt(custom, 10), [custom])
 
+  useEffect(() => {
+    const pending = openPendingSwapIn()
+    if (!pending?.invoice) return
+    setInvoice(pending.invoice)
+    const quote = swapInQuote(pending.netSats ?? pending.amountSats, pending.invoice)
+    setQuote(quote)
+    setStatus(`Scan or copy this invoice. After it pays, this wallet should gain ${formatSats(quote.netSats)}.`)
+  }, [])
+
+  useEffect(() => {
+    if (!invoice) return
+    const timer = window.setInterval(() => {
+      const stillOpen = loadPendingSwaps().some(
+        (item) => item.direction === 'in' && item.invoice === invoice && isPendingSwapOpen(item),
+      )
+      if (!stillOpen) {
+        setInvoice('')
+        setQuote(null)
+        setStatus('')
+        void refreshArkWallet()
+      }
+    }, 2000)
+    return () => window.clearInterval(timer)
+  }, [invoice, refreshArkWallet])
+
   if (sandbox) return null
 
   async function createInvoice(amount = chunkSats) {
@@ -89,7 +117,8 @@ export function LightningFundingPanel({
       <p className="kicker">Fund this lock</p>
       <h2>Lightning funding</h2>
       <p>
-        Embedded wallet balance: <strong>{formatSats(balanceSats)}</strong>
+        Embedded wallet balance:{' '}
+        <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats)}</strong>
       </p>
       <p>
         Lock needs <strong>{formatSats(lockSats)}</strong>

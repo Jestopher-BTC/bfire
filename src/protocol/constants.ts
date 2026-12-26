@@ -113,6 +113,14 @@ export function networkLabelFor(network: ArkadeNetworkName = ARKADE_NETWORK): st
 export const DEFAULT_ARK_SERVER = operatorUrlFor()
 export const DEFAULT_RELAYS = [
   'wss://relay.primal.net',
+  'wss://nos.lol',
+  'wss://relay.ditto.pub',
+  'wss://nostr.bitcoiner.social',
+  'wss://offchain.pub',
+]
+/** Defaults from the live mainnet build that still listed the Damus relay now returning HTTP 503. */
+export const PREVIOUS_DEFAULT_RELAYS = [
+  'wss://relay.primal.net',
   'wss://relay.damus.io',
   'wss://nos.lol',
   'wss://relay.ditto.pub',

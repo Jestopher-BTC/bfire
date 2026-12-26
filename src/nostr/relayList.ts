@@ -1,4 +1,4 @@
-import { DEFAULT_RELAYS, LEGACY_DEFAULT_RELAYS } from '../protocol/constants'
+import { DEFAULT_RELAYS, LEGACY_DEFAULT_RELAYS, PREVIOUS_DEFAULT_RELAYS } from '../protocol/constants'
 
 export function normalizeRelayUrl(url: string): string {
   return url.trim().replace(/\/+$/, '')
@@ -26,7 +26,13 @@ export function migrateStoredRelays(stored: unknown): string[] {
   if (!Array.isArray(stored)) return []
   const relays = uniqueRelays(stored.filter((item): item is string => typeof item === 'string'))
   if (relays.length === 0) return []
-  if (sameRelaySet(relays, DEFAULT_RELAYS) || sameRelaySet(relays, LEGACY_DEFAULT_RELAYS)) return []
+  if (
+    sameRelaySet(relays, DEFAULT_RELAYS) ||
+    sameRelaySet(relays, PREVIOUS_DEFAULT_RELAYS) ||
+    sameRelaySet(relays, LEGACY_DEFAULT_RELAYS)
+  ) {
+    return []
+  }
   return relays
 }
 

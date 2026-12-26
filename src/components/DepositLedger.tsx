@@ -262,8 +262,8 @@ export function PartialRefundLedgers({
   sellerTotalLabel?: string
   className?: string
 }) {
-  const buyerTitle = buyerHeading ?? (tutorial ? 'You receive back' : 'Buyer receives')
-  const sellerTitle = sellerHeading ?? (tutorial ? 'Trader receives' : 'Seller receives')
+  const buyerTitle = buyerHeading ?? (tutorial ? 'You (buyer) receive back' : 'Buyer receives')
+  const sellerTitle = sellerHeading ?? (tutorial ? 'Gavin (seller) receives' : 'Seller receives')
   const classes = ['partial-refund-ledgers', className].filter(Boolean).join(' ')
 
   return (
@@ -289,6 +289,7 @@ export function PartialRefundLedgers({
           role="seller"
           itemSats={itemSats}
           bondSats={sellerBondSats}
+          bondLabel={tutorial ? "Seller's bond" : undefined}
           buyerBondSats={buyerBondSats}
           sellerBondSats={sellerBondSats}
           discountSats={discountSats}

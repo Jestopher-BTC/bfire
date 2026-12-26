@@ -49,7 +49,7 @@ export const TUTORIAL_ITEMS: TutorialItem[] = [
     detail: 'via Zelle',
     sats: 100_000,
     image: '/tutorial/item-bitcoin.webp',
-    inspect: 'Zelle receipt landed clean—want to try a 10% adjustment or mutual cancel?',
+    inspect: 'Zelle receipt landed clean—want to haggle 10% off or test a mutual cancel?',
   },
 ]
 
@@ -77,7 +77,7 @@ export const TUTORIAL_PRELOAD = [
   ...TUTORIAL_ITEMS.map((item) => item.image),
 ]
 
-/** Static Trail Trader expression for each tutorial beat. Frame 1 listens, 2 explains, 3 grins. */
+/** Static Gavin expression for each tutorial chapter. Frame 1 listens, 2 explains, 3 grins. */
 export function tutorialTraderFrame(beat: number, released = false): TraderFrame {
   if (beat <= 0 || beat === 2) return 1
   if (beat === 1 || beat === 3) return 2
@@ -85,7 +85,7 @@ export function tutorialTraderFrame(beat: number, released = false): TraderFrame
   return 3
 }
 
-/** Animated Trail Trader loop for each tutorial beat when motion is allowed. */
+/** Animated Gavin loop for each tutorial chapter when motion is allowed. */
 export function tutorialTraderLoop(beat: number, released = false): TraderLoop {
   if (beat <= 0 || beat === 2) return 'listen'
   if (beat === 1 || beat === 3) return 'speak'
@@ -93,7 +93,7 @@ export function tutorialTraderLoop(beat: number, released = false): TraderLoop {
   return 'listen'
 }
 
-/** Beat 5 release and Beat 6 arrival get a brief static thumbs-up before the listening loop. */
+/** Chapter 5 release and Chapter 6 arrival get a brief static thumbs-up before the listening loop. */
 export function tutorialThumbsUpBeat(beat: number, released = false): boolean {
   return (beat === 4 && released) || beat === 5
 }
@@ -140,17 +140,17 @@ export const TUTORIAL_BEATS = [
   {
     id: 'log',
     title: 'Take a seat by the fire',
-    line: 'Long road, traveler. Warm your hands. Out here on the open Internet, there’s no sheriff, no bank, and no customer-support desk—just strangers with things to trade.',
+    line: 'Long road, traveler. I’m Gavin—camp leader here. Warm your hands. Out on the open Internet, there’s no sheriff, no bank, and no complaint counter—just strangers with goods to trade.',
   },
   {
     id: 'gold',
     title: 'Gold that works on the Internet',
-    line: 'Paper IOUs bounce. Credit cards get clawed back three towns later. Bitcoin is gold you can hand straight across the firepit—and Lightning moves it faster than a telegraph, straight to your Lightning Address.',
+    line: 'Paper IOUs bounce. Credit cards get clawed back three towns later. Bitcoin is gold you can hand straight across the firepit—and Lightning moves it faster than a telegraph, right to your Lightning Address.',
   },
   {
     id: 'pick',
     title: 'Pick your practice trade',
-    line: 'Best way to learn is to run one. What’ll it be?',
+    line: 'Best way to learn is to run a trade together. I’ll play the Seller, you’re the Buyer—pick what you want off the wagon.',
   },
   {
     id: 'escrow',
@@ -165,18 +165,24 @@ export const TUTORIAL_BEATS = [
   {
     id: 'trail',
     title: 'Hit the trail',
-    line: 'That’s the whole protocol. No accounts, no middleman, no sheriff.',
+    line: 'That’s the whole trail code. No accounts, no middleman, no sheriff—just two honest travelers by the fire.',
   },
 ] as const
 
 export function escrowBeatLine(itemName: string): string {
-  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName} first, you could vanish without paying. Nobody wants a shootout. So we both drop a refundable deposit into the firepit lockbox: you lock the price plus a deposit, and I match your deposit. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
+  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName.toLowerCase()} first, you could vanish without paying. Nobody wants a shootout. So as Buyer and Seller, we both drop a refundable bond into the firepit lockbox: you lock the price plus a bond, and I match your bond. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
 }
 
 export const SWAP_LOCK_LINE = 'Locked. Nobody’s riding off now.'
 export const SWAP_RELEASE_LINE =
-  'Clink! I get paid, your deposit rides straight back to your Lightning Address, and somehow nobody got dysentery.'
+  'Clink! I get paid, your bond rides straight back to your Lightning Address, and somehow nobody got dysentery.'
 export const SWAP_DISCOUNT_LINE =
-  'A 10% trail discount is a two-way partial refund: both deposits still come home, you get the difference back, and nobody needs a sheriff.'
+  'A 10% trail discount splits the pot cleanly: both bonds still ride home safe, you keep the difference, and nobody needs a sheriff.'
 export const SWAP_CANCEL_LINE =
-  'Mutual cancel. Both deposits walk home safe. Nobody got robbed, and nobody had to draw.'
+  'Mutual cancel. Both bonds ride home safe. Nobody got robbed, and nobody had to draw.'
+export const SWAP_LOWBALL_DECLINE_LINE =
+  'Whoa there, partner—30% off? Not a chance. Neither of us can force a split alone; I have to sign off on it too. Try a fair 10% offer, pay full price, or we can call it off.'
+export const SWAP_HAGGLE_REVIEW_LINE =
+  'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.'
+export const SWAP_COSIGN_LINE =
+  'Fair enough—I’ll sign my half. Both signatures are in; release the lockbox whenever you’re ready.'

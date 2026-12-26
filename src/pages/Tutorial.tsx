@@ -6,8 +6,10 @@ import { PriceAmount } from '../components/PriceAmount'
 import { formatSatsWithUsd } from '../lib/btcPrice'
 import {
   SWAP_CANCEL_LINE,
-  SWAP_DISCOUNT_LINE,
+  SWAP_COSIGN_LINE,
+  SWAP_HAGGLE_REVIEW_LINE,
   SWAP_LOCK_LINE,
+  SWAP_LOWBALL_DECLINE_LINE,
   SWAP_RELEASE_LINE,
   TRADER_LOOP_SRC,
   TRADER_LOOPS,
@@ -34,7 +36,7 @@ import { shouldShowTutorialScrollCue, tutorialScrollCueTarget } from '../lib/tut
 import { useBtcPrice } from '../state/BtcPrice'
 
 type SwapTap = 1 | 2 | 3
-type InspectChoice = 'as-is' | 'discount' | 'cancel' | null
+type InspectChoice = 'as-is' | 'lowball' | 'discount' | 'cancel' | null
 
 function scrollTutorialToTop() {
   window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
@@ -218,7 +220,8 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
       className={reducedMotion ? 'trader-portrait' : 'trader-portrait looping'}
       data-frame={reducedMotion ? String(frame) : showThumbsUp ? '3' : 'loop'}
       data-loop={reducedMotion ? undefined : showThumbsUp ? 'thumbs-up' : loop}
-      aria-hidden="true"
+      role="img"
+      aria-label="Gavin, Camp Leader"
     >
       {reducedMotion ? (
         TRADER_FRAMES.map((entry) => (
@@ -226,7 +229,8 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
             key={entry}
             className={entry === frame ? 'trader-frame on' : 'trader-frame'}
             src={`/tutorial/trader-frame-${entry}.webp`}
-            alt=""
+            alt="Gavin, Camp Leader"
+            aria-hidden="true"
           />
         ))
       ) : (
@@ -236,17 +240,19 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
               key={entry}
               className={entry === loop && !showThumbsUp ? 'trader-loop on' : 'trader-loop'}
               src={TRADER_LOOP_SRC[entry]}
-              alt=""
+              alt="Gavin, Camp Leader"
+              aria-hidden="true"
             />
           ))}
           <img
             className={showThumbsUp ? 'trader-frame on' : 'trader-frame'}
             src="/tutorial/trader-frame-3.webp"
-            alt=""
+            alt="Gavin, Camp Leader"
+            aria-hidden="true"
           />
         </>
       )}
-      <span className="trader-who">Trail Trader</span>
+      <span className="trader-who" aria-hidden="true">Gavin</span>
     </div>
   )
 }
@@ -272,6 +278,24 @@ function EscrowPlate() {
         />
       )}
     </figure>
+  )
+}
+
+function SellerDeclinedBadge() {
+  return (
+    <p className="tutorial-seller-declined" role="status" data-tutorial-seller-declined="true">
+      Seller declined
+    </p>
+  )
+}
+
+function SignatureStatus({ sellerSigned }: { sellerSigned: boolean }) {
+  return (
+    <aside className="tutorial-signoff" data-tutorial-signoff="true">
+      <p className="kicker">2-of-2 Signature Status</p>
+      <p>You (Buyer): Signed ✓</p>
+      <p>{sellerSigned ? 'Gavin (Seller): Signed ✓' : 'Gavin (Seller): Reviewing… (reluctant)'}</p>
+    </aside>
   )
 }
 
@@ -338,7 +362,7 @@ function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; show
   return (
     <div className="tutorial-math">
       <div className="tutorial-math-cell">
-        <div className="tutorial-math-label">You lock</div>
+        <div className="tutorial-math-label">You (buyer) lock</div>
         <DepositLedger role="buyer" itemSats={item.sats} bondSats={bond} compact />
         {showBondReturn ? (
           <p className="tutorial-bond-return tutorial-bond-return-inline">
@@ -348,11 +372,12 @@ function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; show
       </div>
       <div className="tutorial-math-vs">vs</div>
       <div className="tutorial-math-cell">
-        <div className="tutorial-math-label">Trader locks</div>
+        <div className="tutorial-math-label">Gavin (seller) locks</div>
         <DepositLedger
           role="seller"
           itemSats={item.sats}
           bondSats={bond}
+          bondLabel="Seller's bond"
           compact
           note="Matched bond. Comes back on mutual sign-off."
         />
@@ -373,6 +398,7 @@ export function TutorialPage() {
   const [locked, setLocked] = useState(false)
   const [released, setReleased] = useState(false)
   const [inspectChoice, setInspectChoice] = useState<InspectChoice>(null)
+  const [sellerCosigned, setSellerCosigned] = useState(false)
   const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
   const traderFrame = tutorialTraderFrame(beat, released)
   const traderLoop = tutorialTraderLoop(beat, released)
@@ -382,7 +408,7 @@ export function TutorialPage() {
   const scrollCueVisible = useTutorialScrollCue(
     footerRef,
     continueRef,
-    `${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${item.id}`,
+    `${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${sellerCosigned ? '1' : '0'}:${item.id}`,
   )
 
   useEffect(() => {
@@ -400,15 +426,18 @@ export function TutorialPage() {
     if (beat === 3) return escrowBeatLine(item.name)
     if (beat === 4) {
       if (swapTap === 1) return locked ? SWAP_LOCK_LINE : 'Both sides lock into the firepit lockbox. Tap Lock deposits when you’re ready.'
-      if (swapTap === 2 && inspectChoice === 'discount') return SWAP_DISCOUNT_LINE
+      if (swapTap === 2 && inspectChoice === 'lowball') return SWAP_LOWBALL_DECLINE_LINE
+      if (swapTap === 2 && inspectChoice === 'discount') {
+        return sellerCosigned ? SWAP_COSIGN_LINE : SWAP_HAGGLE_REVIEW_LINE
+      }
       if (swapTap === 2 && inspectChoice === 'cancel') return SWAP_CANCEL_LINE
       if (swapTap === 2) return item.inspect
       return released ? SWAP_RELEASE_LINE : 'Both deposits are in. Confirm the swap to release the lockbox.'
     }
     return TUTORIAL_BEATS[beat]?.line ?? ''
-  }, [beat, inspectChoice, item.inspect, item.name, locked, released, swapTap])
+  }, [beat, inspectChoice, item.inspect, item.name, locked, released, sellerCosigned, swapTap])
 
-  const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${item.id}`
+  const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${sellerCosigned ? 'signed' : 'open'}:${item.id}`
   const { shown, done, finish } = useTypewriter(spoken, typeKey)
 
   function replay() {
@@ -418,6 +447,7 @@ export function TutorialPage() {
     setLocked(false)
     setReleased(false)
     setInspectChoice(null)
+    setSellerCosigned(false)
   }
 
   function goNext() {
@@ -431,10 +461,12 @@ export function TutorialPage() {
         if (!locked) return
         setSwapTap(2)
         setInspectChoice(null)
+        setSellerCosigned(false)
         return
       }
       if (swapTap === 2) {
-        if (!inspectChoice || inspectChoice === 'cancel') return
+        if (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball') return
+        if (inspectChoice === 'discount' && !sellerCosigned) return
         setSwapTap(3)
         return
       }
@@ -451,7 +483,8 @@ export function TutorialPage() {
     done &&
     !(beat === 2 && !itemId) &&
     !(beat === 4 && swapTap === 1 && !locked) &&
-    !(beat === 4 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel')) &&
+    !(beat === 4 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball')) &&
+    !(beat === 4 && swapTap === 2 && inspectChoice === 'discount' && !sellerCosigned) &&
     !(beat === 4 && swapTap === 3 && !released)
 
   function scrollTowardContinue() {
@@ -466,7 +499,7 @@ export function TutorialPage() {
   return (
     <section className={scrollCueVisible ? 'tutorial-page has-scroll-cue' : 'tutorial-page'}>
       <header className="tutorial-head">
-        <p className="kicker">Woodcut tutorial · Beat {beat + 1} of 6</p>
+        <p className="kicker">Woodcut tutorial · Chapter {beat + 1} of 6</p>
         <h1>{TUTORIAL_BEATS[beat]?.title}</h1>
       </header>
 
@@ -478,7 +511,7 @@ export function TutorialPage() {
       >
         <TraderPortrait frame={traderFrame} loop={traderLoop} thumbsUp={thumbsUp} />
         <div className="tutorial-say">
-          <p className="tutorial-speaker">Trail Trader · at the fire</p>
+          <p className="tutorial-speaker">Gavin · Camp Leader</p>
           <blockquote>
             “{shown}
             {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
@@ -522,7 +555,7 @@ export function TutorialPage() {
         <div className="tutorial-escrow">
           <EscrowPlate />
           <div className="tutorial-ledger">
-            <p className="kicker">Escrow beat</p>
+            <p className="kicker">Mutual escrow</p>
             <h2>
               No Sheriff.
               <br />
@@ -541,25 +574,63 @@ export function TutorialPage() {
       {beat === 4 ? (
         <div className="tutorial-swap stack">
           {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} showBondReturn />}
+          {inspectChoice === 'discount' ? <SignatureStatus sellerSigned={sellerCosigned} /> : null}
+          {swapTap === 2 && inspectChoice === 'lowball' ? <SellerDeclinedBadge /> : null}
           {swapTap === 1 ? <LockReassurance item={item} /> : null}
           {swapTap === 1 && !locked ? (
             <button type="button" className="primary tap" onClick={() => setLocked(true)}>
               Tap 1 — Lock deposits
             </button>
           ) : null}
-          {swapTap === 2 && inspectChoice !== 'cancel' ? (
+          {swapTap === 2 && inspectChoice !== 'cancel' && inspectChoice !== 'discount' ? (
             <div className="tutorial-choices">
               <p className="kicker">Tap 2 — Inspect the {item.name}</p>
-              <button type="button" className="primary tap" onClick={() => setInspectChoice('as-is')}>
+              <button
+                type="button"
+                className="primary tap"
+                onClick={() => {
+                  setInspectChoice('as-is')
+                  setSellerCosigned(false)
+                }}
+              >
                 Confirm as-is
               </button>
-              <button type="button" className="ghost tap" onClick={() => setInspectChoice('discount')}>
-                Propose 10% discount
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  setInspectChoice('lowball')
+                  setSellerCosigned(false)
+                }}
+              >
+                Ask for 30% off
               </button>
-              <button type="button" className="ghost tap" onClick={() => setInspectChoice('cancel')}>
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  setInspectChoice('discount')
+                  setSellerCosigned(false)
+                }}
+              >
+                Ask for 10% off
+              </button>
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  setInspectChoice('cancel')
+                  setSellerCosigned(false)
+                }}
+              >
                 Mutual cancel
               </button>
             </div>
+          ) : null}
+          {swapTap === 2 && inspectChoice === 'discount' && !sellerCosigned ? (
+            <button type="button" className="primary tap" onClick={() => setSellerCosigned(true)}>
+              Ask Gavin to co-sign
+            </button>
           ) : null}
           {swapTap === 2 && inspectChoice === 'cancel' ? (
             <div className="tutorial-choices">
@@ -573,7 +644,7 @@ export function TutorialPage() {
           ) : null}
           {swapTap === 3 && !released ? (
             <button type="button" className="primary tap" onClick={() => setReleased(true)}>
-              Tap 3 — Confirm & release
+              {inspectChoice === 'discount' ? 'Confirm & release (10% off)' : 'Tap 3 — Confirm & release'}
             </button>
           ) : null}
           {swapTap === 3 && released ? (
@@ -602,9 +673,13 @@ export function TutorialPage() {
         <button type="button" className="quiet-link tap" onClick={() => navigate('/listings')}>
           Skip tutorial
         </button>
-        <div className="tutorial-progress" aria-label={`Beat ${beat + 1} of 6`}>
+        <div className="tutorial-progress" aria-label={`Chapter ${beat + 1} of 6`}>
           {TUTORIAL_BEATS.map((entry, index) => (
-            <i key={entry.id} className={index <= beat ? 'on' : undefined} />
+            <i
+              key={entry.id}
+              className={index <= beat ? 'on' : undefined}
+              aria-label={`Chapter ${index + 1}`}
+            />
           ))}
         </div>
         {beat < 5 ? (

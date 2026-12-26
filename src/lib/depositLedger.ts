@@ -91,7 +91,7 @@ export function partialRefundLineLabels(itemSats: number, discountSats: number):
 }
 
 export function partialRefundTotalLabel(role: Role, viewerRole?: Role, tutorial = false): string {
-  if (tutorial) return role === 'buyer' ? 'Returned to you' : 'Paid to trader'
+  if (tutorial) return role === 'buyer' ? 'Returned to you' : 'Paid to seller'
   if (viewerRole === role) return role === 'buyer' ? 'Returned to you' : 'Paid to you'
   return role === 'buyer' ? 'Returned to buyer' : 'Paid to seller'
 }

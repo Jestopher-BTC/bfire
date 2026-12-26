@@ -18,6 +18,8 @@ import { ShelterCallout } from '../components/EscrowSeals'
 import { ListingGallery } from '../components/ListingGallery'
 import { SellerReputation } from '../components/SellerReputation'
 import { useSellerReputation } from '../hooks/useSellerReputation'
+import { useCopyFeedback } from '../hooks/useCopyFeedback'
+import { useActionFeedback } from '../state/ActionFeedback'
 import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
 import { listingDistanceLabel, originFromLocation } from '../lib/listingProximity'
@@ -41,7 +43,8 @@ export function ItemPage() {
   const { id = '' } = useParams()
   const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold } = useAppState()
   const navigate = useNavigate()
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopyFeedback()
+  const { notify } = useActionFeedback()
   const [busy, setBusy] = useState(false)
   const [fetched, setFetched] = useState<Listing | null>(null)
   const [missing, setMissing] = useState(false)
@@ -142,8 +145,7 @@ export function ItemPage() {
   }
 
   async function copyShareLink() {
-    await navigator.clipboard.writeText(share)
-    setCopied(true)
+    await copy(share)
   }
 
   return (
@@ -161,7 +163,7 @@ export function ItemPage() {
         {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
         {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
         <h1>{listing.title}</h1>
-        <ShelterCallout compact />
+        <p className="price"><PriceAmount sats={listing.priceSats} /></p>
         <p>{listing.description}</p>
         <p className="muted">
           {isBtcListing(listing)
@@ -185,31 +187,13 @@ export function ItemPage() {
           listingBondRatio={listing.bondRatio}
           attached={reputationAttached}
           loading={reputationLoading}
+          compact
         />
-        <ForfeitBeneficiary listing={listing} />
         {ownListing ? (
           <>
-            <p className="kicker">You lock</p>
-            <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
-            <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
-            <DepositLedger
-              role={counterpartyRole}
-              itemSats={listing.priceSats}
-              bondSats={counterpartyBond}
-              note={
-                counterpartyRole === 'buyer'
-                  ? 'The buyer’s bond comes back on mutual sign-off'
-                  : 'The seller’s matched bond comes back on mutual sign-off'
-              }
-            />
-            <p className="muted">
-              {isBtcListing(listing)
-                ? 'Share this link so a counterparty can take the offer. Both sides lock a refundable deposit, then settle the fiat payment in chat.'
-                : 'You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item price plus their own refundable deposit.'}
-            </p>
             <div className="hero-actions">
               <button type="button" className="primary tap" onClick={() => void copyShareLink()}>
-                {copied ? 'Link copied' : 'Copy share link'}
+                {copied ? 'Copied ✓' : 'Copy share link'}
               </button>
             </div>
             {listing.status === 'sold' || soldDone ? (
@@ -225,15 +209,21 @@ export function ItemPage() {
                 onClick={() => {
                   setSoldBusy(true)
                   setSoldError('')
+                  notify('Marking listing as sold…', 'working')
                   void markListingSold(current)
-                    .then(() => setSoldDone(true))
+                    .then(() => {
+                      setSoldDone(true)
+                      notify('Updated ✓')
+                    })
                     .catch((error) => {
-                      setSoldError(error instanceof Error ? error.message : 'Could not mark this listing as sold.')
+                      const message = error instanceof Error ? error.message : 'Could not mark this listing as sold.'
+                      setSoldError(message)
+                      notify(message, 'error')
                     })
                     .finally(() => setSoldBusy(false))
                 }}
               >
-                {soldBusy ? 'Marking as sold…' : 'Mark as sold / Remove listing'}
+                {soldBusy ? 'Marking as sold…' : soldDone ? 'Updated ✓' : 'Mark as sold / Remove listing'}
               </button>
             ) : null}
             {soldError ? <p className="error">{soldError}</p> : null}
@@ -257,24 +247,6 @@ export function ItemPage() {
           </>
         ) : (
           <>
-            <p className="kicker">You lock</p>
-            <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
-            <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
-            <DepositLedger
-              role={counterpartyRole}
-              itemSats={listing.priceSats}
-              bondSats={counterpartyBond}
-              note={
-                counterpartyRole === 'buyer'
-                  ? 'The buyer’s bond comes back on mutual sign-off'
-                  : 'The seller’s matched bond comes back on mutual sign-off'
-              }
-            />
-            <p className="muted">
-              {isBtcListing(listing)
-                ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`
-                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit returns to your embedded BFire wallet. Withdraw it to your Lightning Address from Payout.'}
-            </p>
             {listingUnavailable ? (
               <p className="sold-note">
                 {listing.status === 'sold'
@@ -294,22 +266,45 @@ export function ItemPage() {
                           : 'Buy this BTC'
                         : 'Buy this item'}
                 </button>
-                <button
-                  type="button"
-                  className="ghost tap"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(share)
-                    setCopied(true)
-                  }}
-                >
-                  {copied ? 'Link copied' : 'Copy share link'}
+                <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
+                  {copied ? 'Copied ✓' : 'Copy share link'}
                 </button>
               </div>
             )}
             {buyError ? <p className="error">{buyError}</p> : null}
           </>
         )}
-        {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
+        <details className="panel advanced-box" data-disclosure="escrow-bond">
+          <summary>How escrow & bond work ▾</summary>
+          <ShelterCallout compact />
+          <p className="kicker">You lock</p>
+          <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
+          <p className="kicker">{counterpartyRole === 'buyer' ? 'Buyer locks' : 'Seller locks'}</p>
+          <DepositLedger
+            role={counterpartyRole}
+            itemSats={listing.priceSats}
+            bondSats={counterpartyBond}
+            note={
+              counterpartyRole === 'buyer'
+                ? 'The buyer’s bond comes back on mutual sign-off'
+                : 'The seller’s matched bond comes back on mutual sign-off'
+            }
+          />
+          <p className="muted">
+            {ownListing
+              ? isBtcListing(listing)
+                ? 'Share this link so a counterparty can take the offer. Both sides lock a refundable deposit, then settle the fiat payment in chat.'
+                : 'You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item price plus their own refundable deposit.'
+              : isBtcListing(listing)
+                ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`
+                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit returns to your embedded BFire wallet. Withdraw it to your Lightning Address from Payout.'}
+          </p>
+        </details>
+        <details className="panel advanced-box" data-disclosure="listing-protocol">
+          <summary>Listing & protocol details ▾</summary>
+          <ForfeitBeneficiary listing={listing} />
+          {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
+        </details>
       </div>
     </section>
   )

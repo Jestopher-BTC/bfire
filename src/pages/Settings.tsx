@@ -31,6 +31,8 @@ import {
 import { DEFAULT_BLOSSOM_SERVERS } from '../protocol/constants'
 import { loadBlossomServer, saveBlossomServer } from '../nostr/blossom'
 import { LocationSettingsCard } from '../components/LocationSettingsCard'
+import { InlineConfirm } from '../components/InlineConfirm'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => void }) {
   const [settings, setSettings] = useState(() => getDiagSettings())
@@ -148,7 +150,10 @@ export function SettingsPage() {
   const location = useLocation()
   const copy = modeCopy(sandbox)
   const relays = activeRelays(customRelays)
+  const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
+  const [payoutPhase, setPayoutPhase] = useState<'idle' | 'working' | 'saved' | 'error'>('idle')
+  const [payoutNote, setPayoutNote] = useState('')
   const [bunker, setBunker] = useState('')
   const [pairingUri, setPairingUri] = useState('')
   const [pairingQr, setPairingQr] = useState('')
@@ -176,13 +181,36 @@ export function SettingsPage() {
     target?.scrollIntoView({ block: 'start' })
   }, [location.hash])
 
+  function note(message: string, tone: 'ok' | 'error' | 'working' = 'ok') {
+    setStatus(message)
+    notify(message, tone)
+  }
+
   async function run(label: string, fn: () => Promise<void>) {
     try {
       setStatus(`${label}…`)
+      notify(`${label}…`, 'working')
       await fn()
-      setStatus(`${label} complete.`)
+      note(`${label} complete.`)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Failed')
+      note(error instanceof Error ? error.message : 'Failed', 'error')
+    }
+  }
+
+  async function savePayoutAddress() {
+    setPayoutPhase('working')
+    setPayoutNote('')
+    notify('Saving Lightning Address…', 'working')
+    try {
+      await saveLightningAddress(lud16Draft)
+      setPayoutPhase('saved')
+      setPayoutNote('Saved ✓')
+      note('Lightning Address saved ✓')
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Could not save that address.'
+      setPayoutPhase('error')
+      setPayoutNote(message)
+      note(message, 'error')
     }
   }
 
@@ -198,7 +226,7 @@ export function SettingsPage() {
       await waiting
       setPairingUri('')
       setPairingQr('')
-      setStatus('Signer app connected.')
+      note('Signer app connected.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not connect that signer app.')
     } finally {
@@ -229,7 +257,7 @@ export function SettingsPage() {
         setSession(sealed.session)
         setPassphrase('')
         setPassphraseConfirm('')
-        setStatus('Vault updated.')
+        note('Updated ✓')
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Could not update the vault.')
       }
@@ -262,7 +290,7 @@ export function SettingsPage() {
     setResealEncryptDone(false)
     setPassphrase('')
     setPassphraseConfirm('')
-    setStatus('Vault updated.')
+    note('Updated ✓')
   }
 
   return (
@@ -304,18 +332,20 @@ export function SettingsPage() {
             autoCorrect="off"
           />
         </label>
-        <button
-          type="button"
-          className="primary tap"
-          disabled={!isLightningAddress(lud16Draft)}
-          onClick={() =>
-            void run('Save payout address', async () => {
-              await saveLightningAddress(lud16Draft)
-            })
-          }
-        >
-          Save Lightning Address
-        </button>
+        <div className="save-row">
+          <button
+            type="button"
+            className="primary tap"
+            disabled={!isLightningAddress(lud16Draft) || payoutPhase === 'working'}
+            onClick={() => void savePayoutAddress()}
+          >
+            {payoutPhase === 'working' ? 'Saving…' : payoutPhase === 'saved' ? 'Saved ✓' : 'Save Lightning Address'}
+          </button>
+          <InlineConfirm
+            message={payoutNote}
+            tone={payoutPhase === 'error' ? 'error' : payoutPhase === 'working' ? 'working' : 'ok'}
+          />
+        </div>
       </article>
 
       {session?.secretHex ? (
@@ -339,16 +369,16 @@ export function SettingsPage() {
                 void navigator.clipboard.writeText(recoveryKey).then(
                   () => {
                     setCopiedRecoveryKey(true)
-                    setStatus('Recovery key copied.')
+                    note('Copied ✓')
                   },
                   () => {
                     setCopiedRecoveryKey(false)
-                    setStatus('Could not copy the recovery key. Reveal it and copy it yourself.')
+                    note('Could not copy the recovery key. Reveal it and copy it yourself.', 'error')
                   },
                 )
               }}
             >
-              {copiedRecoveryKey ? 'Copied' : 'Copy'}
+              {copiedRecoveryKey ? 'Copied ✓' : 'Copy'}
             </button>
           </div>
         </article>
@@ -503,7 +533,7 @@ export function SettingsPage() {
               className="ghost tap"
               onClick={() => {
                 void navigator.clipboard.writeText(pairingUri)
-                setStatus('Pairing link copied.')
+                note('Copied ✓')
               }}
             >
               Copy pairing link
@@ -533,7 +563,7 @@ export function SettingsPage() {
           className="ghost tap"
           onClick={() => {
             setCustomRelays(relayText.split('\n'))
-            setStatus('Custom relays saved.')
+            note('Saved ✓')
           }}
         >
           Save relays
@@ -574,7 +604,7 @@ export function SettingsPage() {
                 onClick={() => {
                   try {
                     setBlossomServer(saveBlossomServer(server))
-                    setStatus('Blossom server saved.')
+                    note('Saved ✓')
                   } catch (error) {
                     setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
                   }
@@ -601,7 +631,7 @@ export function SettingsPage() {
             onClick={() => {
               try {
                 setBlossomServer(saveBlossomServer(blossomServer))
-                setStatus('Blossom server saved.')
+                note('Saved ✓')
               } catch (error) {
                 setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
               }
@@ -640,7 +670,7 @@ export function SettingsPage() {
         <article className="stack" id="diagnostics">
           <h3>Diagnostics</h3>
           <p className="muted">Raw inspector, handshake log, and local diagnostic tools. These stay off the trade screen.</p>
-          <DiagnosticLoggingCard onStatus={setStatus} />
+          <DiagnosticLoggingCard onStatus={(message) => note(message)} />
           <label className="check">
             <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
             Show advanced tools
@@ -680,7 +710,7 @@ export function SettingsPage() {
           Lightning Address and payout
         </Link>
       </p>
-      {status ? <p>{status}</p> : null}
+      {status ? <InlineConfirm message={status} /> : null}
     </section>
   )
 }

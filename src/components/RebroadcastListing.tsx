@@ -6,6 +6,8 @@ import {
   type RebroadcastResult,
 } from '../lib/rebroadcast'
 import type { Listing } from '../types'
+import { useActionFeedback } from '../state/ActionFeedback'
+import { InlineConfirm } from './InlineConfirm'
 
 export function RebroadcastListing({
   listing,
@@ -18,17 +20,26 @@ export function RebroadcastListing({
 }) {
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
+  const [done, setDone] = useState(false)
+  const { notify } = useActionFeedback()
   const oversized = !listingFitsRelays(listing.event)
 
   async function rebroadcast() {
     setBusy(true)
+    setDone(false)
     setStatus('Broadcasting to relays…')
+    notify('Broadcasting to relays…', 'working')
     try {
       const result = await rebroadcastListingEvent(listing, relays)
-      setStatus(result.oversized ? '' : result.message)
+      const message = result.oversized ? '' : result.message
+      setStatus(message)
+      setDone(!result.oversized)
+      if (message) notify(result.live ? 'Updated ✓' : message)
       onResult?.(result)
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not rebroadcast this listing.')
+      const message = error instanceof Error ? error.message : 'Could not rebroadcast this listing.'
+      setStatus(message)
+      notify(message, 'error')
     } finally {
       setBusy(false)
     }
@@ -43,9 +54,9 @@ export function RebroadcastListing({
       </p>
       {oversized ? <p className="error">{oversizedListingRebroadcastMessage(listing.event)}</p> : null}
       <button type="button" className="ghost tap" onClick={() => void rebroadcast()} disabled={busy}>
-        {busy ? 'Broadcasting…' : 'Rebroadcast to relays'}
+        {busy ? 'Broadcasting…' : done ? 'Updated ✓' : 'Rebroadcast to relays'}
       </button>
-      {status ? <p>{status}</p> : null}
+      {status ? <InlineConfirm message={status} tone={busy ? 'working' : 'ok'} /> : null}
     </details>
   )
 }

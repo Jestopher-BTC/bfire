@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AppStateProvider } from './state/AppState'
+import { ActionFeedbackProvider } from './state/ActionFeedback'
 import { BtcPriceProvider } from './state/BtcPrice'
 import { Shell } from './components/Shell'
 import { MarketPage } from './pages/Market'
@@ -20,6 +21,7 @@ import { DocsPage } from './pages/Docs'
 export default function App() {
   return (
     <AppStateProvider>
+      <ActionFeedbackProvider>
       <BtcPriceProvider>
         <BrowserRouter>
           <Routes>
@@ -46,6 +48,7 @@ export default function App() {
           </Routes>
         </BrowserRouter>
       </BtcPriceProvider>
+      </ActionFeedbackProvider>
     </AppStateProvider>
   )
 }

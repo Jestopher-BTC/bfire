@@ -452,6 +452,64 @@ img { max-width: 100%; display: block; }
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
+.action-toast {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(420px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ember) 45%, var(--line));
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow), var(--inset-highlight);
+}
+.action-toast p { margin: 0; font-weight: 600; }
+.action-toast-ok { border-color: color-mix(in srgb, var(--good) 50%, var(--line)); }
+.action-toast-error { border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
+.action-toast .ghost { margin-left: auto; min-height: 32px; padding: 4px 8px; }
+.inline-confirm {
+  margin: 0;
+  font-weight: 600;
+}
+.inline-confirm-ok { color: var(--good); }
+.inline-confirm-error { color: var(--bad); }
+.inline-confirm-working { color: var(--muted); }
+.save-row {
+  display: grid;
+  gap: 6px;
+}
+.disclosure-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.disclosure-chip {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--bg);
+}
+.trade-ledger-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 8px;
+}
+.trade-ledger-net { margin: 0; font-weight: 600; }
+.trade-more { margin-top: 4px; }
 .trade-toast p { margin: 4px 0 0; color: var(--muted); }
 .trade-toast-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .page {
@@ -577,6 +635,38 @@ img { max-width: 100%; display: block; }
 .primary:hover, .topbar-sell:hover { background: var(--ember-2); }
 .chip.on { background: var(--ember-fill); color: var(--on-ember); border-color: transparent; }
 .primary:disabled, .ghost:disabled { opacity: 0.6; cursor: wait; }
+button, .tap, .primary, .ghost, .chip, .quiet-link, .menu-button, .topbar-sell, .theme-switcher-btn, .text-link {
+  transition: transform 80ms ease, background-color 80ms ease, box-shadow 80ms ease, filter 80ms ease, color 80ms ease;
+}
+button:focus-visible, .tap:focus-visible, .quiet-link:focus-visible, .menu-button:focus-visible, .topbar-sell:focus-visible, .theme-switcher-btn:focus-visible, .text-link:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+}
+button:active:not(:disabled), .tap:active, .quiet-link:active, .menu-button:active, .topbar-sell:active, .theme-switcher-btn:active, a.tap:active {
+  transform: scale(0.97) translateY(1px);
+  box-shadow: none;
+}
+.primary:active:not(:disabled), .topbar-sell:active {
+  background: var(--ember-2);
+  filter: brightness(0.92);
+}
+.ghost:active:not(:disabled), .chip:active:not(:disabled), .menu-button:active, .theme-switcher-btn:active {
+  background: var(--subtle);
+}
+.chip.on:active:not(:disabled) {
+  filter: brightness(0.92);
+}
+.quiet-link:active {
+  color: var(--ink);
+}
+@media (prefers-reduced-motion: reduce) {
+  button, .tap, .primary, .ghost, .chip, .quiet-link, .menu-button, .topbar-sell, .theme-switcher-btn, .text-link {
+    transition: none;
+  }
+  button:active:not(:disabled), .tap:active, .quiet-link:active, .menu-button:active, .topbar-sell:active, .theme-switcher-btn:active, a.tap:active {
+    transform: none;
+  }
+}
 .next-cta { width: 100%; font-size: 16px; }
 .search, .form input, .form textarea, .form select, label input, label textarea, label select, .share-box input, .chat-compose input {
   width: 100%;

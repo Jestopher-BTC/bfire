@@ -8,6 +8,7 @@ import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
+import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
 import { ThemeSwitcher } from './ThemeSwitcher'
 import { Wordmark } from './Wordmark'
@@ -160,6 +161,7 @@ export function Shell() {
           ) : null}
           <TradeToast />
           <Outlet />
+          <ActionToast />
         </main>
       </div>
 

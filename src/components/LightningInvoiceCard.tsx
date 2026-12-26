@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { qrDataUrl } from '../lib/qr'
 import { lightningInvoiceUri } from '../lib/lightning'
 import { formatSats } from '../lib/format'
+import { useActionFeedback } from '../state/ActionFeedback'
 
 export function LightningInvoiceCard({
   invoice,
@@ -16,6 +17,7 @@ export function LightningInvoiceCard({
 }) {
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState<'invoice' | 'uri' | ''>('')
+  const { notify } = useActionFeedback()
   const uri = lightningInvoiceUri(invoice)
 
   useEffect(() => {
@@ -35,6 +37,7 @@ export function LightningInvoiceCard({
   async function copy(value: string, kind: 'invoice' | 'uri') {
     await navigator.clipboard.writeText(value)
     setCopied(kind)
+    notify('Copied ✓')
   }
 
   if (!invoice) return null
@@ -56,13 +59,13 @@ export function LightningInvoiceCard({
       <p className="mono break">{invoice}</p>
       <div className="role-switch">
         <button type="button" className="ghost tap" onClick={() => void copy(invoice, 'invoice')}>
-          {copied === 'invoice' ? 'Invoice copied' : 'Copy invoice'}
+          {copied === 'invoice' ? 'Copied ✓' : 'Copy invoice'}
         </button>
         <a className="ghost tap" href={uri}>
           Open in Lightning wallet
         </a>
         <button type="button" className="ghost tap" onClick={() => void copy(uri, 'uri')}>
-          {copied === 'uri' ? 'URI copied' : 'Copy lightning: URI'}
+          {copied === 'uri' ? 'Copied ✓' : 'Copy lightning: URI'}
         </button>
       </div>
     </div>

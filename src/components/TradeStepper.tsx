@@ -26,7 +26,6 @@ import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeRedu
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint } from '../lib/listingLocation'
 import { DeliveryLinks } from './DeliveryLinks'
-import { ForfeitBeneficiary } from './ForfeitBeneficiary'
 import { MeetupMap } from './MeetupMap'
 import { TradeConfirmModal } from './TradeConfirmModal'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
@@ -413,8 +412,6 @@ export function TradeStepper({
           </p>
           <p className="whose-turn">{turn}</p>
 
-          {step <= 2 ? <ForfeitBeneficiary listing={trade.listing} compact /> : null}
-
           {step === 1 && trade.stage === 'idle' && role === 'buyer' ? (
             <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('offer')}>
               Send offer
@@ -444,11 +441,6 @@ export function TradeStepper({
               {!lockReady ? (
                 <p className="muted">Add Lightning funds until the embedded wallet covers this lock, then tap Lock.</p>
               ) : null}
-              <DepositLedger
-                role={role}
-                itemSats={trade.listing.priceSats}
-                bondSats={myBondAmount(trade, role)}
-              />
               <CashAppHint />
             </>
           ) : null}
@@ -671,37 +663,40 @@ export function TradeStepper({
           ) : null}
 
           {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-            <div className="next-step-links">
-              {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-                <button
-                  type="button"
-                  className="quiet-link tap"
-                  disabled={busy}
-                  onClick={() => {
-                    setCustomSplit(false)
-                    setConfirm('discount')
-                  }}
-                >
-                  Request discount
+            <details className="advanced-box trade-more" data-disclosure="trade-more-options">
+              <summary>More options ▾</summary>
+              <div className="next-step-links">
+                {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                  <button
+                    type="button"
+                    className="quiet-link tap"
+                    disabled={busy}
+                    onClick={() => {
+                      setCustomSplit(false)
+                      setConfirm('discount')
+                    }}
+                  >
+                    Request discount
+                  </button>
+                ) : null}
+                <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
+                  {exitLabel}
                 </button>
-              ) : null}
-              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
-                {exitLabel}
-              </button>
-              {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-                <button
-                  type="button"
-                  className="quiet-link tap"
-                  disabled={busy}
-                  onClick={() => {
-                    setCustomSplit(true)
-                    setConfirm('split')
-                  }}
-                >
-                  Something wrong?
-                </button>
-              ) : null}
-            </div>
+                {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                  <button
+                    type="button"
+                    className="quiet-link tap"
+                    disabled={busy}
+                    onClick={() => {
+                      setCustomSplit(true)
+                      setConfirm('split')
+                    }}
+                  >
+                    Something wrong?
+                  </button>
+                ) : null}
+              </div>
+            </details>
           ) : null}
         </div>
 

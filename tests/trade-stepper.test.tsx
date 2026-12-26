@@ -244,12 +244,14 @@ describe('TradeStepper', () => {
 
     const user = userEvent.setup()
     renderStep(stored.trade, 'buyer')
+    await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Something wrong?' }))
     expect(screen.getByRole('dialog', { name: 'Propose this split?' })).toBeTruthy()
     expect(screen.getByLabelText('You get')).toBeTruthy()
     expect(screen.getByLabelText('Other side gets')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Confirm split' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
+    await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
     expect(screen.getByRole('dialog', { name: 'Ask to mutually cancel?' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Confirm mutual cancel' })).toBeTruthy()
@@ -284,6 +286,7 @@ describe('TradeStepper', () => {
   it('lets buyer and seller exit after accept and before deposits lock, but only after confirm', async () => {
     const user = userEvent.setup()
     render(<PracticeExitHarness initial={acceptedTrade()} startRole="buyer" />)
+    await user.click(screen.getByText('More options ▾'))
     expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Exit trade' }))
     expect(screen.getByRole('dialog', { name: 'Exit this trade?' })).toBeTruthy()
@@ -293,6 +296,7 @@ describe('TradeStepper', () => {
     cleanup()
 
     render(<PracticeExitHarness initial={acceptedTrade()} startRole="seller" />)
+    await user.click(screen.getByText('More options ▾'))
     expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Exit trade' }))
     await confirmAction(user, 'Confirm exit')
@@ -303,6 +307,7 @@ describe('TradeStepper', () => {
     const user = userEvent.setup()
     render(<PracticeExitHarness initial={lockedShippedTrade()} startRole="seller" />)
 
+    await user.click(screen.getByText('More options ▾'))
     expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Something wrong?' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
@@ -320,6 +325,7 @@ describe('TradeStepper', () => {
     expect(screen.getByText('Waiting on seller')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Seller' }))
+    await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
     await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
     await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
@@ -327,6 +333,7 @@ describe('TradeStepper', () => {
     await confirmAction(user, 'Confirm')
     expect(screen.getByRole('button', { name: 'Confirm & mark shipped' })).toBeTruthy()
 
+    await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
     await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
     await user.click(screen.getByRole('button', { name: 'Buyer' }))

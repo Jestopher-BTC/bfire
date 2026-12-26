@@ -159,6 +159,55 @@ function isAlreadyFinalizedError(error: unknown): boolean {
   return /already\s+finali[sz]ed/i.test(message)
 }
 
+function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false
+  }
+  return true
+}
+
+function checkpointHasUserSignatures(tx: Transaction): boolean {
+  for (let index = 0; index < tx.inputsLength; index++) {
+    const input = tx.getInput(index)
+    if ((input.tapScriptSig?.length ?? 0) > 0) return true
+    if ((input.partialSig?.length ?? 0) > 0) return true
+  }
+  return false
+}
+
+function copyMissingCheckpointSignatures(operator: Transaction, local: Transaction): Transaction {
+  const merged = operator.clone()
+  const inputCount = Math.min(merged.inputsLength, local.inputsLength)
+  for (let index = 0; index < inputCount; index++) {
+    const operatorInput = merged.getInput(index)
+    const localInput = local.getInput(index)
+    const missingTapScriptSig = (localInput.tapScriptSig ?? []).filter(([localKey]) => {
+      return !(operatorInput.tapScriptSig ?? []).some(
+        ([operatorKey]) =>
+          bytesEqual(operatorKey.pubKey, localKey.pubKey) && bytesEqual(operatorKey.leafHash, localKey.leafHash),
+      )
+    })
+    const missingPartialSig = (localInput.partialSig ?? []).filter(([localPubKey]) => {
+      return !(operatorInput.partialSig ?? []).some(([operatorPubKey]) => bytesEqual(operatorPubKey, localPubKey))
+    })
+    if (missingTapScriptSig.length === 0 && missingPartialSig.length === 0) continue
+    merged.updateInput(index, {
+      ...(missingTapScriptSig.length > 0 ? { tapScriptSig: missingTapScriptSig } : {}),
+      ...(missingPartialSig.length > 0 ? { partialSig: missingPartialSig } : {}),
+    })
+  }
+  return merged
+}
+
+function checkpointPsbtForFinalize(serverPsbt: string, local: Transaction | undefined): string {
+  // Live arkd can return a checkpoint whose proprietary Arkade taptree unknown
+  // field differs from the locally built checkpoint. Blind combine() then throws
+  // keyMap(unknown) before finalizeTx can run.
+  if (!local || !checkpointHasUserSignatures(local)) return serverPsbt
+  return encodePsbt(copyMissingCheckpointSignatures(decodePsbt(serverPsbt), local))
+}
+
 export async function submitSignedOffchainTx(input: {
   provider: Pick<OperatorProvider, 'submitTx' | 'finalizeTx'>
   signed: SignedOffchainTx
@@ -171,12 +220,9 @@ export async function submitSignedOffchainTx(input: {
   if (signedCheckpointTxs.length === 0) {
     return response.arkTxid
   }
-  const finalized = signedCheckpointTxs.map((serverPsbt, index) => {
-    const server = decodePsbt(serverPsbt)
-    const local = input.signed.checkpoints[index]
-    if (local) server.combine(local)
-    return encodePsbt(server)
-  })
+  const finalized = signedCheckpointTxs.map((serverPsbt, index) =>
+    checkpointPsbtForFinalize(serverPsbt, input.signed.checkpoints[index]),
+  )
   try {
     await input.provider.finalizeTx(response.arkTxid, finalized)
   } catch (error) {

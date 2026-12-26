@@ -1,8 +1,17 @@
-import { ArkAddress, SingleKey, Transaction, networks, toXOnly } from '@arkade-os/sdk'
+import {
+  ArkAddress,
+  SingleKey,
+  Transaction,
+  VtxoTaprootTree,
+  getArkPsbtFields,
+  networks,
+  toXOnly,
+} from '@arkade-os/sdk'
 import { describe, expect, it, vi } from 'vitest'
 import { bytesToHex, hexToBytes } from '../src/lib/bytes'
 import { buildTimeoutForfeitTx, submitTimeoutForfeit } from '../src/ark/forfeit'
 import {
+  countTapScriptSigs,
   decodePsbt,
   encodePsbt,
   submitSignedOffchainTx,
@@ -67,6 +76,38 @@ async function liveEscrowFixture() {
   const prev = new Transaction()
   prev.addOutput({ script: escrow.pkScript, amount: BigInt(TOTAL) })
   return { info, buyer, seller, buyerAddress, sellerAddress, forfeitAddress, escrow, prev }
+}
+
+function taptreeBytes(tx: Transaction): Uint8Array {
+  const tree = getArkPsbtFields(tx, 0, VtxoTaprootTree)[0]
+  if (!tree) throw new Error('checkpoint is missing the Arkade taptree unknown field')
+  return tree
+}
+
+function withTaptreeDepth(tx: Transaction, depth: number): Transaction {
+  const current = taptreeBytes(tx)
+  const mutated = current.slice()
+  mutated[0] = depth
+  const rebuilt = new Transaction({ version: tx.version, lockTime: tx.lockTime })
+  for (let index = 0; index < tx.inputsLength; index++) {
+    const input = tx.getInput(index)
+    rebuilt.addInput({
+      ...input,
+      unknown: (input.unknown ?? []).map((entry) =>
+        VtxoTaprootTree.decode(entry) ? VtxoTaprootTree.encode(mutated) : entry,
+      ),
+    })
+  }
+  for (let index = 0; index < tx.outputsLength; index++) {
+    rebuilt.addOutput(tx.getOutput(index)!)
+  }
+  return rebuilt
+}
+
+function tapScriptSigKeys(tx: Transaction): string[] {
+  return (tx.getInput(0).tapScriptSig ?? []).map(
+    ([key, sig]) => `${bytesToHex(key.pubKey)}:${bytesToHex(key.leafHash)}:${bytesToHex(sig)}`,
+  )
 }
 
 describe('submitSignedOffchainTx finalization', () => {
@@ -191,5 +232,95 @@ describe('cooperative submitSettleTx finalization', () => {
     const finalized = provider.finalizeTx.mock.calls[0]?.[1] ?? []
     expect(finalized).toHaveLength(signed.checkpointPsbts.length)
     expect(decodePsbt(finalized[0]!).id).toBe(signed.checkpoints[0]!.id)
+  })
+})
+
+describe('checkpoint taptree unknown-field collision', () => {
+  it('passes an unsigned arkadeOnlyLeaf operator checkpoint verbatim when taptree bytes differ', async () => {
+    const live = await liveEscrowFixture()
+    const built = await buildTimeoutForfeitTx({
+      escrow: live.escrow,
+      coin: { txid: live.prev.id, vout: 0, value: TOTAL, sourceTx: live.prev.toBytes(true) },
+      priceSats: PRICE,
+      bondSats: BOND,
+      operator: live.info,
+      now: TIMEOUT_AT,
+    })
+    const localCheckpoint = built.unsigned.checkpoints[0]!
+    expect(countTapScriptSigs(localCheckpoint)).toBe(0)
+    expect(localCheckpoint.getInput(0).partialSig?.length ?? 0).toBe(0)
+    const localTree = taptreeBytes(localCheckpoint)
+    expect(localTree[0]).toBe(0x01)
+
+    const operatorCheckpoint = withTaptreeDepth(localCheckpoint, 0x02)
+    expect(taptreeBytes(operatorCheckpoint)[0]).toBe(0x02)
+    expect(() => operatorCheckpoint.clone().combine(localCheckpoint.clone())).toThrow(
+      /keyMap\(unknown\): same key=de74617074726565/,
+    )
+
+    const operatorCheckpointPsbt = encodePsbt(operatorCheckpoint)
+    const signed: SignedOffchainTx = {
+      arkTx: built.unsigned.arkTx,
+      checkpoints: built.unsigned.checkpoints,
+      arkTxPsbt: encodePsbt(built.unsigned.arkTx),
+      checkpointPsbts: built.unsigned.checkpoints.map(encodePsbt),
+    }
+    const provider = {
+      submitTx: vi.fn(async () => ({
+        arkTxid: 'timeout-forfeit-taptree-txid',
+        finalArkTx: encodePsbt(built.unsigned.arkTx),
+        signedCheckpointTxs: [operatorCheckpointPsbt],
+      })),
+      finalizeTx: vi.fn(async () => undefined),
+    }
+
+    await expect(submitSignedOffchainTx({ provider, signed })).resolves.toBe('timeout-forfeit-taptree-txid')
+    expect(provider.finalizeTx).toHaveBeenCalledTimes(1)
+    expect(provider.finalizeTx).toHaveBeenCalledWith('timeout-forfeit-taptree-txid', [operatorCheckpointPsbt])
+  })
+
+  it('copies local tapScriptSig onto a user-signed operator checkpoint without combining taptree fields', async () => {
+    const live = await liveEscrowFixture()
+    const built = await buildCooperativeSettleTx({
+      action: 'close',
+      escrow: live.escrow,
+      coin: { txid: live.prev.id, vout: 0, value: TOTAL },
+      priceSats: PRICE,
+      bondSats: BOND,
+      buyerAddress: live.buyerAddress,
+      sellerAddress: live.sellerAddress,
+      operator: live.info,
+    })
+    const signed = await coSignSettleTx(built, live.buyer.identity, live.seller.identity)
+    const localCheckpoint = signed.checkpoints[0]!
+    expect(countTapScriptSigs(localCheckpoint)).toBeGreaterThan(0)
+    const localTree = taptreeBytes(localCheckpoint)
+    expect(localTree[0]).toBe(0x01)
+
+    const operatorCheckpoint = withTaptreeDepth(built.unsigned.checkpoints[0]!, 0x02)
+    expect(countTapScriptSigs(operatorCheckpoint)).toBe(0)
+    expect(taptreeBytes(operatorCheckpoint)[0]).toBe(0x02)
+    expect(() => operatorCheckpoint.clone().combine(localCheckpoint.clone())).toThrow(
+      /keyMap\(unknown\): same key=de74617074726565/,
+    )
+
+    const provider = {
+      submitTx: vi.fn(async () => ({
+        arkTxid: 'close-settle-taptree-txid',
+        finalArkTx: signed.arkTxPsbt,
+        signedCheckpointTxs: [encodePsbt(operatorCheckpoint)],
+      })),
+      finalizeTx: vi.fn(async () => undefined),
+    }
+
+    await expect(submitSignedOffchainTx({ provider, signed })).resolves.toBe('close-settle-taptree-txid')
+    expect(provider.finalizeTx).toHaveBeenCalledTimes(1)
+    const finalizedPsbt = provider.finalizeTx.mock.calls[0]?.[1]?.[0]
+    expect(finalizedPsbt).toBeTruthy()
+    const finalized = decodePsbt(finalizedPsbt!)
+    expect(finalized.id).toBe(localCheckpoint.id)
+    expect(tapScriptSigKeys(finalized).sort()).toEqual(tapScriptSigKeys(localCheckpoint).sort())
+    expect(bytesToHex(taptreeBytes(finalized))).toBe(bytesToHex(taptreeBytes(operatorCheckpoint)))
+    expect(bytesToHex(taptreeBytes(finalized))).not.toBe(bytesToHex(localTree))
   })
 })

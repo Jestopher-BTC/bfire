@@ -1,4 +1,6 @@
 import { partialPresetDelta } from '../protocol/payoff'
+import { formatSats } from './format'
+import { formatSatsWithUsd, formatUsdFromSats } from './btcPrice'
 
 export const TUTORIAL_BOND_RATIO = 1
 
@@ -107,6 +109,32 @@ export function tutorialBondSats(priceSats: number): number {
 export function tutorialDiscountSats(priceSats: number): number {
   return partialPresetDelta(priceSats, 10)
 }
+
+export function tutorialNetCostSats(priceSats: number, discounted = false): number {
+  return discounted ? priceSats - tutorialDiscountSats(priceSats) : priceSats
+}
+
+export function tutorialBondAmountLabel(sats: number, usdPerBtc: number | null): string {
+  return formatSatsWithUsd(sats, usdPerBtc, true)
+}
+
+export function tutorialItemPriceShortLabel(sats: number, usdPerBtc: number | null): string {
+  return formatUsdFromSats(sats, usdPerBtc, true) ?? formatSats(sats)
+}
+
+export function tutorialBondReturnLine(itemSats: number, usdPerBtc: number | null): string {
+  const bond = tutorialBondAmountLabel(tutorialBondSats(itemSats), usdPerBtc)
+  const price = tutorialItemPriceShortLabel(itemSats, usdPerBtc)
+  return `Not a fee—you get 100% of your ${bond} bond back the moment you both sign off. You only pay the ${price} item price.`
+}
+
+export function tutorialLockReassuranceLine(itemSats: number, usdPerBtc: number | null): string {
+  const bond = tutorialItemPriceShortLabel(tutorialBondSats(itemSats), usdPerBtc)
+  return `You only pay the item price—your ${bond} bond comes straight back when the deal finishes.`
+}
+
+export const TUTORIAL_BOND_WHY =
+  'Because there’s no sheriff, your bond is your skin in the game—if either side tries to walk away or lie about delivery, they burn their own bond too.'
 
 export const TUTORIAL_BEATS = [
   {

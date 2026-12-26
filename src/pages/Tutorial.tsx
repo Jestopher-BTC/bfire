@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { DepositLedger, PartialRefundLedgers } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
+import { formatSatsWithUsd } from '../lib/btcPrice'
 import {
   SWAP_CANCEL_LINE,
   SWAP_DISCOUNT_LINE,
@@ -10,13 +11,17 @@ import {
   TRADER_LOOP_SRC,
   TRADER_LOOPS,
   TUTORIAL_BEATS,
+  TUTORIAL_BOND_WHY,
   TUTORIAL_ITEMS,
   TUTORIAL_PRELOAD,
   TUTORIAL_THUMBS_UP_MS,
   escrowBeatLine,
+  tutorialBondReturnLine,
   tutorialBondSats,
   tutorialDiscountSats,
   tutorialItemById,
+  tutorialLockReassuranceLine,
+  tutorialNetCostSats,
   tutorialThumbsUpBeat,
   tutorialTraderFrame,
   tutorialTraderLoop,
@@ -24,6 +29,12 @@ import {
   type TraderLoop,
   type TutorialItem,
 } from '../lib/tutorial'
+import {
+  shouldShowTutorialScrollCue,
+  tutorialScrollCueBottomOffset,
+  tutorialScrollCueTarget,
+} from '../lib/tutorialScrollCue'
+import { useBtcPrice } from '../state/BtcPrice'
 
 type SwapTap = 1 | 2 | 3
 type InspectChoice = 'as-is' | 'discount' | 'cancel' | null
@@ -109,6 +120,143 @@ function useFleetingThumbsUp(beat: number, released: boolean): boolean {
   return active && expiredToken !== token
 }
 
+function readFooterRect(node: HTMLElement) {
+  const rect = node.getBoundingClientRect()
+  return { top: rect.top, bottom: rect.bottom }
+}
+
+function useTutorialScrollCue(
+  footerRef: RefObject<HTMLElement | null>,
+  continueRef: RefObject<HTMLElement | null>,
+  resetKey: string,
+): boolean {
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const target = tutorialScrollCueTarget(continueRef.current, footerRef.current)
+    if (!target) {
+      setVisible(false)
+      return
+    }
+
+    let intersecting: boolean | undefined
+    const update = () => {
+      setVisible(
+        shouldShowTutorialScrollCue({
+          footer: readFooterRect(target),
+          viewportHeight: window.innerHeight,
+          footerIntersecting: intersecting,
+        }),
+      )
+    }
+
+    update()
+
+    let observer: IntersectionObserver | undefined
+    if (typeof IntersectionObserver === 'function') {
+      observer = new IntersectionObserver(
+        (entries) => {
+          const entry = entries[0]
+          intersecting = Boolean(entry?.isIntersecting)
+          update()
+        },
+        { threshold: 0 },
+      )
+      observer.observe(target)
+    }
+
+    window.addEventListener('scroll', update, { passive: true })
+    window.addEventListener('resize', update)
+    const scroller = document.querySelector('.page, main, .app-main')
+    scroller?.addEventListener('scroll', update, { passive: true })
+
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('scroll', update)
+      window.removeEventListener('resize', update)
+      scroller?.removeEventListener('scroll', update)
+    }
+  }, [continueRef, footerRef, resetKey])
+
+  return visible
+}
+
+function TutorialScrollCue({
+  visible,
+  layoutKey,
+  onScrollDown,
+}: {
+  visible: boolean
+  layoutKey: string
+  onScrollDown: () => void
+}) {
+  const reducedMotion = usePrefersReducedMotion()
+  const wrapRef = useRef<HTMLDivElement | null>(null)
+  const [bottomOffset, setBottomOffset] = useState(12)
+
+  useEffect(() => {
+    if (!visible) return
+    const place = () => {
+      const cue = wrapRef.current?.querySelector('.tutorial-scroll-cue')
+      const cueHeight = cue instanceof HTMLElement ? cue.getBoundingClientRect().height : 36
+      const safeArea = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')) || 0
+      const blockers = [
+        ...document.querySelectorAll(
+          '.tutorial-card, .tutorial-swap .tap, .tutorial-end .tap, .tutorial-continue, .tutorial-payout-receipt, .tutorial-lock-reassurance, .tutorial-bond-why, .tutorial-math-cell, .partial-refund-ledger-cell',
+        ),
+      ]
+        .filter((node): node is HTMLElement => node instanceof HTMLElement)
+        .map((node) => readFooterRect(node))
+      setBottomOffset(
+        tutorialScrollCueBottomOffset({
+          viewportHeight: window.innerHeight,
+          cueHeight,
+          baseOffset: 12 + safeArea,
+          blockers,
+        }),
+      )
+    }
+    place()
+    const frame = window.requestAnimationFrame(place)
+    window.addEventListener('scroll', place, { passive: true })
+    window.addEventListener('resize', place)
+    const page = document.querySelector('.tutorial-page')
+    const observer = typeof ResizeObserver === 'function' && page ? new ResizeObserver(place) : undefined
+    if (page) observer?.observe(page)
+    return () => {
+      window.cancelAnimationFrame(frame)
+      window.removeEventListener('scroll', place)
+      window.removeEventListener('resize', place)
+      observer?.disconnect()
+    }
+  }, [layoutKey, visible])
+
+  return (
+    <div
+      ref={wrapRef}
+      className="tutorial-scroll-cue-wrap"
+      aria-hidden={!visible}
+      style={{ bottom: `${bottomOffset}px` }}
+    >
+      <button
+        type="button"
+        className={visible ? 'tutorial-scroll-cue on' : 'tutorial-scroll-cue'}
+        onClick={onScrollDown}
+        tabIndex={visible ? 0 : -1}
+        aria-label="Scroll down to Continue"
+      >
+        Scroll down
+        <span
+          className={reducedMotion ? 'tutorial-scroll-cue-chevron still' : 'tutorial-scroll-cue-chevron'}
+          aria-hidden="true"
+        >
+          ↓
+        </span>
+      </button>
+    </div>
+  )
+}
+
 function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: TraderLoop; thumbsUp: boolean }) {
   const reducedMotion = usePrefersReducedMotion()
   const showThumbsUp = !reducedMotion && thumbsUp
@@ -188,13 +336,62 @@ function DiscountMath({ item }: { item: TutorialItem }) {
   )
 }
 
-function EscrowMath({ item }: { item: TutorialItem }) {
+function BondWhyCallout({ item }: { item: TutorialItem }) {
+  const { usdPerBtc } = useBtcPrice()
+  return (
+    <aside className="tutorial-bond-why" data-tutorial-bond-why="true">
+      <p className="kicker">Why lock double?</p>
+      <p>
+        <strong>Why the extra bond?</strong> {TUTORIAL_BOND_WHY}
+      </p>
+      <p className="tutorial-bond-return">
+        <strong>You get 100% of it back.</strong> {tutorialBondReturnLine(item.sats, usdPerBtc)}
+      </p>
+    </aside>
+  )
+}
+
+function LockReassurance({ item }: { item: TutorialItem }) {
+  const { usdPerBtc } = useBtcPrice()
+  return (
+    <p className="tutorial-lock-reassurance" data-tutorial-lock-reassurance="true">
+      {tutorialLockReassuranceLine(item.sats, usdPerBtc)}
+    </p>
+  )
+}
+
+function SwapPayoutReceipt({ item, discounted }: { item: TutorialItem; discounted: boolean }) {
+  const { usdPerBtc } = useBtcPrice()
   const bond = tutorialBondSats(item.sats)
+  const net = tutorialNetCostSats(item.sats, discounted)
+  return (
+    <aside className="tutorial-payout-receipt" data-tutorial-payout-receipt="true">
+      <p className="kicker">Swap receipt</p>
+      <p>
+        <span>Bond returned to you</span>
+        <strong>100% ({formatSatsWithUsd(bond, usdPerBtc, true)})</strong>
+      </p>
+      <p>
+        <span>Actual net cost paid</span>
+        <strong>{formatSatsWithUsd(net, usdPerBtc, true)}</strong>
+      </p>
+    </aside>
+  )
+}
+
+function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; showBondReturn?: boolean }) {
+  const bond = tutorialBondSats(item.sats)
+  const { usdPerBtc } = useBtcPrice()
   return (
     <div className="tutorial-math">
       <div className="tutorial-math-cell">
         <div className="tutorial-math-label">You lock</div>
         <DepositLedger role="buyer" itemSats={item.sats} bondSats={bond} compact />
+        {showBondReturn ? (
+          <p className="tutorial-bond-return tutorial-bond-return-inline">
+            {tutorialBondReturnLine(item.sats, usdPerBtc)}
+          </p>
+        ) : null}
       </div>
       <div className="tutorial-math-vs">vs</div>
       <div className="tutorial-math-cell">
@@ -227,6 +424,13 @@ export function TutorialPage() {
   const traderFrame = tutorialTraderFrame(beat, released)
   const traderLoop = tutorialTraderLoop(beat, released)
   const thumbsUp = useFleetingThumbsUp(beat, released)
+  const footerRef = useRef<HTMLElement | null>(null)
+  const continueRef = useRef<HTMLButtonElement | null>(null)
+  const scrollCueVisible = useTutorialScrollCue(
+    footerRef,
+    continueRef,
+    `${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${item.id}`,
+  )
 
   useEffect(() => {
     for (const src of TUTORIAL_PRELOAD) {
@@ -297,8 +501,17 @@ export function TutorialPage() {
     !(beat === 4 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel')) &&
     !(beat === 4 && swapTap === 3 && !released)
 
+  function scrollTowardContinue() {
+    const target = tutorialScrollCueTarget(continueRef.current, footerRef.current)
+    if (!target) return
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
+      block: 'end',
+    })
+  }
+
   return (
-    <section className="tutorial-page">
+    <section className={scrollCueVisible ? 'tutorial-page has-scroll-cue' : 'tutorial-page'}>
       <header className="tutorial-head">
         <p className="kicker">Woodcut tutorial · Beat {beat + 1} of 6</p>
         <h1>{TUTORIAL_BEATS[beat]?.title}</h1>
@@ -366,14 +579,16 @@ export function TutorialPage() {
               Both travelers drop matching deposits into the shared firepit lockbox. Ride off early and you burn your own
               bond; finish the trade and both deposits walk home safe.
             </p>
-            <EscrowMath item={item} />
+            <EscrowMath item={item} showBondReturn />
+            <BondWhyCallout item={item} />
           </div>
         </div>
       ) : null}
 
       {beat === 4 ? (
         <div className="tutorial-swap stack">
-          {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} />}
+          {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} showBondReturn />}
+          {swapTap === 1 ? <LockReassurance item={item} /> : null}
           {swapTap === 1 && !locked ? (
             <button type="button" className="primary tap" onClick={() => setLocked(true)}>
               Tap 1 — Lock deposits
@@ -408,6 +623,9 @@ export function TutorialPage() {
               Tap 3 — Confirm & release
             </button>
           ) : null}
+          {swapTap === 3 && released ? (
+            <SwapPayoutReceipt item={item} discounted={inspectChoice === 'discount'} />
+          ) : null}
         </div>
       ) : null}
 
@@ -425,7 +643,13 @@ export function TutorialPage() {
         </div>
       ) : null}
 
-      <footer className="tutorial-nav">
+      <TutorialScrollCue
+        visible={scrollCueVisible}
+        layoutKey={`${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${item.id}`}
+        onScrollDown={scrollTowardContinue}
+      />
+
+      <footer className="tutorial-nav" ref={footerRef}>
         <button type="button" className="quiet-link tap" onClick={() => navigate('/listings')}>
           Skip tutorial
         </button>
@@ -436,6 +660,7 @@ export function TutorialPage() {
         </div>
         {beat < 5 ? (
           <button
+            ref={continueRef}
             type="button"
             className="primary tap tutorial-continue"
             onClick={goNext}

@@ -1,6 +1,5 @@
 import {
   ArkAddress,
-  CLTVMultisigTapscript,
   CSVMultisigTapscript,
   DefaultVtxo,
   MultisigTapscript,
@@ -22,7 +21,7 @@ import {
   operatorUrlFor,
   type ArkadeNetworkName,
 } from '../protocol/constants'
-import { decodeArkPayout } from './madEscrow'
+import { compileTimeoutForfeitCovenant, decodeArkPayout } from './madEscrow'
 
 export type MadEscrowLeafName = 'settle' | 'forfeit' | 'unilateral'
 
@@ -33,6 +32,10 @@ export interface MadEscrowVtxoParams {
   timeoutAt: number
   exitDelay: RelativeTimelock
   forfeitDestination: string
+  priceSats: number
+  bondSats: number
+  buyerAddress: string
+  sellerAddress: string
   network?: ArkadeNetworkName
   batchExpiry?: number
 }
@@ -49,7 +52,14 @@ export interface MadEscrowVtxo {
   exitDelay: RelativeTimelock
   forfeitDestination: string
   forfeitScript: string
+  priceSats: number
+  bondSats: number
+  buyerAddress: string
+  sellerAddress: string
   network: ArkadeNetworkName
+  forfeitArkadeScript: Uint8Array
+  forfeitTweakedPubkey: string
+  forfeitScriptHash: Uint8Array
   leaves: {
     settle: { script: Uint8Array; scriptHex: string; tapLeaf: TapLeafScript; keys: string[] }
     forfeit: { script: Uint8Array; scriptHex: string; tapLeaf: TapLeafScript; keys: string[] }
@@ -114,13 +124,17 @@ export function assertEscrowClosures(input: {
   forfeitScript: Uint8Array
   unilateralScript: Uint8Array
   serverPubkey: Uint8Array
+  forfeitTweakedPubkey: Uint8Array
   exitDelay: RelativeTimelock
 }): void {
   if (!leafContainsPubkey(input.settleScript, input.serverPubkey)) {
     throw new Error('Escrow settle leaf must include the operator signer pubkey')
   }
-  if (!leafContainsPubkey(input.forfeitScript, input.serverPubkey)) {
-    throw new Error('Escrow forfeit leaf must include the operator signer pubkey')
+  if (!leafContainsPubkey(input.forfeitScript, input.forfeitTweakedPubkey)) {
+    throw new Error('Escrow forfeit leaf must include the Arkade-tweaked operator pubkey')
+  }
+  if (leafContainsPubkey(input.forfeitScript, input.serverPubkey)) {
+    throw new Error('Escrow forfeit leaf must use the tweaked operator key, not the plain signer pubkey')
   }
   const decoded = CSVMultisigTapscript.decode(input.unilateralScript)
   const expected = timelockToSequence(input.exitDelay)
@@ -173,11 +187,21 @@ export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<M
   }
   assertEscrowTimeout(params.timeoutAt, params.batchExpiry)
 
-  const settleLeaf = MultisigTapscript.encode({ pubkeys: [buyer, seller, server] })
-  const forfeitLeaf = CLTVMultisigTapscript.encode({
-    absoluteTimelock: BigInt(params.timeoutAt),
-    pubkeys: [server],
+  const covenant = await compileTimeoutForfeitCovenant({
+    terms: {
+      buyerPubkey: params.buyerPubkey,
+      sellerPubkey: params.sellerPubkey,
+      priceSats: params.priceSats,
+      bondSats: params.bondSats,
+      timeoutAt: params.timeoutAt,
+      buyerAddress: params.buyerAddress,
+      sellerAddress: params.sellerAddress,
+      forfeitAddress: params.forfeitDestination,
+      network,
+    },
   })
+  const settleLeaf = MultisigTapscript.encode({ pubkeys: [buyer, seller, server] })
+  const forfeitLeaf = { script: covenant.leafScript }
   const unilateralLeaf = CSVMultisigTapscript.encode({
     pubkeys: [buyer, seller],
     timelock: params.exitDelay,
@@ -187,6 +211,7 @@ export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<M
     forfeitScript: forfeitLeaf.script,
     unilateralScript: unilateralLeaf.script,
     serverPubkey: server,
+    forfeitTweakedPubkey: covenant.tweakedPubkey,
     exitDelay: params.exitDelay,
   })
   const script = new VtxoScript([settleLeaf.script, forfeitLeaf.script, unilateralLeaf.script])
@@ -207,7 +232,14 @@ export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<M
     exitDelay: params.exitDelay,
     forfeitDestination: params.forfeitDestination,
     forfeitScript: await forfeitPinFor(params.forfeitDestination),
+    priceSats: params.priceSats,
+    bondSats: params.bondSats,
+    buyerAddress: params.buyerAddress,
+    sellerAddress: params.sellerAddress,
     network,
+    forfeitArkadeScript: covenant.arkadeScript,
+    forfeitTweakedPubkey: bytesToHex(covenant.tweakedPubkey),
+    forfeitScriptHash: covenant.scriptHash,
     leaves: {
       settle: {
         script: settleLeaf.script,
@@ -219,7 +251,7 @@ export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<M
         script: forfeitLeaf.script,
         scriptHex: bytesToHex(forfeitLeaf.script),
         tapLeaf: script.findLeaf(bytesToHex(forfeitLeaf.script)),
-        keys: [bytesToHex(server)],
+        keys: [bytesToHex(covenant.tweakedPubkey)],
       },
       unilateral: {
         script: unilateralLeaf.script,

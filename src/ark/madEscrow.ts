@@ -3,6 +3,7 @@ import {
   Arkade,
   RestArkProvider,
   RestIndexerProvider,
+  arkade,
   networks,
   toXOnly,
   type Identity,
@@ -206,11 +207,52 @@ export async function computeTermsHash(terms: MadEscrowTerms): Promise<Uint8Arra
   return new Uint8Array(digest)
 }
 
+let compiledMadEscrowProgram: Promise<CompileOutput> | null = null
+
 export async function compileMadEscrowProgram(): Promise<CompileOutput> {
-  return compile({
+  compiledMadEscrowProgram ??= compile({
     entry: MAD_ESCROW_CONTRACT_PATH,
     files: { [MAD_ESCROW_CONTRACT_PATH]: MAD_ESCROW_SOURCE },
   })
+  return compiledMadEscrowProgram
+}
+
+export interface TimeoutForfeitCovenant {
+  leafScript: Uint8Array
+  arkadeScript: Uint8Array
+  tweakedPubkey: Uint8Array
+  scriptHash: Uint8Array
+}
+
+/**
+ * Compile the C1 timeout-forfeit Arkade Script and the tweaked-operator
+ * `arkadeOnlyLeaf` (`<OPERATOR_KEY:forfeit> OP_CHECKSIG`). Live arkd accepts
+ * that unsigned leaf after timeout; a plain operator CLTV leaf is rejected
+ * with `INVALID_PSBT_INPUT (5)`.
+ */
+export async function compileTimeoutForfeitCovenant(input: {
+  terms: MadEscrowTerms
+  client?: Arkade
+}): Promise<TimeoutForfeitCovenant> {
+  const network = input.terms.network ?? ARKADE_NETWORK
+  const client = input.client ?? (await connectMadEscrowClient({ network }))
+  const ownsClient = !input.client
+  try {
+    const escrow = await instantiateMadEscrow({ terms: { ...input.terms, network }, client })
+    const compiled = escrow.contract.vtxoScript.compiled.find((fn) => fn.name === 'forfeit')
+    if (!compiled?.arkadeScript) {
+      throw new Error('Compiled MAD escrow is missing the timeout forfeit Arkade Script')
+    }
+    const tweakedPubkey = arkade.computeArkadeScriptPublicKey(client.emulatorKey, compiled.arkadeScript)
+    return {
+      leafScript: compiled.leafScript,
+      arkadeScript: compiled.arkadeScript,
+      tweakedPubkey,
+      scriptHash: arkade.arkadeScriptHash(compiled.arkadeScript),
+    }
+  } finally {
+    if (ownsClient) client.dispose()
+  }
 }
 
 export async function connectMadEscrowClient(input: {

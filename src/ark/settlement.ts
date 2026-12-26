@@ -1,5 +1,6 @@
 import {
   RestIndexerProvider,
+  Transaction,
   getAllNormalizedVtxos,
   isVtxoSpent,
   type Identity,
@@ -11,7 +12,11 @@ import { computePayoff, isValidPartialDelta } from '../protocol/payoff'
 import { operatorUrlFor, type ArkadeNetworkName } from '../protocol/constants'
 import type { StoredTrade } from '../types'
 import { decodeArkPayout, madEscrowPayoff } from './madEscrow'
-import { buildTimeoutForfeitTx, submitTimeoutForfeit, type BuiltForfeitTx } from './forfeit'
+import {
+  buildTimeoutForfeitTx,
+  submitTimeoutForfeit,
+  type BuiltForfeitTx,
+} from './forfeit'
 import { liveFundingCommitted } from './liveEscrow'
 import { buildLiveEscrowContext, type LiveEscrowContext } from './liveTrade'
 import { readLiveOperator } from './madVtxo'
@@ -202,13 +207,14 @@ async function buildActionTx(
   builtForfeit?: BuiltForfeitTx
 }> {
   if (action === 'forfeit') {
-    const built = buildTimeoutForfeitTx({
+    const built = await buildTimeoutForfeitTx({
       escrow: ctx.escrow,
       coin: ctx.coin,
       priceSats: ctx.priceSats,
       bondSats: ctx.bondSats,
       operator,
       now: ctx.now,
+      indexer: ctx.coin.sourceTx ? undefined : new RestIndexerProvider(operatorUrl(ctx)),
     })
     const pinned = decodeArkPayout(ctx.escrow.forfeitDestination, ctx.network, 'forfeitAddress')
     return {
@@ -386,6 +392,27 @@ export async function lookupEscrowCoin(input: {
   return { txid: coin.txid, vout: coin.vout, value: coin.value }
 }
 
+async function attachEscrowPrevArkTx(input: {
+  coin: EscrowSpendCoin
+  operatorUrl: string
+  indexer?: Pick<RestIndexerProvider, 'getVirtualTxs'>
+}): Promise<EscrowSpendCoin> {
+  if (input.coin.sourceTx && input.coin.sourceTx.length > 0) return input.coin
+  const indexer = input.indexer ?? new RestIndexerProvider(input.operatorUrl)
+  try {
+    const { txs } = await indexer.getVirtualTxs([input.coin.txid])
+    const encoded = txs[0]
+    if (!encoded) return input.coin
+    const binary = atob(encoded)
+    const bytes = new Uint8Array(binary.length)
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+    const tx = bytes[0] === 0x70 ? Transaction.fromPSBT(bytes) : Transaction.fromRaw(bytes)
+    return { ...input.coin, sourceTx: tx.toBytes(true) }
+  } catch {
+    return input.coin
+  }
+}
+
 export function fundingTxidFromTrade(stored: StoredTrade): string | null {
   const fundingTxid = [...(stored.events ?? [])]
     .reverse()
@@ -413,15 +440,18 @@ export async function settlementContextFromTrade(input: {
     operator,
   })
   const fundingTxid = fundingTxidFromTrade(input.stored)
-  const coin =
-    input.coin ??
-    (fundingTxid
-      ? { txid: fundingTxid, vout: 0, value: live.priceSats + 2 * live.bondSats }
-      : await lookupEscrowCoin({
-          escrowPkScriptHex: live.escrow.pkScriptHex,
-          expectedValue: live.priceSats + 2 * live.bondSats,
-          operatorUrl: operatorUrlFor(input.network),
-        }))
+  const coin = await attachEscrowPrevArkTx({
+    coin:
+      input.coin ??
+      (fundingTxid
+        ? { txid: fundingTxid, vout: 0, value: live.priceSats + 2 * live.bondSats }
+        : await lookupEscrowCoin({
+            escrowPkScriptHex: live.escrow.pkScriptHex,
+            expectedValue: live.priceSats + 2 * live.bondSats,
+            operatorUrl: operatorUrlFor(input.network),
+          })),
+    operatorUrl: operatorUrlFor(input.network),
+  })
   return {
     tradeId: input.stored.id,
     network: input.network,

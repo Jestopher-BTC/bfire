@@ -344,11 +344,25 @@ describe('two-session Nostr buy and sell over MAD escrow', () => {
       expect(hashStoredTrade(buyer.stored!)).toBe(hashStoredTrade(seller.stored!))
 
       if (finish === 'forfeit') {
-        await act(seller, 'trade.forfeit', buildLiveForfeitPayload({ context, coinTxid: fundingTxid, now: timeoutAt }))
+        await act(
+          seller,
+          'trade.forfeit',
+          await buildLiveForfeitPayload({
+            context,
+            coinTxid: fundingTxid,
+            now: timeoutAt,
+            sourceTx: merged.arkTx.toBytes(true),
+          }),
+        )
         expect(buyer.stored!.trade.stage).toBe('locked')
         expect(seller.stored!.trade.stage).toBe('locked')
         await act(seller, 'trade.forfeit', {
-          ...buildLiveForfeitPayload({ context, coinTxid: fundingTxid, now: timeoutAt }),
+          ...(await buildLiveForfeitPayload({
+            context,
+            coinTxid: fundingTxid,
+            now: timeoutAt,
+            sourceTx: merged.arkTx.toBytes(true),
+          })),
           settleArkTxid: 'forfeit-operator-txid',
         })
         expect(buyer.stored!.trade.stage).toBe('forfeit')

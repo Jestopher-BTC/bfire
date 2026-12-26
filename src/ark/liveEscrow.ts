@@ -29,6 +29,7 @@ export interface LiveFundingShare {
   coins: SerializedFundingCoin[]
   signedArkTxPsbt?: string
   signedCheckpointPsbts?: string[]
+  fundingAttemptId?: number
 }
 
 function encodeJsonSafe(value: unknown): unknown {
@@ -145,20 +146,37 @@ export function fundingShareFromBody(body: Record<string, unknown>, role: Role):
     signedCheckpointPsbts: Array.isArray(body.signedCheckpointPsbts)
       ? body.signedCheckpointPsbts.filter((item): item is string => typeof item === 'string')
       : undefined,
+    fundingAttemptId:
+      typeof body.fundingAttemptId === 'number' && Number.isInteger(body.fundingAttemptId) && body.fundingAttemptId >= 0
+        ? body.fundingAttemptId
+        : 0,
   }
+}
+
+export function fundingAttemptIdOf(share: LiveFundingShare | null | undefined): number {
+  return share?.fundingAttemptId ?? 0
+}
+
+export function currentFundingAttemptId(stored: StoredTrade): number {
+  return Math.max(fundingAttemptIdOf(latestFundingShare(stored, 'buyer')), fundingAttemptIdOf(latestFundingShare(stored, 'seller')))
+}
+
+export function nextFundingAttemptId(stored: StoredTrade): number {
+  return currentFundingAttemptId(stored) + 1
 }
 
 export function latestFundingShare(stored: StoredTrade, role: Role): LiveFundingShare | null {
   const events = stored.events ?? []
-  for (let index = events.length - 1; index >= 0; index--) {
-    const event = events[index]
+  let best: LiveFundingShare | null = null
+  for (const event of events) {
     if (event.envelope.type !== 'trade.fund_psbt') continue
     const eventRole = event.envelope.body.role === 'seller' ? 'seller' : event.envelope.body.role === 'buyer' ? 'buyer' : null
     if (eventRole !== role) continue
     const share = fundingShareFromBody(event.envelope.body, role)
-    if (share) return share
+    if (!share) continue
+    if (!best || fundingAttemptIdOf(share) >= fundingAttemptIdOf(best)) best = share
   }
-  return null
+  return best
 }
 
 export function liveTradeUsesRealEscrow(stored: StoredTrade): boolean {
@@ -205,5 +223,6 @@ export function fundingShareBody(share: LiveFundingShare): Record<string, unknow
     coins: share.coins,
     ...(share.signedArkTxPsbt ? { signedArkTxPsbt: share.signedArkTxPsbt } : {}),
     ...(share.signedCheckpointPsbts ? { signedCheckpointPsbts: share.signedCheckpointPsbts } : {}),
+    fundingAttemptId: fundingAttemptIdOf(share),
   }
 }

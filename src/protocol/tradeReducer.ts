@@ -48,6 +48,7 @@ export interface ReducedTrade {
   sellerLud16: string
   buyerBoarded: boolean
   sellerBoarded: boolean
+  fundingAttemptId: number
   timeoutAt: number | null
   acceptedAt: number | null
   offerAt: number | null
@@ -107,6 +108,7 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     sellerLud16: '',
     buyerBoarded: false,
     sellerBoarded: false,
+    fundingAttemptId: 0,
     timeoutAt: null,
     acceptedAt: null,
     offerAt: null,
@@ -286,11 +288,28 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
         return 'Locking deposits requires an accepted trade'
       }
       if (!role) return 'Unknown funder'
-      if (role === 'buyer' && state.buyerBoarded && typeof envelope.body.signedArkTxPsbt !== 'string') {
-        return 'Buyer already locked'
-      }
-      if (role === 'seller' && state.sellerBoarded && typeof envelope.body.signedArkTxPsbt !== 'string') {
-        return 'Seller already locked'
+      {
+        const attempt =
+          typeof envelope.body.fundingAttemptId === 'number' && Number.isInteger(envelope.body.fundingAttemptId)
+            ? envelope.body.fundingAttemptId
+            : 0
+        const retrying = attempt > (state.fundingAttemptId ?? 0)
+        if (
+          role === 'buyer' &&
+          state.buyerBoarded &&
+          typeof envelope.body.signedArkTxPsbt !== 'string' &&
+          !retrying
+        ) {
+          return 'Buyer already locked'
+        }
+        if (
+          role === 'seller' &&
+          state.sellerBoarded &&
+          typeof envelope.body.signedArkTxPsbt !== 'string' &&
+          !retrying
+        ) {
+          return 'Seller already locked'
+        }
       }
       return null
     case 'trade.fund_finalize':
@@ -441,12 +460,21 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.lockDeadline = null
       next.log.push(state.stage === 'accepted' ? 'Buyer exited the trade.' : 'Buyer withdrew the offer.')
       break
-    case 'trade.fund_psbt':
+    case 'trade.fund_psbt': {
+      const attempt =
+        typeof envelope.body.fundingAttemptId === 'number' && Number.isInteger(envelope.body.fundingAttemptId)
+          ? envelope.body.fundingAttemptId
+          : 0
+      if (attempt > (next.fundingAttemptId ?? 0)) {
+        next.fundingAttemptId = attempt
+        next.log.push(`Funding attempt ${attempt} replaced stale signed shares.`)
+      }
       if (role === 'buyer') next.buyerBoarded = true
       if (role === 'seller') next.sellerBoarded = true
       next.stage = next.buyerBoarded && next.sellerBoarded ? 'boarded' : 'boarding'
       next.log.push(`${role === 'buyer' ? 'Buyer' : 'Seller'} locked a deposit.`)
       break
+    }
     case 'trade.fund_finalize': {
       const timeoutAt =
         bodyNumber(envelope.body, 'timeoutAt') ??

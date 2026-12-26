@@ -282,6 +282,13 @@ export interface StoredTrade {
     proposal?: unknown
     complete?: unknown
   }
+  forfeitArtifact?: {
+    timeoutAt: number
+    forfeitAddress: string
+    destinationSats: number
+    arkTxPsbt: string
+    checkpointPsbts: string[]
+  }
 }
 
 export interface TradeToast {

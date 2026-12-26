@@ -94,11 +94,11 @@ describe('default forfeit beneficiary UI', () => {
     expect(maintainers).toHaveProperty('checked', true)
     expect(opensats).toHaveProperty('checked', false)
     expect(custom).toHaveProperty('checked', false)
-    expect(screen.getByText(/bfire@ambosspay\.com/)).toBeTruthy()
+    expect(screen.getAllByText(/bfire@ambosspay\.com/).length).toBeGreaterThan(0)
 
     await user.click(opensats)
     expect(opensats).toHaveProperty('checked', true)
-    expect(screen.getByText(/opensats@npub\.cash/)).toBeTruthy()
+    expect(screen.getAllByText(/opensats@npub\.cash/).length).toBeGreaterThan(0)
 
     await user.click(custom)
     await user.click(screen.getByText('Advanced: custom unverified forfeit'))

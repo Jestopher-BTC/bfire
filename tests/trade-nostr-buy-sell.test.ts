@@ -345,6 +345,12 @@ describe('two-session Nostr buy and sell over MAD escrow', () => {
 
       if (finish === 'forfeit') {
         await act(seller, 'trade.forfeit', buildLiveForfeitPayload({ context, coinTxid: fundingTxid, now: timeoutAt }))
+        expect(buyer.stored!.trade.stage).toBe('locked')
+        expect(seller.stored!.trade.stage).toBe('locked')
+        await act(seller, 'trade.forfeit', {
+          ...buildLiveForfeitPayload({ context, coinTxid: fundingTxid, now: timeoutAt }),
+          settleArkTxid: 'forfeit-operator-txid',
+        })
         expect(buyer.stored!.trade.stage).toBe('forfeit')
         expect(seller.stored!.trade.stage).toBe('forfeit')
       } else {
@@ -361,6 +367,8 @@ describe('two-session Nostr buy and sell over MAD escrow', () => {
           })
           expect(String(settle.settleArkTxPsbt)).toBeTruthy()
           await act(seller, 'trade.split_accept', settle)
+          expect(buyer.stored!.trade.stage).toBe('handoff')
+          await act(seller, 'trade.split_accept', { ...settle, settleArkTxid: 'partial-operator-txid' })
           expect(buyer.stored!.trade.stage).toBe('partial')
         } else {
           const settle = await buildLiveSettlePayload({
@@ -372,6 +380,8 @@ describe('two-session Nostr buy and sell over MAD escrow', () => {
           })
           expect(String(settle.settleArkTxPsbt)).toBeTruthy()
           await act(buyer, 'trade.release', settle)
+          expect(buyer.stored!.trade.stage).toBe('handoff')
+          await act(buyer, 'trade.release', { ...settle, settleArkTxid: 'close-operator-txid' })
           expect(buyer.stored!.trade.stage).toBe('closed')
         }
       }

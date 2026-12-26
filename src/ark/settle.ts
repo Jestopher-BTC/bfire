@@ -136,12 +136,23 @@ export async function coSignSettleTx(
   ])
 }
 
+export async function signSettleTx(
+  built: BuiltSettleTx,
+  identity: Identity,
+): Promise<SignedOffchainTx> {
+  return signWithIdentities(built.unsigned, [{ identity, inputIndexes: [0] }])
+}
+
 export async function submitSettleTx(input: {
   signed: SignedOffchainTx
   operatorUrl: string
+  provider?: Pick<import('@arkade-os/sdk').OperatorProvider, 'submitTx' | 'finalizeTx'>
 }): Promise<string> {
   return submitSignedOffchainTx({
-    provider: operatorProviderFor(input.operatorUrl),
+    provider: input.provider ?? operatorProviderFor(input.operatorUrl),
     signed: input.signed,
   })
 }
+
+/** Alias matching the live settlement coordinator wording. */
+export const buildSettleTx = buildCooperativeSettleTx

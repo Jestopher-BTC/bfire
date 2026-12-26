@@ -99,12 +99,53 @@ export async function signWithIdentities(
   for (const signer of signers) {
     signedArk.push(await signer.identity.sign(unsigned.arkTx.clone(), signer.inputIndexes))
     for (const index of signer.inputIndexes) {
-      const current = checkpointBuckets[index]?.[0] ?? unsigned.checkpoints[index]
-      checkpointBuckets[index] = [await signer.identity.sign(current.clone(), [0])]
+      checkpointBuckets[index].push(await signer.identity.sign(unsigned.checkpoints[index].clone(), [0]))
     }
   }
   const arkTx = mergeSignedTransactions(unsigned.arkTx, signedArk)
-  const checkpoints = checkpointBuckets.map((bucket, index) => bucket[0] ?? unsigned.checkpoints[index])
+  const checkpoints = checkpointBuckets.map((bucket, index) =>
+    mergeSignedTransactions(unsigned.checkpoints[index], bucket),
+  )
+  return {
+    arkTx,
+    checkpoints,
+    arkTxPsbt: encodePsbt(arkTx),
+    checkpointPsbts: checkpoints.map(encodePsbt),
+  }
+}
+
+export function signedOffchainFromPsbts(input: {
+  unsigned: UnsignedOffchainTx
+  arkTxPsbt: string
+  checkpointPsbts: string[]
+}): SignedOffchainTx {
+  const arkTx = mergeSignedTransactions(input.unsigned.arkTx, [decodePsbt(input.arkTxPsbt)])
+  const checkpoints = input.unsigned.checkpoints.map((checkpoint, index) => {
+    const signed = input.checkpointPsbts[index]
+    return signed ? mergeSignedTransactions(checkpoint, [decodePsbt(signed)]) : checkpoint.clone()
+  })
+  return {
+    arkTx,
+    checkpoints,
+    arkTxPsbt: encodePsbt(arkTx),
+    checkpointPsbts: checkpoints.map(encodePsbt),
+  }
+}
+
+export function combineSignedOffchainTx(
+  unsigned: UnsignedOffchainTx,
+  parts: SignedOffchainTx[],
+): SignedOffchainTx {
+  const arkTx = mergeSignedTransactions(
+    unsigned.arkTx,
+    parts.map((part) => part.arkTx),
+  )
+  const checkpoints = unsigned.checkpoints.map((checkpoint, index) =>
+    mergeSignedTransactions(
+      checkpoint,
+      parts.map((part) => part.checkpoints[index]).filter((item): item is Transaction => Boolean(item)),
+    ),
+  )
   return {
     arkTx,
     checkpoints,

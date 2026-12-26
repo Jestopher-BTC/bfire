@@ -10,7 +10,7 @@ import {
 import { bytesToHex } from '../lib/bytes'
 import { minSendAmountFor, type ArkadeNetworkName } from '../protocol/constants'
 import { madEscrowTotal } from './madEscrow'
-import { walletVtxoScript, type MadEscrowVtxo } from './madVtxo'
+import type { MadEscrowVtxo } from './madVtxo'
 import {
   buildUnsignedOffchainTx,
   operatorProviderFor,
@@ -33,9 +33,17 @@ export interface FundingCoin {
 export interface FundingParty {
   role: 'seller' | 'buyer'
   pubkey: string
+  /** Wallet receive address from `getAddress()`. Change must pay this script, not a reconstructed twin. */
   address: string
+  /** Optional exact pkScript from the wallet. When omitted, decoded from `address`. */
+  pkScript?: Uint8Array
   amountSats: number
   coins: FundingCoin[]
+}
+
+export function changePkScriptForParty(party: Pick<FundingParty, 'address' | 'pkScript'>): Uint8Array {
+  if (party.pkScript && party.pkScript.length > 0) return party.pkScript
+  return ArkAddress.decode(party.address).pkScript
 }
 
 export interface BuiltFundingTx {
@@ -82,20 +90,13 @@ export function selectCoveringCoins(coins: FundingCoin[], amountSats: number): F
 
 function changeOutput(input: {
   leftover: number
-  ownerPubkey: string
-  serverPubkey: string
-  exitDelay: RelativeTimelock
+  party: FundingParty
   network: ArkadeNetworkName
 }): { script: Uint8Array; amount: bigint } | null {
   if (input.leftover <= 0) return null
   const minimum = minSendAmountFor(input.network)
   if (input.leftover < minimum) return null
-  const script = walletVtxoScript({
-    ownerPubkey: input.ownerPubkey,
-    serverPubkey: input.serverPubkey,
-    exitDelay: input.exitDelay,
-  })
-  return { script: script.pkScript, amount: BigInt(input.leftover) }
+  return { script: changePkScriptForParty(input.party), amount: BigInt(input.leftover) }
 }
 
 export function buildAtomicFundingTx(input: {
@@ -129,16 +130,12 @@ export function buildAtomicFundingTx(input: {
   ]
   const sellerChangeOut = changeOutput({
     leftover: sellerChange,
-    ownerPubkey: input.seller.pubkey,
-    serverPubkey: input.escrow.serverPubkey,
-    exitDelay: input.exitDelay,
+    party: input.seller,
     network: input.escrow.network,
   })
   const buyerChangeOut = changeOutput({
     leftover: buyerChange,
-    ownerPubkey: input.buyer.pubkey,
-    serverPubkey: input.escrow.serverPubkey,
-    exitDelay: input.exitDelay,
+    party: input.buyer,
     network: input.escrow.network,
   })
   if (sellerChangeOut) outputs.push(sellerChangeOut)

@@ -11,15 +11,14 @@ import {
 } from '../lib/notifications'
 import { boardingExpired, dueAlertThresholds, liveNow, lockedWindowSec, offerExpired, readTradeTimer } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
-import { applyLocalAction } from '../protocol/tradeRuntime'
 import { roleForStoredTrade } from '../protocol/tradeSync'
-import { ARKADE_NETWORK } from '../protocol/constants'
-import { readLiveOperator } from '../ark/madVtxo'
-import { buildLiveEscrowContext, buildLiveForfeitPayload } from '../ark/liveTrade'
 import { liveFundingCommitted } from '../ark/liveEscrow'
+import { arkadeNetwork } from '../ark/config'
+import { beginLiveSettlement, liveSettlementRequired } from '../protocol/liveSettlement'
+import { publishSettlementWrap } from '../nostr/tradeSync'
 
 export function TimerWatcher() {
-  const { trades, upsertTrade, session } = useAppState()
+  const { trades, upsertTrade, session, customRelays } = useAppState()
   const tradesRef = useRef(trades)
 
   useEffect(() => {
@@ -51,34 +50,34 @@ export function TimerWatcher() {
           liveNow(trade) >= trade.timeoutAt &&
           (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled')
         ) {
-          if (!stored.demo && session && liveFundingCommitted(stored) && trade.timeoutAt) {
+          if (!stored.demo && !trade.sandbox && liveFundingCommitted(stored)) {
+            if (stored.trade.settleArkTxid || stored.settlement?.status === 'proposed' || !session) continue
+            if (!liveSettlementRequired(stored)) continue
             try {
-              const fundingTxid = [...(stored.events ?? [])]
-                .reverse()
-                .find((event) => event.envelope.type === 'trade.fund_finalize')?.envelope.body.fundingTxid
-              if (typeof fundingTxid === 'string') {
-                const operator = await readLiveOperator(ARKADE_NETWORK)
-                const context = await buildLiveEscrowContext({
-                  stored,
-                  timeoutAt: trade.timeoutAt,
-                  network: ARKADE_NETWORK,
-                  operator,
-                })
-                const role = roleForStoredTrade(stored, session)
-                upsertTrade(
-                  applyLocalAction(
-                    stored,
-                    session,
-                    role,
-                    'trade.forfeit',
-                    buildLiveForfeitPayload({ context, coinTxid: fundingTxid, now: liveNow(trade) }),
-                  ).stored,
-                )
-                continue
-              }
-            } catch {
-              // Fall through to the local timeout mark if the forfeit tx cannot be built yet.
+              const role = roleForStoredTrade(stored, session)
+              const started = await beginLiveSettlement({
+                stored,
+                session,
+                role,
+                action: 'forfeit',
+                network: arkadeNetwork(),
+                now: liveNow(trade),
+              })
+              upsertTrade(started.stored)
+              await publishSettlementWrap(session, started.stored, started.proposal, customRelays)
+            } catch (error) {
+              diagLog(
+                'arkade',
+                'forfeit',
+                { tradeId: stored.id, error: error instanceof Error ? error.message : 'forfeit propose failed' },
+                'error',
+              )
             }
+            continue
+          }
+          if (!stored.demo && !trade.sandbox) {
+            // Live escrow stays open until submitTimeoutForfeit returns an operator Ark txid.
+            continue
           }
           upsertTrade({
             ...stored,

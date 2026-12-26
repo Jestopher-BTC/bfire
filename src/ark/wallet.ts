@@ -1,4 +1,5 @@
-import { RestOperatorProvider, SingleKey, Wallet, sequenceToTimelock } from '@arkade-os/sdk'
+import { RestOperatorProvider, SingleKey, Wallet } from '@arkade-os/sdk'
+import { exitDelayFromOperator } from './madVtxo'
 import type { IncomingFunds, WalletBalance } from '@arkade-os/sdk'
 import {
   ARKADE_NETWORK,
@@ -77,7 +78,7 @@ export async function probeOperator(): Promise<ArkWalletStatus> {
   const operator = operatorUrlFor()
   try {
     const info = await new RestOperatorProvider(operator).getInfo()
-    const delay = sequenceToTimelock(Number(info.unilateralExitDelay))
+    const delay = exitDelayFromOperator(info)
     return {
       connected: true,
       network: info.network,
@@ -113,7 +114,7 @@ async function snapshotFromWallet(wallet: Wallet, operatorUrl: string): Promise<
   } catch {
     // Diagnostics stay best-effort if the manager is unavailable.
   }
-  const delay = sequenceToTimelock(Number(info.unilateralExitDelay))
+  const delay = exitDelayFromOperator(info)
   return {
     connected: true,
     network: info.network,

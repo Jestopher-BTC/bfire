@@ -140,6 +140,13 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
   }
 }
 
+function liveEscrowCommitted(state: ReducedTrade): boolean {
+  return state.applied.some(
+    (event) =>
+      event.envelope.type === 'trade.fund_finalize' && typeof event.envelope.body.fundingTxid === 'string',
+  )
+}
+
 function listingTradeOrEmpty(listing: Listing): string {
   return listing.tradePubkey || listing.event.tags.find((tag) => tag[0] === 'tp')?.[1]?.toLowerCase() || ''
 }
@@ -511,6 +518,10 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push(next.handoffMode === 'ship' ? 'Seller marked the item as shipped.' : 'Seller marked the item as handed off.')
       break
     case 'trade.release':
+      if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
+        next.log.push('Waiting for the other device to countersign and broadcast the Arkade settlement.')
+        break
+      }
       next.stage = 'closed'
       next.log.push('Buyer released payment.')
       break
@@ -533,6 +544,10 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       break
     }
     case 'trade.cancel_approve':
+      if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
+        next.log.push('Waiting for the other device to countersign and broadcast the Arkade refund.')
+        break
+      }
       next.stage = 'canceled'
       next.cancelRequest = null
       next.splitRequest = null
@@ -554,6 +569,10 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push('A split proposal is waiting.')
       break
     case 'trade.split_accept':
+      if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
+        next.log.push('Waiting for the other device to countersign and broadcast the Arkade split.')
+        break
+      }
       next.buyerSplitSats = next.splitRequest?.buyerSats ?? null
       next.sellerSplitSats = next.splitRequest?.sellerSats ?? null
       next.partialDelta = 0
@@ -566,6 +585,10 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push('The split proposal was declined.')
       break
     case 'trade.forfeit':
+      if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
+        next.log.push('Waiting for timeout forfeit broadcast to the Arkade operator.')
+        break
+      }
       next.stage = 'forfeit'
       next.cancelRequest = null
       next.splitRequest = null
@@ -837,6 +860,8 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     buyerTradePubkey: reduced.buyerTradePubkey,
     sellerTradePubkey: reduced.sellerTradePubkey,
     termsHash: reduced.termsHash,
+    settleArkTxid: previous?.settleArkTxid,
+    settlementAction: previous?.settlementAction,
   }
 }
 

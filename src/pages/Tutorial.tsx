@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { DepositLedger, PartialRefundLedgers } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
@@ -29,11 +30,7 @@ import {
   type TraderLoop,
   type TutorialItem,
 } from '../lib/tutorial'
-import {
-  shouldShowTutorialScrollCue,
-  tutorialScrollCueBottomOffset,
-  tutorialScrollCueTarget,
-} from '../lib/tutorialScrollCue'
+import { shouldShowTutorialScrollCue, tutorialScrollCueTarget } from '../lib/tutorialScrollCue'
 import { useBtcPrice } from '../state/BtcPrice'
 
 type SwapTap = 1 | 2 | 3
@@ -183,61 +180,14 @@ function useTutorialScrollCue(
 
 function TutorialScrollCue({
   visible,
-  layoutKey,
   onScrollDown,
 }: {
   visible: boolean
-  layoutKey: string
   onScrollDown: () => void
 }) {
   const reducedMotion = usePrefersReducedMotion()
-  const wrapRef = useRef<HTMLDivElement | null>(null)
-  const [bottomOffset, setBottomOffset] = useState(12)
-
-  useEffect(() => {
-    if (!visible) return
-    const place = () => {
-      const cue = wrapRef.current?.querySelector('.tutorial-scroll-cue')
-      const cueHeight = cue instanceof HTMLElement ? cue.getBoundingClientRect().height : 36
-      const safeArea = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue('env(safe-area-inset-bottom)')) || 0
-      const blockers = [
-        ...document.querySelectorAll(
-          '.tutorial-card, .tutorial-swap .tap, .tutorial-end .tap, .tutorial-continue, .tutorial-payout-receipt, .tutorial-lock-reassurance, .tutorial-bond-why, .tutorial-math-cell, .partial-refund-ledger-cell',
-        ),
-      ]
-        .filter((node): node is HTMLElement => node instanceof HTMLElement)
-        .map((node) => readFooterRect(node))
-      setBottomOffset(
-        tutorialScrollCueBottomOffset({
-          viewportHeight: window.innerHeight,
-          cueHeight,
-          baseOffset: 12 + safeArea,
-          blockers,
-        }),
-      )
-    }
-    place()
-    const frame = window.requestAnimationFrame(place)
-    window.addEventListener('scroll', place, { passive: true })
-    window.addEventListener('resize', place)
-    const page = document.querySelector('.tutorial-page')
-    const observer = typeof ResizeObserver === 'function' && page ? new ResizeObserver(place) : undefined
-    if (page) observer?.observe(page)
-    return () => {
-      window.cancelAnimationFrame(frame)
-      window.removeEventListener('scroll', place)
-      window.removeEventListener('resize', place)
-      observer?.disconnect()
-    }
-  }, [layoutKey, visible])
-
-  return (
-    <div
-      ref={wrapRef}
-      className="tutorial-scroll-cue-wrap"
-      aria-hidden={!visible}
-      style={{ bottom: `${bottomOffset}px` }}
-    >
+  const cue = (
+    <div className="tutorial-scroll-cue-wrap" aria-hidden={!visible}>
       <button
         type="button"
         className={visible ? 'tutorial-scroll-cue on' : 'tutorial-scroll-cue'}
@@ -255,6 +205,9 @@ function TutorialScrollCue({
       </button>
     </div>
   )
+
+  if (typeof document === 'undefined' || !document.body) return cue
+  return createPortal(cue, document.body)
 }
 
 function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: TraderLoop; thumbsUp: boolean }) {
@@ -643,11 +596,7 @@ export function TutorialPage() {
         </div>
       ) : null}
 
-      <TutorialScrollCue
-        visible={scrollCueVisible}
-        layoutKey={`${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${item.id}`}
-        onScrollDown={scrollTowardContinue}
-      />
+      <TutorialScrollCue visible={scrollCueVisible} onScrollDown={scrollTowardContinue} />
 
       <footer className="tutorial-nav" ref={footerRef}>
         <button type="button" className="quiet-link tap" onClick={() => navigate('/listings')}>

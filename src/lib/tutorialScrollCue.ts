@@ -22,29 +22,3 @@ export function shouldShowTutorialScrollCue(options: {
 export function tutorialScrollCueTarget<T>(continueControl: T | null, footer: T | null): T | null {
   return continueControl ?? footer
 }
-
-export function tutorialScrollCueBottomOffset(options: {
-  viewportHeight: number
-  cueHeight: number
-  baseOffset: number
-  blockers: TutorialFooterRect[]
-}): number {
-  let offset = options.baseOffset
-  let lifted = true
-  while (lifted) {
-    lifted = false
-    for (const blocker of options.blockers) {
-      const cueTop = options.viewportHeight - offset - options.cueHeight
-      const cueBottom = options.viewportHeight - offset
-      const overlaps =
-        blocker.bottom > cueTop && blocker.top < cueBottom && blocker.bottom > 0 && blocker.top < options.viewportHeight
-      if (!overlaps) continue
-      const next = Math.max(offset, options.viewportHeight - blocker.top + 8)
-      if (next > offset) {
-        offset = next
-        lifted = true
-      }
-    }
-  }
-  return offset
-}

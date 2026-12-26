@@ -102,6 +102,7 @@ export function Shell() {
               <BrandLink />
               <nav className="landing-nav" aria-label="Landing">
                 <NavLink to="/about">About</NavLink>
+                <NavLink to="/docs">Docs</NavLink>
                 <NavLink to="/listings">Listings</NavLink>
                 <NavLink to="/btc">Buy/Sell BTC</NavLink>
               </nav>

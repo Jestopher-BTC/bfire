@@ -69,6 +69,9 @@ export function AboutPage() {
         <Link className="ghost tap" to="/tutorial">
           Replay the tutorial
         </Link>
+        <Link className="ghost tap" to="/docs">
+          Read the docs
+        </Link>
         <Link className="ghost tap" to="/btc">
           Buy/Sell BTC
         </Link>

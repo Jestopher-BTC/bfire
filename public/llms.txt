@@ -1,0 +1,38 @@
+# ₿Fire (Bondfire protocol)
+
+> Zero-server, zero-arbiter peer-to-peer physical commerce. Discovery and messaging use Nostr. Settlement uses an Arkade 2-of-2 MAD escrow. People pay and get paid with Lightning Addresses (`lud16`). There is no company holding the money in the middle.
+
+This file is the agent-readable index for ₿Fire documentation. Prefer the in-app guides at `/docs` for user, merchant, listing, logistics, Lightning, Nostr, protocol-overview, and FAQ material. Deep Arkade contract scripts, tapleaf specs, live proof transcripts, and the final MCP wire schema are Phase 2 and will land after Mutinynet Level 5 settlement hardening.
+
+## In-app documentation
+
+- [Overview & Getting Started](https://bfire.org/docs): What ₿Fire is, zero-server design, and how to start
+- [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payouts on release / discount / cancel
+- [Creating Listings & Media](https://bfire.org/docs/listings): sats + live USD, Blossom photos, shipping destinations, meetup locations, what3words
+- [Buying, Negotiating & Settling](https://bfire.org/docs/trading): 2-of-2 lockbox, two-way partial refund, mutual cancel, proofs, forfeit addresses
+- [Nostr Keys, Trade Keys & NIPs](https://bfire.org/docs/nostr): NIP-07, NIP-46, local keys, ephemeral trade keys, NIPs applied in this repo
+- [Arkade Escrow & Limitations](https://bfire.org/docs/arkade): High-level MAD escrow and known limitations; deep contract specs pending Phase 2
+- [Agentic Trading & MCP Blueprint](https://bfire.org/docs/mcp): Candidate MCP tools mapped to the trade lifecycle; exact wire schemas pending Phase 2
+- [FAQs](https://bfire.org/docs/faq): Bond, trail fund, ghosting, Cash App, privacy, keys
+
+## Repository docs
+
+- [README](https://github.com/Jestopher-BTC/bfire/blob/main/README.md): Local development, Practice vs Live, protocol defaults
+- [Arkade escrow primitives](https://github.com/Jestopher-BTC/bfire/blob/main/docs/arkade-primitives.md): Modules in `src/ark`, MadEscrowVtxo leaves, live vs constructed spends
+- [Phase 3 C1 escrow spike](https://github.com/Jestopher-BTC/bfire/blob/main/docs/phase3-c1-escrow-spike.md): Earlier escrow spike notes
+
+## Protocol sources agents should read
+
+- `src/protocol/constants.ts` — kinds, timeouts, networks, Blossom defaults, forfeit destinations
+- `src/protocol/listing.ts` — NIP-99 `kind 30402` listing tags
+- `src/protocol/tradeEnvelope.ts` — trade event types and terms hash
+- `src/protocol/tradeReducer.ts` — trade state machine
+- `src/protocol/payoff.ts` — bond, happy close, partial refund, cancel, forfeit math
+- `src/protocol/reputation.ts` — receipts `kind 30403`, reviews `kind 30404`
+- `src/lib/` — Lightning Address checks, listing location, what3words, forfeit registry
+
+## Optional
+
+- App: https://bfire.org
+- About: https://bfire.org/about
+- Listings: https://bfire.org/listings

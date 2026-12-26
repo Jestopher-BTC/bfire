@@ -94,7 +94,7 @@ describe('partial refund ledger math', () => {
 
   it('labels payout totals from the tutorial or the viewer role', () => {
     expect(partialRefundTotalLabel('buyer', undefined, true)).toBe('Returned to you')
-    expect(partialRefundTotalLabel('seller', undefined, true)).toBe('Paid to trader')
+    expect(partialRefundTotalLabel('seller', undefined, true)).toBe('Paid to seller')
     expect(partialRefundTotalLabel('buyer', 'buyer')).toBe('Returned to you')
     expect(partialRefundTotalLabel('seller', 'buyer')).toBe('Paid to seller')
     expect(partialRefundTotalLabel('buyer', 'seller')).toBe('Returned to buyer')

@@ -218,7 +218,8 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
       className={reducedMotion ? 'trader-portrait' : 'trader-portrait looping'}
       data-frame={reducedMotion ? String(frame) : showThumbsUp ? '3' : 'loop'}
       data-loop={reducedMotion ? undefined : showThumbsUp ? 'thumbs-up' : loop}
-      aria-hidden="true"
+      role="img"
+      aria-label="Gavin, Camp Leader"
     >
       {reducedMotion ? (
         TRADER_FRAMES.map((entry) => (
@@ -226,7 +227,8 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
             key={entry}
             className={entry === frame ? 'trader-frame on' : 'trader-frame'}
             src={`/tutorial/trader-frame-${entry}.webp`}
-            alt=""
+            alt="Gavin, Camp Leader"
+            aria-hidden="true"
           />
         ))
       ) : (
@@ -236,17 +238,19 @@ function TraderPortrait({ frame, loop, thumbsUp }: { frame: TraderFrame; loop: T
               key={entry}
               className={entry === loop && !showThumbsUp ? 'trader-loop on' : 'trader-loop'}
               src={TRADER_LOOP_SRC[entry]}
-              alt=""
+              alt="Gavin, Camp Leader"
+              aria-hidden="true"
             />
           ))}
           <img
             className={showThumbsUp ? 'trader-frame on' : 'trader-frame'}
             src="/tutorial/trader-frame-3.webp"
-            alt=""
+            alt="Gavin, Camp Leader"
+            aria-hidden="true"
           />
         </>
       )}
-      <span className="trader-who">Trail Trader</span>
+      <span className="trader-who" aria-hidden="true">Gavin</span>
     </div>
   )
 }
@@ -338,7 +342,7 @@ function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; show
   return (
     <div className="tutorial-math">
       <div className="tutorial-math-cell">
-        <div className="tutorial-math-label">You lock</div>
+        <div className="tutorial-math-label">You (buyer) lock</div>
         <DepositLedger role="buyer" itemSats={item.sats} bondSats={bond} compact />
         {showBondReturn ? (
           <p className="tutorial-bond-return tutorial-bond-return-inline">
@@ -348,11 +352,12 @@ function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; show
       </div>
       <div className="tutorial-math-vs">vs</div>
       <div className="tutorial-math-cell">
-        <div className="tutorial-math-label">Trader locks</div>
+        <div className="tutorial-math-label">Gavin (seller) locks</div>
         <DepositLedger
           role="seller"
           itemSats={item.sats}
           bondSats={bond}
+          bondLabel="Seller's bond"
           compact
           note="Matched bond. Comes back on mutual sign-off."
         />
@@ -466,7 +471,7 @@ export function TutorialPage() {
   return (
     <section className={scrollCueVisible ? 'tutorial-page has-scroll-cue' : 'tutorial-page'}>
       <header className="tutorial-head">
-        <p className="kicker">Woodcut tutorial · Beat {beat + 1} of 6</p>
+        <p className="kicker">Woodcut tutorial · Chapter {beat + 1} of 6</p>
         <h1>{TUTORIAL_BEATS[beat]?.title}</h1>
       </header>
 
@@ -478,7 +483,7 @@ export function TutorialPage() {
       >
         <TraderPortrait frame={traderFrame} loop={traderLoop} thumbsUp={thumbsUp} />
         <div className="tutorial-say">
-          <p className="tutorial-speaker">Trail Trader · at the fire</p>
+          <p className="tutorial-speaker">Gavin · Camp Leader</p>
           <blockquote>
             “{shown}
             {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
@@ -522,7 +527,7 @@ export function TutorialPage() {
         <div className="tutorial-escrow">
           <EscrowPlate />
           <div className="tutorial-ledger">
-            <p className="kicker">Escrow beat</p>
+            <p className="kicker">Mutual escrow</p>
             <h2>
               No Sheriff.
               <br />
@@ -602,9 +607,13 @@ export function TutorialPage() {
         <button type="button" className="quiet-link tap" onClick={() => navigate('/listings')}>
           Skip tutorial
         </button>
-        <div className="tutorial-progress" aria-label={`Beat ${beat + 1} of 6`}>
+        <div className="tutorial-progress" aria-label={`Chapter ${beat + 1} of 6`}>
           {TUTORIAL_BEATS.map((entry, index) => (
-            <i key={entry.id} className={index <= beat ? 'on' : undefined} />
+            <i
+              key={entry.id}
+              className={index <= beat ? 'on' : undefined}
+              aria-label={`Chapter ${index + 1}`}
+            />
           ))}
         </div>
         {beat < 5 ? (

@@ -29,6 +29,9 @@ describe('docs full-text search', () => {
     expect(searchDocs('NIP-99').some((hit) => hit.record.href === '/docs/nostr#nips')).toBe(true)
     expect(searchDocs('Why lock double').some((hit) => hit.record.href === '/docs/faq#why-lock-double')).toBe(true)
     expect(searchDocs('trail fund').some((hit) => hit.record.href === '/docs/faq#trail-fund')).toBe(true)
+    expect(searchDocs('bfire@ambosspay.com').some((hit) => hit.record.href.includes('forfeit') || hit.record.href.includes('trail-fund'))).toBe(
+      true,
+    )
   })
 
   it('highlights the matched query inside a snippet', () => {

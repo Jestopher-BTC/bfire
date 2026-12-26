@@ -18,7 +18,7 @@ npm run build
 
 Set `VITE_ARKADE_NETWORK` before `npm run dev` or `npm run build`:
 
-- `bitcoin` (default): operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats. Timeout forfeit / donation defaults to the BFire Maintainers Lightning Address. Live Lightning boarding and sweeps use the mainnet Arkade swap solver.
+- `bitcoin` (default): operator `https://arkade.computer`, addresses start with `ark1`, minimum send 330 sats. Timeout forfeit / donation defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. Live Lightning boarding and sweeps use the mainnet Arkade swap solver.
 - `mutinynet`: optional developer network. Operator `https://mutinynet.arkade.sh`, addresses start with `tark1`, minimum send 1 sat. Timeout forfeit / burn defaults to the Mutinynet faucet return address `refund@lnurl.mutinynet.com`.
 
 These minima match the operator `vtxoMinAmount` advertised at `/v1/info`.
@@ -54,7 +54,7 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 - Bond ratio `1.0x` for goods listings; BTC / fiat offers default to `0.15x` and can be set from `5%` to `100%`
 - BTC offers publish as `kind 30402` with `t` tags `bfire`, `bfire-btc`, and the payment rail (`zelle` by default)
 - Default network: Bitcoin mainnet (`https://arkade.computer`) with Lightning swaps. Mutinynet remains available with `VITE_ARKADE_NETWORK=mutinynet`.
-- Forfeit / donation: mainnet defaults to the BFire Maintainers Lightning Address; Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
+- Forfeit / donation: mainnet defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`; OpenSats (`opensats@npub.cash`) and a custom Lightning Address remain available. Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
 - Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 

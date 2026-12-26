@@ -90,6 +90,7 @@ describe('documentation catalog', () => {
     }
     expect(llms).toContain('docs/arkade-primitives.md')
     expect(llms).toContain('Phase 2')
+    expect(llms).toContain('bfire@ambosspay.com')
   })
 })
 
@@ -117,6 +118,18 @@ describe('documentation hub routing', () => {
     renderDocs(path)
     expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
     expect(screen.getAllByText(snippet).length).toBeGreaterThan(0)
+  })
+
+  it.each([
+    ['/docs/lightning', 'Lightning Addresses & Payouts'],
+    ['/docs/listings', 'Creating Listings & Media'],
+    ['/docs/trading', 'Buying, Negotiating & Settling'],
+    ['/docs/faq', 'FAQs'],
+  ] as const)('names the default maintainer forfeit address on %s', async (path, heading) => {
+    renderDocs(path)
+    expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
+    expect(screen.getAllByText(/bfire@ambosspay\.com/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/OpenSats|opensats@npub\.cash/).length).toBeGreaterThan(0)
   })
 
   it('shows a not-found guide for an unknown slug', async () => {

@@ -28,18 +28,20 @@ export const MUTINYNET_FORFEIT = 'refund@lnurl.mutinynet.com'
 export const MAINNET_FORFEIT = 'opensats@npub.cash'
 /** Placeholder Brink destination, ready for a later verified-registry update. */
 export const BRINK_FORFEIT = 'donate@brink.dev'
+/** Official ₿Fire protocol maintainer Lightning Address used as the default mainnet forfeit destination. */
+export const BFIRE_MAINTAINER_LIGHTNING_ADDRESS = 'bfire@ambosspay.com'
 
 function readMaintainerForfeit(): string {
   try {
     const fromEnv = typeof import.meta !== 'undefined' ? import.meta.env?.VITE_BFIRE_MAINTAINER_FORFEIT : undefined
     if (typeof fromEnv === 'string' && fromEnv.trim()) return fromEnv.trim().toLowerCase()
   } catch {
-    // Fall through to the labeled placeholder.
+    // Fall through to the official maintainer Lightning Address.
   }
-  return 'maintainers@bfire.org'
+  return BFIRE_MAINTAINER_LIGHTNING_ADDRESS
 }
 
-/** Configurable mainnet maintainer destination, labeled BFire Maintainers. */
+/** Configurable mainnet maintainer destination, labeled ₿Fire Protocol Maintainers. */
 export const BFIRE_MAINTAINERS_FORFEIT = readMaintainerForfeit()
 
 export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {

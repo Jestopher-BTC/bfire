@@ -38,8 +38,8 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
   },
   {
     term: 'forfeit',
-    aliases: ['trail fund', 'donation address', 'timeout'],
-    definition: 'The last-resort destination for locked sats if a trade stalls past timeoutAt.',
+    aliases: ['trail fund', 'donation address', 'timeout', 'bfire@ambosspay.com'],
+    definition: 'The last-resort destination for locked sats if a trade stalls past timeoutAt. Mainnet Practice listings default to bfire@ambosspay.com.',
     path: '/docs/trading',
     sectionId: 'forfeit-addresses',
   },

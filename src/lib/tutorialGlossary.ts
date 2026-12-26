@@ -16,7 +16,7 @@ export const TUTORIAL_GLOSSARY: Record<TutorialGlossaryId, TutorialGlossaryEntry
     id: 'trail-fund',
     term: 'trail fund',
     definition:
-      'A payment made to a neutral third party agreed upon by both sides—such as the ₿Fire protocol maintainers or OpenSats—where neither party has a vested interest in the recipient, preventing any conflict of interest.',
+      'A payment made to a neutral third party agreed upon by both sides—such as the ₿Fire protocol maintainers at bfire@ambosspay.com or OpenSats—where neither party has a vested interest in the recipient, preventing any conflict of interest.',
   },
   'refundable-bond': {
     id: 'refundable-bond',

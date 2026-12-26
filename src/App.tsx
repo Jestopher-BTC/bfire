@@ -15,6 +15,7 @@ import { BtcMarketPage } from './pages/BtcMarket'
 import { BtcOfferPage } from './pages/BtcOffer'
 import { ArrivalPage } from './pages/Arrival'
 import { TutorialPage } from './pages/Tutorial'
+import { DocsPage } from './pages/Docs'
 
 export default function App() {
   return (
@@ -37,6 +38,8 @@ export default function App() {
               <Route path="/payout" element={<WalletPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/about" element={<AboutPage />} />
+              <Route path="/docs" element={<DocsPage />} />
+              <Route path="/docs/:slug" element={<DocsPage />} />
               <Route path="/welcome" element={<WelcomePage />} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

@@ -1,0 +1,119 @@
+export interface DocEntry {
+  slug: string
+  path: string
+  title: string
+  navLabel: string
+  section: string
+  summary: string
+  keywords: string[]
+  phase2?: boolean
+}
+
+export const DOC_SECTIONS = [
+  'Start here',
+  'Trade',
+  'Protocol',
+  'Help',
+] as const
+
+export const DOC_ENTRIES: DocEntry[] = [
+  {
+    slug: '',
+    path: '/docs',
+    title: 'Overview & Getting Started',
+    navLabel: 'Overview',
+    section: 'Start here',
+    summary: 'What ₿Fire is, how zero-server trades work, and where to go next.',
+    keywords: ['getting started', 'overview', 'bondfire', 'zero-server', 'zero-arbiter', 'practice', 'live'],
+  },
+  {
+    slug: 'lightning',
+    path: '/docs/lightning',
+    title: 'Lightning Addresses & Payouts',
+    navLabel: 'Lightning',
+    section: 'Trade',
+    summary: 'lud16 addresses, BOLT11 invoices, Cash App, and where refunds land.',
+    keywords: ['lightning', 'lud16', 'bolt11', 'cash app', 'cashtag', 'payout', 'strike', 'invoice'],
+  },
+  {
+    slug: 'listings',
+    path: '/docs/listings',
+    title: 'Creating Listings & Media',
+    navLabel: 'Listings',
+    section: 'Trade',
+    summary: 'Price in sats, Blossom photos, shipping regions, meetup radius, and what3words.',
+    keywords: ['listing', 'sell', 'blossom', 'photos', 'shipping', 'meetup', 'what3words', 'price', 'sats'],
+  },
+  {
+    slug: 'trading',
+    path: '/docs/trading',
+    title: 'Buying, Negotiating & Settling',
+    navLabel: 'Trading',
+    section: 'Trade',
+    summary: 'Buy a listing, lock the 2-of-2 deposit, negotiate a discount, cancel, and attach proofs.',
+    keywords: ['buy', 'escrow', 'bond', 'discount', 'partial refund', 'cancel', 'forfeit', 'proof', 'receipt'],
+  },
+  {
+    slug: 'nostr',
+    path: '/docs/nostr',
+    title: 'Nostr Keys, Trade Keys & NIPs',
+    navLabel: 'Nostr',
+    section: 'Protocol',
+    summary: 'Identity keys, per-trade keys, and the NIPs this app actually uses.',
+    keywords: ['nostr', 'nip-07', 'nip-46', 'nip-99', 'nip-17', 'nip-44', 'keys', 'nsec', 'trade key'],
+  },
+  {
+    slug: 'arkade',
+    path: '/docs/arkade',
+    title: 'Arkade Escrow & Limitations',
+    navLabel: 'Arkade',
+    section: 'Protocol',
+    summary: 'High-level 2-of-2 MAD escrow, known limitations, and Phase 2 contract specs.',
+    keywords: ['arkade', 'escrow', 'mad', 'vtxo', 'mutinynet', 'forfeit', 'limitations'],
+    phase2: true,
+  },
+  {
+    slug: 'mcp',
+    path: '/docs/mcp',
+    title: 'Agentic Trading & MCP Blueprint',
+    navLabel: 'MCP',
+    section: 'Protocol',
+    summary: 'How an MCP server can drive listings, buys, negotiation, logistics, and settlement.',
+    keywords: ['mcp', 'agent', 'tools', 'agentic', 'schema', 'automation'],
+    phase2: true,
+  },
+  {
+    slug: 'faq',
+    path: '/docs/faq',
+    title: 'FAQs',
+    navLabel: 'FAQ',
+    section: 'Help',
+    summary: 'Double lock, bond return, trail fund, ghosting, Cash App, privacy, and keys.',
+    keywords: ['faq', 'bond', 'ghost', 'privacy', 'cash app', 'forfeit', 'trail fund'],
+  },
+]
+
+export const DOC_SLUGS = DOC_ENTRIES.filter((entry) => entry.slug).map((entry) => entry.slug)
+
+export function docBySlug(slug: string | undefined): DocEntry | undefined {
+  const key = (slug ?? '').trim()
+  return DOC_ENTRIES.find((entry) => entry.slug === key)
+}
+
+export function docsMatching(query: string): DocEntry[] {
+  const needle = query.trim().toLowerCase()
+  if (!needle) return DOC_ENTRIES
+  return DOC_ENTRIES.filter((entry) => {
+    const haystack = [entry.title, entry.navLabel, entry.section, entry.summary, ...entry.keywords]
+      .join(' ')
+      .toLowerCase()
+    return haystack.includes(needle)
+  })
+}
+
+export function groupedDocs(entries: DocEntry[] = DOC_ENTRIES): Array<{ section: string; items: DocEntry[] }> {
+  return DOC_SECTIONS.map((section) => ({
+    section,
+    items: entries.filter((entry) => entry.section === section),
+  })).filter((group) => group.items.length > 0)
+}

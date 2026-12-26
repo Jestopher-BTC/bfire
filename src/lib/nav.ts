@@ -1,5 +1,6 @@
 export const APP_NAV = [
   { to: '/about', label: 'About' },
+  { to: '/docs', label: 'Docs' },
   { to: '/listings', label: 'Listings' },
   { to: '/btc', label: 'Buy/Sell BTC' },
   { to: '/trades', label: 'Your Trades' },
@@ -7,15 +8,23 @@ export const APP_NAV = [
 ] as const
 
 export function isPublicBrowsePath(pathname: string): boolean {
-  if (pathname === '/' || pathname === '/listings' || pathname === '/about' || pathname === '/tutorial' || pathname === '/btc') {
+  if (
+    pathname === '/' ||
+    pathname === '/listings' ||
+    pathname === '/about' ||
+    pathname === '/docs' ||
+    pathname === '/tutorial' ||
+    pathname === '/btc'
+  ) {
     return true
   }
-  return pathname.startsWith('/item/')
+  return pathname.startsWith('/item/') || pathname.startsWith('/docs/')
 }
 
 export function viewTitleForPath(pathname: string): string {
   if (pathname === '/') return 'Arrival'
   if (pathname === '/about') return 'About'
+  if (pathname === '/docs' || pathname.startsWith('/docs/')) return 'Docs'
   if (pathname === '/listings') return 'Listings'
   if (pathname === '/tutorial') return 'Tutorial'
   if (pathname.startsWith('/sell')) return 'Sell an item'

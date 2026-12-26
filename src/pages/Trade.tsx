@@ -31,6 +31,28 @@ import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScri
 import { practiceScenarioFor } from '../sandbox/samples'
 import { isBtcListing, listingPaymentRail, paymentRailLabel } from '../lib/btcOffers'
 import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
+import { ARKADE_NETWORK, operatorUrlFor } from '../protocol/constants'
+import { readLiveOperator } from '../ark/madVtxo'
+import {
+  collectLiveFundingShare,
+  buildLiveEscrowContext,
+  buildLiveFundingTx,
+  signLiveFundingShare,
+  mergeLiveFundingSignatures,
+  signedFromShare,
+  liveFundingFinalizeBody,
+} from '../ark/liveTrade'
+import {
+  assertLiveForfeitDestination,
+  fundingShareBody,
+  latestFundingShare,
+  liveFundingCommitted,
+  liveTradeUsesRealEscrow,
+} from '../ark/liveEscrow'
+import { submitFundingTx } from '../ark/funding'
+import { buildCooperativeSettleTx } from '../ark/settle'
+import { identityFromSecret } from '../ark/keys'
+import { signOffchainTx } from '../ark/offchain'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
@@ -59,7 +81,7 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays } =
+  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet } =
     useAppState()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
@@ -117,6 +139,68 @@ export function TradePage() {
     return () => window.clearTimeout(timer)
   }, [id, stored, trades, upsertTrade])
 
+  async function continueLiveEscrow(current: StoredTrade): Promise<StoredTrade> {
+    if (current.demo || current.trade.sandbox || !session?.arkSecretHex) return current
+    if (!liveTradeUsesRealEscrow(current) || liveFundingCommitted(current)) return current
+    const buyerShare = latestFundingShare(current, 'buyer')
+    const sellerShare = latestFundingShare(current, 'seller')
+    if (!buyerShare?.coins.length || !sellerShare?.coins.length) return current
+    const timeoutAt =
+      (current.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
+      Math.min(current.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+    const operator = await readLiveOperator(ARKADE_NETWORK)
+    const context = await buildLiveEscrowContext({
+      stored: current,
+      timeoutAt,
+      network: ARKADE_NETWORK,
+      operator,
+    })
+    const built = buildLiveFundingTx(context)
+    let next = current
+    const mine = latestFundingShare(next, role)
+    if (mine && !mine.signedArkTxPsbt) {
+      const signed = await signLiveFundingShare({
+        built,
+        role,
+        secretHex: session.arkSecretHex,
+        sellerInputCount: context.seller.coins.length,
+        buyerInputCount: context.buyer.coins.length,
+      })
+      next = applyLocalAction(next, session, role, 'trade.fund_psbt', {
+        ...fundingShareBody({
+          ...mine,
+          signedArkTxPsbt: signed.arkTxPsbt,
+          signedCheckpointPsbts: signed.checkpointPsbts,
+        }),
+      }).stored
+    }
+    const buyerSigned = latestFundingShare(next, 'buyer')
+    const sellerSigned = latestFundingShare(next, 'seller')
+    if (buyerSigned?.signedArkTxPsbt && sellerSigned?.signedArkTxPsbt && !liveFundingCommitted(next)) {
+      const merged = mergeLiveFundingSignatures({
+        built,
+        buyer: signedFromShare(buyerSigned)!,
+        seller: signedFromShare(sellerSigned)!,
+      })
+      const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
+      next = applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid })).stored
+    }
+    return next
+  }
+
+  useEffect(() => {
+    if (!stored || stored.demo || liveFundingCommitted(stored) || !liveTradeUsesRealEscrow(stored)) return
+    void continueLiveEscrow(stored)
+      .then((next) => {
+        if (next !== stored) upsertTrade(next)
+      })
+      .catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : 'Could not continue escrow funding.')
+      })
+    // continueLiveEscrow closes over the current trade snapshot.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored?.id, stored?.events?.length, stored?.trade.stage])
+
   if (!stored) {
     return (
       <section className="stack">
@@ -157,14 +241,75 @@ export function TradePage() {
     setBusy(true)
     setError('')
     try {
-      let next = applyLocalAction(stored!, session, role, type, body).stored
-      if (
-        (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') ||
-        next.trade.stage === 'boarded'
-      ) {
-        const timeoutAt =
-          (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
-        next = applyLocalAction(next, session, role, 'trade.fund_finalize', { timeoutAt }).stored
+      let payload = body
+      if (!stored!.demo && type === 'trade.fund_psbt') {
+        if (!arkWallet || !session?.arkPubkey) throw new Error('Open the live Arkade wallet before locking deposits.')
+        assertLiveForfeitDestination(stored!.trade.listing)
+        const amount = role === 'buyer' ? stored!.trade.payoff.buyerLock : stored!.trade.payoff.sellerBond
+        const share = await collectLiveFundingShare({
+          wallet: arkWallet,
+          role,
+          amountSats: amount,
+          pubkey: session.arkPubkey,
+        })
+        payload = fundingShareBody(share)
+      }
+      if (!stored!.demo && (type === 'trade.release' || type === 'trade.cancel_approve' || type === 'trade.split_accept')) {
+        const timeoutAt = stored!.trade.timeoutAt ?? Math.floor(Date.now() / 1000)
+        const fundingTxid = [...(stored!.events ?? [])]
+          .reverse()
+          .find((event) => event.envelope.type === 'trade.fund_finalize')?.envelope.body.fundingTxid
+        if (typeof fundingTxid === 'string' && session?.arkSecretHex) {
+          const operator = await readLiveOperator(ARKADE_NETWORK)
+          const context = await buildLiveEscrowContext({
+            stored: stored!,
+            timeoutAt,
+            network: ARKADE_NETWORK,
+            operator,
+          })
+          const action = type === 'trade.release' ? 'close' : type === 'trade.cancel_approve' ? 'cancel' : 'partial'
+          const builtSettle = await buildCooperativeSettleTx({
+            action,
+            escrow: context.escrow,
+            coin: { txid: fundingTxid, vout: 0, value: context.priceSats + 2 * context.bondSats },
+            priceSats: context.priceSats,
+            bondSats: context.bondSats,
+            buyerAddress: context.buyer.address,
+            sellerAddress: context.seller.address,
+            operator: context.operator,
+            partialDelta:
+              type === 'trade.split_accept' && stored!.trade.splitRequest
+                ? Math.max(1, stored!.trade.payoff.priceSats - (stored!.trade.splitRequest.sellerSats - stored!.trade.payoff.sellerBond))
+                : undefined,
+            exitDelay: context.escrow.exitDelay,
+          })
+          const signedSettle = await signOffchainTx(
+            builtSettle.unsigned,
+            identityFromSecret(session.arkSecretHex),
+            [0],
+          )
+          payload = {
+            ...body,
+            action,
+            escrowAddress: context.escrow.address,
+            settleArkTxPsbt: signedSettle.arkTxPsbt,
+            settleCheckpointPsbts: signedSettle.checkpointPsbts,
+            outputs: builtSettle.outputs,
+          }
+        }
+      }
+      let next = applyLocalAction(stored!, session, role, type, payload).stored
+      if (next.demo || next.trade.sandbox || !liveTradeUsesRealEscrow(next)) {
+        if (
+          (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') ||
+          next.trade.stage === 'boarded'
+        ) {
+          const timeoutAt =
+            (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+          next = applyLocalAction(next, session, role, 'trade.fund_finalize', { timeoutAt }).stored
+        }
+      } else {
+        next = await continueLiveEscrow(next)
       }
       await commit(next)
     } catch (err) {

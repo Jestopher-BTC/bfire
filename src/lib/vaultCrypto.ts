@@ -1,11 +1,35 @@
 export type VaultLock = 'none' | 'passphrase'
 export type VaultKdfAlg = 'pbkdf2-sha256' | 'argon2id'
 
+export interface VaultPendingSwap {
+  id: string
+  direction: 'in' | 'out'
+  invoice?: string
+  amountSats: number
+  preimageHash?: string
+  refundLocktime?: number
+  status: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface VaultTradeArkBackup {
+  tradeId: string
+  ciphertext: string
+  createdAt: number
+}
+
+export interface VaultRecovery {
+  pendingSwaps?: VaultPendingSwap[]
+  tradeArkBackups?: VaultTradeArkBackup[]
+}
+
 export interface VaultSecrets {
   tradeSecretHex: string
   arkSeedHex: string
   createdAt: number
   rotatedFrom?: string
+  recovery?: VaultRecovery
 }
 
 export interface VaultKdf {
@@ -91,7 +115,42 @@ export function isVaultSecrets(value: unknown): value is VaultSecrets {
   if (!isHexSecret(record.tradeSecretHex) || !isHexSecret(record.arkSeedHex)) return false
   if (typeof record.createdAt !== 'number' || !Number.isFinite(record.createdAt)) return false
   if (record.rotatedFrom != null && typeof record.rotatedFrom !== 'string') return false
+  if (record.recovery != null && (typeof record.recovery !== 'object' || Array.isArray(record.recovery))) return false
   return true
+}
+
+function normalizeRecovery(value: unknown): VaultRecovery | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined
+  const record = value as Record<string, unknown>
+  const pendingSwaps = Array.isArray(record.pendingSwaps)
+    ? record.pendingSwaps.filter((item): item is VaultPendingSwap => {
+        if (!item || typeof item !== 'object') return false
+        const swap = item as Record<string, unknown>
+        return typeof swap.id === 'string' && (swap.direction === 'in' || swap.direction === 'out')
+      })
+    : undefined
+  const tradeArkBackups = Array.isArray(record.tradeArkBackups)
+    ? record.tradeArkBackups.filter((item): item is VaultTradeArkBackup => {
+        if (!item || typeof item !== 'object') return false
+        const backup = item as Record<string, unknown>
+        return typeof backup.tradeId === 'string' && typeof backup.ciphertext === 'string'
+      })
+    : undefined
+  if (!pendingSwaps?.length && !tradeArkBackups?.length) return undefined
+  return {
+    ...(pendingSwaps?.length ? { pendingSwaps } : {}),
+    ...(tradeArkBackups?.length ? { tradeArkBackups } : {}),
+  }
+}
+
+function secretsFromRecord(secrets: VaultSecrets): VaultSecrets {
+  return {
+    tradeSecretHex: secrets.tradeSecretHex.toLowerCase(),
+    arkSeedHex: secrets.arkSeedHex.toLowerCase(),
+    createdAt: secrets.createdAt,
+    ...(secrets.rotatedFrom ? { rotatedFrom: secrets.rotatedFrom } : {}),
+    ...(normalizeRecovery(secrets.recovery) ? { recovery: normalizeRecovery(secrets.recovery) } : {}),
+  }
 }
 
 export function parseVaultEnvelope(value: unknown): VaultEnvelopeV2 {
@@ -104,12 +163,7 @@ export function parseVaultEnvelope(value: unknown): VaultEnvelopeV2 {
     return {
       v: 2,
       lock: 'none',
-      secrets: {
-        tradeSecretHex: record.secrets.tradeSecretHex.toLowerCase(),
-        arkSeedHex: record.secrets.arkSeedHex.toLowerCase(),
-        createdAt: record.secrets.createdAt,
-        ...(record.secrets.rotatedFrom ? { rotatedFrom: record.secrets.rotatedFrom } : {}),
-      },
+      secrets: secretsFromRecord(record.secrets),
     }
   }
   if (typeof record.secrets !== 'string' || !record.secrets) throw new VaultFormatError()
@@ -164,6 +218,7 @@ function encodeSecrets(secrets: VaultSecrets): Uint8Array {
       arkSeedHex: secrets.arkSeedHex.toLowerCase(),
       createdAt: secrets.createdAt,
       ...(secrets.rotatedFrom ? { rotatedFrom: secrets.rotatedFrom } : {}),
+      ...(normalizeRecovery(secrets.recovery) ? { recovery: normalizeRecovery(secrets.recovery) } : {}),
     }),
   )
 }
@@ -181,6 +236,7 @@ function decodeSecrets(bytes: ArrayBuffer): VaultSecrets {
     arkSeedHex: parsed.arkSeedHex.toLowerCase(),
     createdAt: parsed.createdAt,
     ...(parsed.rotatedFrom ? { rotatedFrom: parsed.rotatedFrom } : {}),
+    ...(normalizeRecovery(parsed.recovery) ? { recovery: normalizeRecovery(parsed.recovery) } : {}),
   }
 }
 
@@ -199,6 +255,7 @@ export async function lockVaultSecrets(
         arkSeedHex: secrets.arkSeedHex.toLowerCase(),
         createdAt: secrets.createdAt,
         ...(secrets.rotatedFrom ? { rotatedFrom: secrets.rotatedFrom } : {}),
+        ...(normalizeRecovery(secrets.recovery) ? { recovery: normalizeRecovery(secrets.recovery) } : {}),
       },
     }
   }

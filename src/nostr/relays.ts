@@ -14,6 +14,9 @@ import type { Listing } from '../types'
 const CONNECTION_WAIT_MS = 8_000
 const PUBLISH_ATTEMPT_MS = 8_000
 const PUBLISH_WAIT_MS = 16_000
+/** Listings and trade wraps should land on more than one relay before publish returns. */
+export const PUBLISH_MIN_OK = 3
+const PUBLISH_QUORUM_GRACE_MS = 1_500
 const LISTING_LOOKUP_MS = 8_000
 const LISTING_FEED_TIMEOUT_MS = 5_000
 const QUERY_TIMEOUT_BUFFER_MS = 1_500
@@ -477,6 +480,11 @@ export async function fetchListingByShareId(
   return event ? listingFromEvent(event, false) : null
 }
 
+export function publishQuorum(relayCount: number): number {
+  if (relayCount <= 0) return 0
+  return Math.min(PUBLISH_MIN_OK, relayCount)
+}
+
 export async function publishEvent(
   event: NostrEvent,
   relays: string[] = DEFAULT_RELAYS,
@@ -490,12 +498,15 @@ export async function publishEvent(
   const reasons: Record<string, string> = {}
   const targets = relayTargets(relays)
   const pending = new Set(targets)
+  const quorum = publishQuorum(targets.length)
 
   await new Promise<void>((resolve) => {
     let settled = false
+    let graceTimer: ReturnType<typeof setTimeout> | undefined
     const finish = () => {
       if (settled) return
       settled = true
+      if (graceTimer) clearTimeout(graceTimer)
       resolve()
     }
 
@@ -509,9 +520,16 @@ export async function publishEvent(
     }, timeoutMs)
 
     const settleIfReady = () => {
-      if (ok.length > 0 || pending.size === 0) {
+      if (pending.size === 0) {
         clearTimeout(timer)
         finish()
+        return
+      }
+      if (ok.length >= quorum && !graceTimer) {
+        graceTimer = setTimeout(() => {
+          clearTimeout(timer)
+          finish()
+        }, Math.min(PUBLISH_QUORUM_GRACE_MS, timeoutMs))
       }
     }
 

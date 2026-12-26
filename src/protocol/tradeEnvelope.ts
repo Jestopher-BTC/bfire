@@ -20,6 +20,7 @@ export const TRADE_EVENT_TYPES = [
   'trade.split_propose',
   'trade.split_accept',
   'trade.split_decline',
+  'trade.forfeit',
   'trade.resync',
   'trade.ack',
 ] as const

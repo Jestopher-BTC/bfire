@@ -7,7 +7,8 @@ import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
-import { DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, addressPrefixFor } from '../protocol/constants'
+import { assertLiveForfeitDestination, isArkadeAddressForNetwork } from '../ark/liveEscrow'
 import {
   allowedBondRatios,
   bondUnlockExplanation,
@@ -62,7 +63,7 @@ function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
 }
 
 export function SellPage() {
-  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral } = useAppState()
+  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral, sandbox } = useAppState()
   const restored = initialDraft(session?.lud16 ?? '', Boolean(session?.pubkey))
   const [step, setStep] = useState(restored.step)
   const [title, setTitle] = useState(restored.title)
@@ -88,6 +89,7 @@ export function SellPage() {
   const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
   const [forfeitAddress, setForfeitAddress] = useState(restored.forfeitAddress)
   const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
+  const [liveForfeitArk, setLiveForfeitArk] = useState('')
   const [attachReputation, setAttachReputation] = useState(restored.attachReputation)
   const [bondRatio, setBondRatio] = useState(restored.bondRatio)
   const { reputation } = useSellerReputation(session?.pubkey, customRelays, Boolean(session?.pubkey && attachReputation))
@@ -192,7 +194,16 @@ export function SellPage() {
     try {
       const active = await saveLightningAddress(lud16)
       const summary = description.trim().slice(0, 90) || title
-      const chosenForfeit = (forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress).trim()
+      let chosenForfeit = (forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress).trim()
+      if (!sandbox) {
+        chosenForfeit = liveForfeitArk.trim()
+        try {
+          chosenForfeit = assertLiveForfeitDestination({ forfeit: chosenForfeit, forfeitAddress: chosenForfeit })
+        } catch (error) {
+          setStatus(error instanceof Error ? error.message : 'Live listings need a valid Arkade forfeit address.')
+          return
+        }
+      }
       if (!chosenForfeit) {
         setStatus('Choose a verified beneficiary or enter a custom forfeit address.')
         return
@@ -517,6 +528,21 @@ export function SellPage() {
                 autoCorrect="off"
               />
             </label>
+          ) : null}
+          {!sandbox ? (
+            <label>
+              Live Arkade forfeit address ({addressPrefixFor(ARKADE_NETWORK)})
+              <input
+                value={liveForfeitArk}
+                onChange={(e) => setLiveForfeitArk(e.target.value)}
+                placeholder={`${addressPrefixFor()}…`}
+                autoCapitalize="none"
+                autoCorrect="off"
+              />
+            </label>
+          ) : null}
+          {!sandbox && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
+            <p className="muted">Live funded escrow needs a valid {addressPrefixFor()} forfeit address.</p>
           ) : null}
           <ForfeitBeneficiary listing={previewListing} />
           <fieldset className="choice-set reputation-opt-in">

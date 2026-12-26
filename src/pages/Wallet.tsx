@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { isLightningAddress } from '../lib/lightning'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
+import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { modeCopy } from '../lib/modeCopy'
 
 export function WalletPage() {
@@ -42,6 +43,8 @@ export function WalletPage() {
         Save Lightning Address
       </button>
       {session?.lud16 ? <p className="muted">Currently saving payouts to {session.lud16}.</p> : null}
+
+      <ArkadeWalletPanel />
 
       <article className="panel stack">
         <h2>Low-timer alerts</h2>

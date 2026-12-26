@@ -238,6 +238,17 @@ function arkFields(existingArk?: string) {
   }
 }
 
+/** Restore must not mint a wallet seed. The vault supplies it after relays return the identity. */
+function restoredArkFields(existingArk?: string) {
+  if (existingArk && /^[0-9a-f]{64}$/i.test(existingArk)) {
+    return {
+      arkSecretHex: existingArk.toLowerCase(),
+      arkPubkey: pubkeyFromSecret(existingArk),
+    }
+  }
+  return { arkSecretHex: '', arkPubkey: '' }
+}
+
 export function sessionUsesLocalKey(session: Session): boolean {
   return Boolean(session.secretHex) && (session.method === 'ephemeral' || session.method === 'local')
 }
@@ -263,7 +274,16 @@ export async function createLocalSession(lud16: string): Promise<Session> {
 }
 
 export async function restoreLocalSession(nsec: string, lud16: string, existingArk?: string): Promise<Session> {
-  return localKeySession('local', secretHexFromNsec(nsec), lud16, existingArk)
+  const secretHex = secretHexFromNsec(nsec)
+  const pubkey = pubkeyFromSecret(secretHex)
+  return {
+    method: 'local',
+    pubkey,
+    npub: npubFromPubkey(pubkey),
+    secretHex,
+    lud16,
+    ...restoredArkFields(existingArk),
+  }
 }
 
 export async function connectNip07(lud16: string, existingArk?: string): Promise<Session> {

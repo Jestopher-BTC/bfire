@@ -30,7 +30,12 @@ export async function sealVaultWithLocalKey(
   passphrase?: string,
 ): Promise<{ session: Session; envelope: VaultEnvelopeV2 }> {
   const local = requireLocalSession(session)
-  const envelope = await lockVaultSecrets(secrets, passphrase?.trim() ? { passphrase } : undefined)
+  const { currentVaultRecovery } = await import('../ark/recoveryStore')
+  const recovery = currentVaultRecovery()
+  const envelope = await lockVaultSecrets(
+    recovery ? { ...secrets, recovery } : secrets,
+    passphrase?.trim() ? { passphrase } : undefined,
+  )
   const encryptedVault = await nip44EncryptWithSession(local, local.pubkey, vaultEnvelopeJson(envelope))
   const unsigned = buildBfireIdentityUnsignedEvent({
     tradePubkey: tradePubkeyFromSecrets(secrets),

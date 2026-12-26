@@ -50,6 +50,8 @@ describe('local account vault', () => {
     const restored = await restoreLocalSession(nsecFromSecret(session.secretHex!), '')
     expect(restored.pubkey).toBe(session.pubkey)
     expect(restored.method).toBe('local')
+    expect(restored.arkSecretHex).toBe('')
+    expect(restored.arkPubkey).toBe('')
 
     const cipher = await nip44EncryptWithSession(session, session.pubkey, 'vault-plain')
     await expect(nip44DecryptWithSession(session, session.pubkey, cipher)).resolves.toBe('vault-plain')
@@ -85,6 +87,7 @@ describe('local account vault', () => {
     const restored = await restoreLocalSession(nsec, 'jesse@strike.me')
     expect(restored.secretHex).toBe(bytesToHex(secret))
     expect(restored.lud16).toBe('jesse@strike.me')
+    expect(restored.arkSecretHex).toBe('')
     await expect(restoreLocalSession(['ns', 'ec1', 'deadbeef'].join(''), '')).rejects.toThrow(INVALID_RECOVERY_KEY_MESSAGE)
   })
 })

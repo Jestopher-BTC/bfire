@@ -124,17 +124,42 @@ describe('publishEvent', () => {
     expect(result.ok).toEqual(['wss://relay.damus.io'])
   })
 
-  it('returns as soon as one relay accepts, without waiting for a hung relay', async () => {
+  it('waits for a relay quorum instead of returning on the first accept', async () => {
     const pool = mockPool({
       publish: (relays) =>
-        relays.map((relay) => (relay.includes('primal') ? delayed('ok', 20) : new Promise<string>(() => {}))),
+        relays.map((relay) => (relay.includes('primal') ? delayed('ok', 20) : delayed('ok', 80))),
     })
 
     const started = Date.now()
-    const result = await publishEvent(event, ['wss://relay.primal.net', 'wss://relay.damus.io'], pool, 400)
-    expect(Date.now() - started).toBeLessThan(250)
-    expect(result.ok).toEqual(['wss://relay.primal.net'])
-    expect(result.failed).toEqual([])
+    const result = await publishEvent(
+      event,
+      ['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol'],
+      pool,
+      400,
+    )
+    expect(Date.now() - started).toBeGreaterThanOrEqual(70)
+    expect(result.ok).toEqual(['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol'])
+  })
+
+  it('returns after the quorum grace when extra relays hang', async () => {
+    const pool = mockPool({
+      publish: (relays) =>
+        relays.map((relay) =>
+          relay.includes('offchain') ? new Promise<string>(() => {}) : delayed('ok', 20),
+        ),
+    })
+
+    const started = Date.now()
+    const result = await publishEvent(
+      event,
+      ['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol', 'wss://offchain.pub'],
+      pool,
+      2500,
+    )
+    expect(Date.now() - started).toBeGreaterThanOrEqual(20)
+    expect(Date.now() - started).toBeLessThan(2000)
+    expect(result.ok).toHaveLength(3)
+    expect(result.ok).not.toContain('wss://offchain.pub')
   })
 
   it('retries a connection failure once after closing the stale relay socket', async () => {

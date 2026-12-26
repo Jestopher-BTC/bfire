@@ -3,7 +3,6 @@ import type { IndexerProvider, VirtualCoin } from '@arkade-os/sdk'
 import { operatorUrlFor } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
 import type { ManagedArkWallet } from './wallet'
-import { validateArkadeSend } from './wallet'
 
 export interface EscrowBalance {
   availableSats: number
@@ -19,28 +18,17 @@ export function sumUnspentVtxoSats(vtxos: Array<Pick<VirtualCoin, 'value'> & Par
 }
 
 /**
- * Fund a MAD escrow address from the live wallet.
- * Spending that 2-of-2 escrow still needs two-device co-signing, which is follow-up work.
+ * One-sided sends into a MAD escrow trap funds with no refund if the counterparty ghosts.
+ * Live funding must use the atomic 2-input transaction in `src/ark/funding.ts`.
  */
 export async function fundMadEscrow(
-  wallet: ManagedArkWallet,
-  escrowAddress: string,
-  amountSats: number,
+  _wallet: ManagedArkWallet,
+  _escrowAddress: string,
+  _amountSats: number,
 ): Promise<string> {
-  try {
-    validateArkadeSend({ address: escrowAddress, amount: amountSats }, wallet.network)
-    const txid = await wallet.send({ address: escrowAddress, amount: amountSats })
-    diagLog('arkade', 'escrow-fund', { amountSats, txid })
-    return txid
-  } catch (error) {
-    diagLog(
-      'arkade',
-      'escrow-fund',
-      { amountSats, error: error instanceof Error ? error.message : 'Escrow fund failed' },
-      'error',
-    )
-    throw error
-  }
+  throw new Error(
+    'One-sided escrow sends are refused. Both buyer and seller must sign the atomic 2-of-2 funding transaction before any sats lock.',
+  )
 }
 
 /**

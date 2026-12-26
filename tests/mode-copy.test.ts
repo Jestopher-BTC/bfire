@@ -11,14 +11,13 @@ describe('mode copy', () => {
     expect(copy.detail).not.toMatch(/mainnet wallet/i)
   })
 
-  it('describes live mode as a real Arkade wallet with remaining simulated gaps', () => {
+  it('describes live mode as a real Arkade wallet with Lightning swaps and two-device escrow', () => {
     const copy = modeCopy(false)
     expect(copy.kind).toBe('live')
     expect(copy.short).toMatch(/Arkade wallet/)
-    expect(copy.short).toMatch(/simulated/i)
     expect(copy.detail).toMatch(/real Arkade wallet/)
-    expect(copy.detail).toMatch(/fund a MAD escrow/)
-    expect(copy.detail).toMatch(/Lightning swaps/)
-    expect(copy.detail).toMatch(/follow-up work/)
+    expect(copy.detail).toMatch(/MAD escrow/)
+    expect(copy.detail).toMatch(/Lightning/)
+    expect(copy.detail).not.toMatch(/follow-up work/)
   })
 })

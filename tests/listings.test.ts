@@ -6,7 +6,7 @@ import { sampleBtcOffers, sampleListings } from '../src/sandbox/samples'
 import { buildHandlerEvent } from '../src/protocol/handler'
 import { createBackupEvent } from '../src/nostr/backup'
 import { wrapHandshake } from '../src/nostr/messages'
-import { DEFAULT_RELAYS, LEGACY_DEFAULT_RELAYS } from '../src/protocol/constants'
+import { DEFAULT_RELAYS, LEGACY_DEFAULT_RELAYS, PREVIOUS_DEFAULT_RELAYS } from '../src/protocol/constants'
 import { activeRelays, migrateStoredRelays } from '../src/nostr/relayList'
 
 const draft = {
@@ -85,9 +85,9 @@ describe('relay list migration', () => {
     expect(migrateStoredRelays([])).toEqual([])
     expect(activeRelays([])).toEqual(DEFAULT_RELAYS)
     expect(DEFAULT_RELAYS).not.toContain('wss://relay.nostr.band')
+    expect(DEFAULT_RELAYS).not.toContain('wss://relay.damus.io')
     expect(DEFAULT_RELAYS).toEqual([
       'wss://relay.primal.net',
-      'wss://relay.damus.io',
       'wss://nos.lol',
       'wss://relay.ditto.pub',
       'wss://nostr.bitcoiner.social',
@@ -99,6 +99,8 @@ describe('relay list migration', () => {
     expect(migrateStoredRelays(LEGACY_DEFAULT_RELAYS)).toEqual([])
     expect(activeRelays(LEGACY_DEFAULT_RELAYS)).toEqual(DEFAULT_RELAYS)
     expect(migrateStoredRelays([...LEGACY_DEFAULT_RELAYS].reverse())).toEqual([])
+    expect(migrateStoredRelays(PREVIOUS_DEFAULT_RELAYS)).toEqual([])
+    expect(activeRelays(PREVIOUS_DEFAULT_RELAYS)).toEqual(DEFAULT_RELAYS)
   })
 
   it('keeps an explicitly customized relay list', () => {

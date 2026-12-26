@@ -178,9 +178,10 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
   const agreedAt = trade.acceptedAt ?? firstHandshakeAt(trade, 'trade.accept')
-  const lockedAt =
-    handshakeAt(trade, 'trade.fund_finalize') ??
-    (trade.buyerBoarded && trade.sellerBoarded ? trade.timeoutAt : null)
+  const escrowCommitted = tradeEscrowCommitted(trade)
+  const lockedAt = escrowCommitted
+    ? handshakeAt(trade, 'trade.fund_finalize') ?? trade.timeoutAt
+    : null
   const handoffAt = handshakeAt(trade, 'trade.fulfill')
   const splitAt = trade.splitRequest?.createdAt ?? handshakeAt(trade, 'trade.split_propose')
   const closedAt = handshakeAt(trade, 'trade.release') ?? handshakeAt(trade, 'trade.split_accept')
@@ -200,14 +201,15 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
     {
       id: 'locked',
       label: 'Both deposits locked',
-      detail:
-        trade.buyerBoarded && trade.sellerBoarded
-          ? `${lockedAt ? `${formatChatWhen(lockedAt)} · ` : ''}${formatSatsWithUsd(trade.payoff.totalLocked)} · done`
+      detail: escrowCommitted
+        ? `${lockedAt ? `${formatChatWhen(lockedAt)} · ` : ''}${formatSatsWithUsd(trade.payoff.totalLocked)} · done`
+        : trade.buyerBoarded && trade.sellerBoarded
+          ? 'Combining funding signatures'
           : step === 2
             ? 'In progress'
             : 'Pending',
       at: lockedAt,
-      status: trade.buyerBoarded && trade.sellerBoarded ? 'done' : step === 2 ? 'active' : 'pending',
+      status: escrowCommitted ? 'done' : step === 2 ? 'active' : 'pending',
     },
     {
       id: 'handoff',
@@ -266,12 +268,19 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
   const agreedAt = trade.acceptedAt ?? firstHandshakeAt(trade, 'trade.accept')
   if (agreedAt) events.push({ id: 'evt-agreed', at: agreedAt, label: 'Offer agreed' })
 
-  if (trade.buyerBoarded && trade.sellerBoarded) {
+  if (tradeEscrowCommitted(trade)) {
     const at = handshakeAt(trade, 'trade.fund_finalize') ?? handshakeAt(trade, 'trade.fund_psbt') ?? agreedAt ?? 0
     events.push({
       id: 'evt-locked',
       at,
       label: `Both deposits locked · ${formatSatsWithUsd(trade.payoff.totalLocked)} in 2-of-2 escrow`,
+    })
+  } else if (trade.buyerBoarded && trade.sellerBoarded) {
+    const at = handshakeAt(trade, 'trade.fund_psbt') ?? agreedAt ?? 0
+    events.push({
+      id: 'evt-locked',
+      at,
+      label: 'Both deposits submitted · combining 2-of-2 escrow funding',
     })
   }
 
@@ -321,6 +330,17 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
   }
 
   return events.sort((a, b) => a.at - b.at || (EVENT_ORDER[a.id] ?? 50) - (EVENT_ORDER[b.id] ?? 50))
+}
+
+export function tradeEscrowCommitted(trade: TradeState): boolean {
+  if (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') return true
+  if (
+    (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'forfeit' || trade.stage === 'canceled') &&
+    Boolean(trade.timeoutAt)
+  ) {
+    return true
+  }
+  return false
 }
 
 export function payoutPreview(

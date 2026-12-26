@@ -72,7 +72,8 @@ export function nextPracticeAction(stored: StoredTrade, viewedRole: Role): Pract
 
   if (trade.stage === 'boarded' && trade.buyerBoarded && trade.sellerBoarded) {
     const timeoutAt =
-      (trade.acceptedAt ?? Math.floor(Date.now() / 1000)) + Math.min(trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+      (trade.acceptedAt ?? 0) + Math.min(trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+    if (!trade.acceptedAt) return null
     return { kind: 'event', role: actor, type: 'trade.fund_finalize', body: { timeoutAt } }
   }
 
@@ -214,8 +215,10 @@ export function applyPracticeAction(stored: StoredTrade, action: PracticeScriptA
   let next = applyLocalAction(stored, null, action.role, action.type, action.body ?? {}).stored
   if (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') {
     const timeoutAt =
-      (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
-    next = applyLocalAction(next, null, action.role, 'trade.fund_finalize', { timeoutAt }).stored
+      (next.trade.acceptedAt ?? 0) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+    if (next.trade.acceptedAt) {
+      next = applyLocalAction(next, null, action.role, 'trade.fund_finalize', { timeoutAt }).stored
+    }
   }
   return next
 }

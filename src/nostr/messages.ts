@@ -96,8 +96,9 @@ export async function wrapTradePayload(
   session: Session,
   recipientTradePubkey: string,
   payload: TradeEnvelope,
+  createdAt?: number,
 ): Promise<NostrEvent> {
-  return wrapTradePayloadWithSecret(requireTradeSecret(session), recipientTradePubkey, payload)
+  return wrapTradePayloadWithSecret(requireTradeSecret(session), recipientTradePubkey, payload, createdAt)
 }
 
 export async function unwrapTradePayload(session: Session, wrap: NostrEvent): Promise<UnwrappedTradeRumor> {

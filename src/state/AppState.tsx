@@ -25,7 +25,7 @@ import { listingPublisherRole, takerRoleForListing } from '../lib/btcOffers'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
 import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
-import { applyLocalAction, applyVerifiedEvent, createOfferTrade, pendingResend } from '../protocol/tradeRuntime'
+import { agreedTradeTimeoutAt, applyLocalAction, applyVerifiedEvent, createOfferTrade, pendingResend } from '../protocol/tradeRuntime'
 import {
   TRADE_ACK_DEBOUNCE_MS,
   createTradeSyncPolicy,
@@ -790,12 +790,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const incoming = verified.authorTradePubkey !== currentSession.tradePubkey
         let finalizeEvent: { rumorId: string; envelope: TradeEnvelope } | null = null
         if (shouldSynthesizeFundFinalize(next)) {
-          const timeoutAt =
-            (next.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
-            Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
-          const finalized = applyLocalAction(next, currentSession, localRole, 'trade.fund_finalize', { timeoutAt })
-          next = finalized.stored
-          finalizeEvent = finalized.event
+          const timeoutAt = agreedTradeTimeoutAt(next)
+          if (timeoutAt) {
+            const finalized = applyLocalAction(next, currentSession, localRole, 'trade.fund_finalize', { timeoutAt })
+            next = finalized.stored
+            finalizeEvent = finalized.event
+          }
         }
         upsertTrade(next, { publish: false })
         if (incoming) notifyIncomingTrade(next, !existing)

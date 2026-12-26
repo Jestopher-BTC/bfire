@@ -79,11 +79,12 @@ export async function publishTradeEnvelope(
   recipients: string[],
   relays: string[],
   client?: RelayClient,
+  createdAt?: number,
 ): Promise<TradeSyncPublishResult> {
   const unique = [...new Set(recipients.filter(Boolean))]
   const wraps: NostrEvent[] = []
   for (const recipient of unique) {
-    wraps.push(await wrapTradePayload(session, recipient, envelope))
+    wraps.push(await wrapTradePayload(session, recipient, envelope, createdAt))
   }
   const targets = activeRelays(relays)
   const results = client ? await publishWraps(wraps, targets, client) : await publishWraps(wraps, targets)
@@ -120,7 +121,13 @@ export async function publishLiveTrade(
   const recipients = [...new Set([counterparty, selfTrade].filter((value): value is string => Boolean(value)))]
   let last: TradeSyncPublishResult = { wraps: [], results: [], live: true, message: '' }
   for (const envelope of envelopes) {
-    last = await publishTradeEnvelope(session, envelope, recipients, relays, options?.client)
+    const createdAt = (stored.events ?? []).find(
+      (event) =>
+        event.envelope.type === envelope.type &&
+        event.envelope.seq === envelope.seq &&
+        event.envelope.lamport === envelope.lamport,
+    )?.createdAt
+    last = await publishTradeEnvelope(session, envelope, recipients, relays, options?.client, createdAt)
   }
   return last
 }

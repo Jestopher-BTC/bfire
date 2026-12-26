@@ -107,9 +107,24 @@ export function peerTradeKey(stored: StoredTrade, role: Role): string {
   return stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey || ''
 }
 
+export const MAX_TRADE_TIMEOUT_SEC = 60 * 60 * 24 * 7
+
 export function currentTermsHash(stored: StoredTrade): string {
-  const timeoutAt = stored.trade.timeoutAt ?? 0
-  return stored.trade.termsHash || computeTermsHash(termsFromListing(stored.trade.listing, timeoutAt))
+  return stored.trade.termsHash || computeTermsHash(termsFromListing(stored.trade.listing, 0))
+}
+
+export function canonicalAcceptedAt(stored: StoredTrade): number | null {
+  if (typeof stored.trade.acceptedAt === 'number' && stored.trade.acceptedAt > 0) return stored.trade.acceptedAt
+  const accept = (stored.events ?? []).find((event) => event.envelope.type === 'trade.accept')
+  const fromBody = accept?.envelope.body.acceptedAt
+  if (typeof fromBody === 'number' && Number.isInteger(fromBody) && fromBody > 0) return fromBody
+  return accept?.createdAt ?? null
+}
+
+export function agreedTradeTimeoutAt(stored: StoredTrade): number | null {
+  const acceptedAt = canonicalAcceptedAt(stored)
+  if (!acceptedAt) return null
+  return acceptedAt + Math.min(stored.trade.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
 }
 
 export function makeLocalEvent(
@@ -123,6 +138,10 @@ export function makeLocalEvent(
   const reduced = reducedFromStored(stored)
   const author = authorTradeKey(stored, session, role)
   const peer = peerTradeKey(stored, role)
+  const payload =
+    type === 'trade.accept' && (typeof body.acceptedAt !== 'number' || !Number.isInteger(body.acceptedAt) || body.acceptedAt <= 0)
+      ? { ...body, acceptedAt: createdAt }
+      : body
   const envelope = buildEnvelope({
     type,
     tradeId: stored.id,
@@ -130,10 +149,8 @@ export function makeLocalEvent(
     lamport: nextLamport(reduced),
     prev: previousRumorId(reduced, author),
     ackSeq: contiguousPeerSeq(reduced, peer),
-    termsHash: type === 'trade.fund_finalize'
-      ? computeTermsHash(termsFromListing(stored.trade.listing, Number(body.timeoutAt) || 0))
-      : currentTermsHash(stored),
-    body,
+    termsHash: currentTermsHash(stored) || computeTermsHash(termsFromListing(stored.trade.listing, 0)),
+    body: payload,
   })
   return {
     rumorId: localRumorId(author, envelope, createdAt),

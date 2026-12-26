@@ -49,11 +49,15 @@ export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {
 /**
  * Operator-advertised `vtxoMinAmount` from `/v1/info`.
  * Mainnet (`https://arkade.computer`) is 330 sats; Mutinynet (`https://mutinynet.arkade.sh`) is 1 sat.
+ * Live operators still reject outputs below `dust` (330 sats on Mutinynet).
  */
 export const ARKADE_MIN_SEND_SATS: Record<ArkadeNetworkName, number> = {
   bitcoin: 330,
   mutinynet: 1,
 }
+
+/** Fallback when `/v1/info` omits `dust`. Live Mutinynet currently advertises 330. */
+export const ARKADE_DUST_SATS = 330
 
 export function parseArkadeNetwork(value: string | undefined | null): ArkadeNetworkName {
   return value === 'mutinynet' ? 'mutinynet' : 'bitcoin'
@@ -81,6 +85,16 @@ export function addressPrefixFor(network: ArkadeNetworkName = ARKADE_NETWORK): s
 
 export function minSendAmountFor(network: ArkadeNetworkName = ARKADE_NETWORK): number {
   return ARKADE_MIN_SEND_SATS[network]
+}
+
+export function dustAmountFromOperator(
+  info?: { dust?: bigint | number | string | null } | null,
+  fallback = ARKADE_DUST_SATS,
+): number {
+  const raw = info?.dust
+  const value = typeof raw === 'bigint' ? Number(raw) : typeof raw === 'string' ? Number(raw) : raw
+  if (typeof value === 'number' && Number.isInteger(value) && value > 0) return value
+  return fallback
 }
 
 export function networkLabelFor(network: ArkadeNetworkName = ARKADE_NETWORK): string {

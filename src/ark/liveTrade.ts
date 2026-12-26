@@ -1,6 +1,6 @@
-import { ArkAddress, type OperatorInfo } from '@arkade-os/sdk'
+import { ArkAddress, RestIndexerProvider, type OperatorInfo } from '@arkade-os/sdk'
 import { computePayoff } from '../protocol/payoff'
-import type { ArkadeNetworkName } from '../protocol/constants'
+import { dustAmountFromOperator, operatorUrlFor, type ArkadeNetworkName } from '../protocol/constants'
 import type { Role, StoredTrade } from '../types'
 import {
   buildAtomicFundingTx,
@@ -16,6 +16,7 @@ import {
   assertAtomicFundingReady,
   assertLiveForfeitDestination,
   deserializeFundingCoin,
+  fundingAttemptIdOf,
   latestFundingShare,
   serializeFundingCoin,
   type LiveFundingShare,
@@ -23,7 +24,7 @@ import {
 import { buildMadEscrowVtxo, exitDelayFromOperator, operatorXOnlyHex, type MadEscrowVtxo } from './madVtxo'
 import { decodePsbt, encodePsbt, mergeSignedTransactions, type SignedOffchainTx } from './offchain'
 import { buildCooperativeSettleTx, coSignSettleTx, type CooperativeSettleAction } from './settle'
-import { buildTimeoutForfeitTx } from './forfeit'
+import { buildTimeoutForfeitTx, forfeitArtifactFromBuilt } from './forfeit'
 import type { ManagedArkWallet } from './wallet'
 
 export interface LiveEscrowContext {
@@ -52,15 +53,26 @@ export async function collectLiveFundingShare(input: {
   role: Role
   amountSats: number
   pubkey: string
+  operator?: Pick<OperatorInfo, 'dust'>
+  fundingAttemptId?: number
 }): Promise<LiveFundingShare> {
-  const [address, vtxos] = await Promise.all([input.wallet.getAddress(), input.wallet.wallet.getVtxos()])
-  const coins = selectCoveringCoins(vtxos.map(fundingCoinFromVtxo), input.amountSats)
+  const [address, vtxos, operator] = await Promise.all([
+    input.wallet.getAddress(),
+    input.wallet.wallet.getVtxos(),
+    input.operator ? Promise.resolve(input.operator) : input.wallet.wallet.getOperatorInfo(),
+  ])
+  const coins = selectCoveringCoins(
+    vtxos.map(fundingCoinFromVtxo),
+    input.amountSats,
+    dustAmountFromOperator(operator),
+  )
   return {
     role: input.role,
     pubkey: input.pubkey,
     address,
     amountSats: input.amountSats,
     coins: coins.map(serializeFundingCoin),
+    fundingAttemptId: input.fundingAttemptId ?? 0,
   }
 }
 
@@ -73,6 +85,9 @@ export async function buildLiveEscrowContext(input: {
   const buyerShare = latestFundingShare(input.stored, 'buyer')
   const sellerShare = latestFundingShare(input.stored, 'seller')
   assertAtomicFundingReady(buyerShare, sellerShare)
+  if (fundingAttemptIdOf(buyerShare) !== fundingAttemptIdOf(sellerShare)) {
+    throw new Error('Atomic escrow funding needs matching buyer and seller funding attempts.')
+  }
   const forfeitAddress = assertLiveForfeitDestination(input.stored.trade.listing, input.network)
   const serverPubkey = operatorXOnlyHex(input.operator.signerPubkey)
   const exitDelay = exitDelayFromOperator(input.operator)
@@ -84,6 +99,10 @@ export async function buildLiveEscrowContext(input: {
     timeoutAt: input.timeoutAt,
     exitDelay,
     forfeitDestination: forfeitAddress,
+    priceSats: payoff.priceSats,
+    bondSats: payoff.sellerBond,
+    buyerAddress: buyerShare!.address,
+    sellerAddress: sellerShare!.address,
     network: input.network,
     batchExpiry: input.timeoutAt + 48 * 60 * 60 + 10,
   })
@@ -190,25 +209,35 @@ export async function buildLiveSettlePayload(input: {
   }
 }
 
-export function buildLiveForfeitPayload(input: {
+export async function buildLiveForfeitPayload(input: {
   context: LiveEscrowContext
   coinTxid: string
   now?: number
-}): Record<string, unknown> {
-  const built = buildTimeoutForfeitTx({
+  sourceTx?: Uint8Array
+  indexer?: Pick<RestIndexerProvider, 'getVirtualTxs'>
+}): Promise<Record<string, unknown>> {
+  const built = await buildTimeoutForfeitTx({
     escrow: input.context.escrow,
-    coin: { txid: input.coinTxid, vout: 0, value: input.context.priceSats + 2 * input.context.bondSats },
+    coin: {
+      txid: input.coinTxid,
+      vout: 0,
+      value: input.context.priceSats + 2 * input.context.bondSats,
+      sourceTx: input.sourceTx,
+    },
     priceSats: input.context.priceSats,
     bondSats: input.context.bondSats,
     operator: input.context.operator,
     now: input.now ?? input.context.timeoutAt,
+    indexer: input.indexer ?? new RestIndexerProvider(operatorUrlFor(input.context.escrow.network)),
   })
+  const artifact = forfeitArtifactFromBuilt(built, input.context.escrow.forfeitDestination)
   return {
-    timeoutAt: built.timeoutAt,
-    destinationSats: built.destinationSats,
-    forfeitAddress: input.context.escrow.forfeitDestination,
-    forfeitArkTxPsbt: encodePsbt(built.unsigned.arkTx),
-    forfeitCheckpointPsbts: built.unsigned.checkpoints.map(encodePsbt),
+    timeoutAt: artifact.timeoutAt,
+    destinationSats: artifact.destinationSats,
+    forfeitAddress: artifact.forfeitAddress,
+    forfeitArkTxPsbt: artifact.arkTxPsbt,
+    forfeitCheckpointPsbts: artifact.checkpointPsbts,
+    forfeitArtifact: artifact,
   }
 }
 

@@ -8,7 +8,7 @@ import {
   type RelativeTimelock,
 } from '@arkade-os/sdk'
 import { bytesToHex } from '../lib/bytes'
-import { minSendAmountFor, type ArkadeNetworkName } from '../protocol/constants'
+import { ARKADE_DUST_SATS, dustAmountFromOperator } from '../protocol/constants'
 import { madEscrowTotal } from './madEscrow'
 import type { MadEscrowVtxo } from './madVtxo'
 import {
@@ -76,26 +76,101 @@ export function fundingCoinFromVtxo(vtxo: ExtendedVirtualCoin): FundingCoin {
   }
 }
 
-export function selectCoveringCoins(coins: FundingCoin[], amountSats: number): FundingCoin[] {
-  const sorted = [...coins].sort((left, right) => right.value - left.value)
-  const selected: FundingCoin[] = []
-  let total = 0
-  for (const coin of sorted) {
-    selected.push(coin)
-    total += coin.value
-    if (total >= amountSats) return selected
+function coinKey(coin: FundingCoin): string {
+  return `${coin.txid}:${coin.vout}`
+}
+
+function dustSafeChange(leftover: number, dustSats: number): boolean {
+  return leftover === 0 || leftover >= dustSats
+}
+
+function compareSelections(left: FundingCoin[], right: FundingCoin[], amountSats: number): number {
+  const leftTotal = left.reduce((sum, coin) => sum + coin.value, 0)
+  const rightTotal = right.reduce((sum, coin) => sum + coin.value, 0)
+  const leftChange = leftTotal - amountSats
+  const rightChange = rightTotal - amountSats
+  if ((leftChange === 0) !== (rightChange === 0)) return leftChange === 0 ? -1 : 1
+  if (left.length !== right.length) return left.length - right.length
+  if (leftChange !== rightChange) return leftChange - rightChange
+  return left.map(coinKey).join(',').localeCompare(right.map(coinKey).join(','))
+}
+
+/**
+ * Pick a spendable subset that covers `amountSats` with change of either 0 or at least `dustSats`.
+ * Live Mutinynet rejects change outputs below the operator `dust` threshold even when `vtxoMinAmount` is 1.
+ */
+export function selectCoveringCoins(
+  coins: FundingCoin[],
+  amountSats: number,
+  dustSats: number = ARKADE_DUST_SATS,
+): FundingCoin[] {
+  if (!Number.isInteger(amountSats) || amountSats <= 0) {
+    throw new Error('Funding amount must be a positive whole number of sats')
   }
-  throw new Error(`Need ${amountSats} sats to fund escrow, found ${total}`)
+  const dust = Number.isInteger(dustSats) && dustSats > 0 ? dustSats : ARKADE_DUST_SATS
+  const usable = coins.filter((coin) => Number.isInteger(coin.value) && coin.value > 0)
+  const total = usable.reduce((sum, coin) => sum + coin.value, 0)
+  if (total < amountSats) {
+    throw new Error(`Need ${amountSats} sats to fund escrow, found ${total}`)
+  }
+  const walletChange = total - amountSats
+  if (!dustSafeChange(walletChange, dust)) {
+    throw new Error(
+      `Cannot fund ${amountSats} sats without leaving ${walletChange} sats of dust change below the operator dust threshold of ${dust} sats. Add another VTXO worth at least ${dust - walletChange} sats, or consolidate wallet outputs so leftover change is 0 or at least ${dust} sats.`,
+    )
+  }
+
+  const ranked = [...usable].sort((left, right) => right.value - left.value || coinKey(left).localeCompare(coinKey(right)))
+  let best: FundingCoin[] | null = null
+  const consider = (selected: FundingCoin[]) => {
+    const selectedTotal = selected.reduce((sum, coin) => sum + coin.value, 0)
+    if (selectedTotal < amountSats) return
+    if (!dustSafeChange(selectedTotal - amountSats, dust)) return
+    if (!best || compareSelections(selected, best, amountSats) < 0) best = selected
+  }
+
+  if (ranked.length <= 16) {
+    const limit = 1 << ranked.length
+    for (let mask = 1; mask < limit; mask++) {
+      const selected: FundingCoin[] = []
+      for (let index = 0; index < ranked.length; index++) {
+        if (mask & (1 << index)) selected.push(ranked[index])
+      }
+      consider(selected)
+    }
+  } else {
+    const selected: FundingCoin[] = []
+    let selectedTotal = 0
+    for (const coin of ranked) {
+      selected.push(coin)
+      selectedTotal += coin.value
+      if (selectedTotal >= amountSats && dustSafeChange(selectedTotal - amountSats, dust)) {
+        consider([...selected])
+        break
+      }
+    }
+    if (!best) consider(ranked)
+  }
+
+  if (!best) {
+    throw new Error(
+      `Cannot select VTXOs for ${amountSats} sats with change of 0 or at least ${dust} sats. Consolidate wallet outputs or add another VTXO, then retry funding.`,
+    )
+  }
+  return best
 }
 
 function changeOutput(input: {
   leftover: number
   party: FundingParty
-  network: ArkadeNetworkName
+  dustSats: number
 }): { script: Uint8Array; amount: bigint } | null {
   if (input.leftover <= 0) return null
-  const minimum = minSendAmountFor(input.network)
-  if (input.leftover < minimum) return null
+  if (input.leftover < input.dustSats) {
+    throw new Error(
+      `Funding change of ${input.leftover} sats is below the operator dust threshold of ${input.dustSats} sats`,
+    )
+  }
   return { script: changePkScriptForParty(input.party), amount: BigInt(input.leftover) }
 }
 
@@ -106,7 +181,10 @@ export function buildAtomicFundingTx(input: {
   priceSats: number
   bondSats: number
   exitDelay: RelativeTimelock
-  operator: Pick<OperatorInfo, 'checkpointTapscript' | 'forfeitPubkey' | 'network' | 'signerPubkey'>
+  operator: Pick<OperatorInfo, 'checkpointTapscript' | 'forfeitPubkey' | 'network' | 'signerPubkey'> & {
+    dust?: OperatorInfo['dust']
+  }
+  dustSats?: number
 }): BuiltFundingTx {
   const sellerAmount = input.bondSats
   const buyerAmount = input.priceSats + input.bondSats
@@ -118,8 +196,9 @@ export function buildAtomicFundingTx(input: {
     throw new Error('Buyer funding amount must equal price + bond')
   }
 
-  const sellerCoins = selectCoveringCoins(input.seller.coins, sellerAmount)
-  const buyerCoins = selectCoveringCoins(input.buyer.coins, buyerAmount)
+  const dustSats = input.dustSats ?? dustAmountFromOperator(input.operator)
+  const sellerCoins = selectCoveringCoins(input.seller.coins, sellerAmount, dustSats)
+  const buyerCoins = selectCoveringCoins(input.buyer.coins, buyerAmount, dustSats)
   const sellerTotal = sellerCoins.reduce((sum, coin) => sum + coin.value, 0)
   const buyerTotal = buyerCoins.reduce((sum, coin) => sum + coin.value, 0)
   const sellerChange = sellerTotal - sellerAmount
@@ -131,12 +210,12 @@ export function buildAtomicFundingTx(input: {
   const sellerChangeOut = changeOutput({
     leftover: sellerChange,
     party: input.seller,
-    network: input.escrow.network,
+    dustSats,
   })
   const buyerChangeOut = changeOutput({
     leftover: buyerChange,
     party: input.buyer,
-    network: input.escrow.network,
+    dustSats,
   })
   if (sellerChangeOut) outputs.push(sellerChangeOut)
   if (buyerChangeOut) outputs.push(buyerChangeOut)

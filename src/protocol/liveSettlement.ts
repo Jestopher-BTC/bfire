@@ -67,6 +67,51 @@ function partialDeltaFor(stored: StoredTrade, action: SettlementAction, partialD
   return stored.trade.partialDelta
 }
 
+export async function executeLiveTimeoutForfeit(input: {
+  stored: StoredTrade
+  session: Session | null
+  role: Role
+  network?: ArkadeNetworkName
+  now?: number
+  provider?: SettlementSubmitProvider
+}): Promise<{ stored: StoredTrade; complete: SettlementWrapPayload }> {
+  if (input.stored.trade.settleArkTxid) {
+    const complete = (input.stored.settlement?.complete ?? {
+      bf: '0.2',
+      kind: 'ark.settle',
+      type: 'complete',
+      tradeId: input.stored.id,
+      action: 'forfeit',
+      initiatorRole: input.role,
+      outputs: [],
+      arkTxPsbt: '',
+      checkpointPsbts: [],
+      arkTxid: input.stored.trade.settleArkTxid,
+    }) as SettlementWrapPayload
+    return {
+      stored: markTradeSettled(input.stored, 'forfeit', input.stored.trade.settleArkTxid),
+      complete,
+    }
+  }
+  const started = await beginLiveSettlement({
+    stored: input.stored,
+    session: input.session,
+    role: input.role,
+    action: 'forfeit',
+    network: input.network,
+    now: input.now,
+  })
+  return finishLiveSettlement({
+    stored: started.stored,
+    session: input.session,
+    role: input.role,
+    proposal: started.proposal,
+    network: input.network,
+    provider: input.provider,
+    now: input.now,
+  })
+}
+
 export async function beginLiveSettlement(input: {
   stored: StoredTrade
   session: Session | null
@@ -116,6 +161,16 @@ export async function beginLiveSettlement(input: {
     stored: {
       ...input.stored,
       settlement: { action: input.action, status: 'proposed', proposal },
+      forfeitArtifact:
+        input.action === 'forfeit'
+          ? {
+              timeoutAt: input.stored.trade.timeoutAt ?? 0,
+              forfeitAddress: input.stored.trade.listing.forfeitAddress || input.stored.trade.listing.forfeit,
+              destinationSats: proposal.outputs[0]?.sats ?? 0,
+              arkTxPsbt: proposal.arkTxPsbt,
+              checkpointPsbts: proposal.checkpointPsbts,
+            }
+          : input.stored.forfeitArtifact,
       trade: {
         ...input.stored.trade,
         log: [...input.stored.trade.log, 'Waiting for the other device to countersign the Arkade settlement.'],
@@ -132,6 +187,7 @@ export async function finishLiveSettlement(input: {
   proposal: SettlementWrapPayload
   network?: ArkadeNetworkName
   provider?: SettlementSubmitProvider
+  now?: number
 }): Promise<{ stored: StoredTrade; complete: SettlementWrapPayload }> {
   if (input.stored.trade.settleArkTxid) {
     const complete = (input.stored.settlement?.complete ?? {
@@ -149,7 +205,7 @@ export async function finishLiveSettlement(input: {
     stored: input.stored,
     network,
     partialDelta: input.proposal.partialDelta,
-    now: input.proposal.action === 'forfeit' ? input.stored.trade.timeoutAt ?? undefined : undefined,
+    now: input.proposal.action === 'forfeit' ? (input.now ?? Math.floor(Date.now() / 1000)) : undefined,
   })
   const identity = identityFromSecret(localArkSecret(input.stored, input.session, input.role))
   const accepted = await acceptSettlement({

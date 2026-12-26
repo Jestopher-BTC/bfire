@@ -1,5 +1,11 @@
 import {
+  EmulatorPacket,
+  Extension,
+  PrevArkTxField,
+  RestIndexerProvider,
   Transaction,
+  attachPrevArkTxs,
+  setArkPsbtField,
   timelockToSequence,
   type Identity,
   type OperatorInfo,
@@ -18,6 +24,8 @@ import {
 } from './offchain'
 import type { EscrowSpendCoin } from './settle'
 
+const EMPTY_EMULATOR_WITNESS = new Uint8Array([0])
+
 export interface BuiltForfeitTx {
   unsigned: UnsignedOffchainTx
   destinationSats: number
@@ -30,7 +38,42 @@ export interface BuiltUnilateralExit {
   destinationSats: number
 }
 
-export function buildTimeoutForfeitTx(input: {
+export interface TimeoutForfeitArtifact {
+  timeoutAt: number
+  forfeitAddress: string
+  destinationSats: number
+  arkTxPsbt: string
+  checkpointPsbts: string[]
+}
+
+function emulatorExtensionOutput(escrow: MadEscrowVtxo) {
+  return Extension.create([
+    EmulatorPacket.create([
+      {
+        vin: 0,
+        script: escrow.forfeitArkadeScript,
+        witness: EMPTY_EMULATOR_WITNESS,
+      },
+    ]),
+  ]).txOut()
+}
+
+async function attachForfeitPrevArkTx(input: {
+  arkTx: Transaction
+  coin: EscrowSpendCoin
+  indexer?: Pick<RestIndexerProvider, 'getVirtualTxs'>
+}): Promise<void> {
+  if (input.coin.sourceTx && input.coin.sourceTx.length > 0) {
+    setArkPsbtField(input.arkTx, 0, PrevArkTxField, input.coin.sourceTx)
+    return
+  }
+  if (!input.indexer) {
+    throw new Error('Timeout forfeit needs the previous Ark transaction for the escrow coin')
+  }
+  await attachPrevArkTxs(input.arkTx, [input.coin.txid], input.indexer)
+}
+
+export async function buildTimeoutForfeitTx(input: {
   escrow: MadEscrowVtxo
   coin: EscrowSpendCoin
   priceSats: number
@@ -38,7 +81,8 @@ export function buildTimeoutForfeitTx(input: {
   operator: Pick<OperatorInfo, 'checkpointTapscript' | 'forfeitPubkey' | 'network'>
   now?: number
   destinationAddress?: string
-}): BuiltForfeitTx {
+  indexer?: Pick<RestIndexerProvider, 'getVirtualTxs'>
+}): Promise<BuiltForfeitTx> {
   const now = input.now ?? Math.floor(Date.now() / 1000)
   if (now < input.escrow.timeoutAt) {
     throw new Error('forfeit rejected before timeoutAt')
@@ -62,20 +106,63 @@ export function buildTimeoutForfeitTx(input: {
         tapTree: input.escrow.script.encode(),
       },
     ],
-    [{ script: pinned.pkScript, amount: BigInt(payoff.forfeit.destinationSats) }],
+    [
+      { script: pinned.pkScript, amount: BigInt(payoff.forfeit.destinationSats) },
+      emulatorExtensionOutput(input.escrow),
+    ],
     serverUnrollFromInfo(input.operator, input.escrow.network),
   )
-  if (unsigned.arkTx.lockTime < input.escrow.timeoutAt) {
-    throw new Error('forfeit transaction lockTime must be at least timeoutAt')
+  await attachForfeitPrevArkTx({
+    arkTx: unsigned.arkTx,
+    coin: input.coin,
+    indexer: input.indexer,
+  })
+  if (unsigned.arkTx.outputsLength !== 3) {
+    throw new Error('forfeit transaction must pay the destination plus emulator extension and anchor')
   }
   const output = unsigned.arkTx.getOutput(0)
   if (!output?.script || bytesToHex(output.script) !== bytesToHex(pinned.pkScript)) {
     throw new Error('forfeit output 0 must pay the pinned forfeit script')
   }
+  const packet = Extension.fromTx(unsigned.arkTx).getEmulatorPacket()
+  if (!packet?.entries.some((entry) => entry.vin === 0 && bytesToHex(entry.script) === bytesToHex(input.escrow.forfeitArkadeScript))) {
+    throw new Error('forfeit transaction is missing the timeout Arkade Script emulator packet')
+  }
   return {
     unsigned,
     destinationSats: payoff.forfeit.destinationSats,
     timeoutAt: input.escrow.timeoutAt,
+  }
+}
+
+export function forfeitArtifactFromBuilt(built: BuiltForfeitTx, forfeitAddress: string): TimeoutForfeitArtifact {
+  return {
+    timeoutAt: built.timeoutAt,
+    forfeitAddress,
+    destinationSats: built.destinationSats,
+    arkTxPsbt: encodePsbt(built.unsigned.arkTx),
+    checkpointPsbts: built.unsigned.checkpoints.map(encodePsbt),
+  }
+}
+
+export function restoreTimeoutForfeitArtifact(value: unknown): TimeoutForfeitArtifact | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Partial<TimeoutForfeitArtifact>
+  if (
+    typeof record.timeoutAt !== 'number' ||
+    typeof record.forfeitAddress !== 'string' ||
+    typeof record.destinationSats !== 'number' ||
+    typeof record.arkTxPsbt !== 'string' ||
+    !Array.isArray(record.checkpointPsbts)
+  ) {
+    return null
+  }
+  return {
+    timeoutAt: record.timeoutAt,
+    forfeitAddress: record.forfeitAddress,
+    destinationSats: record.destinationSats,
+    arkTxPsbt: record.arkTxPsbt,
+    checkpointPsbts: record.checkpointPsbts.filter((item): item is string => typeof item === 'string'),
   }
 }
 

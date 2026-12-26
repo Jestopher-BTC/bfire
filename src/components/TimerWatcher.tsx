@@ -14,7 +14,7 @@ import { diagLog } from '../lib/diagLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { liveFundingCommitted } from '../ark/liveEscrow'
 import { arkadeNetwork } from '../ark/config'
-import { beginLiveSettlement, liveSettlementRequired } from '../protocol/liveSettlement'
+import { executeLiveTimeoutForfeit, liveSettlementRequired } from '../protocol/liveSettlement'
 import { publishSettlementWrap } from '../nostr/tradeSync'
 
 export function TimerWatcher() {
@@ -51,20 +51,19 @@ export function TimerWatcher() {
           (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled')
         ) {
           if (!stored.demo && !trade.sandbox && liveFundingCommitted(stored)) {
-            if (stored.trade.settleArkTxid || stored.settlement?.status === 'proposed' || !session) continue
+            if (stored.trade.settleArkTxid || !session) continue
             if (!liveSettlementRequired(stored)) continue
             try {
               const role = roleForStoredTrade(stored, session)
-              const started = await beginLiveSettlement({
+              const finished = await executeLiveTimeoutForfeit({
                 stored,
                 session,
                 role,
-                action: 'forfeit',
                 network: arkadeNetwork(),
                 now: liveNow(trade),
               })
-              upsertTrade(started.stored)
-              await publishSettlementWrap(session, started.stored, started.proposal, customRelays)
+              upsertTrade(finished.stored)
+              await publishSettlementWrap(session, finished.stored, finished.complete, customRelays)
             } catch (error) {
               diagLog(
                 'arkade',

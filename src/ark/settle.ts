@@ -20,6 +20,8 @@ export interface EscrowSpendCoin {
   txid: string
   vout: number
   value: number
+  /** Serialized previous Ark tx (`PrevArkTxField`). Required for covenant forfeit spends. */
+  sourceTx?: Uint8Array
 }
 
 export interface BuiltSettleTx {
@@ -36,6 +38,7 @@ function escrowInput(escrow: MadEscrowVtxo, coin: EscrowSpendCoin): ArkTxInput {
     value: coin.value,
     tapLeafScript: escrow.leaves.settle.tapLeaf,
     tapTree: escrow.script.encode(),
+    operatorKeyTweaks: [escrow.forfeitScriptHash],
   }
 }
 
@@ -110,6 +113,10 @@ export async function buildCooperativeSettleTx(input: {
       timeoutAt: nextTimeoutAt,
       exitDelay: input.exitDelay ?? input.escrow.exitDelay,
       forfeitDestination: input.escrow.forfeitDestination,
+      priceSats: input.escrow.priceSats,
+      bondSats: input.escrow.bondSats,
+      buyerAddress: input.escrow.buyerAddress,
+      sellerAddress: input.escrow.sellerAddress,
       network,
       batchExpiry: input.batchExpiry,
     })

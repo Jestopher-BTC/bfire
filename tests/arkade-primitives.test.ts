@@ -65,6 +65,10 @@ async function liveFixture(network: ArkadeNetworkName = 'bitcoin') {
     timeoutAt: TIMEOUT_AT,
     exitDelay,
     forfeitDestination: forfeitAddress,
+    priceSats: PRICE,
+    bondSats: BOND,
+    buyerAddress,
+    sellerAddress,
     network,
     batchExpiry: TIMEOUT_AT + 48 * 60 * 60 + 10,
   })
@@ -124,7 +128,7 @@ describe('trade Arkade keys and NIP-44 backup', () => {
 })
 
 describe('3-leaf MadEscrowVtxo', () => {
-  it('derives the same ark1 address as the protocol builder and verifies independently', async () => {
+  it('derives an ark1 address with an arkade-only timeout forfeit leaf and verifies independently', async () => {
     const fixture = await liveFixture()
     const protocol = buildMadEscrowScript({
       buyerPubkey: fixture.buyer.pubkey,
@@ -135,11 +139,13 @@ describe('3-leaf MadEscrowVtxo', () => {
       network: 'bitcoin',
     })
     expect(fixture.escrow.address.startsWith('ark1')).toBe(true)
-    expect(fixture.escrow.address).toBe(protocol.address)
-    expect(fixture.escrow.pkScriptHex).toBe(protocol.pkScript)
+    expect(fixture.escrow.address).not.toBe(protocol.address)
     expect(fixture.escrow.leaves.settle.keys).toHaveLength(3)
-    expect(fixture.escrow.leaves.forfeit.keys).toEqual([fixture.serverPubkey])
+    expect(fixture.escrow.leaves.forfeit.keys).toEqual([fixture.escrow.forfeitTweakedPubkey])
+    expect(fixture.escrow.leaves.forfeit.keys).not.toEqual([fixture.serverPubkey])
     expect(fixture.escrow.leaves.unilateral.keys).toEqual([fixture.buyer.pubkey, fixture.seller.pubkey])
+    expect(fixture.escrow.leaves.forfeit.scriptHex.startsWith('20')).toBe(true)
+    expect(fixture.escrow.leaves.forfeit.scriptHex.endsWith('ac')).toBe(true)
 
     const verified = await verifyEscrowContract({
       advertisedAddress: fixture.escrow.address,
@@ -151,6 +157,10 @@ describe('3-leaf MadEscrowVtxo', () => {
         timeoutAt: TIMEOUT_AT,
         exitDelay: fixture.exitDelay,
         forfeitDestination: fixture.forfeitAddress,
+        priceSats: PRICE,
+        bondSats: BOND,
+        buyerAddress: fixture.buyerAddress,
+        sellerAddress: fixture.sellerAddress,
         network: 'bitcoin',
       },
     })
@@ -169,6 +179,10 @@ describe('3-leaf MadEscrowVtxo', () => {
           timeoutAt: TIMEOUT_AT + 1,
           exitDelay: fixture.exitDelay,
           forfeitDestination: fixture.forfeitAddress,
+          priceSats: PRICE,
+          bondSats: BOND,
+          buyerAddress: fixture.buyerAddress,
+          sellerAddress: fixture.sellerAddress,
           network: 'bitcoin',
         },
       }),
@@ -292,6 +306,7 @@ describe('atomic funding and cooperative settlement', () => {
           { txid: 'b', vout: 0, value: 50, tapLeafScript: {} as never, tapTree: new Uint8Array() },
         ],
         120,
+        30,
       ),
     ).toHaveLength(2)
     expect(() =>
@@ -304,11 +319,11 @@ describe('atomic funding and cooperative settlement', () => {
 })
 
 describe('timeout forfeit and unilateral exit', () => {
-  it('builds a CLTV forfeit after timeout and rejects an early or redirected spend', async () => {
+  it('builds an arkade-only forfeit after timeout and rejects an early or redirected spend', async () => {
     const fixture = await liveFixture()
     const prev = syntheticPrevout(fixture.escrow.pkScript, TOTAL)
-    const coin = { txid: prev.id, vout: 0, value: TOTAL }
-    const built = buildTimeoutForfeitTx({
+    const coin = { txid: prev.id, vout: 0, value: TOTAL, sourceTx: prev.toBytes(true) }
+    const built = await buildTimeoutForfeitTx({
       escrow: fixture.escrow,
       coin,
       priceSats: PRICE,
@@ -316,9 +331,10 @@ describe('timeout forfeit and unilateral exit', () => {
       operator: fixture.info,
       now: TIMEOUT_AT,
     })
-    expect(built.unsigned.arkTx.lockTime).toBe(TIMEOUT_AT)
+    expect(built.unsigned.arkTx.outputsLength).toBe(3)
     expect(Number(built.unsigned.arkTx.getOutput(0)?.amount)).toBe(TOTAL)
-    expect(() =>
+    expect(countTapScriptSigs(built.unsigned.arkTx, 0)).toBe(0)
+    await expect(
       buildTimeoutForfeitTx({
         escrow: fixture.escrow,
         coin,
@@ -327,8 +343,8 @@ describe('timeout forfeit and unilateral exit', () => {
         operator: fixture.info,
         now: TIMEOUT_AT - 1,
       }),
-    ).toThrow(/before timeoutAt/)
-    expect(() =>
+    ).rejects.toThrow(/before timeoutAt/)
+    await expect(
       buildTimeoutForfeitTx({
         escrow: fixture.escrow,
         coin,
@@ -338,7 +354,7 @@ describe('timeout forfeit and unilateral exit', () => {
         now: TIMEOUT_AT,
         destinationAddress: fixture.buyerAddress,
       }),
-    ).toThrow(/pinned address/)
+    ).rejects.toThrow(/pinned address/)
   })
 
   it('builds a CSV unilateral exit and collects buyer plus seller signatures', async () => {

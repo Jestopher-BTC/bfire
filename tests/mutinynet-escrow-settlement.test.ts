@@ -158,6 +158,10 @@ describe('Mutinynet exit delay matches DefaultVtxo.Script', () => {
         timeoutAt: TIMEOUT_AT,
         exitDelay: delay,
         forfeitDestination: forfeitAddress,
+        priceSats: PRICE,
+        bondSats: BOND,
+        buyerAddress,
+        sellerAddress,
         network: 'mutinynet',
       })
       expect(escrow.exitDelay).toEqual({ type: 'seconds', value: 2048n })
@@ -264,6 +268,10 @@ describe('two-device settlement signing and broadcast', () => {
       timeoutAt: TIMEOUT_AT,
       exitDelay: delay,
       forfeitDestination: forfeitAddress,
+      priceSats: PRICE,
+      bondSats: BOND,
+      buyerAddress,
+      sellerAddress,
       network: 'mutinynet',
     })
     const prev = new Transaction()
@@ -273,7 +281,7 @@ describe('two-device settlement signing and broadcast', () => {
       network: 'mutinynet',
       operator: info,
       escrow,
-      coin: { txid: prev.id, vout: 0, value: TOTAL },
+      coin: { txid: prev.id, vout: 0, value: TOTAL, sourceTx: prev.toBytes(true) },
       priceSats: PRICE,
       bondSats: BOND,
       buyerAddress,

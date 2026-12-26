@@ -45,13 +45,21 @@ import {
 import {
   assertLiveForfeitDestination,
   fundingShareBody,
+  currentFundingAttemptId,
+  fundingAttemptIdOf,
   latestFundingShare,
   liveFundingCommitted,
   liveTradeUsesRealEscrow,
+  nextFundingAttemptId,
 } from '../ark/liveEscrow'
 import { submitFundingTx } from '../ark/funding'
 import { arkadeNetwork } from '../ark/config'
-import { beginLiveSettlement, liveSettlementRequired, type SettlementAction } from '../protocol/liveSettlement'
+import {
+  beginLiveSettlement,
+  executeLiveTimeoutForfeit,
+  liveSettlementRequired,
+  type SettlementAction,
+} from '../protocol/liveSettlement'
 import { publishSettlementWrap } from '../nostr/tradeSync'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
@@ -97,7 +105,7 @@ export function TradePage() {
     if (!liveSettlementRequired(stored)) return
     if (!stored.trade.timeoutAt || liveNow(stored.trade, now) < stored.trade.timeoutAt) return
     if (stored.trade.stage !== 'locked' && stored.trade.stage !== 'handoff' && stored.trade.stage !== 'rolled') return
-    if (stored.trade.settleArkTxid || stored.settlement?.status === 'proposed') return
+    if (stored.trade.settleArkTxid) return
     void settleLive('forfeit')
     // Timeout forfeit is initiated once per expiry; settleLive records the proposal on the trade.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -155,6 +163,22 @@ export function TradePage() {
     const buyerShare = latestFundingShare(current, 'buyer')
     const sellerShare = latestFundingShare(current, 'seller')
     if (!buyerShare?.coins.length || !sellerShare?.coins.length) return current
+    if (fundingAttemptIdOf(buyerShare) !== fundingAttemptIdOf(sellerShare)) {
+      const attempt = currentFundingAttemptId(current)
+      const mine = latestFundingShare(current, role)
+      if (mine && fundingAttemptIdOf(mine) < attempt && arkWallet && session.arkPubkey) {
+        const amount = role === 'buyer' ? current.trade.payoff.buyerLock : current.trade.payoff.sellerBond
+        const share = await collectLiveFundingShare({
+          wallet: arkWallet,
+          role,
+          amountSats: amount,
+          pubkey: session.arkPubkey,
+          fundingAttemptId: attempt,
+        })
+        return applyLocalAction(current, session, role, 'trade.fund_psbt', fundingShareBody(share)).stored
+      }
+      return current
+    }
     const timeoutAt =
       (current.trade.acceptedAt ?? Math.floor(Date.now() / 1000)) +
       Math.min(current.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
@@ -192,8 +216,23 @@ export function TradePage() {
         buyer: signedFromShare(buyerSigned)!,
         seller: signedFromShare(sellerSigned)!,
       })
-      const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
-      next = applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid })).stored
+      try {
+        const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
+        next = applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid })).stored
+      } catch (error) {
+        if (!arkWallet || !session.arkPubkey) throw error
+        const amount = role === 'buyer' ? next.trade.payoff.buyerLock : next.trade.payoff.sellerBond
+        const share = await collectLiveFundingShare({
+          wallet: arkWallet,
+          role,
+          amountSats: amount,
+          pubkey: session.arkPubkey,
+          operator,
+          fundingAttemptId: nextFundingAttemptId(next),
+        })
+        next = applyLocalAction(next, session, role, 'trade.fund_psbt', fundingShareBody(share)).stored
+        setError(error instanceof Error ? error.message : 'Funding was rejected. Retrying with fresh wallet outputs.')
+      }
     }
     return next
   }
@@ -261,6 +300,7 @@ export function TradePage() {
           role,
           amountSats: amount,
           pubkey: session.arkPubkey,
+          fundingAttemptId: currentFundingAttemptId(stored!),
         })
         payload = fundingShareBody(share)
       }
@@ -307,13 +347,24 @@ export function TradePage() {
         return
       }
       if (!session) throw new Error('Unlock this device before settling the escrow.')
+      if (action === 'forfeit') {
+        const finished = await executeLiveTimeoutForfeit({
+          stored,
+          session,
+          role,
+          network: arkadeNetwork(),
+          now: liveNow(stored.trade),
+        })
+        await commit(finished.stored)
+        await publishSettlementWrap(session, finished.stored, finished.complete, customRelays)
+        return
+      }
       const started = await beginLiveSettlement({
         stored,
         session,
         role,
         action,
         network: arkadeNetwork(),
-        now: action === 'forfeit' ? liveNow(stored.trade) : undefined,
       })
       await commit(started.stored)
       await publishSettlementWrap(session, started.stored, started.proposal, customRelays)

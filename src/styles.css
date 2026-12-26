@@ -174,9 +174,59 @@ img { max-width: 100%; display: block; }
   border-left-color: var(--ember);
   color: var(--ink);
 }
+.sidebar-footer {
+  margin-top: auto;
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+.theme-switcher {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 0;
+  min-width: 0;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--subtle);
+}
+.theme-switcher-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: calc(var(--radius-md) - 1px);
+  background: transparent;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+}
+.theme-switcher-btn svg {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}
+.theme-switcher-btn.on {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--button-shadow), var(--inset-highlight);
+}
+.theme-switcher-btn:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 1px;
+}
 .sidebar-note {
-  margin: auto 0 0;
-  padding: 12px 4px 0;
+  margin: 0;
+  padding: 0 4px;
   display: grid;
   gap: 4px;
   color: var(--muted);

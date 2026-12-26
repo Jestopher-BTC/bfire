@@ -134,7 +134,7 @@ export function tutorialLockReassuranceLine(itemSats: number, usdPerBtc: number 
 }
 
 export const TUTORIAL_BOND_WHY =
-  'Because there’s no sheriff, your bond is your skin in the game—if either side tries to walk away or lie about delivery, they burn their own bond too.'
+  'Because there’s no sheriff, your bond is your skin in the game—if either side tries to walk away or lie about delivery, they forfeit their own bond too.'
 
 export const TUTORIAL_BEATS = [
   {
@@ -159,7 +159,7 @@ export const TUTORIAL_BEATS = [
   },
   {
     id: 'swap',
-    title: 'Run the swap',
+    title: 'Run the trade',
     line: '',
   },
   {
@@ -170,14 +170,14 @@ export const TUTORIAL_BEATS = [
 ] as const
 
 export function escrowBeatLine(itemName: string): string {
-  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName.toLowerCase()} first, you could vanish without paying. Nobody wants a shootout. So as Buyer and Seller, we both drop a refundable bond into the firepit lockbox: you lock the price plus a bond, and I match your bond. Neither of us can open it alone—and if either side tries to cheat, the whole pot burns to the trail fund. Pulling a fast one only hurts yourself.`
+  return `Here’s the hitch: if you toss your gold across first, I could ride off into the canyon. If I hand over the ${itemName.toLowerCase()} first, you could vanish without paying. Nobody wants a shootout. So as Buyer and Seller, we both drop a refundable bond into the firepit lockbox: you lock the price plus a bond, and I match your bond. Neither of us can open it alone—and if either side tries to cheat, the whole lockbox forfeits to the trail fund. Pulling a fast one only hurts yourself.`
 }
 
 export const SWAP_LOCK_LINE = 'Locked. Nobody’s riding off now.'
 export const SWAP_RELEASE_LINE =
   'Clink! I get paid, your bond rides straight back to your Lightning Address, and somehow nobody got dysentery.'
 export const SWAP_DISCOUNT_LINE =
-  'A 10% trail discount splits the pot cleanly: both bonds still ride home safe, you keep the difference, and nobody needs a sheriff.'
+  'A 10% trail discount splits the lockbox cleanly: both bonds still ride home safe, you keep the difference, and nobody needs a sheriff.'
 export const SWAP_CANCEL_LINE =
   'Mutual cancel. Both bonds ride home safe. Nobody got robbed, and nobody had to draw.'
 export const SWAP_LOWBALL_DECLINE_LINE =

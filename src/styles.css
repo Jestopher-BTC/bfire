@@ -1879,6 +1879,65 @@ pre {
   vertical-align: -0.12em;
   animation: caret-blink 1s steps(1) infinite;
 }
+.tutorial-glossary-term {
+  appearance: none;
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: inherit;
+  text-align: inherit;
+  cursor: help;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-color: var(--ember);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.18em;
+}
+.tutorial-glossary-term:hover,
+.tutorial-glossary-term:focus-visible {
+  color: var(--ember-2);
+  text-decoration-color: var(--hearth-glow);
+}
+.tutorial-glossary-term:focus-visible {
+  outline: 2px solid var(--ember);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+.tutorial-ledger .kicker .tutorial-glossary-term {
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+}
+.tutorial-glossary-pop {
+  position: fixed;
+  z-index: 70;
+  max-width: calc(100vw - 16px);
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-top: 2px solid var(--hearth-glow);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow), var(--inset-highlight);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.tutorial-glossary-pop p { margin: 0; }
+.tutorial-glossary-pop-term {
+  margin: 0 0 6px !important;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--seal-gold);
+}
 @keyframes caret-blink {
   50% { opacity: 0; }
 }

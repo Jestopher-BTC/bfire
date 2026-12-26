@@ -9,6 +9,7 @@ import { ModeBanner } from './ModeBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
 import { BrandMark } from './BrandMark'
+import { ThemeSwitcher } from './ThemeSwitcher'
 import { Wordmark } from './Wordmark'
 
 function NavItems({
@@ -40,6 +41,22 @@ function BrandLink({ onClick }: { onClick?: () => void }) {
       <BrandMark />
       <Wordmark />
     </NavLink>
+  )
+}
+
+function SidebarFooter({ theme }: { theme: 'dark' | 'light' }) {
+  return (
+    <div className="sidebar-footer">
+      <ThemeSwitcher />
+      <p className="sidebar-note">
+        <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
+        <span>
+          {theme === 'dark'
+            ? 'Same shelter, lit by the hearth.'
+            : 'Both sides lock a refundable deposit before the trade.'}
+        </span>
+      </p>
+    </div>
   )
 }
 
@@ -83,14 +100,7 @@ export function Shell() {
           <nav className="sidebar-nav">
             <NavItems unreadTradeCount={unreadTradeCount} />
           </nav>
-          <p className="sidebar-note">
-            <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
-            <span>
-              {theme === 'dark'
-                ? 'Same shelter, lit by the hearth.'
-                : 'Both sides lock a refundable deposit before the trade.'}
-            </span>
-          </p>
+          <SidebarFooter theme={theme} />
         </aside>
       )}
 
@@ -169,14 +179,7 @@ export function Shell() {
             <nav className="drawer-nav">
               <NavItems unreadTradeCount={unreadTradeCount} onNavigate={() => setMenuOpen(false)} />
             </nav>
-            <p className="sidebar-note">
-              <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
-              <span>
-                {theme === 'dark'
-                  ? 'Same shelter, lit by the hearth.'
-                  : 'Both sides lock a refundable deposit before the trade.'}
-              </span>
-            </p>
+            <SidebarFooter theme={theme} />
           </div>
         </>
       ) : null}

@@ -1,5 +1,6 @@
 import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
 import type { VaultPendingSwap, VaultRecovery, VaultTradeArkBackup } from '../lib/vaultCrypto'
+import { notifyPendingSwapVaultChange } from './vaultPersist'
 
 export type PendingSwapRecord = VaultPendingSwap
 export type TradeArkBackupRecord = VaultTradeArkBackup
@@ -17,11 +18,16 @@ export function loadPendingSwaps(): PendingSwapRecord[] {
 
 export function savePendingSwaps(records: PendingSwapRecord[]): void {
   saveJson(STORAGE_KEYS.pendingSwaps, records)
+  notifyPendingSwapVaultChange()
 }
 
 export function upsertPendingSwap(record: PendingSwapRecord): PendingSwapRecord[] {
+  const previous = loadPendingSwaps().find((item) => item.id === record.id)
   const next = [record, ...loadPendingSwaps().filter((item) => item.id !== record.id)]
   savePendingSwaps(next)
+  if (!previous || previous.status !== record.status || previous.updatedAt !== record.updatedAt) {
+    notifyPendingSwapVaultChange()
+  }
   return next
 }
 
@@ -57,7 +63,7 @@ export function applyVaultRecovery(recovery: VaultRecovery | undefined): void {
     for (const local of loadPendingSwaps()) {
       if (!merged.some((item) => item.id === local.id)) merged.push(local)
     }
-    savePendingSwaps(merged)
+    saveJson(STORAGE_KEYS.pendingSwaps, merged)
   }
   if (recovery.tradeArkBackups?.length) {
     const merged = [...recovery.tradeArkBackups]

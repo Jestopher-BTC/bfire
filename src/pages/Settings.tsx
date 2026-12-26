@@ -4,7 +4,7 @@ import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
 import { launchSignerApp, sessionUsesLocalKey } from '../nostr/auth'
-import { recoveryKeyFromSession, sealVaultWithLocalKey } from '../nostr/localAccount'
+import { recoveryKeyFromSession, rememberVaultPassphrase, sealVaultWithLocalKey } from '../nostr/localAccount'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
 import { shortNpub } from '../lib/format'
@@ -225,6 +225,7 @@ export function SettingsPage() {
           relays,
           nextLock === 'passphrase' ? passphrase : undefined,
         )
+        rememberVaultPassphrase(nextLock === 'passphrase' ? passphrase : undefined)
         setSession(sealed.session)
         setPassphrase('')
         setPassphraseConfirm('')

@@ -23,6 +23,8 @@ export const STORAGE_KEYS = {
   btcUsd: 'btcUsd',
   pendingSwaps: 'pendingSwaps',
   tradeArkBackups: 'tradeArkBackups',
+  payoutSweep: 'payoutSweep',
+  autoWithdraw: 'autoWithdraw',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([
@@ -34,6 +36,7 @@ const PROTECTED_KEYS = new Set<string>([
   STORAGE_KEYS.onboarding,
   STORAGE_KEYS.pendingSwaps,
   STORAGE_KEYS.tradeArkBackups,
+  STORAGE_KEYS.payoutSweep,
 ])
 
 const SACRIFICE_ORDER = [STORAGE_KEYS.sellDraft, STORAGE_KEYS.listings, STORAGE_KEYS.relays, STORAGE_KEYS.theme]

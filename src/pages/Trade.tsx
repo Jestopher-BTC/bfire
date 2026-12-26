@@ -61,6 +61,10 @@ import {
   type SettlementAction,
 } from '../protocol/liveSettlement'
 import { publishSettlementWrap } from '../nostr/tradeSync'
+import { LightningFundingPanel } from '../components/LightningFundingPanel'
+import { LightningPayoutPanel } from '../components/LightningPayoutPanel'
+import { myLockAmount } from '../lib/tradeLedger'
+import { canLockWithBalance } from '../ark/partialFill'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
@@ -89,8 +93,9 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet } =
+  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox } =
     useAppState()
+  const [lockReady, setLockReady] = useState(true)
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
@@ -377,9 +382,9 @@ export function TradePage() {
 
   const completeCopy =
     trade.stage === 'closed'
-      ? `Seller gets the item payment. Buyer gets the refundable deposit back.`
+      ? `Settled funds landed in each person's embedded BFire wallet. Withdraw to your Lightning Address from this screen or Payout.`
       : trade.stage === 'partial'
-        ? 'This trade finished with a split both sides accepted.'
+        ? 'This trade finished with a split both sides accepted. Settled funds are in your embedded BFire wallet until you withdraw.'
         : null
   const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
   const receiptTermsHash =
@@ -504,11 +509,20 @@ export function TradePage() {
 
       {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
 
+      {!sandbox && !stored.demo && currentUserStep(trade) === 2 && !(role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded) ? (
+        <LightningFundingPanel lockSats={myLockAmount(trade, role)} onReadyChange={setLockReady} />
+      ) : null}
+
+      {finished && (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') && !sandbox && !stored.demo ? (
+        <LightningPayoutPanel heading="Withdraw settled funds" />
+      ) : null}
+
       <TradeStepper
         trade={trade}
         role={role}
         busy={busy}
         demo={stored.demo}
+        lockReady={stored.demo || sandbox ? true : lockReady && canLockWithBalance({ lockSats: myLockAmount(trade, role), balanceSats: arkStatus?.balanceSats ?? 0 })}
         actions={{
           onSendOffer: () => void act('trade.offer', offerBodyFor(stored, session)),
           onAccept: () =>

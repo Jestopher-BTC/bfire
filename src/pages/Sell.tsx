@@ -28,9 +28,12 @@ import { satsFromUsd } from '../lib/btcPrice'
 import { useBtcPrice } from '../state/BtcPrice'
 import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
 import {
+  AWAITING_ARK_FORFEIT_WARNING,
   defaultVerifiedBeneficiary,
   forfeitLabelFor,
   isVerifiedForfeitAddress,
+  pinnedArkForBeneficiary,
+  resolveListingForfeit,
   verifiedBeneficiariesFor,
 } from '../lib/forfeitRegistry'
 import { FULFILLMENT_OPTIONS, SHIPPING_REGION_OPTIONS } from '../lib/listingLocation'
@@ -196,9 +199,15 @@ export function SellPage() {
       const summary = description.trim().slice(0, 90) || title
       let chosenForfeit = (forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress).trim()
       if (!sandbox) {
-        chosenForfeit = liveForfeitArk.trim()
         try {
-          chosenForfeit = assertLiveForfeitDestination({ forfeit: chosenForfeit, forfeitAddress: chosenForfeit })
+          if (forfeitMode === 'custom') {
+            chosenForfeit = assertLiveForfeitDestination({
+              forfeit: liveForfeitArk.trim(),
+              forfeitAddress: liveForfeitArk.trim(),
+            })
+          } else {
+            chosenForfeit = resolveListingForfeit({ sandbox: false, chosen: chosenForfeit }).forfeit
+          }
         } catch (error) {
           setStatus(error instanceof Error ? error.message : 'Live listings need a valid Arkade forfeit address.')
           return
@@ -488,21 +497,27 @@ export function SellPage() {
           </p>
           <fieldset className="choice-set">
             <legend>If the trade times out, locked sats go to</legend>
-            {verified.map((item) => (
-              <label key={item.id} className="check">
-                <input
-                  type="radio"
-                  name="forfeit"
-                  checked={forfeitMode === 'verified' && forfeitAddress === item.address}
-                  onChange={() => {
-                    setForfeitMode('verified')
-                    setForfeitAddress(item.address)
-                    setForfeitLabel(item.label)
-                  }}
-                />
-                {item.label}
-              </label>
-            ))}
+            {verified.map((item) => {
+              const pinned = pinnedArkForBeneficiary(item)
+              const unavailable = !sandbox && !pinned
+              return (
+                <label key={item.id} className="check">
+                  <input
+                    type="radio"
+                    name="forfeit"
+                    disabled={unavailable}
+                    checked={forfeitMode === 'verified' && forfeitAddress === item.address}
+                    onChange={() => {
+                      setForfeitMode('verified')
+                      setForfeitAddress(item.address)
+                      setForfeitLabel(item.label)
+                    }}
+                  />
+                  {item.label} · {item.lightningAddress}
+                  {unavailable ? ' · awaiting Arkade address' : sandbox ? '' : ' · Verified'}
+                </label>
+              )
+            })}
             <label className="check">
               <input
                 type="radio"
@@ -514,34 +529,44 @@ export function SellPage() {
                   setForfeitLabel('Custom forfeit address')
                 }}
               />
-              Custom forfeit address
+              Custom / unverified forfeit address
             </label>
           </fieldset>
+          {forfeitMode === 'verified' && !sandbox && !pinnedArkForBeneficiary(verified.find((item) => item.address === forfeitAddress) ?? defaultBeneficiary) ? (
+            <p className="muted">{AWAITING_ARK_FORFEIT_WARNING}</p>
+          ) : null}
           {forfeitMode === 'custom' ? (
-            <label>
-              Custom forfeit Lightning Address
-              <input
-                value={forfeitAddress}
-                onChange={(e) => setForfeitAddress(e.target.value)}
-                placeholder="name@wallet.com"
-                autoCapitalize="none"
-                autoCorrect="off"
-              />
-            </label>
+            <details className="panel advanced-box">
+              <summary>Advanced: custom unverified forfeit</summary>
+              {sandbox ? (
+                <label>
+                  Custom forfeit Lightning Address
+                  <input
+                    value={forfeitAddress}
+                    onChange={(e) => setForfeitAddress(e.target.value)}
+                    placeholder="name@wallet.com"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                  />
+                </label>
+              ) : (
+                <label>
+                  Custom {addressPrefixFor(ARKADE_NETWORK)} forfeit address (unverified)
+                  <input
+                    value={liveForfeitArk}
+                    onChange={(e) => {
+                      setLiveForfeitArk(e.target.value)
+                      setForfeitAddress(e.target.value)
+                    }}
+                    placeholder={`${addressPrefixFor()}…`}
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                  />
+                </label>
+              )}
+            </details>
           ) : null}
-          {!sandbox ? (
-            <label>
-              Live Arkade forfeit address ({addressPrefixFor(ARKADE_NETWORK)})
-              <input
-                value={liveForfeitArk}
-                onChange={(e) => setLiveForfeitArk(e.target.value)}
-                placeholder={`${addressPrefixFor()}…`}
-                autoCapitalize="none"
-                autoCorrect="off"
-              />
-            </label>
-          ) : null}
-          {!sandbox && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
+          {!sandbox && forfeitMode === 'custom' && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
             <p className="muted">Live funded escrow needs a valid {addressPrefixFor()} forfeit address.</p>
           ) : null}
           <ForfeitBeneficiary listing={previewListing} />

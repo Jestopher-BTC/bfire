@@ -16,6 +16,7 @@ import {
 import {
   decryptLocalVaultPlaintext,
   recoveryKeyFromSession,
+  rememberVaultPassphrase,
   sealVaultWithLocalKey,
 } from '../nostr/localAccount'
 import { lockVaultSecrets, unlockVaultSecrets, vaultEnvelopeJson, WrongPassphraseError, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
@@ -103,6 +104,7 @@ export function WelcomePage() {
         return
       }
       const opened = await unlockVaultSecrets(parsed, passphrase)
+      rememberVaultPassphrase(parsed.lock === 'passphrase' ? passphrase : undefined)
       setTradeReady(true)
       setWalletReady(true)
       setSession(applyVaultToSession(nextSession, opened, parsed.lock))
@@ -318,6 +320,7 @@ export function WelcomePage() {
         return
       }
       const opened = await unlockVaultSecrets(parsed, passphrase)
+      rememberVaultPassphrase(parsed.lock === 'passphrase' ? passphrase : undefined)
       setTradeReady(true)
       setWalletReady(true)
       setSession(applyVaultToSession(session, opened, parsed.lock))

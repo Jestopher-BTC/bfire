@@ -65,10 +65,13 @@ function usePrefersReducedMotion(): boolean {
   return useSyncExternalStore(subscribeReducedMotion, prefersReducedMotion, () => false)
 }
 
-function useTypewriter(text: string, resetKey: string) {
+function useTypewriter(text: string, resetKey: string, paused = false) {
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? text : ''))
   const [done, setDone] = useState(() => prefersReducedMotion())
   const timerRef = useRef<number | null>(null)
+  const indexRef = useRef(0)
+  const pausedRef = useRef(paused)
+  pausedRef.current = paused
 
   function clearTimer() {
     if (timerRef.current != null) {
@@ -77,8 +80,23 @@ function useTypewriter(text: string, resetKey: string) {
     }
   }
 
+  function startTimer() {
+    if (pausedRef.current || prefersReducedMotion() || !text) return
+    clearTimer()
+    timerRef.current = window.setInterval(() => {
+      if (pausedRef.current) return
+      indexRef.current += 1
+      setShown(text.slice(0, indexRef.current))
+      if (indexRef.current >= text.length) {
+        clearTimer()
+        setDone(true)
+      }
+    }, 22)
+  }
+
   useEffect(() => {
     clearTimer()
+    indexRef.current = 0
     if (prefersReducedMotion()) {
       setShown(text)
       setDone(true)
@@ -90,20 +108,23 @@ function useTypewriter(text: string, resetKey: string) {
       setDone(true)
       return
     }
-    let index = 0
-    timerRef.current = window.setInterval(() => {
-      index += 1
-      setShown(text.slice(0, index))
-      if (index >= text.length) {
-        clearTimer()
-        setDone(true)
-      }
-    }, 22)
+    startTimer()
     return () => clearTimer()
   }, [resetKey, text])
 
+  useEffect(() => {
+    if (done) return
+    if (paused) {
+      clearTimer()
+      return
+    }
+    startTimer()
+    return () => clearTimer()
+  }, [paused, done, text])
+
   function finish() {
     clearTimer()
+    indexRef.current = text.length
     setShown(text)
     setDone(true)
   }
@@ -450,7 +471,8 @@ export function TutorialPage() {
   }, [beat, inspectChoice, item.inspect, item.name, locked, released, sellerCosigned, swapTap])
 
   const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${sellerCosigned ? 'signed' : 'open'}:${item.id}`
-  const { shown, done, finish } = useTypewriter(spoken, typeKey)
+  const [glossaryOpen, setGlossaryOpen] = useState(false)
+  const { shown, done, finish } = useTypewriter(spoken, typeKey, glossaryOpen)
 
   function replay() {
     setBeat(0)
@@ -527,7 +549,11 @@ export function TutorialPage() {
           <p className="tutorial-speaker">Gavin · Camp Leader</p>
           <blockquote>
             “
-            <TutorialGlossaryText text={shown} ids={glossaryIdsForSpokenLine(beat, spoken)} />
+            <TutorialGlossaryText
+              text={shown}
+              ids={glossaryIdsForSpokenLine(beat, spoken)}
+              onOpenChange={setGlossaryOpen}
+            />
             {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
           </blockquote>
         </div>

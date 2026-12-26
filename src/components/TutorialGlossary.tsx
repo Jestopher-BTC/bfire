@@ -25,9 +25,11 @@ function clampPopover(term: DOMRect, popover: DOMRect) {
 export function TutorialGlossaryTerm({
   id,
   children,
+  onOpenChange,
 }: {
   id: TutorialGlossaryId
   children?: ReactNode
+  onOpenChange?: (open: boolean) => void
 }) {
   const entry = TUTORIAL_GLOSSARY[id]
   const tooltipId = useId()
@@ -36,6 +38,10 @@ export function TutorialGlossaryTerm({
   const closeTimer = useRef<number | null>(null)
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
+
+  useEffect(() => {
+    onOpenChange?.(open)
+  }, [open, onOpenChange])
   const [coords, setCoords] = useState({ top: 0, left: 0, width: POPOVER_MAX_WIDTH })
 
   function clearCloseTimer() {
@@ -162,9 +168,11 @@ export function TutorialGlossaryTerm({
 export function TutorialGlossaryText({
   text,
   ids,
+  onOpenChange,
 }: {
   text: string
   ids: readonly TutorialGlossaryId[]
+  onOpenChange?: (open: boolean) => void
 }) {
   return (
     <>
@@ -172,7 +180,7 @@ export function TutorialGlossaryText({
         typeof part === 'string' ? (
           <span key={`text-${index}`}>{part}</span>
         ) : (
-          <TutorialGlossaryTerm key={`${part.id}-${index}`} id={part.id} />
+          <TutorialGlossaryTerm key={`${part.id}-${index}`} id={part.id} onOpenChange={onOpenChange} />
         ),
       )}
     </>

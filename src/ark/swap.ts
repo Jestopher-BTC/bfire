@@ -2,7 +2,7 @@ import type { IWallet } from '@arkade-os/sdk'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
-import { upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
+import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 
 export type SwapAdapterMode = 'live' | 'mock'
@@ -32,11 +32,20 @@ export interface SwapRecordView {
   preimageHash?: string
 }
 
+export interface LightningPayQuote {
+  destination: string
+  invoice: string
+  receiveSats: number
+  walletCostSats: number
+  feeSats: number
+}
+
 export interface SwapAdapter {
   readonly mode: SwapAdapterMode
   readonly network: ArkadeNetworkName
   receiveLightning(amountSats: number): Promise<LightningReceiveRequest>
   payLightning(invoiceOrLud16: string, amountSats?: number): Promise<LightningPayResult>
+  quotePayLightning?(invoiceOrLud16: string, amountSats?: number): Promise<LightningPayQuote>
   listSwaps(): Promise<SwapRecordView[]>
   recoverSwap(id: string): Promise<SwapRecordView>
   dispose(): Promise<void>
@@ -55,7 +64,17 @@ interface LiveSwapClient {
     swap?: { id: string }
   }>
   markets(): Promise<Array<{ pair?: string; solver?: string }>>
-  quote(input: { via: 'lightning'; amount: bigint }): Promise<{ fee?: { amount?: bigint }; expiresAt?: number }>
+  quote(input: {
+    via?: 'lightning'
+    to?: string
+    amount?: bigint
+    amountOn?: 'give' | 'take'
+  }): Promise<{
+    fee?: { amount?: bigint }
+    give?: { amount?: bigint }
+    take?: { amount?: bigint }
+    expiresAt?: number
+  }>
   swaps(filter?: unknown): Promise<Array<Record<string, unknown>>>
   recover(swapId: string): Promise<unknown>
   start(): Promise<void>
@@ -141,15 +160,46 @@ function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
     network,
     async receiveLightning(amountSats) {
       const invoice = `lnbcrt${amountSats * 10}n1bfiredemomockinvoice`
+      const swapId = `swap-in-${nowSec()}-${amountSats}`
+      persistSwap({
+        id: swapId,
+        direction: 'in',
+        invoice,
+        amountSats,
+        status: 'pending',
+        createdAt: nowSec(),
+        updatedAt: nowSec(),
+      })
       return {
         invoice,
         amountSats,
         ...swapInQuote(amountSats, invoice),
         mode: 'mock',
+        swapId,
       }
     },
-    async payLightning() {
-      return { txid: `mock-swap-${Date.now()}`, mode: 'mock' }
+    async payLightning(_invoiceOrLud16, amountSats) {
+      const swapId = `mock-swap-${Date.now()}`
+      persistSwap({
+        id: swapId,
+        direction: 'out',
+        amountSats: amountSats ?? 0,
+        status: 'settled',
+        createdAt: nowSec(),
+        updatedAt: nowSec(),
+      })
+      return { txid: swapId, mode: 'mock', swapId }
+    },
+    async quotePayLightning(invoiceOrLud16, amountSats) {
+      const receiveSats = amountSats ?? 0
+      const feeSats = Math.ceil((receiveSats * 35) / 10_000)
+      return {
+        destination: invoiceOrLud16,
+        invoice: invoiceOrLud16,
+        receiveSats,
+        walletCostSats: receiveSats + feeSats,
+        feeSats,
+      }
     },
     async listSwaps() {
       return []
@@ -188,6 +238,13 @@ async function liveAdapter(input: {
     await client.start()
   } catch {
     // start() is best-effort; receive/pay still surface solver errors.
+  }
+  for (const pending of loadPendingSwaps().filter(isPendingSwapOpen)) {
+    try {
+      await client.recover(pending.id)
+    } catch {
+      // Resume is best-effort; the trade and payout screens can retry recovery.
+    }
   }
 
   return {
@@ -229,7 +286,7 @@ async function liveAdapter(input: {
           direction: 'out',
           invoice: destination,
           amountSats: amountSats ?? 0,
-          status: result.kind || 'pending',
+          status: result.kind === 'payment' ? 'settled' : result.kind || 'pending',
           createdAt: nowSec(),
           updatedAt: nowSec(),
         })
@@ -242,10 +299,47 @@ async function liveAdapter(input: {
         throw solverError(error)
       }
     },
+    async quotePayLightning(invoiceOrLud16, amountSats) {
+      try {
+        const destination = isLightningAddress(invoiceOrLud16)
+          ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
+          : invoiceOrLud16
+        const quote = await client.quote({ to: destination })
+        const feeSats = Number(quote.fee?.amount ?? 0n)
+        const receiveSats = Number(quote.take?.amount ?? BigInt(amountSats ?? 0))
+        const walletCostSats = Number(quote.give?.amount ?? BigInt(receiveSats + feeSats))
+        return {
+          destination: invoiceOrLud16,
+          invoice: destination,
+          receiveSats,
+          walletCostSats,
+          feeSats,
+        }
+      } catch (error) {
+        throw solverError(error)
+      }
+    },
     async listSwaps() {
       try {
         const rows = await client.swaps()
-        return rows.map(viewFromUnknown)
+        const views = rows.map(viewFromUnknown)
+        const existing = new Map(loadPendingSwaps().map((item) => [item.id, item]))
+        for (const view of views) {
+          if (!view.id) continue
+          const previous = existing.get(view.id)
+          persistSwap({
+            id: view.id,
+            direction: previous?.direction ?? 'out',
+            amountSats: view.amountSats ?? previous?.amountSats ?? 0,
+            invoice: view.invoice ?? previous?.invoice,
+            refundLocktime: view.refundLocktime ?? previous?.refundLocktime,
+            preimageHash: view.preimageHash ?? previous?.preimageHash,
+            status: view.status,
+            createdAt: previous?.createdAt ?? nowSec(),
+            updatedAt: nowSec(),
+          })
+        }
+        return views
       } catch (error) {
         throw solverError(error)
       }

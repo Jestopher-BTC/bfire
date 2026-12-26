@@ -273,7 +273,7 @@ export function ItemPage() {
             <p className="muted">
               {isBtcListing(listing)
                 ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`
-                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit comes back to your Lightning Address.'}
+                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, your deposit returns to your embedded BFire wallet. Withdraw it to your Lightning Address from Payout.'}
             </p>
             {listingUnavailable ? (
               <p className="sold-note">

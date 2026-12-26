@@ -7,6 +7,12 @@ export function isLightningAddress(value: string): boolean {
   return /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(next)
 }
 
+export function lightningInvoiceUri(invoice: string): string {
+  const trimmed = invoice.trim()
+  if (!trimmed) return ''
+  return trimmed.toLowerCase().startsWith('lightning:') ? trimmed : `lightning:${trimmed}`
+}
+
 export function listingSharePath(listing: { d: string; naddr?: string }): string {
   return `/item/${encodeURIComponent(listing.naddr || listing.d)}`
 }

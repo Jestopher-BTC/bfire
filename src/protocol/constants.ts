@@ -44,6 +44,13 @@ function readMaintainerForfeit(): string {
 /** Configurable mainnet maintainer destination, labeled ₿Fire Protocol Maintainers. */
 export const BFIRE_MAINTAINERS_FORFEIT = readMaintainerForfeit()
 
+/**
+ * Official mainnet Arkade forfeit address for ₿Fire Protocol Maintainers (`bfire@ambosspay.com`)
+ * on https://arkade.computer. `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` overrides this when set.
+ */
+export const BFIRE_MAINTAINERS_FORFEIT_ARK =
+  'ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame'
+
 export function defaultForfeitForNetwork(network: ArkadeNetworkName): string {
   return network === 'bitcoin' ? BFIRE_MAINTAINERS_FORFEIT : MUTINYNET_FORFEIT
 }

@@ -79,6 +79,21 @@ describe('default forfeit beneficiary UI', () => {
     expect(screen.getByText('Verified beneficiary')).toBeTruthy()
   })
 
+  it('omits the address separator when a custom forfeit address is still empty', () => {
+    render(
+      <ForfeitBeneficiary
+        listing={{
+          forfeit: '',
+          forfeitAddress: '',
+          forfeitLabel: 'Custom forfeit address',
+        }}
+      />,
+    )
+    expect(screen.getByText('Custom forfeit address')).toBeTruthy()
+    expect(screen.queryByText(/Custom forfeit address ·/)).toBeNull()
+    expect(screen.getByText(/if the seller controls this address/i)).toBeTruthy()
+  })
+
   it('defaults the sell form to ₿Fire Protocol Maintainers and keeps OpenSats plus custom input', async () => {
     const user = userEvent.setup()
     renderSell()
@@ -87,20 +102,21 @@ describe('default forfeit beneficiary UI', () => {
     await user.type(screen.getByPlaceholderText('Condition, what’s included, pickup or shipping.'), 'Works well.')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
-    const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers' })
-    const opensats = screen.getByRole('radio', { name: 'OpenSats' })
-    const custom = screen.getByRole('radio', { name: 'Custom forfeit address' })
+    const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers · bfire@ambosspay.com' })
+    const opensats = screen.getByRole('radio', { name: 'OpenSats · opensats@npub.cash' })
+    const custom = screen.getByRole('radio', { name: 'Custom / unverified forfeit address' })
 
     expect(maintainers).toHaveProperty('checked', true)
     expect(opensats).toHaveProperty('checked', false)
     expect(custom).toHaveProperty('checked', false)
-    expect(screen.getByText(/bfire@ambosspay\.com/)).toBeTruthy()
+    expect(screen.getAllByText(/bfire@ambosspay\.com/).length).toBeGreaterThan(0)
 
     await user.click(opensats)
     expect(opensats).toHaveProperty('checked', true)
-    expect(screen.getByText(/opensats@npub\.cash/)).toBeTruthy()
+    expect(screen.getAllByText(/opensats@npub\.cash/).length).toBeGreaterThan(0)
 
     await user.click(custom)
+    await user.click(screen.getByText('Advanced: custom unverified forfeit'))
     const customField = screen.getByLabelText('Custom forfeit Lightning Address')
     await user.type(customField, 'neutral@example.com')
     expect((customField as HTMLInputElement).value).toBe('neutral@example.com')

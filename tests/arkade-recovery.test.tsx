@@ -124,11 +124,11 @@ describe('ArkadeWalletPanel on Payout live mode', () => {
         <ArkadeWalletPanel />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('heading', { name: 'Arkade wallet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'BFire wallet' })).toBeTruthy()
     expect(screen.getByText('Mutinynet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Create Lightning swap-in invoice' })).toBeTruthy()
+    expect(screen.getByText(/Advanced \/ Arkade wallet/)).toBeTruthy()
     expect(screen.getByText(/Pending swaps and recovery/)).toBeTruthy()
-    expect(screen.getByText(/Recovery and diagnostics/)).toBeTruthy()
   })
 
   it('shows net sats to receive and the full invoice amount including solver fee', async () => {
@@ -159,13 +159,13 @@ describe('ArkadeWalletPanel on Payout live mode', () => {
       </MemoryRouter>,
     )
     const user = userEvent.setup()
-    await user.type(screen.getByLabelText('Lightning swap amount in sats'), '1000')
+    await user.type(screen.getByLabelText('Swap-in amount in sats'), '1000')
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Create Lightning swap-in invoice' })).not.toHaveProperty('disabled', true)
     })
     await user.click(screen.getByRole('button', { name: 'Create Lightning swap-in invoice' }))
     expect(await screen.findByText(/You receive 1,000 sats\. Pay 1,053 sats including the solver fee/)).toBeTruthy()
-    expect(screen.getByText(/in this Arkade wallet/)).toBeTruthy()
+    expect(screen.getByText(/in this BFire wallet/)).toBeTruthy()
     expect(screen.getByText(/Invoice amount/)).toBeTruthy()
     expect(screen.getByText(/includes 53 sats solver fee/)).toBeTruthy()
     expect(screen.getByText('lntb10530n1bfireswapinvoice')).toBeTruthy()

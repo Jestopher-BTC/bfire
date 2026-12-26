@@ -129,7 +129,7 @@ describe('trade screen layout', () => {
     expect(screen.getByText('Total locked')).toBeTruthy()
     expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
     expect(screen.getByText(/2-of-2 Escrow Protected/)).toBeTruthy()
-    expect(screen.getByText(/returns to maya@strike.me/)).toBeTruthy()
+    expect(screen.getByText(/Withdraw to maya@strike.me from Payout/)).toBeTruthy()
 
     expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
     expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)

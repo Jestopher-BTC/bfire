@@ -1,5 +1,6 @@
 import {
   UNVERIFIED_FORFEIT_WARNING,
+  displayForfeitAddress,
   forfeitLabelFor,
   isVerifiedForfeitAddress,
 } from '../lib/forfeitRegistry'
@@ -19,13 +20,14 @@ export function ForfeitBeneficiary({
   const address = listingForfeitAddress(listing)
   const verified = isVerifiedForfeitAddress(address)
   const label = listing.forfeitLabel || forfeitLabelFor(address)
+  const shown = displayForfeitAddress(address)
 
   return (
     <section className={`forfeit-beneficiary stack ${verified ? 'verified' : 'unverified'}`} data-forfeit={verified ? 'verified' : 'custom'}>
       <p className="kicker">If this trade times out</p>
       <p>
         Locked sats go to <strong>{label}</strong>
-        {compact ? null : <> · {address}</>}
+        {compact || !shown ? null : <> · {shown}</>}
       </p>
       {verified ? (
         <span className="verified-badge">Verified beneficiary</span>

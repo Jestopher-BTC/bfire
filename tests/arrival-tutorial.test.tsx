@@ -84,15 +84,25 @@ describe('arrival and woodcut tutorial', () => {
     }
 
     expect(screen.getByRole('heading', { name: 'Take a seat by the fire' })).toBeTruthy()
+    expect(screen.getByText(/I’m Gavin—camp leader here/)).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 1 of 6')).toBeTruthy()
+    expect(screen.getByText('Gavin · Camp Leader')).toBeTruthy()
+    expect(screen.getByText('Gavin')).toBeTruthy()
+    expect(screen.getByRole('img', { name: 'Gavin, Camp Leader' })).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('1')
+    expect(document.querySelector('.tutorial-progress')?.getAttribute('aria-label')).toBe('Chapter 1 of 6')
+    expect(document.querySelector('.tutorial-progress i')?.getAttribute('aria-label')).toBe('Chapter 1')
     continueAfter(document.querySelector('.tutorial-dialogue'))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Gold that works on the Internet' })).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 2 of 6')).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
     expect(screen.getByText(/Cash App/)).toBeTruthy()
     continueAfter(document.querySelector('.tutorial-callout'))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Pick your practice trade' })).toBeTruthy()
+    expect(screen.getByText(/I’ll play the Seller, you’re the Buyer/)).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 3 of 6')).toBeTruthy()
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('1')
     continueAfter(document.querySelector('.tutorial-goods'))
     await user.click(screen.getByRole('button', { name: /Ox/i }))
@@ -101,11 +111,17 @@ describe('arrival and woodcut tutorial', () => {
     expect(document.querySelector('.trader-portrait')?.getAttribute('data-frame')).toBe('2')
     expect(document.querySelector('.tutorial-scene img')?.getAttribute('src')).toBe('/tutorial/art-mad-escrow-scene.webp')
     expect(document.querySelector('.escrow-loop')).toBeNull()
-    expect(screen.getByText(/hand over the Ox first/)).toBeTruthy()
+    expect(screen.getByText(/hand over the ox first/)).toBeTruthy()
+    expect(screen.getByText(/as Buyer and Seller/)).toBeTruthy()
+    expect(screen.getByText(/refundable bond into the firepit lockbox/)).toBeTruthy()
     expect(screen.getByText(/Nobody wants a shootout/)).toBeTruthy()
-    expect(screen.getByText('You lock')).toBeTruthy()
+    expect(screen.getByText('You (buyer) lock')).toBeTruthy()
+    expect(screen.getByText('Gavin (seller) locks')).toBeTruthy()
+    expect(screen.getByText('Mutual escrow')).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 4 of 6')).toBeTruthy()
     expect(screen.getByText('Item price')).toBeTruthy()
     expect(screen.getAllByText('Refundable bond').length).toBeGreaterThan(0)
+    expect(screen.getByText("Seller's bond")).toBeTruthy()
     expect(screen.getAllByText('Total to lock').length).toBeGreaterThan(0)
     expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
     expect(document.querySelector('[data-deposit-ledger="seller"]')).toBeTruthy()
@@ -121,7 +137,7 @@ describe('arrival and woodcut tutorial', () => {
     continueAfter(document.querySelector('.tutorial-escrow'))
   })
 
-  it('scrolls back to the top whenever the tutorial beat changes or replays', async () => {
+  it('scrolls back to the top whenever the tutorial chapter changes or replays', async () => {
     const user = userEvent.setup()
     const scrollTo = vi.fn()
     window.scrollTo = scrollTo as typeof window.scrollTo
@@ -176,7 +192,7 @@ describe('arrival and woodcut tutorial', () => {
     main.remove()
   })
 
-  it('shows the stacked 10% partial-refund payout math on Beat 5', async () => {
+  it('shows the stacked 10% partial-refund payout math on Chapter 5', async () => {
     const user = userEvent.setup()
     render(
       <BtcPriceProvider>
@@ -195,7 +211,7 @@ describe('arrival and woodcut tutorial', () => {
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Run the swap' })).toBeTruthy()
-    expect(screen.getByText('Woodcut tutorial · Beat 5 of 6')).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 5 of 6')).toBeTruthy()
     expect(
       screen.getByText('You only pay the item price—your ~$18 bond comes straight back when the deal finishes.'),
     ).toBeTruthy()
@@ -204,27 +220,39 @@ describe('arrival and woodcut tutorial', () => {
       screen.getByText('You only pay the item price—your ~$18 bond comes straight back when the deal finishes.'),
     ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
-    expect(screen.queryByText('You receive back')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Propose 10% discount' }))
-    expect(screen.getByText('You receive back')).toBeTruthy()
-    expect(screen.getByText('Trader receives')).toBeTruthy()
+    expect(screen.queryByText('You (buyer) receive back')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Ask for 30% off' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ask for 10% off' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Ask for 10% off' }))
+    expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
+    expect(screen.getByText('Gavin (seller) receives')).toBeTruthy()
+    expect(screen.getByText('2-of-2 Signature Status')).toBeTruthy()
+    expect(screen.getByText('You (Buyer): Signed ✓')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Reviewing… (reluctant)')).toBeTruthy()
+    expect(screen.getByText(/you drive a hard bargain/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continue →' })).toHaveProperty('disabled', true)
     expect(screen.getByText('10% item discount')).toBeTruthy()
     expect(screen.getByText('90% item payment')).toBeTruthy()
     expect(screen.getByText('Returned to you')).toBeTruthy()
-    expect(screen.getByText('Paid to trader')).toBeTruthy()
+    expect(screen.getByText('Paid to seller')).toBeTruthy()
+    expect(screen.getByText("Seller's bond")).toBeTruthy()
     expect(screen.getByText('1,800 sats')).toBeTruthy()
     expect(screen.getByText('19,800 sats')).toBeTruthy()
     expect(screen.getByText('34,200 sats')).toBeTruthy()
     expect(screen.getAllByText('16,200 sats').length).toBeGreaterThan(0)
     expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
-    expect(screen.queryByText('You lock')).toBeNull()
+    expect(screen.queryByText('You (buyer) lock')).toBeNull()
 
+    await user.click(screen.getByRole('button', { name: 'Ask Gavin to co-sign' }))
+    expect(screen.getByText('Gavin (Seller): Signed ✓')).toBeTruthy()
+    expect(screen.getByText(/Both signatures are in/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
-    expect(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' })).toBeTruthy()
-    expect(screen.getByText('You receive back')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm & release (10% off)' })).toBeTruthy()
+    expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Signed ✓')).toBeTruthy()
     expect(screen.getByText('19,800 sats')).toBeTruthy()
     expect(screen.queryByText('Swap receipt')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm & release (10% off)' }))
     expect(screen.getByText('Swap receipt')).toBeTruthy()
     expect(screen.getByText('Bond returned to you')).toBeTruthy()
     expect(screen.getByText('100% (~$18 · 18,000 sats)')).toBeTruthy()
@@ -232,7 +260,47 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByText('~$16 · 16,200 sats')).toBeTruthy()
   })
 
-  it('holds a static Trail Trader expression per beat and grins after the swap releases', async () => {
+  it('lets Gavin decline a 30% lowball and keep the lockbox locked', async () => {
+    const user = userEvent.setup()
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: /Wagon Wheel/i }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Ask for 30% off' }))
+
+    expect(screen.getByText('Seller declined')).toBeTruthy()
+    expect(screen.getByText(/Whoa there, partner—30% off\? Not a chance/)).toBeTruthy()
+    expect(screen.getByText(/I have to sign off on it too/)).toBeTruthy()
+    expect(screen.getByText('You (buyer) lock')).toBeTruthy()
+    expect(screen.getByText('Gavin (seller) locks')).toBeTruthy()
+    expect(screen.queryByText('You (buyer) receive back')).toBeNull()
+    expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Continue →' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Ask for 10% off' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm as-is' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Ask for 10% off' }))
+    expect(screen.queryByText('Seller declined')).toBeNull()
+    expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Reviewing… (reluctant)')).toBeTruthy()
+  })
+
+  it('holds a static Gavin expression per chapter and grins after the swap releases', async () => {
     const user = userEvent.setup()
     render(
       <BtcPriceProvider>
@@ -275,10 +343,11 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByText('~$95 · 95,000 sats')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 6 of 6')).toBeTruthy()
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
   })
 
-  it('plays beat-matched Trail Trader loops and the escrow plate when motion is allowed', async () => {
+  it('plays chapter-matched Gavin loops and the escrow plate when motion is allowed', async () => {
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -320,7 +389,8 @@ describe('arrival and woodcut tutorial', () => {
     expect(document.querySelector('.trader-frame.on')).toBeNull()
     expect(document.querySelector('.tutorial-continue')?.closest('.tutorial-nav')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Skip tutorial' }).closest('.tutorial-nav')).toBeTruthy()
-    expect(screen.getByText('Woodcut tutorial · Beat 1 of 6')).toBeTruthy()
+    expect(screen.getByText('Woodcut tutorial · Chapter 1 of 6')).toBeTruthy()
+    expect(screen.getByText('Gavin · Camp Leader')).toBeTruthy()
 
     await finishAndContinue()
     expect(screen.getByRole('heading', { name: 'Gold that works on the Internet' })).toBeTruthy()
@@ -440,6 +510,9 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByRole('button', { name: 'Scroll down to Continue' })).toBeTruthy()
     expect(cue()?.textContent).toMatch(/Scroll down/)
     expect(document.querySelector('.tutorial-scroll-cue-chevron')?.textContent).toBe('↓')
+    const wrap = document.querySelector('.tutorial-scroll-cue-wrap')
+    expect(wrap?.parentElement).toBe(document.body)
+    expect(wrap?.getAttribute('style')).toBeNull()
 
     const scrollIntoView = vi.fn()
     continueButton.scrollIntoView = scrollIntoView

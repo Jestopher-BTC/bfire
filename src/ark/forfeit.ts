@@ -82,6 +82,7 @@ export function buildTimeoutForfeitTx(input: {
 export async function submitTimeoutForfeit(input: {
   built: BuiltForfeitTx
   operatorUrl: string
+  provider?: Pick<import('@arkade-os/sdk').OperatorProvider, 'submitTx' | 'finalizeTx'>
 }): Promise<string> {
   const signed: SignedOffchainTx = {
     arkTx: input.built.unsigned.arkTx,
@@ -90,10 +91,13 @@ export async function submitTimeoutForfeit(input: {
     checkpointPsbts: input.built.unsigned.checkpoints.map(encodePsbt),
   }
   return submitSignedOffchainTx({
-    provider: operatorProviderFor(input.operatorUrl),
+    provider: input.provider ?? operatorProviderFor(input.operatorUrl),
     signed,
   })
 }
+
+/** Alias matching the live settlement coordinator wording. */
+export const buildTimeoutForfeit = buildTimeoutForfeitTx
 
 export function buildUnilateralExitSpend(input: {
   escrow: MadEscrowVtxo

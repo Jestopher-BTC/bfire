@@ -11,7 +11,8 @@ import {
   type PublishResult,
   type RelayClient,
 } from './relays'
-import { unwrapTradePayload, wrapTradePayload } from './messages'
+import { unwrapSettlementPayload, unwrapTradePayload, wrapSettlementPayload, wrapTradePayload } from './messages'
+import { isSettlementWrapPayload, type SettlementWrapPayload } from '../ark/settlement'
 import { pendingResend } from '../protocol/tradeRuntime'
 import { isTradeControlType } from '../protocol/tradeSyncPolicy'
 import type { Listing, Session, StoredTrade } from '../types'
@@ -122,6 +123,46 @@ export async function publishLiveTrade(
     last = await publishTradeEnvelope(session, envelope, recipients, relays, options?.client)
   }
   return last
+}
+
+export async function publishSettlementWrap(
+  session: Session,
+  stored: StoredTrade,
+  payload: SettlementWrapPayload,
+  relays: string[],
+  client?: RelayClient,
+): Promise<TradeSyncPublishResult> {
+  const selfTrade = sessionTradePubkey(session)
+  const counterparty =
+    stored.userRole === 'buyer'
+      ? stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey
+      : stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey
+  const recipients = [...new Set([counterparty, selfTrade].filter((value): value is string => Boolean(value)))]
+  const wraps: NostrEvent[] = []
+  for (const recipient of recipients) {
+    wraps.push(await wrapSettlementPayload(session, recipient, payload))
+  }
+  const targets = activeRelays(relays)
+  const results = client ? await publishWraps(wraps, targets, client) : await publishWraps(wraps, targets)
+  return { wraps, results, ...describeWrapPublish(results, targets.length) }
+}
+
+export async function readSettlementWrap(
+  session: Session,
+  wrap: NostrEvent,
+): Promise<{ wrap: NostrEvent; payload: SettlementWrapPayload; rumorPubkey: string; rumorId: string } | null> {
+  try {
+    const unwrapped = await unwrapSettlementPayload(session, wrap)
+    if (!isSettlementWrapPayload(unwrapped.payload)) return null
+    return {
+      wrap,
+      payload: unwrapped.payload,
+      rumorPubkey: unwrapped.rumor.pubkey,
+      rumorId: unwrapped.rumor.id,
+    }
+  } catch {
+    return null
+  }
 }
 
 export async function readTradeWrap(session: Session, wrap: NostrEvent): Promise<TradeWrapReadResult> {

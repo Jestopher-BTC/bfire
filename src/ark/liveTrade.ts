@@ -1,4 +1,4 @@
-import type { OperatorInfo } from '@arkade-os/sdk'
+import { ArkAddress, type OperatorInfo } from '@arkade-os/sdk'
 import { computePayoff } from '../protocol/payoff'
 import type { ArkadeNetworkName } from '../protocol/constants'
 import type { Role, StoredTrade } from '../types'
@@ -41,6 +41,7 @@ function partyFromShare(share: LiveFundingShare, role: Role): FundingParty {
     role,
     pubkey: share.pubkey,
     address: share.address,
+    pkScript: ArkAddress.decode(share.address).pkScript,
     amountSats: share.amountSats,
     coins: share.coins.map(deserializeFundingCoin),
   }

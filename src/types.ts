@@ -223,6 +223,8 @@ export interface TradeState {
   buyerTradePubkey?: string
   sellerTradePubkey?: string
   termsHash?: string
+  settleArkTxid?: string
+  settlementAction?: 'close' | 'partial' | 'cancel' | 'forfeit'
 }
 
 export interface TradeChatMessage {
@@ -273,6 +275,13 @@ export interface StoredTrade {
   lastAckSeq?: number
   peerAckSeq?: number
   lamport?: number
+  settlement?: {
+    action: 'close' | 'partial' | 'cancel' | 'forfeit'
+    status: 'proposed' | 'submitted'
+    arkTxid?: string
+    proposal?: unknown
+    complete?: unknown
+  }
 }
 
 export interface TradeToast {

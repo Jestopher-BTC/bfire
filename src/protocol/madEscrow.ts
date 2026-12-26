@@ -5,8 +5,8 @@ import {
   RestOperatorProvider,
   VtxoScript,
   networks,
-  sequenceToTimelock,
 } from '@arkade-os/sdk'
+import { exitDelayFromOperator } from '../ark/madVtxo'
 import { bytesToHex, hexToBytes, utf8 } from '../lib/bytes'
 import {
   ARKADE_NETWORK,
@@ -179,7 +179,7 @@ export async function deriveMadEscrow(input: DeriveEscrowInput): Promise<MadEscr
       const info = await provider.getInfo()
       const compressed = hexToBytes(info.signerPubkey)
       serverPubkey = bytesToHex(compressed.length === 33 ? compressed.slice(1) : compressed)
-      exitDelay = sequenceToTimelock(Number(info.unilateralExitDelay))
+      exitDelay = exitDelayFromOperator(info)
     }
 
     const built = buildMadEscrowScript({

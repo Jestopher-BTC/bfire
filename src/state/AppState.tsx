@@ -51,10 +51,18 @@ import { notificationPermission, showTradeNotification } from '../lib/notificati
 import {
   fetchTradeWraps,
   publishLiveTrade,
+  publishSettlementWrap,
+  readSettlementWrap,
   readTradeWrap,
   shouldRememberTradeWrap,
   subscribeTradeWraps,
 } from '../nostr/tradeSync'
+import { arkadeNetwork } from '../ark/config'
+import {
+  applyRemoteSettlementComplete,
+  finishLiveSettlement,
+  liveSettlementRequired,
+} from '../protocol/liveSettlement'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { TradeEnvelope } from '../protocol/tradeEnvelope'
@@ -604,6 +612,48 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (seenWrapIds.current.has(wrap.id) || inFlightWrapIds.current.has(wrap.id)) return
       inFlightWrapIds.current.add(wrap.id)
       try {
+        const settlementRead = await readSettlementWrap(currentSession, wrap)
+        if (settlementRead) {
+          rememberWrapId(wrap.id)
+          const existing = tradesRef.current.find((item) => item.id === settlementRead.payload.tradeId)
+          if (!existing || !liveSettlementRequired(existing)) return
+          const localRole = roleForStoredTrade(existing, currentSession)
+          if (settlementRead.payload.type === 'complete') {
+            upsertTrade(applyRemoteSettlementComplete(existing, settlementRead.payload), { publish: false })
+            return
+          }
+          if (existing.trade.settleArkTxid) return
+          if (settlementRead.payload.initiatorRole === localRole) {
+            upsertTrade(
+              {
+                ...existing,
+                settlement: {
+                  action: settlementRead.payload.action,
+                  status: 'proposed',
+                  proposal: settlementRead.payload,
+                },
+              },
+              { publish: false },
+            )
+            return
+          }
+          try {
+            const finished = await finishLiveSettlement({
+              stored: existing,
+              session: currentSession,
+              role: localRole,
+              proposal: settlementRead.payload,
+              network: arkadeNetwork(),
+            })
+            upsertTrade(finished.stored, { publish: false })
+            await publishSettlementWrap(currentSession, finished.stored, finished.complete, customRelaysRef.current)
+          } catch (error) {
+            const message = error instanceof Error ? error.message : 'Settlement broadcast failed. Escrow stays locked.'
+            setTradeSyncStatus(message)
+            diagLog('arkade', 'settlement', { tradeId: existing.id, error: message }, 'error')
+          }
+          return
+        }
         const read = await readTradeWrap(currentSession, wrap)
         if ('skipped' in read) {
           if (shouldRememberTradeWrap(read)) rememberWrapId(wrap.id)

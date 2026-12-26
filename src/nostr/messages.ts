@@ -4,6 +4,7 @@ import { hexToBytes } from '../lib/bytes'
 import { isHandshake, type HandshakePayload } from '../protocol/handshake'
 import { GIFT_WRAP_KIND, RUMOR_KIND } from '../protocol/constants'
 import { isTradeEnvelope, type TradeEnvelope } from '../protocol/tradeEnvelope'
+import { isSettlementWrapPayload, type SettlementWrapPayload } from '../ark/settlement'
 import type { Session } from '../types'
 import { Nip44UnavailableError } from './auth'
 
@@ -102,6 +103,42 @@ export async function wrapTradePayload(
 export async function unwrapTradePayload(session: Session, wrap: NostrEvent): Promise<UnwrappedTradeRumor> {
   if (wrap.kind !== GIFT_WRAP_KIND) throw new Error('Not a NIP-17 gift wrap')
   return unwrapTradePayloadWithSecret(wrap, requireTradeSecret(session))
+}
+
+export function wrapSettlementPayloadWithSecret(
+  senderSecretHex: string,
+  recipientPubkey: string,
+  payload: SettlementWrapPayload,
+  createdAt = Math.floor(Date.now() / 1000),
+): NostrEvent {
+  const sender = hexToBytes(senderSecretHex)
+  return wrapEvent(sender, { publicKey: recipientPubkey }, JSON.stringify(payload), undefined, undefined, createdAt)
+}
+
+export function unwrapSettlementPayloadWithSecret(
+  wrap: NostrEvent,
+  recipientSecretHex: string,
+): { rumor: UnwrappedTradeRumor['rumor']; payload: SettlementWrapPayload } {
+  const rumor = unwrapEvent(wrap, hexToBytes(recipientSecretHex))
+  const parsed = JSON.parse(rumor.content) as unknown
+  if (!isSettlementWrapPayload(parsed)) throw new Error('Not a BFire settlement wrap')
+  return { rumor, payload: parsed }
+}
+
+export async function wrapSettlementPayload(
+  session: Session,
+  recipientTradePubkey: string,
+  payload: SettlementWrapPayload,
+): Promise<NostrEvent> {
+  return wrapSettlementPayloadWithSecret(requireTradeSecret(session), recipientTradePubkey, payload)
+}
+
+export async function unwrapSettlementPayload(
+  session: Session,
+  wrap: NostrEvent,
+): Promise<{ rumor: UnwrappedTradeRumor['rumor']; payload: SettlementWrapPayload }> {
+  if (wrap.kind !== GIFT_WRAP_KIND) throw new Error('Not a NIP-17 gift wrap')
+  return unwrapSettlementPayloadWithSecret(wrap, requireTradeSecret(session))
 }
 
 export { Nip44UnavailableError }

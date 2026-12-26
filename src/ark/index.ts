@@ -28,13 +28,16 @@ export {
   payoutPkScript,
   readLiveOperator,
   verifyEscrowContract,
+  walletVtxoAddress,
   walletVtxoScript,
+  assertEscrowClosures,
   type MadEscrowLeafName,
   type MadEscrowVtxo,
   type MadEscrowVtxoParams,
 } from './madVtxo'
 export {
   buildAtomicFundingTx,
+  changePkScriptForParty,
   coSignFundingTx,
   fundingCoinFromVtxo,
   selectCoveringCoins,
@@ -47,13 +50,16 @@ export {
 } from './funding'
 export {
   buildCooperativeSettleTx,
+  buildSettleTx,
   coSignSettleTx,
+  signSettleTx,
   submitSettleTx,
   type BuiltSettleTx,
   type CooperativeSettleAction,
   type EscrowSpendCoin,
 } from './settle'
 export {
+  buildTimeoutForfeit,
   buildTimeoutForfeitTx,
   buildUnilateralExitSpend,
   signUnilateralExit,
@@ -84,3 +90,13 @@ export {
 } from './offchain'
 export { fundMadEscrow, getEscrowBalance, sumUnspentVtxoSats } from './escrow'
 export { openArkWallet, ensureArkWallet, probeOperator } from './wallet'
+export {
+  acceptSettlement,
+  expectedSettlementOutputs,
+  isSettlementWrapPayload,
+  lookupEscrowCoin,
+  proposeSettlement,
+  settlementContextFromTrade,
+  type SettlementAction,
+  type SettlementWrapPayload,
+} from './settlement'

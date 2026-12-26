@@ -7,7 +7,7 @@ import {
   RestOperatorProvider,
   VtxoScript,
   networks,
-  sequenceToTimelock,
+  timelockToSequence,
   toXOnly,
   type OperatorInfo,
   type RelativeTimelock,
@@ -80,8 +80,57 @@ export function operatorXOnlyHex(signerPubkey: string): string {
   return bytesToHex(toXOnly(hexToBytes(signerPubkey), 'operator signer key'))
 }
 
+/**
+ * Match `@arkade-os/sdk` `toTimelock`: operator `unilateralExitDelay` is a raw
+ * duration, not a BIP68 sequence. Values `>= 512` are seconds (Mutinynet `2048`
+ * → `{ type: 'seconds', value: 2048 }`, sequence `4194308`). Smaller values are blocks.
+ */
 export function exitDelayFromOperator(info: Pick<OperatorInfo, 'unilateralExitDelay'>): RelativeTimelock {
-  return sequenceToTimelock(Number(info.unilateralExitDelay))
+  const value = BigInt(info.unilateralExitDelay)
+  if (value < 0n) throw new Error('unilateralExitDelay must be non-negative')
+  return {
+    value,
+    type: value >= 512n ? 'seconds' : 'blocks',
+  }
+}
+
+export function walletVtxoAddress(input: {
+  ownerPubkey: string
+  serverPubkey: string
+  exitDelay: RelativeTimelock
+  network?: ArkadeNetworkName
+}): string {
+  const network = input.network ?? ARKADE_NETWORK
+  const script = walletVtxoScript(input)
+  return script.address(networks[network].hrp, hexToBytes(xonlyHex(input.serverPubkey))).encode()
+}
+
+function leafContainsPubkey(script: Uint8Array, pubkey: Uint8Array): boolean {
+  return bytesToHex(script).includes(bytesToHex(pubkey))
+}
+
+export function assertEscrowClosures(input: {
+  settleScript: Uint8Array
+  forfeitScript: Uint8Array
+  unilateralScript: Uint8Array
+  serverPubkey: Uint8Array
+  exitDelay: RelativeTimelock
+}): void {
+  if (!leafContainsPubkey(input.settleScript, input.serverPubkey)) {
+    throw new Error('Escrow settle leaf must include the operator signer pubkey')
+  }
+  if (!leafContainsPubkey(input.forfeitScript, input.serverPubkey)) {
+    throw new Error('Escrow forfeit leaf must include the operator signer pubkey')
+  }
+  const decoded = CSVMultisigTapscript.decode(input.unilateralScript)
+  const expected = timelockToSequence(input.exitDelay)
+  const actual = timelockToSequence(decoded.params.timelock)
+  if (actual !== expected) {
+    throw new Error(`Escrow unilateral CSV sequence ${actual} does not match operator exit delay sequence ${expected}`)
+  }
+  if (decoded.params.timelock.type !== input.exitDelay.type || decoded.params.timelock.value !== input.exitDelay.value) {
+    throw new Error('Escrow unilateral CSV timelock must match the operator exit delay')
+  }
 }
 
 export async function readLiveOperator(network: ArkadeNetworkName = ARKADE_NETWORK): Promise<OperatorInfo> {
@@ -132,6 +181,13 @@ export async function buildMadEscrowVtxo(params: MadEscrowVtxoParams): Promise<M
   const unilateralLeaf = CSVMultisigTapscript.encode({
     pubkeys: [buyer, seller],
     timelock: params.exitDelay,
+  })
+  assertEscrowClosures({
+    settleScript: settleLeaf.script,
+    forfeitScript: forfeitLeaf.script,
+    unilateralScript: unilateralLeaf.script,
+    serverPubkey: server,
+    exitDelay: params.exitDelay,
   })
   const script = new VtxoScript([settleLeaf.script, forfeitLeaf.script, unilateralLeaf.script])
   const address = script.address(networks[network].hrp, server).encode()

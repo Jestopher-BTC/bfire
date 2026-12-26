@@ -50,9 +50,9 @@ import {
   liveTradeUsesRealEscrow,
 } from '../ark/liveEscrow'
 import { submitFundingTx } from '../ark/funding'
-import { buildCooperativeSettleTx } from '../ark/settle'
-import { identityFromSecret } from '../ark/keys'
-import { signOffchainTx } from '../ark/offchain'
+import { arkadeNetwork } from '../ark/config'
+import { beginLiveSettlement, liveSettlementRequired, type SettlementAction } from '../protocol/liveSettlement'
+import { publishSettlementWrap } from '../nostr/tradeSync'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
@@ -92,6 +92,16 @@ export function TradePage() {
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
   const now = useNow()
+  useEffect(() => {
+    if (!stored || stored.demo || stored.trade.sandbox) return
+    if (!liveSettlementRequired(stored)) return
+    if (!stored.trade.timeoutAt || liveNow(stored.trade, now) < stored.trade.timeoutAt) return
+    if (stored.trade.stage !== 'locked' && stored.trade.stage !== 'handoff' && stored.trade.stage !== 'rolled') return
+    if (stored.trade.settleArkTxid || stored.settlement?.status === 'proposed') return
+    void settleLive('forfeit')
+    // Timeout forfeit is initiated once per expiry; settleLive records the proposal on the trade.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored?.id, stored?.trade.timeoutAt, stored?.trade.stage, stored?.settlement?.status, now])
   const tradeStep = stored ? currentUserStep(stored.trade) : 1
   const reputationAttached = Boolean(
     stored && stored.trade.listing.reputationAttached !== false && !stored.trade.listing.sample && !stored.demo,
@@ -254,49 +264,15 @@ export function TradePage() {
         })
         payload = fundingShareBody(share)
       }
-      if (!stored!.demo && (type === 'trade.release' || type === 'trade.cancel_approve' || type === 'trade.split_accept')) {
-        const timeoutAt = stored!.trade.timeoutAt ?? Math.floor(Date.now() / 1000)
-        const fundingTxid = [...(stored!.events ?? [])]
-          .reverse()
-          .find((event) => event.envelope.type === 'trade.fund_finalize')?.envelope.body.fundingTxid
-        if (typeof fundingTxid === 'string' && session?.arkSecretHex) {
-          const operator = await readLiveOperator(ARKADE_NETWORK)
-          const context = await buildLiveEscrowContext({
-            stored: stored!,
-            timeoutAt,
-            network: ARKADE_NETWORK,
-            operator,
-          })
-          const action = type === 'trade.release' ? 'close' : type === 'trade.cancel_approve' ? 'cancel' : 'partial'
-          const builtSettle = await buildCooperativeSettleTx({
-            action,
-            escrow: context.escrow,
-            coin: { txid: fundingTxid, vout: 0, value: context.priceSats + 2 * context.bondSats },
-            priceSats: context.priceSats,
-            bondSats: context.bondSats,
-            buyerAddress: context.buyer.address,
-            sellerAddress: context.seller.address,
-            operator: context.operator,
-            partialDelta:
-              type === 'trade.split_accept' && stored!.trade.splitRequest
-                ? Math.max(1, stored!.trade.payoff.priceSats - (stored!.trade.splitRequest.sellerSats - stored!.trade.payoff.sellerBond))
-                : undefined,
-            exitDelay: context.escrow.exitDelay,
-          })
-          const signedSettle = await signOffchainTx(
-            builtSettle.unsigned,
-            identityFromSecret(session.arkSecretHex),
-            [0],
-          )
-          payload = {
-            ...body,
-            action,
-            escrowAddress: context.escrow.address,
-            settleArkTxPsbt: signedSettle.arkTxPsbt,
-            settleCheckpointPsbts: signedSettle.checkpointPsbts,
-            outputs: builtSettle.outputs,
-          }
-        }
+      if (
+        !stored!.demo &&
+        liveSettlementRequired(stored!) &&
+        (type === 'trade.release' || type === 'trade.cancel_approve' || type === 'trade.split_accept')
+      ) {
+        const action: SettlementAction =
+          type === 'trade.release' ? 'close' : type === 'trade.cancel_approve' ? 'cancel' : 'partial'
+        await settleLive(action)
+        return
       }
       let next = applyLocalAction(stored!, session, role, type, payload).stored
       if (next.demo || next.trade.sandbox || !liveTradeUsesRealEscrow(next)) {
@@ -314,6 +290,35 @@ export function TradePage() {
       await commit(next)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'That step failed. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function settleLive(action: SettlementAction) {
+    if (!stored) return
+    setBusy(true)
+    setError('')
+    try {
+      if (!liveSettlementRequired(stored)) {
+        if (action === 'close') await act('trade.release')
+        else if (action === 'partial') await act('trade.split_accept')
+        else if (action === 'cancel') await act('trade.cancel_approve')
+        return
+      }
+      if (!session) throw new Error('Unlock this device before settling the escrow.')
+      const started = await beginLiveSettlement({
+        stored,
+        session,
+        role,
+        action,
+        network: arkadeNetwork(),
+        now: action === 'forfeit' ? liveNow(stored.trade) : undefined,
+      })
+      await commit(started.stored)
+      await publishSettlementWrap(session, started.stored, started.proposal, customRelays)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Settlement failed. The escrow is still locked.')
     } finally {
       setBusy(false)
     }
@@ -470,9 +475,9 @@ export function TradePage() {
           onDeliveryInfo: (mode: HandoffMode, details: string, extra) =>
             void act('trade.delivery_info', { mode, details, ...extra }),
           onHandoff: (mode: HandoffMode, details: string) => void act('trade.fulfill', { mode, details }),
-          onRelease: () => void act('trade.release'),
+          onRelease: () => void settleLive('close'),
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),
-          onAcceptSplit: () => void act('trade.split_accept'),
+          onAcceptSplit: () => void settleLive('partial'),
           onDeclineSplit: () => void act('trade.split_decline'),
           onCancelRequest: (note = '') => {
             if (!tradeHasLockedSats(trade)) {
@@ -489,7 +494,7 @@ export function TradePage() {
             }
             void act('trade.cancel_request', { note: trimCancelNote(note) })
           },
-          onCancelApprove: () => void act('trade.cancel_approve'),
+          onCancelApprove: () => void settleLive('cancel'),
           onCancelDecline: () => void act('trade.cancel_decline'),
         }}
       />

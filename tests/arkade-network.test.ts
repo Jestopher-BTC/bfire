@@ -34,8 +34,8 @@ describe('Arkade network mapping', () => {
     expect(minSendAmountFor('bitcoin')).toBe(330)
   })
 
-  it('defaults forfeit to the Mutinynet faucet on mutinynet and BFire Maintainers on mainnet', () => {
+  it('defaults forfeit to the Mutinynet faucet on mutinynet and ₿Fire Protocol Maintainers on mainnet', () => {
     expect(defaultForfeitForNetwork('mutinynet')).toBe('refund@lnurl.mutinynet.com')
-    expect(defaultForfeitForNetwork('bitcoin')).toBe('maintainers@bfire.org')
+    expect(defaultForfeitForNetwork('bitcoin')).toBe('bfire@ambosspay.com')
   })
 })

@@ -99,7 +99,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               '**BOLT11:** a Lightning invoice. Mainnet invoices start with `lnbc`.',
               '**Bond:** a refundable deposit both sides lock before the item moves.',
               '**Partial refund:** a two-way discount settle that needs both signatures.',
-              '**Forfeit / trail fund:** the neutral timeout destination, such as OpenSats or the BFire Maintainers.',
+              '**Forfeit / trail fund:** the neutral timeout destination. Mainnet Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. OpenSats and a custom Lightning Address remain available.',
               '**Blossom:** photo hosting for listing images.',
               '**what3words:** an optional private meetup pin.',
               '**NIP-99:** Nostr classified listings, `kind 30402`.',
@@ -155,7 +155,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Bond math lives in `src/protocol/payoff.ts`. For a goods listing the default bond ratio is `1.0`, so each side locks a deposit equal to the item price.',
+            text: 'Bond math lives in `src/protocol/payoff.ts`. For a goods listing the default bond ratio is `1.0`, so each side locks a deposit equal to the item price. If a trade times out, locked sats go to the listing forfeit destination. Mainnet Practice listings default to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. OpenSats (`opensats@npub.cash`) and a custom Lightning Address stay available.',
           },
           {
             type: 'ul',
@@ -281,7 +281,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Practice listings can use a verified Lightning beneficiary or a custom Lightning Address. Live listings need a valid Arkade forfeit address (`ark1…` on mainnet, `tark1…` on Mutinynet) because a Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
+            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. You can also pick OpenSats or enter a custom Lightning Address. Live listings need a valid Arkade forfeit address (`ark1…` on mainnet, `tark1…` on Mutinynet) because a Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
           },
         ],
       },
@@ -365,18 +365,19 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'If the trade times out, locked sats go to the listing’s forfeit destination. Use a neutral third party so neither buyer nor seller can profit by stalling. Verified beneficiaries in this build:',
+            text: 'If the trade times out, locked sats go to the listing’s forfeit destination. Use a neutral third party so neither buyer nor seller can profit by stalling. The default mainnet Practice destination is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. Verified beneficiaries in this build:',
           },
           {
             type: 'ul',
             items: [
-              'Mainnet: BFire Maintainers (`maintainers@bfire.org`, or `VITE_BFIRE_MAINTAINER_FORFEIT`) and OpenSats (`opensats@npub.cash`). Brink (`donate@brink.dev`) is listed as a later verified-registry placeholder.',
+              'Mainnet default: ₿Fire Protocol Maintainers (`bfire@ambosspay.com`).',
+              'Mainnet alternative: OpenSats (`opensats@npub.cash`). Brink (`donate@brink.dev`) is listed as a later verified-registry placeholder.',
               'Mutinynet: faucet return `refund@lnurl.mutinynet.com`.',
             ],
           },
           {
             type: 'p',
-            text: 'You can enter a custom forfeit address. The app warns when the address is unverified: if the seller controls it, they have no penalty for burning escrow. Live funded escrow still needs an Arkade address for the network, not a Lightning Address.',
+            text: 'You can enter a custom forfeit Lightning Address, including another neutral third party. The app warns when the address is unverified: if the seller controls it, they have no penalty for burning escrow. Live funded escrow still needs an Arkade address for the network, not a Lightning Address.',
           },
         ],
       },
@@ -633,7 +634,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'It is the neutral destination that receives locked sats if a trade stalls past the timeout. ₿Fire defaults mainnet Practice listings to the maintainers’ Lightning Address, with OpenSats as another verified choice. Live escrow needs an Arkade address for that destination. Pick a third party neither trader controls.',
+            text: 'It is the neutral destination that receives locked sats if a trade stalls past the timeout. ₿Fire defaults mainnet Practice listings to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. OpenSats (`opensats@npub.cash`) is another verified choice, and you can enter a custom Lightning Address for a different neutral third party. Live escrow needs an Arkade address for that destination. Pick a third party neither trader controls.',
           },
         ],
       },

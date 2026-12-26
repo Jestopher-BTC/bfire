@@ -141,8 +141,12 @@ describe('Practice scenarios', () => {
 describe('forfeit beneficiary transparency', () => {
   it('marks the network default as a verified beneficiary', () => {
     const listing = sampleListings()[0]
+    expect(listing.forfeit).toBe('bfire@ambosspay.com')
+    expect(listing.forfeitLabel).toBe('₿Fire Protocol Maintainers')
     expect(isVerifiedForfeitAddress(listing.forfeit)).toBe(true)
     render(<ForfeitBeneficiary listing={listing} />)
+    expect(screen.getByText('₿Fire Protocol Maintainers')).toBeTruthy()
+    expect(screen.getByText(/bfire@ambosspay.com/)).toBeTruthy()
     expect(screen.getByText('Verified beneficiary')).toBeTruthy()
   })
 

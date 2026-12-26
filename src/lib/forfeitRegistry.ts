@@ -4,6 +4,7 @@ import {
   BRINK_FORFEIT,
   MAINNET_FORFEIT,
   MUTINYNET_FORFEIT,
+  defaultForfeitForNetwork,
   type ArkadeNetworkName,
 } from '../protocol/constants'
 
@@ -24,7 +25,7 @@ export const VERIFIED_BENEFICIARIES: VerifiedBeneficiary[] = [
   {
     id: 'bfire-maintainers',
     address: BFIRE_MAINTAINERS_FORFEIT,
-    label: 'BFire Maintainers',
+    label: '₿Fire Protocol Maintainers',
     network: 'bitcoin',
   },
   {
@@ -55,7 +56,8 @@ export function defaultVerifiedBeneficiary(
   network: ArkadeNetworkName = ARKADE_NETWORK,
 ): VerifiedBeneficiary {
   const list = verifiedBeneficiariesFor(network)
-  return list[0] ?? VERIFIED_BENEFICIARIES[0]
+  const preferred = normalizeForfeitAddress(defaultForfeitForNetwork(network))
+  return list.find((item) => normalizeForfeitAddress(item.address) === preferred) ?? list[0] ?? VERIFIED_BENEFICIARIES[0]
 }
 
 export function findVerifiedBeneficiary(

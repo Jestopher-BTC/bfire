@@ -78,6 +78,7 @@ describe('tutorial glossary copy helpers', () => {
   it('defines the trail fund as a neutral third-party payment that prevents conflict of interest', () => {
     expect(TUTORIAL_GLOSSARY['trail-fund'].definition).toMatch(/neutral third party/)
     expect(TUTORIAL_GLOSSARY['trail-fund'].definition).toMatch(/₿Fire protocol maintainers/)
+    expect(TUTORIAL_GLOSSARY['trail-fund'].definition).toMatch(/bfire@ambosspay\.com/)
     expect(TUTORIAL_GLOSSARY['trail-fund'].definition).toMatch(/OpenSats/)
     expect(TUTORIAL_GLOSSARY['trail-fund'].definition).toMatch(/conflict of interest/)
   })
@@ -95,6 +96,7 @@ describe('tutorial glossary interactions', () => {
     const tooltip = await screen.findByRole('tooltip')
     expect(tooltip.textContent).toMatch(/neutral third party/)
     expect(tooltip.textContent).toMatch(/₿Fire protocol maintainers/)
+    expect(tooltip.textContent).toMatch(/bfire@ambosspay\.com/)
     expect(tooltip.textContent).toMatch(/OpenSats/)
     expect(tooltip.textContent).toMatch(/conflict of interest/)
     expect(term.getAttribute('aria-expanded')).toBe('true')

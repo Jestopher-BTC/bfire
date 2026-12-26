@@ -51,7 +51,7 @@ export const DOC_ENTRIES: DocEntry[] = [
     navLabel: 'Trading',
     section: 'Trade',
     summary: 'Buy a listing, lock the 2-of-2 deposit, negotiate a discount, cancel, and attach proofs.',
-    keywords: ['buy', 'escrow', 'bond', 'discount', 'partial refund', 'cancel', 'forfeit', 'proof', 'receipt'],
+    keywords: ['buy', 'escrow', 'bond', 'discount', 'partial refund', 'cancel', 'forfeit', 'proof', 'receipt', 'bfire@ambosspay.com', 'opensats'],
   },
   {
     slug: 'nostr',
@@ -89,7 +89,7 @@ export const DOC_ENTRIES: DocEntry[] = [
     navLabel: 'FAQ',
     section: 'Help',
     summary: 'Double lock, bond return, trail fund, ghosting, Cash App, privacy, and keys.',
-    keywords: ['faq', 'bond', 'ghost', 'privacy', 'cash app', 'forfeit', 'trail fund'],
+    keywords: ['faq', 'bond', 'ghost', 'privacy', 'cash app', 'forfeit', 'trail fund', 'bfire@ambosspay.com'],
   },
 ]
 

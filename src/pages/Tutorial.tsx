@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
 import { DepositLedger, PartialRefundLedgers } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
+import { TutorialGlossaryTerm, TutorialGlossaryText } from '../components/TutorialGlossary'
 import { formatSatsWithUsd } from '../lib/btcPrice'
 import {
   SWAP_CANCEL_LINE,
@@ -32,6 +33,7 @@ import {
   type TraderLoop,
   type TutorialItem,
 } from '../lib/tutorial'
+import { glossaryIdsForSpokenLine } from '../lib/tutorialGlossary'
 import { shouldShowTutorialScrollCue, tutorialScrollCueTarget } from '../lib/tutorialScrollCue'
 import { useBtcPrice } from '../state/BtcPrice'
 
@@ -66,8 +68,17 @@ function usePrefersReducedMotion(): boolean {
 function useTypewriter(text: string, resetKey: string) {
   const [shown, setShown] = useState(() => (prefersReducedMotion() ? text : ''))
   const [done, setDone] = useState(() => prefersReducedMotion())
+  const timerRef = useRef<number | null>(null)
+
+  function clearTimer() {
+    if (timerRef.current != null) {
+      window.clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+  }
 
   useEffect(() => {
+    clearTimer()
     if (prefersReducedMotion()) {
       setShown(text)
       setDone(true)
@@ -80,18 +91,19 @@ function useTypewriter(text: string, resetKey: string) {
       return
     }
     let index = 0
-    const timer = window.setInterval(() => {
+    timerRef.current = window.setInterval(() => {
       index += 1
       setShown(text.slice(0, index))
       if (index >= text.length) {
-        window.clearInterval(timer)
+        clearTimer()
         setDone(true)
       }
     }, 22)
-    return () => window.clearInterval(timer)
+    return () => clearTimer()
   }, [resetKey, text])
 
   function finish() {
+    clearTimer()
     setShown(text)
     setDone(true)
   }
@@ -343,7 +355,7 @@ function SwapPayoutReceipt({ item, discounted }: { item: TutorialItem; discounte
   const net = tutorialNetCostSats(item.sats, discounted)
   return (
     <aside className="tutorial-payout-receipt" data-tutorial-payout-receipt="true">
-      <p className="kicker">Swap receipt</p>
+      <p className="kicker">Trade receipt</p>
       <p>
         <span>Bond returned to you</span>
         <strong>100% ({formatSatsWithUsd(bond, usdPerBtc, true)})</strong>
@@ -432,7 +444,7 @@ export function TutorialPage() {
       }
       if (swapTap === 2 && inspectChoice === 'cancel') return SWAP_CANCEL_LINE
       if (swapTap === 2) return item.inspect
-      return released ? SWAP_RELEASE_LINE : 'Both deposits are in. Confirm the swap to release the lockbox.'
+      return released ? SWAP_RELEASE_LINE : 'You’ve got the goods in hand. Confirm you received them to release the lockbox.'
     }
     return TUTORIAL_BEATS[beat]?.line ?? ''
   }, [beat, inspectChoice, item.inspect, item.name, locked, released, sellerCosigned, swapTap])
@@ -505,7 +517,8 @@ export function TutorialPage() {
 
       <article
         className="tutorial-dialogue"
-        onClick={() => {
+        onClick={(event) => {
+          if ((event.target as HTMLElement).closest('[data-tutorial-glossary], .tutorial-glossary-pop')) return
           if (!done) finish()
         }}
       >
@@ -513,7 +526,8 @@ export function TutorialPage() {
         <div className="tutorial-say">
           <p className="tutorial-speaker">Gavin · Camp Leader</p>
           <blockquote>
-            “{shown}
+            “
+            <TutorialGlossaryText text={shown} ids={glossaryIdsForSpokenLine(beat, spoken)} />
             {!done ? <span className="tutorial-caret" aria-hidden="true" /> : null}”
           </blockquote>
         </div>
@@ -555,15 +569,18 @@ export function TutorialPage() {
         <div className="tutorial-escrow">
           <EscrowPlate />
           <div className="tutorial-ledger">
-            <p className="kicker">Mutual escrow</p>
+            <p className="kicker">
+              <TutorialGlossaryTerm id="mutual-escrow" />
+            </p>
             <h2>
               No Sheriff.
               <br />
               No Standoff.
             </h2>
             <p>
-              Both travelers drop matching deposits into the shared firepit lockbox. Ride off early and you burn your own
-              bond; finish the trade and both deposits walk home safe.
+              Both travelers drop matching deposits into the{' '}
+              <TutorialGlossaryTerm id="shared-firepit-lockbox" />. Ride off early and you forfeit your own bond; finish
+              the trade and both deposits walk home safe.
             </p>
             <EscrowMath item={item} showBondReturn />
             <BondWhyCallout item={item} />
@@ -644,7 +661,7 @@ export function TutorialPage() {
           ) : null}
           {swapTap === 3 && !released ? (
             <button type="button" className="primary tap" onClick={() => setReleased(true)}>
-              {inspectChoice === 'discount' ? 'Confirm & release (10% off)' : 'Tap 3 — Confirm & release'}
+              {inspectChoice === 'discount' ? 'Confirm goods received (10% off)' : 'Tap 3 — Confirm goods received'}
             </button>
           ) : null}
           {swapTap === 3 && released ? (

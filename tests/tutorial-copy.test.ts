@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   SWAP_CANCEL_LINE,
+  SWAP_COSIGN_LINE,
   SWAP_DISCOUNT_LINE,
+  SWAP_HAGGLE_REVIEW_LINE,
+  SWAP_LOWBALL_DECLINE_LINE,
   SWAP_RELEASE_LINE,
   TUTORIAL_BEATS,
   TUTORIAL_BOND_WHY,
@@ -66,6 +69,15 @@ describe('tutorial Oregon Trail voice', () => {
     )
     expect(SWAP_CANCEL_LINE).toBe(
       'Mutual cancel. Both bonds ride home safe. Nobody got robbed, and nobody had to draw.',
+    )
+    expect(SWAP_LOWBALL_DECLINE_LINE).toBe(
+      'Whoa there, partner—30% off? Not a chance. Neither of us can force a split alone; I have to sign off on it too. Try a fair 10% offer, pay full price, or we can call it off.',
+    )
+    expect(SWAP_HAGGLE_REVIEW_LINE).toBe(
+      'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.',
+    )
+    expect(SWAP_COSIGN_LINE).toBe(
+      'Fair enough—I’ll sign my half. Both signatures are in; release the lockbox whenever you’re ready.',
     )
   })
 })

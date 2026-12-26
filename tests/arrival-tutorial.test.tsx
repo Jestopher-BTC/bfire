@@ -221,9 +221,16 @@ describe('arrival and woodcut tutorial', () => {
     ).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     expect(screen.queryByText('You (buyer) receive back')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Propose 10% discount' }))
+    expect(screen.getByRole('button', { name: 'Ask for 30% off' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ask for 10% off' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Ask for 10% off' }))
     expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
     expect(screen.getByText('Gavin (seller) receives')).toBeTruthy()
+    expect(screen.getByText('2-of-2 Signature Status')).toBeTruthy()
+    expect(screen.getByText('You (Buyer): Signed ✓')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Reviewing… (reluctant)')).toBeTruthy()
+    expect(screen.getByText(/you drive a hard bargain/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Continue →' })).toHaveProperty('disabled', true)
     expect(screen.getByText('10% item discount')).toBeTruthy()
     expect(screen.getByText('90% item payment')).toBeTruthy()
     expect(screen.getByText('Returned to you')).toBeTruthy()
@@ -236,17 +243,61 @@ describe('arrival and woodcut tutorial', () => {
     expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
     expect(screen.queryByText('You (buyer) lock')).toBeNull()
 
+    await user.click(screen.getByRole('button', { name: 'Ask Gavin to co-sign' }))
+    expect(screen.getByText('Gavin (Seller): Signed ✓')).toBeTruthy()
+    expect(screen.getByText(/Both signatures are in/)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
-    expect(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm & release (10% off)' })).toBeTruthy()
     expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Signed ✓')).toBeTruthy()
     expect(screen.getByText('19,800 sats')).toBeTruthy()
     expect(screen.queryByText('Swap receipt')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Tap 3 — Confirm & release' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm & release (10% off)' }))
     expect(screen.getByText('Swap receipt')).toBeTruthy()
     expect(screen.getByText('Bond returned to you')).toBeTruthy()
     expect(screen.getByText('100% (~$18 · 18,000 sats)')).toBeTruthy()
     expect(screen.getByText('Actual net cost paid')).toBeTruthy()
     expect(screen.getByText('~$16 · 16,200 sats')).toBeTruthy()
+  })
+
+  it('lets Gavin decline a 30% lowball and keep the lockbox locked', async () => {
+    const user = userEvent.setup()
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/tutorial']}>
+          <Routes>
+            <Route path="/tutorial" element={<TutorialPage />} />
+            <Route path="/listings" element={<p>Listings</p>} />
+          </Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: /Wagon Wheel/i }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Tap 1 — Lock deposits' }))
+    await user.click(screen.getByRole('button', { name: 'Continue →' }))
+    await user.click(screen.getByRole('button', { name: 'Ask for 30% off' }))
+
+    expect(screen.getByText('Seller declined')).toBeTruthy()
+    expect(screen.getByText(/Whoa there, partner—30% off\? Not a chance/)).toBeTruthy()
+    expect(screen.getByText(/I have to sign off on it too/)).toBeTruthy()
+    expect(screen.getByText('You (buyer) lock')).toBeTruthy()
+    expect(screen.getByText('Gavin (seller) locks')).toBeTruthy()
+    expect(screen.queryByText('You (buyer) receive back')).toBeNull()
+    expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Continue →' })).toHaveProperty('disabled', true)
+    expect(screen.getByRole('button', { name: 'Ask for 10% off' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm as-is' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Ask for 10% off' }))
+    expect(screen.queryByText('Seller declined')).toBeNull()
+    expect(screen.getByText('You (buyer) receive back')).toBeTruthy()
+    expect(screen.getByText('Gavin (Seller): Reviewing… (reluctant)')).toBeTruthy()
   })
 
   it('holds a static Gavin expression per chapter and grins after the swap releases', async () => {

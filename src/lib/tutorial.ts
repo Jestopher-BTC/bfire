@@ -180,3 +180,9 @@ export const SWAP_DISCOUNT_LINE =
   'A 10% trail discount splits the pot cleanly: both bonds still ride home safe, you keep the difference, and nobody needs a sheriff.'
 export const SWAP_CANCEL_LINE =
   'Mutual cancel. Both bonds ride home safe. Nobody got robbed, and nobody had to draw.'
+export const SWAP_LOWBALL_DECLINE_LINE =
+  'Whoa there, partner—30% off? Not a chance. Neither of us can force a split alone; I have to sign off on it too. Try a fair 10% offer, pay full price, or we can call it off.'
+export const SWAP_HAGGLE_REVIEW_LINE =
+  'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.'
+export const SWAP_COSIGN_LINE =
+  'Fair enough—I’ll sign my half. Both signatures are in; release the lockbox whenever you’re ready.'

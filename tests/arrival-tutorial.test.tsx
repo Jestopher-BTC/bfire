@@ -440,6 +440,9 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByRole('button', { name: 'Scroll down to Continue' })).toBeTruthy()
     expect(cue()?.textContent).toMatch(/Scroll down/)
     expect(document.querySelector('.tutorial-scroll-cue-chevron')?.textContent).toBe('↓')
+    const wrap = document.querySelector('.tutorial-scroll-cue-wrap')
+    expect(wrap?.parentElement).toBe(document.body)
+    expect(wrap?.getAttribute('style')).toBeNull()
 
     const scrollIntoView = vi.fn()
     continueButton.scrollIntoView = scrollIntoView

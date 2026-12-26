@@ -2125,11 +2125,10 @@ pre {
 }
 .tutorial-scroll-cue-wrap {
   position: fixed;
-  left: 0;
-  right: 0;
-  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-  transition: bottom 140ms ease;
-  z-index: 24;
+  left: 50%;
+  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 60;
   display: flex;
   justify-content: center;
   pointer-events: none;

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest'
 import {
   shouldShowTutorialScrollCue,
   tutorialFooterBelowViewport,
-  tutorialScrollCueBottomOffset,
   tutorialScrollCueTarget,
 } from '../src/lib/tutorialScrollCue'
 
@@ -47,38 +46,5 @@ describe('tutorial scroll cue visibility', () => {
   it('watches Continue when it exists, otherwise the footer', () => {
     expect(tutorialScrollCueTarget('continue', 'footer')).toBe('continue')
     expect(tutorialScrollCueTarget(null, 'footer')).toBe('footer')
-  })
-
-  it('lifts the cue above an interactive card that occupies the bottom of the viewport', () => {
-    expect(
-      tutorialScrollCueBottomOffset({
-        viewportHeight: 740,
-        cueHeight: 36,
-        baseOffset: 12,
-        blockers: [{ top: 680, bottom: 860 }],
-      }),
-    ).toBe(68)
-    expect(
-      tutorialScrollCueBottomOffset({
-        viewportHeight: 740,
-        cueHeight: 36,
-        baseOffset: 12,
-        blockers: [{ top: 120, bottom: 240 }],
-      }),
-    ).toBe(12)
-  })
-
-  it('keeps lifting when clearing one blocker would cover the block above it', () => {
-    expect(
-      tutorialScrollCueBottomOffset({
-        viewportHeight: 740,
-        cueHeight: 36,
-        baseOffset: 12,
-        blockers: [
-          { top: 620, bottom: 700 },
-          { top: 708, bottom: 820 },
-        ],
-      }),
-    ).toBe(128)
   })
 })

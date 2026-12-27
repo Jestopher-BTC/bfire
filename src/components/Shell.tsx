@@ -20,6 +20,9 @@ import { NavIcon } from './NavIcon'
 import { SettledBalanceBanner } from './SettledBalanceBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
+import { SwapRefundWatcher } from './SwapRefundWatcher'
+import { useSwapRefundClock } from '../hooks/useSwapRefundClock'
+import { refundReadySwaps } from '../lib/swapRefundNotify'
 import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
@@ -34,7 +37,7 @@ function BrandLink() {
 }
 
 /** The four tabs. They sit in the header on a computer and at the bottom on a phone. */
-function Tabs({ place, unreadTradeCount, balanceSats }: { place: 'top' | 'bottom'; unreadTradeCount: number; balanceSats: number | null }) {
+function Tabs({ place, unreadTradeCount, balanceSats, refundReadyCount }: { place: 'top' | 'bottom'; unreadTradeCount: number; balanceSats: number | null; refundReadyCount: number }) {
   const active = tabForPath(useLocation().pathname)
   return (
     <nav className={`tabs tabs-${place}`} aria-label={place === 'top' ? 'Main' : 'Main, bottom'}>
@@ -47,7 +50,13 @@ function Tabs({ place, unreadTradeCount, balanceSats }: { place: 'top' | 'bottom
               {unreadTradeCount}
             </span>
           ) : null}
-          {tab.id === 'wallet' && balanceSats ? <span className="nav-dot" role="img" aria-label={`${formatSats(balanceSats)} in wallet`} /> : null}
+          {tab.id === 'wallet' && refundReadyCount > 0 ? (
+            <span className="nav-badge" aria-label={`${refundReadyCount} swap ${refundReadyCount === 1 ? 'refund' : 'refunds'} ready`}>
+              {refundReadyCount}
+            </span>
+          ) : tab.id === 'wallet' && balanceSats ? (
+            <span className="nav-dot" role="img" aria-label={`${formatSats(balanceSats)} in wallet`} />
+          ) : null}
         </Link>
       ))}
     </nav>
@@ -58,6 +67,8 @@ export function Shell() {
   const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox, arkStatus } =
     useAppState()
   const balanceSats = !sandbox && hasWithdrawableWalletBalance(arkStatus?.balanceSats) ? (arkStatus?.balanceSats ?? null) : null
+  useSwapRefundClock()
+  const refundReadyCount = refundReadySwaps().length
   const { pathname } = useLocation()
   const onWelcome = pathname === '/welcome'
   const landing = pathname === '/' || pathname === '/tutorial'
@@ -95,7 +106,7 @@ export function Shell() {
           <header className="topbar">
             <BrandLink />
             <ModePill />
-            <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} />
+            <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} />
             {pathname === '/sell' || pathname === '/btc/new' ? null : (
               <Link to={sellAction.to} className="topbar-sell tap">
                 {sellAction.label}
@@ -123,11 +134,12 @@ export function Shell() {
           </div>
         ) : null}
         <TradeToast />
+        <SwapRefundWatcher />
         <Outlet />
         <ActionToast />
       </main>
 
-      {landing || onWelcome ? null : <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} />}
+      {landing || onWelcome ? null : <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} />}
 
       <TimerWatcher />
       {inspectorOpen ? <Inspector /> : null}

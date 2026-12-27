@@ -24,6 +24,8 @@ import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 import { useActionFeedback } from '../state/ActionFeedback'
+import { useSwapRefundClock } from '../hooks/useSwapRefundClock'
+import { isSwapRefundReady, refundReadySwaps } from '../lib/swapRefundNotify'
 
 /** Refund locktimes are Unix seconds (or ms); show them as a local date and time. */
 function formatRefundLocktime(locktime: number): string {
@@ -80,7 +82,10 @@ export function ArkadeWalletPanel() {
   const [swapBusy, setSwapBusy] = useState(false)
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [liveSwaps, setLiveSwaps] = useState<SwapRecordView[]>([])
+  useSwapRefundClock()
   const pendingSwaps = loadPendingSwaps()
+  const nowSec = Math.floor(Date.now() / 1000)
+  const refundReadyCount = refundReadySwaps(pendingSwaps, nowSec).length
   const swapWatch = useSwapInWatch({
     adapter,
     swapId,
@@ -498,7 +503,12 @@ export function ArkadeWalletPanel() {
           </div>
         )}
         </SettingRow>
-        <SettingRow title="Lightning swaps" value={openSwaps ? `${openSwaps} open` : undefined} warn={openSwaps > 0}>
+        <SettingRow
+          id="lightning-swaps"
+          title="Lightning swaps"
+          value={refundReadyCount ? `${refundReadyCount} refund ready` : openSwaps ? `${openSwaps} open` : undefined}
+          warn={openSwaps > 0}
+        >
         {pendingSwaps.filter(isPendingSwapOpen).length === 0 && liveSwaps.length === 0 ? (
           <p className="muted">No pending Lightning swaps.</p>
         ) : null}
@@ -512,14 +522,21 @@ export function ArkadeWalletPanel() {
               <p className="muted">Refund locktime {formatRefundLocktime(swap.refundLocktime)}</p>
             ) : null}
             {isSwapResumable(swap) ? (
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => void resumeSwap(swap.id)}
-                disabled={!adapter || swapBusy}
-              >
-                Resume / refund
-              </button>
+              <div className="swap-actions">
+                <button
+                  type="button"
+                  className="ghost tap"
+                  onClick={() => void resumeSwap(swap.id)}
+                  disabled={!adapter || swapBusy}
+                >
+                  Resume / refund
+                </button>
+                {isSwapRefundReady(swap, nowSec) ? (
+                  <span className="swap-refund-ready" data-refund-ready="true">
+                    Refund ready
+                  </span>
+                ) : null}
+              </div>
             ) : null}
           </div>
         ))}

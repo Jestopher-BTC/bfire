@@ -194,7 +194,7 @@ afterEach(() => {
 describe('anonymous debug logging', () => {
   it('does not POST to /api/debug-log on a fresh visit with no account', async () => {
     renderApp('/welcome')
-    expect(await screen.findByRole('heading', { name: 'Set up BFire' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
     expect(getDiagSettings().remoteEnabled).toBe(false)
     diagLog('ui', 'first-visit', { path: '/welcome' })
     await flushDiagnosticLog()
@@ -210,7 +210,7 @@ describe('account creation debug log sharing', () => {
     const box = await screen.findByLabelText(DIAG_ACCOUNT_REMOTE_LABEL)
     expect(box).toHaveProperty('checked', true)
 
-    await user.click(screen.getByRole('button', { name: 'Create a new account' }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
     expect(screen.getByLabelText(DIAG_ACCOUNT_REMOTE_LABEL)).toHaveProperty('checked', true)
     await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
@@ -231,7 +231,7 @@ describe('account creation debug log sharing', () => {
     await user.click(box)
     expect(box).toHaveProperty('checked', false)
 
-    await user.click(screen.getByRole('button', { name: 'Create a new account' }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
     expect(screen.getByLabelText(DIAG_ACCOUNT_REMOTE_LABEL)).toHaveProperty('checked', false)
     await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
@@ -311,8 +311,10 @@ describe('live offers require an account', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create live account & make offer' }))
     expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe(listingSharePath(listing))
-    expect(await screen.findByRole('heading', { name: 'Set up BFire' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Create a new account' }))
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
 

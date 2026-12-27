@@ -1334,7 +1334,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setOnboardingEpoch((value) => value + 1)
         setSetupToast(
           session?.method === 'local'
-            ? "You're set. Keep your recovery key safe so you can restore this account later."
+            ? "You're set. Save your recovery key in a password manager or Signal Note to Self."
             : "You're set. On another device, just connect the same account.",
         )
       },

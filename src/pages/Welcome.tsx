@@ -28,6 +28,7 @@ import { activeRelays } from '../nostr/relayList'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { peekOnboardingReturn } from '../lib/liveOfferGate'
 import { applyAccountCreationDiagPreference, DIAG_ACCOUNT_REMOTE_LABEL } from '../lib/diagLog'
+import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 
 type Journey = 'A' | 'B'
 type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup' | 'vault-miss'
@@ -78,6 +79,7 @@ export function WelcomePage() {
   const [tradeReady, setTradeReady] = useState(false)
   const [walletReady, setWalletReady] = useState(false)
   const [showRestore, setShowRestore] = useState(false)
+  const [showNostrSignIn, setShowNostrSignIn] = useState(false)
   const [recoveryInput, setRecoveryInput] = useState('')
   const [shareDebugLogs, setShareDebugLogs] = useState(true)
   const [revealNsec, setRevealNsec] = useState(false)
@@ -438,46 +440,22 @@ export function WelcomePage() {
   return (
     <section className="stack narrow welcome-page">
       <p className="kicker">Welcome</p>
-      <h1>{localBackup ? 'Save your recovery key' : journey === 'B' ? 'Unlock BFire on this device' : 'Set up BFire'}</h1>
-      <p className="muted">{stepLabel}</p>
+      <h1>
+        {localBackup
+          ? 'Save your recovery key'
+          : journey === 'B'
+            ? 'Unlock BFire on this device'
+            : step === 'connect'
+              ? 'Create your account'
+              : 'Set up BFire'}
+      </h1>
+      {step === 'connect' ? null : <p className="muted">{stepLabel}</p>}
       {vaultBackedUp ? null : <p className="error" role="alert">{VAULT_NOT_BACKED_UP_MESSAGE}</p>}
 
       {step === 'connect' ? (
         <article className="panel stack">
-          <h2>Connect your Nostr identity</h2>
-          <p>
-            BFire uses the Nostr account you already have. After you connect, this device looks for a BFire trade key
-            from another phone or laptop.
-          </p>
-          <p className="muted">What happens next: you will create or unlock a BFire-only trade key. Nothing is sent to a signer until you tap Send to Signer.</p>
-          <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={busy}>
-            {busy ? 'Waiting for your signer app…' : 'Connect Primal or Amber'}
-          </button>
-          {pairingUri ? (
-            <div className="stack pairing-box">
-              {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => {
-                  void navigator.clipboard.writeText(pairingUri)
-                  setStatus('Pairing link copied.')
-                }}
-              >
-                Copy pairing link
-              </button>
-            </div>
-          ) : null}
-          <button type="button" className="ghost tap" onClick={() => void connectExtension()} disabled={busy}>
-            Connect browser extension
-          </button>
-          <label>
-            Or paste a signer link
-            <input value={bunker} onChange={(event) => setBunker(event.target.value)} placeholder="bunker://…" />
-          </label>
-          <button type="button" className="ghost tap" onClick={() => void connectBunker()} disabled={busy || !bunker.trim()}>
-            Connect pasted signer
-          </button>
+          <h2>Get started</h2>
+          <p>Create a BFire account on this device. It takes one tap, and you can start trading right after.</p>
           <label className="check">
             <input
               type="checkbox"
@@ -486,29 +464,73 @@ export function WelcomePage() {
             />
             {DIAG_ACCOUNT_REMOTE_LABEL}
           </label>
-          <button type="button" className="ghost tap" onClick={() => void createAccount()} disabled={busy}>
-            Create a new account
+          <button type="button" className="primary tap" onClick={() => void createAccount()} disabled={busy}>
+            Create account
           </button>
-          <button type="button" className="quiet-link tap" onClick={() => setShowRestore((value) => !value)}>
-            {showRestore ? 'Hide recovery key restore' : 'Have a recovery key (nsec)?'}
+          <button
+            type="button"
+            className="quiet-link tap nostr-signin-toggle"
+            aria-expanded={showNostrSignIn}
+            onClick={() => setShowNostrSignIn((value) => !value)}
+          >
+            Already have a Nostr account?
           </button>
-          {showRestore ? (
-            <div className="stack restore-box">
-              <label>
-                Recovery key
-                <input
-                  value={recoveryInput}
-                  onChange={(event) => setRecoveryInput(event.target.value)}
-                  placeholder="nsec1…"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                />
-              </label>
-              {status ? <p ref={statusRef}>{status}</p> : null}
-              <button type="button" className="ghost tap" onClick={() => void restoreAccount()} disabled={busy || !recoveryInput.trim()}>
-                Restore with recovery key
+          {showNostrSignIn ? (
+            <div className="stack nostr-signin">
+              <p className="muted">
+                Connect the account you already use. After you connect, this device looks for a BFire trade key from
+                another phone or laptop.
+              </p>
+              <button type="button" className="ghost tap" onClick={() => void openSignerApp()} disabled={busy}>
+                {busy ? 'Waiting for your signer app…' : 'Connect Primal or Amber'}
               </button>
+              {pairingUri ? (
+                <div className="stack pairing-box">
+                  {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+                  <button
+                    type="button"
+                    className="ghost tap"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(pairingUri)
+                      setStatus('Pairing link copied.')
+                    }}
+                  >
+                    Copy pairing link
+                  </button>
+                </div>
+              ) : null}
+              <button type="button" className="ghost tap" onClick={() => void connectExtension()} disabled={busy}>
+                Connect browser extension
+              </button>
+              <label>
+                Or paste a signer link
+                <input value={bunker} onChange={(event) => setBunker(event.target.value)} placeholder="bunker://…" />
+              </label>
+              <button type="button" className="ghost tap" onClick={() => void connectBunker()} disabled={busy || !bunker.trim()}>
+                Connect pasted signer
+              </button>
+              <button type="button" className="quiet-link tap" onClick={() => setShowRestore((value) => !value)}>
+                {showRestore ? 'Hide recovery key restore' : 'Have a recovery key (nsec)?'}
+              </button>
+              {showRestore ? (
+                <div className="stack restore-box">
+                  <label>
+                    Recovery key
+                    <input
+                      value={recoveryInput}
+                      onChange={(event) => setRecoveryInput(event.target.value)}
+                      placeholder="nsec1…"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                  {status ? <p ref={statusRef}>{status}</p> : null}
+                  <button type="button" className="ghost tap" onClick={() => void restoreAccount()} disabled={busy || !recoveryInput.trim()}>
+                    Restore with recovery key
+                  </button>
+                </div>
+              ) : null}
             </div>
           ) : null}
           <button type="button" className="ghost tap" onClick={startPractice} disabled={busy}>
@@ -677,7 +699,8 @@ export function WelcomePage() {
       {localBackup && session && recoveryKey ? (
         <article className="panel stack recovery-backup">
           <h2>Back up this key now</h2>
-          <p>This key is how you recover your account or move it to Primal or Amber later. Save it, and the optional passphrase if you add one, before you fund live sats.</p>
+          <p>This key is how you get back into your account later. Save it, and the optional passphrase if you add one, before you fund live sats.</p>
+          <p className="muted">{RECOVERY_KEY_BACKUP_TIP}</p>
           <label className="check">
             <input
               type="checkbox"

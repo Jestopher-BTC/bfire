@@ -7,7 +7,7 @@ export function isOwnListing(
 ): boolean {
   // Built-in Practice demo listings are signed with sample keys and stay buyable.
   if (listing.sample) return false
-  if (Boolean(sessionPubkey && listing.pubkey && sessionPubkey === listing.pubkey)) return true
+  if (sessionPubkey && sessionPubkey === listing.pubkey) return true
   // Practice listings saved on this phone still belong to the local seller after sign-out or a key switch.
   return practiceLocallySaved
 }

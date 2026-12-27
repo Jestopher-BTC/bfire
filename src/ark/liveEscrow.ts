@@ -9,7 +9,6 @@ import type { Listing, Role, StoredTrade } from '../types'
 import { decodeArkPayout, resolveForfeitArkAddress } from './madEscrow'
 import { findVerifiedBeneficiary, liveForfeitArkFor } from '../lib/forfeitRegistry'
 import type { FundingCoin } from './funding'
-import type { SignedOffchainTx } from './offchain'
 
 export const ONE_SIDED_ESCROW_REFUSED =
   'One-sided escrow sends are refused. Both buyer and seller must sign the atomic 2-of-2 funding transaction before any sats lock.'
@@ -237,27 +236,10 @@ export function liveFundingCommitted(stored: StoredTrade): boolean {
   )
 }
 
-export function canAbortLiveFunding(stored: StoredTrade): boolean {
-  if (stored.demo || stored.trade.sandbox) return true
-  return !liveFundingCommitted(stored)
-}
-
 export function assertAtomicFundingReady(buyer: LiveFundingShare | null, seller: LiveFundingShare | null): void {
   if (!buyer?.coins.length || !seller?.coins.length) {
     throw new Error('Atomic escrow funding needs virtual outputs from both buyer and seller.')
   }
-}
-
-export function signedTxFromShare(share: LiveFundingShare): Pick<SignedOffchainTx, 'arkTxPsbt' | 'checkpointPsbts'> | null {
-  if (!share.signedArkTxPsbt) return null
-  return {
-    arkTxPsbt: share.signedArkTxPsbt,
-    checkpointPsbts: share.signedCheckpointPsbts ?? [],
-  }
-}
-
-export function refuseOneSidedEscrowFund(): never {
-  throw new Error(ONE_SIDED_ESCROW_REFUSED)
 }
 
 export function fundingShareBody(share: LiveFundingShare): Record<string, unknown> {

@@ -44,22 +44,3 @@ export async function ensureTradeArkKeypair(input: {
   return keypair
 }
 
-export function restoreTradeArkKeypairFromBackup(input: {
-  tradeId: string
-  session: Session
-}): TradeArkKeypair | null {
-  if (!input.session.secretHex) return null
-  const existing = loadTradeArkBackups().find((item) => item.tradeId === input.tradeId)
-  if (!existing) return null
-  const restored = restoreTradeArkBackup({
-    ciphertext: existing.ciphertext,
-    nostrSecretHex: input.session.secretHex,
-    nostrPubkey: input.session.pubkey,
-  })
-  return {
-    tradeId: restored.tradeId,
-    secretHex: restored.secretHex,
-    pubkey: restored.pubkey,
-    source: 'derived',
-  }
-}

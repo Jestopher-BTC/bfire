@@ -289,11 +289,3 @@ export async function submitFundingTx(input: {
   return submitSignedOffchainTx({ provider, signed: input.signed })
 }
 
-export function assertFundingPaysEscrow(built: BuiltFundingTx, escrowAddress: string): void {
-  const decoded = ArkAddress.decode(escrowAddress)
-  const output = built.unsigned.arkTx.getOutput(0)
-  if (!output) throw new Error('Funding transaction is missing the escrow output')
-  if (!output.script || bytesToHex(output.script) !== bytesToHex(decoded.pkScript)) {
-    throw new Error('Funding output 0 does not pay the verified escrow address')
-  }
-}

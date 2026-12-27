@@ -52,6 +52,14 @@ export interface IncomingTradeSyncDecision {
 export interface TradeSyncPolicy {
   now: () => number
   markPublished: (rumorId: string) => void
+  /** Claim a rumor for publishing. False when it is already being published or should not be sent. */
+  beginSend: (rumorId: string) => boolean
+  /** Release a claim taken with beginSend (call after the publish settles, success or failure). */
+  endSend: (rumorId: string) => void
+  /** Whether a resync reply may re-wrap this local event now (not in flight, and not sent within the resend cooldown). */
+  shouldReplay: (rumorId: string) => boolean
+  /** Claim a rumor for a resync reply re-wrap. False when in flight or replayed/sent within the cooldown. */
+  beginReplay: (rumorId: string) => boolean
   wasPublished: (rumorId: string) => boolean
   canResend: (rumorId: string) => boolean
   shouldSend: (rumorId: string) => boolean
@@ -74,6 +82,10 @@ export function createTradeSyncPolicy(now: () => number = () => Date.now()): Tra
   const pendingAcks = new Map<string, number>()
   const lastResyncAt = new Map<string, number>()
   const lastResyncResponseAt = new Map<string, number>()
+  // Publishes are slow (seconds) while relays answer. Without an in-flight claim, every
+  // concurrent upsert / resync reply passed shouldSend before the first publish was recorded,
+  // and re-wrapped the same rumor over and over (relay rate limits, sequence gaps, resync loops).
+  const inFlight = new Set<string>()
 
   function recordFor(rumorId: string): PublishRecord | undefined {
     return publishes.get(rumorId)
@@ -104,7 +116,27 @@ export function createTradeSyncPolicy(now: () => number = () => Date.now()): Tra
       return now() - record.lastSentAt >= resendCooldownMs(record.resendCount)
     },
     shouldSend(rumorId: string) {
+      if (inFlight.has(rumorId)) return false
       return !publishes.has(rumorId) || this.canResend(rumorId)
+    },
+    beginSend(rumorId: string) {
+      if (!this.shouldSend(rumorId)) return false
+      inFlight.add(rumorId)
+      return true
+    },
+    endSend(rumorId: string) {
+      inFlight.delete(rumorId)
+    },
+    beginReplay(rumorId: string) {
+      if (!this.shouldReplay(rumorId)) return false
+      inFlight.add(rumorId)
+      return true
+    },
+    shouldReplay(rumorId: string) {
+      if (inFlight.has(rumorId)) return false
+      const record = recordFor(rumorId)
+      if (!record) return true
+      return now() - record.lastSentAt >= TRADE_RESEND_COOLDOWN_MS
     },
     selectSends(events: VerifiedTradeEvent[]) {
       return events.filter((event) => !isTradeControlType(event.envelope.type) && this.shouldSend(event.rumorId))

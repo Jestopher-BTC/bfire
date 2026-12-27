@@ -25,7 +25,17 @@ import { listingPublisherRole, takerRoleForListing } from '../lib/btcOffers'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
 import { listingTradePubkey } from '../protocol/tradeEnvelope'
 import { resolveCounterpartyTradePubkey } from '../nostr/tradeSync'
-import { agreedTradeTimeoutAt, applyLocalAction, applyVerifiedEvent, createOfferTrade, pendingResend } from '../protocol/tradeRuntime'
+import {
+  agreedTradeTimeoutAt,
+  applyLocalAction,
+  applyVerifiedEvent,
+  createOfferTrade,
+  eventsForResync,
+  missingFromResyncBody,
+  peerTradeKey,
+  pendingResend,
+  resyncMissingFrom,
+} from '../protocol/tradeRuntime'
 import {
   TRADE_ACK_DEBOUNCE_MS,
   createTradeSyncPolicy,
@@ -64,6 +74,7 @@ import {
   liveSettlementRequired,
 } from '../protocol/liveSettlement'
 import { roleForStoredTrade } from '../protocol/tradeSync'
+import { isTradeFinished } from '../lib/tradeGuide'
 import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
@@ -707,7 +718,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           if (read.nip44 || read.retryable) setTradeSyncStatus(read.reason)
           return
         }
-        rememberWrapId(wrap.id)
         const verified = verifyTradeEvent({
           rumorId: read.rumorId,
           authorTradePubkey: read.rumorPubkey,
@@ -715,6 +725,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           payload: read.payload,
         })
         if (!verified) {
+          rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'invalid envelope' })
           return
         }
@@ -735,6 +746,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
             : undefined)
         if (!existing && read.payload.type !== 'trade.offer') {
+          rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return
         }
@@ -751,10 +763,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             sellerLud16: currentSession.lud16 || '',
           })
         if (!cachedListing && !existing) {
+          rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
           return
         }
         const applied = applyVerifiedEvent(base, verified, currentSession)
+        if (!applied.buffered) rememberWrapId(wrap.id)
         if (!applied.applied && applied.duplicate) {
           diagLog('trade', 'merge-duplicate', { tradeId: read.payload.tradeId })
           return
@@ -816,8 +830,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           })
           if (decision.resync) {
             diagLog('trade', 'needs-resync', { tradeId: next.id }, 'warn')
+            const peer = peerTradeKey(next, localRole)
             const resync = applyLocalAction(next, currentSession, localRole, 'trade.resync', {
-              missingFrom: verified.envelope.seq,
+              missingFrom: resyncMissingFrom(next, peer),
             })
             next = resync.stored
             upsertTrade(next, { publish: false })
@@ -826,8 +841,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             tradeSyncPolicy.current.markPublished(resync.event.rumorId)
           } else if (decision.respondToResync) {
             tradeSyncPolicy.current.markResyncResponse(next.id)
-            const unacked = tradeSyncPolicy.current.selectSends(pendingResend(next, currentSession.tradePubkey))
-            await publishTradeEvents(next, unacked)
+            const missingFrom = missingFromResyncBody(verified.envelope.body)
+            const missing = eventsForResync(next, currentSession.tradePubkey, missingFrom)
+            for (const event of missing) {
+              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
+              tradeSyncPolicy.current.markPublished(event.rumorId)
+            }
           } else if (decision.ack) {
             tradeSyncPolicy.current.noteAckNeeded(next.id, verified.envelope.seq)
             if (!ackTimers.current.has(next.id)) {
@@ -873,6 +892,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           if (stored.demo || stored.trade.sandbox) continue
           const unacked = tradeSyncPolicy.current.selectSends(pendingResend(stored, currentSession.tradePubkey))
           await publishTradeEvents(stored, unacked)
+          if (isTradeFinished(stored.trade)) continue
+          if (!tradeSyncPolicy.current.shouldEmitResync(stored.id)) continue
+          const localRole = roleForStoredTrade(stored, currentSession)
+          const peer = peerTradeKey(stored, localRole)
+          if (!peer) continue
+          const resync = applyLocalAction(stored, currentSession, localRole, 'trade.resync', {
+            missingFrom: resyncMissingFrom(stored, peer),
+          })
+          upsertTrade(resync.stored, { publish: false })
+          tradeSyncPolicy.current.markResync(stored.id)
+          await publishLiveTrade(resync.stored, currentSession, customRelaysRef.current, {
+            envelope: resync.event.envelope,
+          })
+          tradeSyncPolicy.current.markPublished(resync.event.rumorId)
         }
       }
       setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))

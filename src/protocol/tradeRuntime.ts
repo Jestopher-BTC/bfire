@@ -52,8 +52,30 @@ export function reducedFromStored(stored: StoredTrade): ReducedTrade {
       }),
     )
     .filter((item): item is VerifiedTradeEvent => Boolean(item))
-  if (!events.length) return createReducedTrade(stored.id, stored.trade.listing)
-  return reduceTradeEvents(events, stored.trade.listing, stored.id)
+  let reduced = events.length
+    ? reduceTradeEvents(events, stored.trade.listing, stored.id)
+    : createReducedTrade(stored.id, stored.trade.listing)
+  for (const item of stored.bufferedEvents ?? []) {
+    const verified = verifyTradeEvent({
+      rumorId: item.rumorId,
+      authorTradePubkey: item.authorTradePubkey,
+      createdAt: item.createdAt,
+      payload: item.envelope,
+    })
+    if (!verified) continue
+    const result = reduceTradeEvent(reduced, verified, stored.trade.listing)
+    if (result.state) reduced = result.state
+  }
+  return reduced
+}
+
+function eventRecord(event: VerifiedTradeEvent) {
+  return {
+    rumorId: event.rumorId,
+    authorTradePubkey: event.authorTradePubkey,
+    createdAt: event.createdAt,
+    envelope: event.envelope,
+  }
 }
 
 export function storedFromReduced(
@@ -73,12 +95,8 @@ export function storedFromReduced(
   const next: StoredTrade = {
     ...stored,
     trade,
-    events: reduced.applied.map((event) => ({
-      rumorId: event.rumorId,
-      authorTradePubkey: event.authorTradePubkey,
-      createdAt: event.createdAt,
-      envelope: event.envelope,
-    })),
+    events: reduced.applied.map(eventRecord),
+    bufferedEvents: reduced.buffered.map(eventRecord),
     buyerTradePubkey: reduced.buyerTradePubkey,
     sellerTradePubkey: reduced.sellerTradePubkey,
     lamport: reduced.lamport,
@@ -164,17 +182,29 @@ export function applyVerifiedEvent(stored: StoredTrade, event: VerifiedTradeEven
   stored: StoredTrade
   applied: boolean
   duplicate: boolean
+  buffered: boolean
   needsResync: boolean
 } {
   const reduced = reducedFromStored(stored)
-  const result = reduceTradeEvent(reduced.applied.length ? reduced : null, event, stored.trade.listing)
+  const result = reduceTradeEvent(
+    reduced.applied.length || reduced.buffered.length ? reduced : null,
+    event,
+    stored.trade.listing,
+  )
   if (!result.state) {
-    return { stored, applied: false, duplicate: result.duplicate, needsResync: result.needsResync }
+    return {
+      stored,
+      applied: false,
+      duplicate: result.duplicate,
+      buffered: result.buffered,
+      needsResync: result.needsResync,
+    }
   }
   return {
     stored: storedFromReduced(stored, result.state, session),
     applied: result.applied,
     duplicate: result.duplicate,
+    buffered: result.buffered,
     needsResync: result.needsResync,
   }
 }
@@ -277,6 +307,28 @@ export function pendingResend(stored: StoredTrade, authorTradePubkey: string): V
   const peer = authorTradePubkey === reduced.buyerTradePubkey ? reduced.sellerTradePubkey : reduced.buyerTradePubkey
   const ack = reduced.ackSeqByAuthor[peer] ?? 0
   return unackedEvents(reduced, authorTradePubkey, ack).filter((event) => !isTradeControlType(event.envelope.type))
+}
+
+export function resyncMissingFrom(stored: StoredTrade, peerTradePubkey: string): number {
+  const reduced = reducedFromStored(stored)
+  return (reduced.lastSeqByAuthor[peerTradePubkey] ?? 0) + 1
+}
+
+export function eventsForResync(
+  stored: StoredTrade,
+  authorTradePubkey: string,
+  missingFrom = 1,
+): VerifiedTradeEvent[] {
+  const reduced = reducedFromStored(stored)
+  const from = Number.isInteger(missingFrom) && missingFrom > 0 ? missingFrom : 1
+  return reduced.applied
+    .filter((event) => event.authorTradePubkey === authorTradePubkey && event.envelope.seq >= from)
+    .sort((a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId))
+}
+
+export function missingFromResyncBody(body: Record<string, unknown> | undefined): number {
+  const value = body?.missingFrom
+  return typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : 1
 }
 
 export function hashStoredTrade(stored: StoredTrade): string {

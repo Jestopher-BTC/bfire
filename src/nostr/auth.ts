@@ -4,6 +4,7 @@ import { finalizeEvent, type Event as NostrEvent, type EventTemplate } from 'nos
 import { hexToBytes } from '../lib/bytes'
 import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { APP_NAME, DEFAULT_RELAYS } from '../protocol/constants'
+import { activeRelays, uniqueRelays, withoutRetiredRelays } from './relayList'
 import type { Session } from '../types'
 import { npubFromPubkey, pubkeyFromSecret, randomSecretHex, secretHexFromNsec } from './keys'
 
@@ -69,10 +70,9 @@ function pairingSecret(): string {
 }
 
 function relaysFor(pointer?: BunkerPointer | null, customRelays: string[] = []): string[] {
-  const relays = [...(pointer?.relays ?? []), ...customRelays, ...DEFAULT_RELAYS]
-    .map((item) => item.trim())
-    .filter(Boolean)
-  return [...new Set(relays)]
+  const pointerRelays = uniqueRelays(pointer?.relays ?? [])
+  const appRelays = withoutRetiredRelays([...customRelays, ...activeRelays(customRelays), ...DEFAULT_RELAYS])
+  return uniqueRelays([...pointerRelays, ...appRelays])
 }
 
 function errorMessage(error: unknown): string {

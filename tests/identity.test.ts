@@ -10,7 +10,7 @@ import {
   rotateTradeKey,
   tradePubkeyFromSecrets,
 } from '../src/nostr/identity'
-import { IDENTITY_D, IDENTITY_KIND } from '../src/protocol/constants'
+import { DEFAULT_RELAYS, IDENTITY_D, IDENTITY_KIND } from '../src/protocol/constants'
 
 function signedIdentity(secret = generateSecretKey(), lock: 'none' | 'passphrase' = 'none') {
   const tradeSecret = generateSecretKey()
@@ -41,10 +41,11 @@ describe('bfire identity', () => {
         ['d', IDENTITY_D],
         ['tp', tradePubkey, 'v1'],
         ['lock', 'none'],
-        ['relay', 'wss://relay.damus.io'],
         ['alt', IDENTITY_ALT],
+        ...DEFAULT_RELAYS.map((relay) => ['relay', relay]),
       ]),
     )
+    expect(unsigned.tags.some((tag) => tag[0] === 'relay' && tag[1] === 'wss://relay.damus.io')).toBe(false)
     expect(unsigned.content).toBe('vault-cipher')
   })
 

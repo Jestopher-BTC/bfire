@@ -649,12 +649,76 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
   return next
 }
 
-function recordApplied(state: ReducedTrade, event: VerifiedTradeEvent): ReducedTrade {
+function recordApplied(state: ReducedTrade, event: VerifiedTradeEvent, advanceSeq = true): ReducedTrade {
   const next = cloneState(state)
   next.appliedIds.push(event.rumorId)
   next.applied.push(event)
-  next.lastSeqByAuthor[event.authorTradePubkey] = event.envelope.seq
-  next.lastRumorByAuthor[event.authorTradePubkey] = event.rumorId
+  if (advanceSeq) {
+    next.lastSeqByAuthor[event.authorTradePubkey] = event.envelope.seq
+    next.lastRumorByAuthor[event.authorTradePubkey] = event.rumorId
+  }
+  return next
+}
+
+function catchUpControlSeq(state: ReducedTrade): ReducedTrade {
+  const next = cloneState(state)
+  const authors = new Set([
+    ...Object.keys(next.lastSeqByAuthor),
+    ...next.applied.map((event) => event.authorTradePubkey),
+  ])
+  for (const author of authors) {
+    let seq = next.lastSeqByAuthor[author] ?? 0
+    let rumor = next.lastRumorByAuthor[author] ?? ''
+    let progressed = true
+    while (progressed) {
+      progressed = false
+      const following = next.applied.find(
+        (event) =>
+          event.authorTradePubkey === author &&
+          event.envelope.seq === seq + 1 &&
+          CONTROL_TYPES.has(event.envelope.type),
+      )
+      if (!following) break
+      seq = following.envelope.seq
+      rumor = following.rumorId
+      progressed = true
+    }
+    if (seq > (next.lastSeqByAuthor[author] ?? 0)) {
+      next.lastSeqByAuthor[author] = seq
+      if (rumor) next.lastRumorByAuthor[author] = rumor
+    }
+  }
+  return next
+}
+
+function deliveryEventApplicable(state: ReducedTrade, event: VerifiedTradeEvent): boolean {
+  if (event.envelope.type !== 'trade.delivery_info') return false
+  if (event.authorTradePubkey !== state.buyerTradePubkey) return false
+  if (state.stage !== 'locked' && state.stage !== 'rolled' && state.stage !== 'handoff') return false
+  if ((state.deliveryHistory ?? []).some((item) => item.id === event.rumorId)) return false
+  const mode = event.envelope.body.mode
+  if (mode !== 'ship' && mode !== 'meetup') return false
+  const details = bodyString(event.envelope.body, 'details').trim()
+  if (!details || details.length > TRADE_DELIVERY_MAX_LEN) return false
+  if (deliveryPinFromBody(event.envelope.body).error) return false
+  if (state.shipped) {
+    const fulfill = state.applied.find((item) => item.envelope.type === 'trade.fulfill')
+    if (fulfill && event.envelope.lamport > fulfill.envelope.lamport) return false
+  }
+  return true
+}
+
+function replayDeferredDelivery(state: ReducedTrade): ReducedTrade {
+  let next = state
+  const pending = next.applied
+    .filter((event) => deliveryEventApplicable(next, event))
+    .sort(
+      (a, b) => a.createdAt - b.createdAt || a.envelope.seq - b.envelope.seq || a.rumorId.localeCompare(b.rumorId),
+    )
+  for (const event of pending) {
+    if (!deliveryEventApplicable(next, event)) continue
+    next = applyTransition(next, event)
+  }
   return next
 }
 
@@ -667,6 +731,12 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
   }
   if (event.envelope.seq > seenSeq + 1) {
+    if (CONTROL_TYPES.has(event.envelope.type)) {
+      const transitioned = applyTransition(state, event)
+      const recorded = recordApplied(transitioned, event, false)
+      recorded.needsResync = recorded.buffered.length > 0 || (recorded.lastSeqByAuthor[event.authorTradePubkey] ?? 0) + 1 < event.envelope.seq
+      return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: recorded.needsResync }
+    }
     const buffered = cloneState(state)
     if (!buffered.buffered.some((item) => item.rumorId === event.rumorId)) buffered.buffered.push(event)
     buffered.needsResync = true
@@ -689,8 +759,9 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
   if (invalid) {
     const ignored = recordApplied(state, event)
     ignored.log.push(`Ignored ${event.envelope.type}: ${invalid}`)
+    const replayed = replayDeferredDelivery(ignored)
     return {
-      state: ignored,
+      state: replayed,
       applied: false,
       duplicate: false,
       buffered: false,
@@ -702,20 +773,34 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
 
   const transitioned = applyTransition(state, event)
   const recorded = recordApplied(transitioned, event)
-  recorded.needsResync = false
-  return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: false }
+  const replayed = replayDeferredDelivery(recorded)
+  replayed.needsResync = false
+  return { state: replayed, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: false }
 }
 
 function drainBuffer(state: ReducedTrade): ReducedTrade {
-  let current = state
+  let current = catchUpControlSeq(state)
   let progressed = true
   while (progressed) {
     progressed = false
+    current = catchUpControlSeq(current)
     const ready = current.buffered.filter((event) => {
       const seen = current.lastSeqByAuthor[event.authorTradePubkey] ?? 0
       return event.envelope.seq === seen + 1
     })
-    if (!ready.length) break
+    if (!ready.length) {
+      const deferredControl = current.buffered.filter((event) => CONTROL_TYPES.has(event.envelope.type))
+      if (!deferredControl.length) break
+      const remaining = current.buffered.filter((event) => !deferredControl.includes(event))
+      current = { ...cloneState(current), buffered: remaining }
+      for (const event of deferredControl) {
+        const result = tryApply(current, event)
+        if (result.state) current = result.state
+      }
+      current = catchUpControlSeq(current)
+      progressed = true
+      continue
+    }
     const remaining = current.buffered.filter((event) => !ready.includes(event))
     current = { ...cloneState(current), buffered: remaining }
     ready.sort((a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId))
@@ -726,7 +811,12 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
       if (current.appliedIds.length > before || result.duplicate || result.ignored) progressed = true
     }
   }
-  current.needsResync = current.buffered.length > 0
+  current = replayDeferredDelivery(catchUpControlSeq(current))
+  const gap = current.applied.some((event) => {
+    const seen = current.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+    return event.envelope.seq > seen
+  })
+  current.needsResync = current.buffered.length > 0 || gap
   return current
 }
 
@@ -798,7 +888,8 @@ export function reduceTradeEvents(
     const result = reduceTradeEvent(state, event, listing)
     state = result.state
   }
-  return state ?? createReducedTrade(tradeId, listing)
+  const finished = state ?? createReducedTrade(tradeId, listing)
+  return replayDeferredDelivery(catchUpControlSeq(finished))
 }
 
 export function tradeStateHash(state: ReducedTrade): string {

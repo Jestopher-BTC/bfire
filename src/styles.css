@@ -2823,6 +2823,10 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .promises .line-icon { color: var(--ember); }
 .item-actions .primary { flex: 1 1 200px; }
 .item-actions { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); padding: 12px 0; background: var(--bg); }
+.live-offer-gate { display: grid; gap: 10px; border-color: var(--ember); }
+.live-offer-gate h2 { margin: 0; font-size: 1.15rem; }
+.live-offer-gate p { margin: 0; }
+.live-offer-gate .item-actions { position: static; padding: 0; background: transparent; }
 .item-hero, .listing-gallery-stage img { border-radius: var(--radius-lg); }
 .seller-line { display: flex; align-items: center; gap: 12px; }
 .seller-line > .line-icon { box-sizing: border-box; width: 44px; height: 44px; padding: 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-ink); }

@@ -26,6 +26,8 @@ const challengeBody = {
 describe('Snap-to-List L402 client', () => {
   it('uses live mode only when an endpoint and real photos are present', () => {
     expect(shouldUseLiveSnap('', 2, null)).toBe(false)
+    expect(shouldUseLiveSnap('https://snap.boltda.sh/v1/snap-to-list', 0, 'single-item')).toBe(false)
+    expect(shouldUseLiveSnap('https://snap.boltda.sh/v1/snap-to-list', 2, null)).toBe(true)
     expect(shouldUseLiveSnap('https://snap.example/l402', 0, 'single-item')).toBe(false)
     expect(shouldUseLiveSnap('https://snap.example/l402', 2, null)).toBe(true)
   })

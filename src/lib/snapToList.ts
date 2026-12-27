@@ -1,4 +1,4 @@
-import { loadJson, saveJson, STORAGE_KEYS } from './storage'
+import { loadJson, readRaw, removeKey, saveJson, STORAGE_KEYS } from './storage'
 import type { FulfillmentKind, ShippingRegion } from '../types'
 
 export const SNAP_PHOTO_MIN = 1
@@ -8,6 +8,7 @@ export const SNAP_L402_MULTI_SATS = 500
 export const SNAP_MIN_LISTING_SATS = 1000
 export const SNAP_DEFAULT_EXPIRATION_HOURS = 168
 export const SNAP_DEFAULT_BOND_RATIO = 1
+export const SNAP_DEFAULT_L402_ENDPOINT = 'https://snap.boltda.sh/v1/snap-to-list'
 
 export type SnapMode = 'single' | 'multi'
 export type SnapPricing = 'quick' | 'market'
@@ -361,14 +362,26 @@ export function saveSnapToListEnabled(enabled: boolean): boolean {
 }
 
 export function loadSnapEndpointUrl(): string {
-  const stored = loadJson<unknown>(STORAGE_KEYS.snapL402Endpoint, '')
-  return typeof stored === 'string' ? normalizeEndpointUrl(stored) : ''
+  const raw = readRaw(STORAGE_KEYS.snapL402Endpoint)
+  if (raw == null || raw === '') return SNAP_DEFAULT_L402_ENDPOINT
+  try {
+    const stored = JSON.parse(raw) as unknown
+    if (typeof stored === 'string') return normalizeEndpointUrl(stored)
+  } catch {
+    // Fall through to the built-in default when storage is unreadable.
+  }
+  return SNAP_DEFAULT_L402_ENDPOINT
 }
 
 export function saveSnapEndpointUrl(value: string): string {
   const next = normalizeEndpointUrl(value)
   saveJson(STORAGE_KEYS.snapL402Endpoint, next)
   return next
+}
+
+export function resetSnapEndpointUrl(): string {
+  removeKey(STORAGE_KEYS.snapL402Endpoint)
+  return SNAP_DEFAULT_L402_ENDPOINT
 }
 
 export function parseTags(value: string): string[] {

@@ -20,6 +20,7 @@ import {
   type SnapLiveRequest,
 } from '../lib/snapToListClient'
 import {
+  SNAP_DEFAULT_L402_ENDPOINT,
   SNAP_PHOTO_MAX,
   SNAP_RESEARCH_STAGES,
   SNAP_SCENARIOS,
@@ -34,6 +35,7 @@ import {
   mockBolt11,
   normalizeZipPrefix,
   parseTags,
+  resetSnapEndpointUrl,
   saveSnapEndpointUrl,
   selectedDrafts,
   sellerBondSats,
@@ -116,6 +118,7 @@ export function SnapToListFlow({
   const sourcePhotos = useRef<string[]>([])
   const preview = isPreviewMode(endpoint)
   const live = shouldUseLiveSnap(endpoint, photos.length, scenario)
+  const headerPreview = preview || (step !== 'input' && !live)
   const fee = challenge?.amountSats || l402FeeSats(mode)
   const invoice = challenge?.invoice || mockBolt11(fee)
   const ready = canStartSnap({ photos, scenario, zipPrefix })
@@ -313,6 +316,13 @@ export function SnapToListFlow({
     )
   }
 
+  function resetEndpoint() {
+    const saved = resetSnapEndpointUrl()
+    setEndpoint(saved)
+    setEndpointDraft(saved)
+    setEndpointNote('Reset to the default live endpoint. Upload photos to run live research.')
+  }
+
   async function copyInvoice() {
     try {
       await navigator.clipboard.writeText(invoice)
@@ -345,7 +355,7 @@ export function SnapToListFlow({
           <p className="kicker">Snap to List</p>
           <h1>{heading}</h1>
         </div>
-        {preview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live</span>}
+        {headerPreview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live</span>}
       </div>
 
       {step === 'input' ? (
@@ -514,14 +524,20 @@ export function SnapToListFlow({
               <input
                 value={endpointDraft}
                 onChange={(event) => setEndpointDraft(event.target.value)}
-                placeholder="https://snap.example/l402"
+                placeholder={SNAP_DEFAULT_L402_ENDPOINT}
                 autoCapitalize="none"
                 autoCorrect="off"
               />
             </label>
-            <p className="muted">Leave blank for local preview mode. A live service uses this URL with uploaded photos.</p>
+            <p className="muted">
+              Uploaded photos use this live service. Clear the field and save to use local preview mode. Demo scenarios
+              stay in preview. Default: {SNAP_DEFAULT_L402_ENDPOINT}.
+            </p>
             <button type="button" className="ghost tap" onClick={saveEndpoint}>
               Save endpoint
+            </button>
+            <button type="button" className="ghost tap" onClick={resetEndpoint}>
+              Reset to default
             </button>
             {endpointNote ? <p className="muted">{endpointNote}</p> : null}
           </details>

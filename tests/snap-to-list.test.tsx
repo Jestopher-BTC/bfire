@@ -10,7 +10,7 @@ import { AppStateProvider } from '../src/state/AppState'
 import { SellPage } from '../src/pages/Sell'
 import { SettingsPage } from '../src/pages/Settings'
 import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
-import { saveSnapToListEnabled } from '../src/lib/snapToList'
+import { SNAP_DEFAULT_L402_ENDPOINT, loadSnapEndpointUrl, saveSnapToListEnabled } from '../src/lib/snapToList'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 
@@ -76,7 +76,7 @@ describe('Snap to List experimental gate', () => {
     expect(screen.getByText('Experimental features')).toBeTruthy()
     await user.click(screen.getByText('Snap to List (Preview)'))
     expect(screen.getByRole('button', { name: 'Off' })).toBeTruthy()
-    expect(screen.queryByPlaceholderText('https://snap.example/l402')).toBeNull()
+    expect(screen.queryByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT)).toBeNull()
     expect(screen.queryByText(/Snap-to-List L402 Endpoint URL/)).toBeNull()
   })
 
@@ -85,12 +85,42 @@ describe('Snap to List experimental gate', () => {
     renderSettings()
     await user.click(screen.getByText('Snap to List (Preview)'))
     await user.click(screen.getByRole('button', { name: 'On' }))
-    expect(screen.getByPlaceholderText('https://snap.example/l402')).toBeTruthy()
+    const endpointInput = screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement
+    expect(endpointInput.value).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+    expect(screen.getByRole('button', { name: 'Reset to default' })).toBeTruthy()
 
     cleanup()
     renderSell()
     expect(screen.getByRole('button', { name: 'Start Snap to List' })).toBeTruthy()
+    expect(screen.getByText('Live endpoint')).toBeTruthy()
+  })
+
+  it('lets Settings clear the default endpoint for preview and reset it afterward', async () => {
+    const user = userEvent.setup()
+    saveSnapToListEnabled(true)
+    renderSettings()
+    await user.click(screen.getByText('Snap to List (Preview)'))
+    const endpointInput = screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement
+    expect(endpointInput.value).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+
+    await user.clear(endpointInput)
+    await user.click(screen.getByRole('button', { name: 'Save endpoint' }))
+    expect(loadSnapEndpointUrl()).toBe('')
+    expect(screen.getByText('Preview mode. No live L402 endpoint is set.')).toBeTruthy()
+
+    cleanup()
+    renderSell()
     expect(screen.getByText('Preview')).toBeTruthy()
+
+    cleanup()
+    renderSettings()
+    await user.click(screen.getByText('Snap to List (Preview)'))
+    expect((screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement).value).toBe('')
+    await user.click(screen.getByRole('button', { name: 'Reset to default' }))
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+    expect((screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement).value).toBe(
+      SNAP_DEFAULT_L402_ENDPOINT,
+    )
   })
 })
 
@@ -105,7 +135,7 @@ describe('Snap to List on the Sell screen', () => {
 
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
     expect(screen.getByPlaceholderText('Floor lamp')).toBeTruthy()
-    expect(screen.getByText('Preview')).toBeTruthy()
+    expect(screen.getByText('Live endpoint')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
     expect(screen.getByRole('heading', { name: 'Snap to List' })).toBeTruthy()

@@ -8,7 +8,7 @@ import { MemoryRouter } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { AppStateProvider } from '../src/state/AppState'
 import { SellPage } from '../src/pages/Sell'
-import { saveSnapEndpointUrl, saveSnapToListEnabled } from '../src/lib/snapToList'
+import { SNAP_DEFAULT_L402_ENDPOINT, saveSnapEndpointUrl, saveSnapToListEnabled } from '../src/lib/snapToList'
 
 const TINY_JPEG =
   'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=='
@@ -77,13 +77,55 @@ afterEach(() => {
 })
 
 describe('Snap to List live L402 flow', () => {
-  it('keeps preview mode when the endpoint is blank', async () => {
+  it('keeps demo scenarios in preview even when the default live endpoint is set', async () => {
     const user = userEvent.setup()
     renderSell()
     await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
     await user.click(screen.getByRole('button', { name: /One camera, several angles/ }))
     await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
     expect(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' })).toBeTruthy()
+  })
+
+  it('keeps uploaded photos in preview after the endpoint is explicitly cleared', async () => {
+    saveSnapEndpointUrl('')
+    const user = userEvent.setup()
+    renderSell()
+    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'camera.jpg', { type: 'image/jpeg' })
+    const library = document.querySelector('input[aria-label="Choose Snap to List photos"]') as HTMLInputElement
+    await user.upload(library, file)
+    expect(await screen.findByAltText('Snap photo 1')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
+    expect(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' })).toBeTruthy()
+  })
+
+  it('posts uploaded photos to the default live endpoint when the user has not customized it', async () => {
+    const fetchMock = vi.fn(async (url: string) => {
+      expect(url).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+      return new Response(
+        JSON.stringify({
+          invoice: 'lnbc2000n1pliveinvoice',
+          paymentHash: 'aa'.repeat(32),
+          amountSats: 200,
+          macaroon: 'bWFjYXJvb24=',
+          checkoutUrl: 'https://ambosspay.com/checkout/default-endpoint',
+          transactionId: 'tx-default',
+        }),
+        { status: 402 },
+      )
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const user = userEvent.setup()
+    renderSell()
+    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
+    const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'camera.jpg', { type: 'image/jpeg' })
+    const library = document.querySelector('input[aria-label="Choose Snap to List photos"]') as HTMLInputElement
+    await user.upload(library, file)
+    expect(await screen.findByAltText('Snap photo 1')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
+    expect(await screen.findByTitle('Amboss checkout')).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalled()
   })
 
   it('opens Amboss checkout after a 402, then replays the paid request and crops the draft photo', async () => {

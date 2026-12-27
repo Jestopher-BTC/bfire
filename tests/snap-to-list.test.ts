@@ -4,6 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { bolt11AmountSats } from '../src/lib/bolt11'
 import {
+  SNAP_DEFAULT_L402_ENDPOINT,
   SNAP_L402_MULTI_SATS,
   SNAP_L402_SINGLE_SATS,
   SNAP_MIN_LISTING_SATS,
@@ -22,6 +23,7 @@ import {
   mockBolt11,
   normalizeZipPrefix,
   parseTags,
+  resetSnapEndpointUrl,
   saveSnapEndpointUrl,
   saveSnapToListEnabled,
   selectedDrafts,
@@ -201,14 +203,28 @@ describe('Snap-to-List draft mapper', () => {
     expect(loadSnapToListEnabled()).toBe(false)
   })
 
-  it('defaults the L402 endpoint to preview mode and stores a future live URL', () => {
+  it('defaults the L402 endpoint to the live Snap-to-List URL until the user customizes it', () => {
+    expect(SNAP_DEFAULT_L402_ENDPOINT).toBe('https://snap.boltda.sh/v1/snap-to-list')
     expect(isPreviewMode('')).toBe(true)
-    expect(loadSnapEndpointUrl()).toBe('')
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
     expect(isPlausibleEndpointUrl('')).toBe(true)
     expect(isPlausibleEndpointUrl('not a url')).toBe(false)
+    expect(isPlausibleEndpointUrl(SNAP_DEFAULT_L402_ENDPOINT)).toBe(true)
     expect(isPlausibleEndpointUrl('https://snap.example/l402')).toBe(true)
     expect(saveSnapEndpointUrl(' https://snap.example/l402 ')).toBe('https://snap.example/l402')
     expect(loadSnapEndpointUrl()).toBe('https://snap.example/l402')
+    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
+  })
+
+  it('keeps an explicit empty endpoint override for local preview and can reset to the default', () => {
+    expect(saveSnapEndpointUrl('')).toBe('')
+    expect(loadSnapEndpointUrl()).toBe('')
+    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(true)
+    expect(saveSnapEndpointUrl('   ')).toBe('')
+    expect(loadSnapEndpointUrl()).toBe('')
+    expect(resetSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
     expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
   })
 

@@ -37,6 +37,8 @@ import type { TradeSchedule } from '../lib/tradeSchedule'
 import { NotifyPrompt } from './NotifyPrompt'
 import { PriceAmount } from './PriceAmount'
 import { DeliveryLinks } from './DeliveryLinks'
+import { SellerDestinationCallout } from './SellerDestinationCallout'
+import { sellerDestinationVisible } from '../lib/sellerDestination'
 import { MeetupMap } from './MeetupMap'
 import { LocationSearchInput } from './LocationSearchInput'
 import { TradeConfirmModal } from './TradeConfirmModal'
@@ -447,6 +449,8 @@ export function TradeStepper({
             <StepSchedule schedule={schedule} role={role} />
           ) : null}
 
+          {sellerDestinationVisible(trade, role) ? <SellerDestinationCallout trade={trade} /> : null}
+
           {step === 1 && trade.stage === 'idle' && role === 'buyer' && !offerBlocked ? (
             <OfferBuilder
               listing={trade.listing}
@@ -628,10 +632,12 @@ export function TradeStepper({
           {showSellerHandoffForm ? (
             <div className="stack next-step-form">
               {trade.deliveryReady ? (
-                <>
-                  <p>The buyer sent these details.</p>
-                  <DeliveryHistory trade={trade} />
-                </>
+                deliveryHistoryOf(trade).length > 1 ? (
+                  <details className="next-step-delivery">
+                    <summary>Previous delivery updates</summary>
+                    <DeliveryHistory trade={trade} />
+                  </details>
+                ) : null
               ) : (
                 <p>
                   {listingDefault === 'ship'
@@ -679,7 +685,10 @@ export function TradeStepper({
             </div>
           ) : null}
 
-          {(step === 3 || step === 4) && (trade.deliveryReady || deliveryHistoryOf(trade).length) && trade.shipped ? (
+          {(step === 3 || step === 4) &&
+          (trade.deliveryReady || deliveryHistoryOf(trade).length) &&
+          trade.shipped &&
+          !sellerDestinationVisible(trade, role) ? (
             <details className="next-step-delivery">
               <summary>
                 {modeLabel(trade.deliveryMode ?? trade.handoffMode ?? listingDefault)} · {trade.deliveryDetails || trade.handoffDetails || 'Delivery details'}

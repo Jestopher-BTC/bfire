@@ -33,6 +33,7 @@ import { SellerReputation } from '../components/SellerReputation'
 import { TradeReceiptPrompt } from '../components/TradeReceiptPrompt'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { currentUserStep } from '../lib/tradeGuide'
+import { scrollWindowToTop, tradeProgressKey } from '../lib/tradeScroll'
 import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
 import { confirmedSettlementTxid } from '../lib/tradeReceiptPublish'
 import { activeRelays } from '../nostr/relayList'
@@ -158,6 +159,16 @@ export function TradePage() {
   const now = useNow()
   const escrowUnconfirmed = useEscrowCheck(stored, getStoredTrade, upsertTrade)
   const tradeStep = stored ? currentUserStep(stored.trade) : 1
+  const progressKey = stored ? tradeProgressKey(stored.trade) : ''
+  const progressRef = useRef<{ tradeId: string; key: string } | null>(null)
+  useEffect(() => {
+    if (!stored || !progressKey) return
+    const previous = progressRef.current
+    const navigated = !previous || previous.tradeId !== stored.id
+    const progressed = Boolean(previous && previous.tradeId === stored.id && previous.key !== progressKey)
+    progressRef.current = { tradeId: stored.id, key: progressKey }
+    if (navigated || progressed) scrollWindowToTop()
+  }, [stored?.id, progressKey])
   const reputationAttached = Boolean(
     stored && stored.trade.listing.reputationAttached !== false && !stored.trade.listing.sample && !stored.demo,
   )

@@ -212,6 +212,7 @@ export function TradeStepper({
   const [handoffPlace, setHandoffPlace] = useState('')
   const [handoffPhotos, setHandoffPhotos] = useState<string[]>(() => safeHandoffPhotos(trade.handoffPhotos))
   const [editingDelivery, setEditingDelivery] = useState(false)
+  const [problemOpen, setProblemOpen] = useState(false)
   const defaultMine = role === 'buyer' ? trade.payoff.happy.buyer : trade.payoff.happy.seller
   const [mySplit, setMySplit] = useState(String(defaultMine))
   const parsedMine = /^\d+$/.test(mySplit.trim()) ? Number(mySplit.trim()) : null
@@ -790,40 +791,54 @@ export function TradeStepper({
           ) : null}
 
           {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine && trade.stage !== 'idle' && (lockedSats || step === 2) ? (
-            <details className="advanced-box trade-more" data-disclosure="trade-more-options">
-              <summary>{lockedSats ? 'Something is wrong' : 'Leave this trade'}</summary>
-              <div className="next-step-links">
-                {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-                  <button
-                    type="button"
-                    className="quiet-link tap"
-                    disabled={busy}
-                    onClick={() => {
-                      setCustomSplit(false)
-                      setConfirm('discount')
-                    }}
-                  >
-                    Ask for a lower price
+            <div className="trade-more-options" data-disclosure="trade-more-options">
+              <button
+                type="button"
+                className="ghost tap trade-problem-toggle"
+                aria-expanded={problemOpen}
+                aria-controls="trade-problem-actions"
+                disabled={busy}
+                onClick={() => setProblemOpen((open) => !open)}
+              >
+                <span>{lockedSats ? 'Something is wrong' : 'Leave this trade'}</span>
+                <span className="trade-problem-chevron" aria-hidden="true">
+                  {problemOpen ? '▴' : '▾'}
+                </span>
+              </button>
+              {problemOpen ? (
+                <div id="trade-problem-actions" className="next-step-links">
+                  {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                    <button
+                      type="button"
+                      className="quiet-link tap"
+                      disabled={busy}
+                      onClick={() => {
+                        setCustomSplit(false)
+                        setConfirm('discount')
+                      }}
+                    >
+                      Ask for a lower price
+                    </button>
+                  ) : null}
+                  <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
+                    {exitLabel}
                   </button>
-                ) : null}
-                <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
-                  {exitLabel}
-                </button>
-                {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-                  <button
-                    type="button"
-                    className="quiet-link tap"
-                    disabled={busy}
-                    onClick={() => {
-                      setCustomSplit(true)
-                      setConfirm('split')
-                    }}
-                  >
-                    Propose your own split
-                  </button>
-                ) : null}
-              </div>
-            </details>
+                  {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
+                    <button
+                      type="button"
+                      className="quiet-link tap"
+                      disabled={busy}
+                      onClick={() => {
+                        setCustomSplit(true)
+                        setConfirm('split')
+                      }}
+                    >
+                      Propose your own split
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
 

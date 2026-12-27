@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type SwapAdapter } from '../ark/swap'
 import { canLockWithBalance, chooseFillChunk, lockupNeed, planFillChunk } from '../ark/partialFill'
@@ -7,7 +7,9 @@ import { openPendingSwapIn } from '../ark/recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 import { formatSats } from '../lib/format'
 import { formatSatsWithUsd } from '../lib/btcPrice'
+import { withLightningInvoiceTimeout } from '../lib/lightningInvoiceTimeout'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
+import { LightningBusyLabel, LightningInvoiceError, LightningInvoiceLoading } from './LightningInvoiceLoading'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
 
@@ -47,6 +49,7 @@ export function LightningFundingPanel({
   const [balanceAtInvoice, setBalanceAtInvoice] = useState<number | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const creatingRef = useRef(false)
   const ready = canLockWithBalance({ lockSats, balanceSats, dustSats: ARKADE_DUST_SATS })
   const watch = useSwapInWatch({
     adapter,
@@ -103,20 +106,25 @@ export function LightningFundingPanel({
   }, [])
 
   async function createInvoice(amount: number) {
-    if (!adapter) return
+    if (!adapter || creatingRef.current) return
     const nextAmount = chooseFillChunk(amount, remainingSats, lightningSolverLimitsFor())
     if (nextAmount <= 0) return
+    creatingRef.current = true
     setBusy(true)
     setError('')
+    setInvoice('')
+    setSwapId('')
+    setQuote(null)
     setBalanceAtInvoice(balanceSats)
     try {
-      const request = await adapter.receiveLightning(nextAmount)
+      const request = await withLightningInvoiceTimeout(adapter.receiveLightning(nextAmount))
       setInvoice(request.invoice)
       setSwapId(request.swapId ?? openPendingSwapIn()?.id ?? '')
       setQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not create a Lightning invoice.')
     } finally {
+      creatingRef.current = false
       setBusy(false)
     }
   }
@@ -142,21 +150,24 @@ export function LightningFundingPanel({
 
   if (sandbox) return null
 
-  const invoiceCard = invoice ? (
-    <LightningInvoiceCard
-      invoice={invoice}
-      netSats={quote?.netSats}
-      invoiceSats={quote?.invoiceSats}
-      feeSats={quote?.feeSats}
-      phase={watch.phase}
-      surface="trade"
-      failure={watch.progress?.failure}
-      onRetry={() => void createInvoice(remainingSats || (quote?.netSats ?? chunkSats))}
-    />
-  ) : null
+  const showLoading = busy || (autoPay && remainingSats > 0 && !invoice && !error)
+  const invoiceCard =
+    invoice && !busy ? (
+      <LightningInvoiceCard
+        invoice={invoice}
+        netSats={quote?.netSats}
+        invoiceSats={quote?.invoiceSats}
+        feeSats={quote?.feeSats}
+        phase={watch.phase}
+        surface="trade"
+        failure={watch.progress?.failure}
+        retryBusy={busy}
+        onRetry={() => void createInvoice(remainingSats || (quote?.netSats ?? chunkSats))}
+      />
+    ) : null
 
   return (
-    <article className="panel stack" data-lightning-funding="true">
+    <article className="panel stack" data-lightning-funding="true" aria-busy={showLoading || undefined}>
       {autoPay ? (
         <>
           <h2>Pay your deposit</h2>
@@ -171,7 +182,6 @@ export function LightningFundingPanel({
               {formatSatsWithUsd(limits.maxSats)}. The next invoice appears after each payment.
             </p>
           ) : null}
-          {!invoice && !error ? <p role="status">Creating your invoice…</p> : null}
         </>
       ) : (
         <>
@@ -189,16 +199,14 @@ export function LightningFundingPanel({
           </p>
         </>
       )}
+      {showLoading ? <LightningInvoiceLoading /> : null}
       {invoiceCard}
       {error ? (
-        <div className="stack">
-          <p className="error">{error}</p>
-          {adapter && remainingSats > 0 ? (
-            <button type="button" className="ghost tap" disabled={busy} onClick={() => void createInvoice(remainingSats)}>
-              Try again
-            </button>
-          ) : null}
-        </div>
+        <LightningInvoiceError
+          message={error}
+          busy={busy}
+          onRetry={adapter && remainingSats > 0 ? () => void createInvoice(remainingSats) : undefined}
+        />
       ) : null}
       {autoPay && remainingSats > 0 && onStopAutoPay ? (
         <button type="button" className="quiet-link tap" onClick={onStopAutoPay}>
@@ -242,9 +250,10 @@ export function LightningFundingPanel({
                 type="button"
                 className="ghost tap"
                 disabled={!adapter || busy}
+                aria-busy={busy || undefined}
                 onClick={() => void createInvoice(Number.isInteger(parsedCustom) && parsedCustom > 0 ? parsedCustom : chunkSats)}
               >
-                {busy ? 'Creating invoice…' : 'Create invoice for this amount'}
+                <LightningBusyLabel idle="Create invoice for this amount" busy={busy} />
               </button>
             </>
           ) : null}

@@ -104,3 +104,7 @@ class OfflineWebSocket {
 if (!LIVE_TESTS) {
   globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket
 }
+
+if (typeof window !== 'undefined') {
+  window.scrollTo = (() => {}) as typeof window.scrollTo
+}

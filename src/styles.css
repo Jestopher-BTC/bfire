@@ -1318,6 +1318,12 @@ pre {
   color: var(--ember);
   border-color: var(--ember);
 }
+.milestone.skipped {
+  opacity: 0.72;
+}
+.milestone.skipped .milestone-mark {
+  color: var(--muted);
+}
 .trade-milestones strong { font-size: 13px; }
 .trade-milestones p { margin: 2px 0 0; font-size: 12px; }
 

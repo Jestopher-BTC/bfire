@@ -1,9 +1,15 @@
 import { TRADE_STEPS, currentUserStep, isTradeFinished, tradeStatusLabel } from '../lib/tradeGuide'
 import { ledgerWhatLine } from '../lib/tradeLedger'
-import type { TradeState } from '../types'
+import type { OfferMethod, TradeState } from '../types'
 import { PriceAmount } from './PriceAmount'
 
-export function TradeHeader({ trade }: { trade: TradeState }) {
+export function TradeHeader({
+  trade,
+  previewOfferMethod = null,
+}: {
+  trade: TradeState
+  previewOfferMethod?: OfferMethod | null
+}) {
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
   return (
@@ -13,7 +19,7 @@ export function TradeHeader({ trade }: { trade: TradeState }) {
         <div>
           <h1>{trade.listing.title}</h1>
           <p className="muted">
-            <PriceAmount sats={trade.listing.priceSats} /> · {ledgerWhatLine(trade)}
+            <PriceAmount sats={trade.listing.priceSats} /> · {ledgerWhatLine(trade, previewOfferMethod)}
           </p>
         </div>
       </div>

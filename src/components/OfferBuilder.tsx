@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isBtcListing } from '../lib/btcOffers'
 import { formatAmount } from '../lib/priceUnit'
 import { defaultHandoffMode } from '../lib/tradeGuide'
@@ -44,12 +44,14 @@ export function OfferBuilder({
   advisedBond = 1,
   busy,
   onSend,
+  onDraftChange,
 }: {
   listing: Listing
   /** The deposit that suits this seller's record. */
   advisedBond?: number
   busy: boolean
   onSend: (draft: OfferDraft) => void
+  onDraftChange?: (draft: Pick<OfferDraft, 'method'>) => void
 }) {
   const [method, setMethod] = useState(() => startMethod(listing))
   const [itemSats, setItemSats] = useState(listing.priceSats)
@@ -57,6 +59,9 @@ export function OfferBuilder({
   const [bondRatio, setBondRatio] = useState(listing.bondRatio)
   const [message, setMessage] = useState('')
   const btc = isBtcListing(listing)
+  useEffect(() => {
+    onDraftChange?.({ method })
+  }, [method, onDraftChange])
   const extraSats = method === 'delivery' ? deliverySats : 0
   const total = itemSats + extraSats
   const { buyerBond, buyerLock } = bondAmounts(total, bondRatio)

@@ -21,6 +21,7 @@ import {
   payoutPreview,
   splitFromDiscount,
   theirLockAmount,
+  tradeEscrowCommitted,
 } from '../lib/tradeLedger'
 import { isValidPartialDelta } from '../protocol/payoff'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
@@ -154,6 +155,7 @@ export function TradeStepper({
   advisedBond = 1,
   actions,
   finishedCard,
+  onOfferDraftChange,
 }: {
   trade: TradeState
   role: Role
@@ -169,6 +171,7 @@ export function TradeStepper({
   actions: TradeStepperActions
   /** Replaces the plain ending, for example to offer a withdrawal. */
   finishedCard?: ReactNode
+  onOfferDraftChange?: (draft: { method: OfferDraft['method'] }) => void
 }) {
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
@@ -259,6 +262,18 @@ export function TradeStepper({
       }
     }
     if (finished) {
+      const refunded =
+        trade.stage === 'canceled' &&
+        (tradeEscrowCommitted(trade) || Boolean(trade.settleArkTxid) || trade.settlementAction === 'cancel')
+      if (refunded) {
+        const settlement = trade.settleArkTxid ? ` Settlement ${trade.settleArkTxid}.` : ''
+        return {
+          title: 'Trade canceled by mutual agreement',
+          body: `All locked deposits were returned to each side's wallet: ${formatAmount(trade.payoff.cancel.buyer)} to the buyer and ${formatAmount(trade.payoff.cancel.seller)} to the seller.${settlement}`,
+          back: '/trades',
+          backLabel: 'Back to Your Trades',
+        }
+      }
       return {
         title: 'This trade ended. No sats moved.',
         body: 'Nothing was locked, or any unlocked amount stayed with its owner.',
@@ -434,6 +449,7 @@ export function TradeStepper({
               advisedBond={advisedBond}
               busy={busy}
               onSend={(draft) => actions.onSendOffer?.(draft)}
+              onDraftChange={onOfferDraftChange}
             />
           ) : null}
           {step === 1 && trade.stage === 'offered' ? (

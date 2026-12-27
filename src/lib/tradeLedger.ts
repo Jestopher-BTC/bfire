@@ -10,23 +10,31 @@ import {
   tradeHasLockedSats,
 } from './tradeGuide'
 import { flakeWindowPhrase } from '../protocol/constants'
-import type { Role, TradeState } from '../types'
+import type { OfferMethod, Role, TradeState } from '../types'
 
 export interface LedgerMilestone {
   id: string
   label: string
   detail: string
   at: number | null
-  status: 'done' | 'active' | 'pending'
+  status: 'done' | 'active' | 'pending' | 'skipped'
 }
 
 export interface ChatLedgerEvent {
   id: string
   at: number
   label: string
+  seq?: number
+}
+
+export function partyDisplayName(trade: TradeState, role: Role): string {
+  const name = (role === 'buyer' ? trade.buyerDisplayName : trade.sellerDisplayName) ?? ''
+  return name.trim()
 }
 
 export function partyHandle(trade: TradeState, role: Role): string {
+  const display = partyDisplayName(trade, role)
+  if (display) return display
   const lud16 = role === 'buyer' ? trade.buyerLud16 : trade.sellerLud16
   const handle = lud16Handle(lud16)
   if (!handle || handle === 'you') return roleLabel(role)
@@ -66,18 +74,24 @@ export function splitFromDiscount(trade: TradeState, delta: number): { buyerSats
   }
 }
 
-export function handoffSummary(trade: TradeState): string {
+export function handoffSummary(trade: TradeState, previewMethod?: OfferMethod | null): string {
   const listing = trade.listing
   if (isBtcListing(listing)) {
     return `${paymentRailLabel(listingPaymentRail(listing))} settlement after both deposits lock`
   }
-  const modeLabel = agreedHandoffMode(trade) === 'ship' ? 'Delivery' : trade.offerMethod === 'pickup' ? 'Pickup' : 'Meetup'
+  const method = previewMethod ?? trade.offerMethod ?? null
+  const modeLabel =
+    method === 'delivery' || (!method && agreedHandoffMode(trade) === 'ship')
+      ? 'Delivery'
+      : method === 'pickup'
+        ? 'Pickup'
+        : 'Meetup'
   const place = listing.location?.trim()
   return place ? `${modeLabel} (${place})` : modeLabel
 }
 
-export function ledgerWhatLine(trade: TradeState): string {
-  return handoffSummary(trade)
+export function ledgerWhatLine(trade: TradeState, previewMethod?: OfferMethod | null): string {
+  return handoffSummary(trade, previewMethod)
 }
 
 export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string; secondary: string } {
@@ -177,6 +191,39 @@ function firstHandshakeAt(trade: TradeState, type: string): number | null {
   return (trade.handshake ?? []).find((item) => item.type === type)?.createdAt ?? null
 }
 
+function handshakeSeq(trade: TradeState, type: string): number | undefined {
+  const match = [...(trade.handshake ?? [])].reverse().find((item) => item.type === type)
+  const seq = match?.payload && typeof match.payload === 'object' ? (match.payload as { seq?: unknown }).seq : undefined
+  return typeof seq === 'number' ? seq : undefined
+}
+
+/** Latest known activity time. Never falls back to trade-start `clock` for terminal milestones. */
+export function lastTradeActivityAt(trade: TradeState): number {
+  const times = [
+    trade.settledAt,
+    trade.clockAt,
+    trade.acceptedAt,
+    ...(trade.handshake ?? []).map((item) => item.createdAt),
+    ...(trade.chat ?? []).map((item) => item.createdAt),
+    trade.splitRequest?.createdAt,
+    trade.cancelRequest?.createdAt,
+  ].filter((value): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0)
+  return times.length ? Math.max(...times) : 0
+}
+
+function terminalMilestoneAt(trade: TradeState, type: string): number {
+  return handshakeAt(trade, type) ?? trade.settledAt ?? lastTradeActivityAt(trade)
+}
+
+function skipUnfinished(item: LedgerMilestone, finished: boolean): LedgerMilestone {
+  if (!finished || item.status === 'done') return item
+  return {
+    ...item,
+    detail: 'Canceled',
+    status: 'skipped',
+  }
+}
+
 export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
@@ -258,7 +305,17 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
     status: paidOut ? 'done' : step === 4 && !trade.splitRequest ? 'active' : 'pending',
   })
 
-  return items
+  if (finished && trade.stage === 'canceled') {
+    items.push({
+      id: 'canceled',
+      label: tradeEscrowCommitted(trade) ? 'Canceled · deposits returned' : 'Trade canceled',
+      detail: 'Done',
+      at: handshakeAt(trade, 'trade.cancel_approve') ?? trade.settledAt ?? lastTradeActivityAt(trade),
+      status: 'done',
+    })
+  }
+
+  return items.map((item) => skipUnfinished(item, finished && !paidOut))
 }
 
 const EVENT_ORDER: Record<string, number> = {
@@ -268,6 +325,7 @@ const EVENT_ORDER: Record<string, number> = {
   'evt-handoff': 4,
   'evt-discount': 5,
   'evt-cancel': 6,
+  'evt-canceled': 7,
   'evt-closed': 7,
   'evt-partial': 7,
 }
@@ -326,15 +384,25 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
   if (trade.stage === 'closed') {
     events.push({
       id: 'evt-closed',
-      at: handshakeAt(trade, 'trade.release') ?? trade.clock,
+      at: terminalMilestoneAt(trade, 'trade.release'),
+      seq: handshakeSeq(trade, 'trade.release'),
       label: 'Payment released',
     })
   }
   if (trade.stage === 'partial') {
     events.push({
       id: 'evt-partial',
-      at: handshakeAt(trade, 'trade.split_accept') ?? trade.clock,
+      at: terminalMilestoneAt(trade, 'trade.split_accept'),
+      seq: handshakeSeq(trade, 'trade.split_accept'),
       label: 'Split accepted · trade settled',
+    })
+  }
+  if (trade.stage === 'canceled' && tradeEscrowCommitted(trade)) {
+    events.push({
+      id: 'evt-canceled',
+      at: handshakeAt(trade, 'trade.cancel_approve') ?? trade.settledAt ?? lastTradeActivityAt(trade),
+      seq: handshakeSeq(trade, 'trade.cancel_approve'),
+      label: 'Canceled · locked deposits returned',
     })
   }
 

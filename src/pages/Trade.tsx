@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { RestIndexerProvider } from '@arkade-os/sdk'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
@@ -43,7 +43,7 @@ import { assertSafeDeadline, assertSafeLiveTerms, assertSettleableSplit } from '
 import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScript'
 import { practiceScenarioFor } from '../sandbox/samples'
 import { isBtcListing, listingPaymentRail, paymentRailLabel } from '../lib/btcOffers'
-import type { HandoffMode, ListingStatus, Role, StoredTrade } from '../types'
+import type { HandoffMode, ListingStatus, OfferMethod, Role, StoredTrade } from '../types'
 import { ARKADE_NETWORK, operatorUrlFor } from '../protocol/constants'
 import { readLiveOperator } from '../ark/madVtxo'
 import {
@@ -117,8 +117,12 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName } =
     useAppState()
+  const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
+  const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
+    setOfferPreviewMethod(draft.method)
+  }, [])
   const [lockReady, setLockReady] = useState(true)
   const [payingToLock, setPayingToLock] = useState(false)
   const { notify } = useActionFeedback()
@@ -134,6 +138,10 @@ export function TradePage() {
     if (fundingCommitted && !wasFundingCommitted.current) setError('')
     wasFundingCommitted.current = fundingCommitted
   }, [fundingCommitted])
+  useEffect(() => {
+    if (!stored || stored.demo || sandbox) return
+    if (fundingCommitted || isTradeFinished(stored.trade)) void refreshArkWallet()
+  }, [fundingCommitted, stored?.demo, stored?.trade.stage, stored?.trade.settleArkTxid, sandbox, refreshArkWallet])
   // Whether the trade was already finished when the current error was raised. Errors raised
   // before a trade ends (e.g. funding failures) are stale once it ends and must not linger.
   const [errorRaisedAfterEnd, setErrorRaisedAfterEnd] = useState(false)
@@ -316,6 +324,7 @@ export function TradePage() {
     )
       .then((next) => {
         if (next !== stored) upsertTrade(next)
+        if (liveFundingCommitted(next)) void refreshArkWallet()
       })
       .catch((err: unknown) => {
         // Another pass (or the other device) may have finished the lock meanwhile.
@@ -467,6 +476,7 @@ export function TradePage() {
           () => getStoredTrade(beforeEscrow.id) ?? beforeEscrow,
         )
         await commit(next)
+        if (liveFundingCommitted(next) || isTradeFinished(next.trade)) await refreshArkWallet()
       }
       if (type !== 'trade.chat') notify('Updated ✓')
     } catch (err) {
@@ -487,7 +497,7 @@ export function TradePage() {
       notify(message, 'error')
       return
     }
-    await act('trade.offer', offerBodyFor(stored!, session, draft))
+    await act('trade.offer', offerBodyFor(stored!, session, { ...draft, buyerDisplayName: displayName || stored!.trade.buyerDisplayName }))
     if (draft.message) await act('trade.chat', { text: draft.message, msgId: randomId('msg') })
   }
 
@@ -622,7 +632,7 @@ export function TradePage() {
         </div>
       ) : null}
 
-      <TradeHeader trade={trade} />
+      <TradeHeader trade={trade} previewOfferMethod={trade.stage === 'idle' ? offerPreviewMethod : null} />
       {timer && !finished && (!schedule || timer.runningLow) ? (
         <p className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
           {timer.label}
@@ -678,6 +688,7 @@ export function TradePage() {
         }
         asking={currentListing === trade.listing ? null : currentListing}
         advisedBond={reputationAttached && !reputationLoading ? reputation.tier.bondRatio : 1}
+        onOfferDraftChange={onOfferDraftChange}
         actions={{
           onSendOffer: (draft) => void sendOffer(draft),
           onArrived: () => void act('trade.chat', { text: 'It arrived.', msgId: randomId('msg'), kind: ARRIVED_KIND }),
@@ -685,6 +696,7 @@ export function TradePage() {
             void act('trade.accept', {
               sellerArkPk: session?.arkPubkey || stored.actors.sellerArkPk,
               sellerLud16: session?.lud16 || stored.trade.sellerLud16,
+              sellerDisplayName: displayName || stored.trade.sellerDisplayName || '',
             }),
           onDecline: () => void act('trade.decline'),
           onWithdraw: () => void act('trade.withdraw'),
@@ -737,6 +749,7 @@ export function TradePage() {
         trade={trade}
         role={role}
         busy={busy}
+        localDisplayName={displayName}
         onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
       />
 
@@ -760,7 +773,7 @@ export function TradePage() {
             compact
           />
         ) : null}
-        <ForfeitBeneficiary listing={trade.listing} compact />
+        {finished ? null : <ForfeitBeneficiary listing={trade.listing} compact />}
         {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
         {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
         <ProtocolSyncLog stored={stored} />

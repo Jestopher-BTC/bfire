@@ -239,6 +239,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const ingestChain = useRef(Promise.resolve())
   const [relayEpoch, setRelayEpoch] = useState(0)
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
+  const displayNameRef = useRef(displayName)
+  displayNameRef.current = displayName
   const [setupToast, setSetupToast] = useState('')
   const [onboardingEpoch, setOnboardingEpoch] = useState(0)
   const [pendingSwapEpoch, setPendingSwapEpoch] = useState(0)
@@ -890,6 +892,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             actors: createLiveActors(cachedListing!, currentSession, 'seller'),
             buyerLud16: typeof read.payload.body.buyerLud16 === 'string' ? read.payload.body.buyerLud16 : '',
             sellerLud16: currentSession.lud16 || '',
+            buyerDisplayName: typeof read.payload.body.buyerDisplayName === 'string' ? read.payload.body.buyerDisplayName : '',
+            sellerDisplayName: displayNameRef.current,
           })
         if (!cachedListing && !existing) {
           rememberWrapId(wrap.id)
@@ -1170,6 +1174,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         actors,
         buyerLud16: userRole === 'buyer' ? payout : 'buyer@wallet.com',
         sellerLud16: userRole === 'seller' ? payout : demo ? (listing.sample ? 'seller@wallet.com' : payout) : '',
+        buyerDisplayName: userRole === 'buyer' ? displayName : '',
+        sellerDisplayName: userRole === 'seller' ? displayName : '',
       })
       if (!demo && session) {
         const { ensureTradeArkKeypair } = await import('../ark/tradeKeys')
@@ -1178,7 +1184,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       upsertTrade(stored, { created: true, publish: false })
       return stored
     },
-    [sandbox, session, upsertTrade],
+    [sandbox, session, upsertTrade, displayName],
   )
 
   const saveLightningAddress = useCallback(

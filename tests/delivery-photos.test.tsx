@@ -102,11 +102,11 @@ describe('delivery photo trade UI', () => {
     const user = userEvent.setup()
     render(<Harness initial={lockedTrade()} startRole="seller" />)
 
-    expect(screen.getByLabelText('Delivery photo(s) (optional)')).toBeTruthy()
+    expect(screen.getByText('Delivery photo(s) (optional)')).toBeTruthy()
     expect(screen.getByText('Stays private inside this encrypted trade (up to 3 photos). Helps the buyer spot the drop-off.')).toBeTruthy()
 
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'porch.jpg', { type: 'image/jpeg' })
-    await user.upload(screen.getByLabelText('Delivery photo(s) (optional)'), file)
+    await user.upload(screen.getByLabelText('Choose delivery photo(s)'), file)
     expect(await screen.findByAltText('Selected delivery photo 1 of 1')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'I handed it over' }))
@@ -134,7 +134,7 @@ describe('delivery photo trade UI', () => {
     }
     render(<PickerHarness />)
     const file = new File([new Uint8Array([0xff, 0xd8, 0xff])], 'porch.jpg', { type: 'image/jpeg' })
-    await user.upload(screen.getByLabelText('Delivery photo(s) (optional)'), file)
+    await user.upload(screen.getByLabelText('Choose delivery photo(s)'), file)
     expect(await screen.findByAltText('Selected delivery photo 1 of 1')).toBeTruthy()
     expect(screen.getByAltText('Delivery photo 1 of 1')).toBeTruthy()
 

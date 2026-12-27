@@ -111,7 +111,7 @@ describe('Sell multi-photo composer', () => {
     await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
 
     const file = new File([new Uint8Array([1, 2, 3])], 'camera.jpg', { type: 'image/jpeg' })
-    const input = document.querySelector('input[type="file"]') as HTMLInputElement
+    const input = screen.getByLabelText('Choose listing photo(s)') as HTMLInputElement
     await user.upload(input, file)
     expect(await screen.findByText('Cover')).toBeTruthy()
     expect(document.querySelector('.photo-composer-item img')?.getAttribute('src')).toBe(
@@ -119,7 +119,7 @@ describe('Sell multi-photo composer', () => {
     )
 
     uploadBlobToBlossom.mockRejectedValueOnce(new Error('The photo server rejected the upload (500).'))
-    await user.upload(input, new File([new Uint8Array([4, 5, 6])], 'side.jpg', { type: 'image/jpeg' }))
+    await user.upload(screen.getByLabelText('Choose listing photo(s)'), new File([new Uint8Array([4, 5, 6])], 'side.jpg', { type: 'image/jpeg' }))
     expect(await screen.findByText('The photo server rejected the upload (500).')).toBeTruthy()
     expect((screen.getByPlaceholderText('Brand and model') as HTMLInputElement).value).toBe('Film camera')
     expect(document.querySelector('.photo-composer-item img')?.getAttribute('src')).toBe(

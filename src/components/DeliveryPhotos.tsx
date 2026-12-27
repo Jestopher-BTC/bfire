@@ -6,6 +6,7 @@ import {
   remainingDeliveryPhotoSlots,
   safeHandoffPhotos,
 } from '../lib/deliveryPhoto'
+import { PhotoAttachActions } from './PhotoAttachActions'
 
 export function DeliveryPhotoLightbox({
   photos,
@@ -169,7 +170,6 @@ export function DeliveryPhotoPicker({
   onChange: (photos: string[]) => void
   disabled?: boolean
 }) {
-  const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const safe = safeHandoffPhotos(photos)
@@ -198,23 +198,18 @@ export function DeliveryPhotoPicker({
       setError(caught instanceof Error ? caught.message : 'Could not read that photo.')
     } finally {
       setBusy(false)
-      if (inputRef.current) inputRef.current.value = ''
     }
   }
 
   return (
     <div className="delivery-photo-picker stack">
-      <label>
-        Delivery photo(s) (optional)
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/*"
-          multiple
-          disabled={disabled || busy || safe.length >= MAX_DELIVERY_PHOTOS}
-          onChange={(event) => void onFiles(event.target.files)}
-        />
-      </label>
+      <PhotoAttachActions
+        disabled={disabled || busy || safe.length >= MAX_DELIVERY_PHOTOS}
+        onFiles={onFiles}
+        groupLabel="Delivery photo(s) (optional)"
+        cameraInputLabel="Take delivery photo"
+        libraryInputLabel="Choose delivery photo(s)"
+      />
       <p className="muted">Stays private inside this encrypted trade (up to 3 photos). Helps the buyer spot the drop-off.</p>
       {error ? (
         <p className="error" role="alert">

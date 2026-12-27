@@ -1,8 +1,9 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { MAX_LISTING_PHOTOS } from '../protocol/constants'
 import { isHttpsImageUrl, optimizeListingPhoto, remainingListingPhotoSlots } from '../lib/photo'
 import { uploadBlobToBlossom } from '../nostr/blossom'
 import type { Session } from '../types'
+import { PhotoAttachActions } from './PhotoAttachActions'
 
 export function ListingPhotoComposer({
   images,
@@ -15,7 +16,6 @@ export function ListingPhotoComposer({
   session: Session | null
   ensureSession: () => Promise<Session>
 }) {
-  const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
@@ -76,7 +76,6 @@ export function ListingPhotoComposer({
     } finally {
       setBusy(false)
       setProgress('')
-      if (inputRef.current) inputRef.current.value = ''
     }
   }
 
@@ -101,17 +100,13 @@ export function ListingPhotoComposer({
 
   return (
     <div className="photo-composer stack">
-      <label>
-        Photos (optional, up to {MAX_LISTING_PHOTOS})
-        <input
-          ref={inputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/*"
-          multiple
-          disabled={busy || images.length >= MAX_LISTING_PHOTOS}
-          onChange={(event) => void onFiles(event.target.files)}
-        />
-      </label>
+      <PhotoAttachActions
+        disabled={busy || images.length >= MAX_LISTING_PHOTOS}
+        onFiles={onFiles}
+        groupLabel={`Photos (optional, up to ${MAX_LISTING_PHOTOS})`}
+        cameraInputLabel="Take listing photo"
+        libraryInputLabel="Choose listing photo(s)"
+      />
       <p className="muted">JPEG, PNG, or WebP. We resize large photos and strip camera location data before upload.</p>
       {progress ? <p className="muted">{progress}</p> : null}
       {error ? <p className="error">{error}</p> : null}

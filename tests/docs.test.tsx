@@ -185,12 +185,9 @@ describe('documentation navigation', () => {
     expect(screen.getByRole('link', { name: 'Read the docs' })).toBeTruthy()
   })
 
-  it('opens Docs from the mobile drawer', async () => {
-    const user = userEvent.setup()
+  it('gives Docs a way back to You', async () => {
     renderDocs('/docs')
     await screen.findByRole('heading', { name: 'Overview & Getting Started' })
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
-    const drawer = screen.getByRole('dialog', { name: 'Main menu' })
-    expect(within(drawer).getByRole('link', { name: 'Docs' })).toBeTruthy()
+    expect(document.querySelector('.back-link')?.getAttribute('href')).toBe('/settings')
   })
 })

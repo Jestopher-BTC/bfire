@@ -51,39 +51,39 @@ export function Inspector() {
             <div className="payoff-grid">
               <div>
                 <span>Locked</span>
-                <strong><PriceAmount sats={trade.payoff.totalLocked} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.totalLocked} /></strong>
               </div>
               <div>
                 <span>Happy seller</span>
-                <strong><PriceAmount sats={trade.payoff.happy.seller} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.happy.seller} /></strong>
               </div>
               <div>
                 <span>Happy buyer</span>
-                <strong><PriceAmount sats={trade.payoff.happy.buyer} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.happy.buyer} /></strong>
               </div>
               <div>
                 <span>Mutual cancel buyer (2P)</span>
-                <strong><PriceAmount sats={trade.payoff.cancel?.buyer ?? trade.payoff.buyerLock} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.cancel?.buyer ?? trade.payoff.buyerLock} /></strong>
               </div>
               <div>
                 <span>Mutual cancel seller (1P)</span>
-                <strong><PriceAmount sats={trade.payoff.cancel?.seller ?? trade.payoff.sellerBond} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.cancel?.seller ?? trade.payoff.sellerBond} /></strong>
               </div>
               <div>
                 <span>Partial refund Δ</span>
-                <strong><PriceAmount sats={partialDelta} compact /></strong>
+                <strong><PriceAmount sats={partialDelta} /></strong>
               </div>
               <div>
                 <span>Partial buyer</span>
-                <strong><PriceAmount sats={partialPayoff?.partial?.buyer ?? 0} compact /></strong>
+                <strong><PriceAmount sats={partialPayoff?.partial?.buyer ?? 0} /></strong>
               </div>
               <div>
                 <span>Partial seller</span>
-                <strong><PriceAmount sats={partialPayoff?.partial?.seller ?? 0} compact /></strong>
+                <strong><PriceAmount sats={partialPayoff?.partial?.seller ?? 0} /></strong>
               </div>
               <div>
                 <span>Timeout forfeit</span>
-                <strong><PriceAmount sats={trade.payoff.forfeit.donation} compact /></strong>
+                <strong><PriceAmount sats={trade.payoff.forfeit.donation} /></strong>
               </div>
             </div>
           </>

@@ -109,7 +109,7 @@ describe('delivery photo trade UI', () => {
     await user.upload(screen.getByLabelText('Delivery photo(s) (optional)'), file)
     expect(await screen.findByAltText('Selected delivery photo 1 of 1')).toBeTruthy()
 
-    await user.click(screen.getByRole('button', { name: 'Add handoff update (optional)' }))
+    await user.click(screen.getByRole('button', { name: 'I handed it over' }))
     await user.click(screen.getByRole('button', { name: 'Confirm handoff' }))
 
     expect(screen.getByAltText('Selected delivery photo 1 of 1')).toBeTruthy()

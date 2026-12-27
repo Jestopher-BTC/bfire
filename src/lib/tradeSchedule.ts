@@ -1,5 +1,6 @@
 import { isBtcListing } from './btcOffers'
-import { defaultHandoffMode, isTradeFinished } from './tradeGuide'
+import { listingFulfillment } from './listingLocation'
+import { agreedHandoffMode, isTradeFinished } from './tradeGuide'
 import { liveNow, wallNow } from './timers'
 import type { Listing, Role, TradeState } from '../types'
 
@@ -9,10 +10,10 @@ const DAY = 24 * HOUR
 type HandoffKind = 'ship' | 'meetup' | 'digital'
 
 /** Target time for each step. These guide people. Only the escrow deadline moves sats. */
-export const STEP_TARGET_SEC: Record<HandoffKind, { deliver: number; check: number }> = {
-  ship: { deliver: 2 * DAY, check: 7 * DAY },
-  meetup: { deliver: 3 * DAY, check: DAY },
-  digital: { deliver: DAY, check: 2 * DAY },
+export const STEP_TARGET_SEC: Record<HandoffKind, { deliver: number; arrive: number; check: number }> = {
+  ship: { deliver: 2 * DAY, arrive: 5 * DAY, check: 2 * DAY },
+  meetup: { deliver: 3 * DAY, arrive: 0, check: DAY },
+  digital: { deliver: DAY, arrive: 0, check: 2 * DAY },
 }
 /** Older listings give less time than the steps need, so those trades keep the single countdown. */
 export const MIN_SCHEDULE_WINDOW_SEC = 10 * DAY
@@ -21,7 +22,7 @@ export const FINAL_BUFFER_SEC = 2 * DAY
 export const STEP_SOON_SEC = 12 * HOUR
 
 export interface TradeSchedule {
-  step: 'deliver' | 'check'
+  step: 'deliver' | 'arrive' | 'check'
   kind: HandoffKind
   /** The person this step waits on. */
   owner: Role
@@ -33,12 +34,7 @@ export interface TradeSchedule {
 }
 
 function handoffKind(trade: TradeState): HandoffKind {
-  if (trade.listing.fulfillment === 'digital') return 'digital'
-  const chosen = trade.handoffMode ?? trade.deliveryMode
-  if (chosen === 'ship' || chosen === 'meetup') return chosen
-  if (trade.listing.fulfillment === 'shipping') return 'ship'
-  if (trade.listing.fulfillment === 'meetup') return 'meetup'
-  return defaultHandoffMode(trade.listing)
+  return listingFulfillment(trade.listing) === 'digital' ? 'digital' : agreedHandoffMode(trade)
 }
 
 /** The first event counts. A repeated shipping note does not restart the clock. */
@@ -58,14 +54,20 @@ export function readTradeSchedule(trade: TradeState, now = wallNow()): TradeSche
   const kind = handoffKind(trade)
   const target = STEP_TARGET_SEC[kind]
   const shippedAt = trade.shipped ? firstEventAt(trade, 'trade.fulfill') : null
-  const step = shippedAt ? 'check' : 'deliver'
-  const goal = shippedAt ? shippedAt + target.check : lockedAt + target.deliver
+  const receivedAt = shippedAt ? trade.receivedAt ?? null : null
+  const step = !shippedAt ? 'deliver' : kind === 'ship' && !receivedAt ? 'arrive' : 'check'
+  const goal = !shippedAt
+    ? lockedAt + target.deliver
+    : step === 'arrive'
+      ? shippedAt + target.arrive
+      : (receivedAt ?? shippedAt) + target.check
   const dueAt = Math.min(goal, trade.timeoutAt - FINAL_BUFFER_SEC)
   const remaining = dueAt - liveNow(trade, now)
-  const title =
-    step === 'deliver'
-      ? { ship: 'Seller ships the item', meetup: 'Meet and hand over the item', digital: 'Seller delivers the item' }[kind]
-      : { ship: 'Item arrives, buyer checks it and pays', meetup: 'Buyer checks the item and pays', digital: 'Buyer checks the item and pays' }[kind]
+  const title = {
+    deliver: { ship: 'Seller ships the item', meetup: 'Meet and hand over the item', digital: 'Seller delivers the item' }[kind],
+    arrive: 'The item is on its way',
+    check: 'Buyer checks the item and pays',
+  }[step]
   return {
     step,
     kind,
@@ -109,15 +111,18 @@ export function scheduleAdvice(schedule: TradeSchedule, role: Role): string {
   if (schedule.status === 'late') {
     return mine
       ? 'This step is late. Finish it now, or tell the other person in chat when you will.'
-      : 'This step is late. Ask for an update in chat. If you both agree to stop, open Something wrong? for a full refund.'
+      : 'This step is late. Ask for an update in chat. If you both agree to stop, open Something is wrong to ask for a full refund.'
   }
   if (schedule.step === 'deliver') {
     if (schedule.kind === 'meetup') return 'Agree on a public place and a time in chat.'
-    return mine ? 'Mark it as sent when it is on its way. That starts the time for the next step.' : 'The seller is getting your item ready.'
+    return mine ? 'Mark it as sent when it is on its way. That starts the time for the next step.' : 'The seller ships it by this date.'
+  }
+  if (schedule.step === 'arrive') {
+    return mine ? 'Tap It arrived when you have it. You then get 2 days to check it.' : 'The buyer gets 2 days to check the item after it arrives.'
   }
   return mine
-    ? 'Check the item when you have it, then release the payment.'
-    : 'The buyer releases the payment after they check the item.'
+    ? 'Check the item, then pay the seller.'
+    : 'The buyer pays you after they check the item.'
 }
 
 export type StepAlert = 'step-soon' | 'step-late'

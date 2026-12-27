@@ -11,12 +11,15 @@ import {
   type TradeEnvelope,
   type TradeEventType,
 } from './tradeEnvelope'
+import { applyOfferTerms, offerMethodFromBody, offerTermsBody, offerTermsFromBody } from './offerTerms'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
 import { parseCoordinatePair, parseWhat3Words } from '../lib/what3words'
 import { parseDeliveryPhotos } from '../lib/deliveryPhoto'
 import type {
   DeliveryHistoryEntry,
   Listing,
+  OfferMethod,
+  OfferTerms,
   Role,
   SplitRequest,
   TradeChatMessage,
@@ -62,6 +65,9 @@ export interface ReducedTrade {
   deliveryReady: boolean
   deliveryHistory: DeliveryHistoryEntry[]
   shipped: boolean
+  offerMethod: OfferMethod | null
+  offerTerms: OfferTerms | null
+  receivedAt: number | null
   detailsReady: boolean
   handoffPhotos: string[]
   chat: TradeChatMessage[]
@@ -93,6 +99,9 @@ export interface ReduceResult {
   reason?: string
 }
 
+/** "It arrived" travels as a chat message, so an older app shows the text and keeps its message order. */
+export const ARRIVED_KIND = 'arrived'
+
 const CONTROL_TYPES = new Set<TradeEventType>(['trade.ack', 'trade.resync'])
 
 function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
@@ -123,6 +132,9 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     deliveryReady: false,
     deliveryHistory: [],
     shipped: false,
+    offerMethod: null,
+    offerTerms: null,
+    receivedAt: null,
     detailsReady: false,
     handoffPhotos: [],
     chat: [],
@@ -290,7 +302,7 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
     case 'trade.offer':
       if (state.stage !== 'idle') return 'Offer is only valid on a new trade'
       if (role && role !== 'buyer') return 'Only the buyer can send an offer'
-      return null
+      return offerTermsFromBody(envelope.body).error ?? null
     case 'trade.accept':
       if (state.stage !== 'offered') return 'Accept requires an open offer'
       if (role !== 'seller') return 'Only the seller can accept'
@@ -454,7 +466,10 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
 
   switch (envelope.type) {
     case 'trade.offer': {
-      const listing = listingFromOfferBody(envelope.body, next.listing) ?? next.listing
+      const { terms } = offerTermsFromBody(envelope.body)
+      const listing = applyOfferTerms(listingFromOfferBody(envelope.body, next.listing) ?? next.listing, terms)
+      next.offerTerms = terms
+      next.offerMethod = offerMethodFromBody(envelope.body)
       next.listing = listing
       next.buyerTradePubkey = event.authorTradePubkey
       next.sellerTradePubkey =
@@ -559,6 +574,9 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
           seq: envelope.seq,
           lamport: envelope.lamport,
         })
+        if (envelope.body.kind === ARRIVED_KIND && role === 'buyer' && next.shipped && !next.receivedAt) {
+          next.receivedAt = event.createdAt
+        }
         next.chat.sort((a, b) => a.lamport - b.lamport || a.createdAt - b.createdAt || a.id.localeCompare(b.id))
       }
       break
@@ -1013,6 +1031,9 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     clockAt: previous?.clockAt ?? now,
     detailsReady: reduced.detailsReady,
     shipped: reduced.shipped,
+    offerMethod: reduced.offerMethod,
+    offerTerms: reduced.offerTerms,
+    receivedAt: reduced.receivedAt,
     handoffPhotos: [...(reduced.handoffPhotos ?? [])],
     chat: reduced.chat,
     cancelRequest: reduced.cancelRequest ?? null,
@@ -1077,8 +1098,11 @@ export function offerBody(input: {
   buyerArkPk: string
   buyerLud16: string
   sellerLud16?: string
+  terms?: OfferTerms | null
+  method?: OfferMethod | null
 }): Record<string, unknown> {
   return {
+    ...offerTermsBody(input.listing, input.terms, input.method),
     listing: listingMetaFromListing(input.listing),
     listingNaddr: input.listing.naddr,
     priceSats: input.listing.priceSats,

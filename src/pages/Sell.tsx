@@ -17,16 +17,16 @@ import {
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash } from '../lib/geohash'
-import { meetupRadiusOptions } from '../lib/distanceUnits'
+import { formatRadius, meetupRadiusOptions } from '../lib/distanceUnits'
 import { useDistanceUnit } from '../hooks/useDistanceUnit'
 import type { PlaceHit } from '../lib/placeSearch'
 import { LocationSearchInput } from '../components/LocationSearchInput'
 import { loadLocationPrefs } from '../lib/userLocation'
 import { useUserLocation } from '../hooks/useUserLocation'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
-import { PriceAmount } from '../components/PriceAmount'
-import { satsFromUsd } from '../lib/btcPrice'
-import { useBtcPrice } from '../state/BtcPrice'
+import { AmountStepper } from '../components/AmountStepper'
+import { formatSats } from '../lib/format'
+import { usePriceUnit } from '../lib/priceUnit'
 import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
 import {
   AWAITING_ARK_FORFEIT_WARNING,
@@ -37,7 +37,7 @@ import {
   resolveListingForfeit,
   verifiedBeneficiariesFor,
 } from '../lib/forfeitRegistry'
-import { FULFILLMENT_OPTIONS, SHIPPING_REGION_OPTIONS } from '../lib/listingLocation'
+import { SHIPPING_REGION_OPTIONS } from '../lib/listingLocation'
 import {
   DEFAULT_LISTING_IMAGE,
   EMPTY_SELL_DRAFT,
@@ -79,8 +79,6 @@ export function SellPage() {
   const [title, setTitle] = useState(restored.title)
   const [description, setDescription] = useState(restored.description)
   const [priceSats, setPriceSats] = useState(restored.priceSats)
-  const [priceUsd, setPriceUsd] = useState('')
-  const { usdPerBtc } = useBtcPrice()
   const [location, setLocation] = useState(restored.location)
   const [images, setImages] = useState(restored.images)
   const image = images[0] ?? DEFAULT_LISTING_IMAGE
@@ -94,7 +92,10 @@ export function SellPage() {
   const [placeQuery, setPlaceQuery] = useState(restored.location)
   const [placePicked, setPlacePicked] = useState(true)
   const { prefs } = useUserLocation()
-  const { unit } = useDistanceUnit()
+  const { unit: distanceUnit } = useDistanceUnit()
+  const unit = usePriceUnit()
+  const meets = fulfillment === 'meetup' || fulfillment === 'both'
+  const ships = fulfillment === 'shipping' || fulfillment === 'both'
   const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
   const [forfeitAddress, setForfeitAddress] = useState(restored.forfeitAddress)
   const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
@@ -157,6 +158,14 @@ export function SellPage() {
     setPlaceQuery(query)
     setLocation(query)
     setPlacePicked(false)
+  }
+
+  function toggleHandover(kind: 'meetup' | 'shipping' | 'digital') {
+    if (kind === 'digital') return setFulfillment('digital')
+    const nextMeets = kind === 'meetup' ? !meets : meets
+    const nextShips = kind === 'shipping' ? !ships : ships
+    // Keep at least one way to hand over the item.
+    if (nextMeets || nextShips) setFulfillment(nextMeets && nextShips ? 'both' : nextMeets ? 'meetup' : 'shipping')
   }
 
   function resetDraft() {
@@ -308,79 +317,56 @@ export function SellPage() {
 
   return (
     <section className="stack narrow">
-      <p className="kicker">Step {Math.min(step, 3)} of 3</p>
-      <h1>{step === 3 ? 'Share your listing' : 'Sell an item'}</h1>
-      <ol className="stepper" aria-label="Sell steps">
-        <li className={step >= 1 ? 'on' : ''}>Item</li>
-        <li className={step >= 2 ? 'on' : ''}>Payout</li>
-        <li className={step >= 3 ? 'on' : ''}>Share</li>
-      </ol>
+      <h1>{step === 3 ? 'Share your listing' : step === 2 ? 'Where do you get paid?' : 'Sell something'}</h1>
+      <div className="trade-progress">
+        <ol aria-hidden="true">
+          {[1, 2, 3].map((item) => (
+            <li key={item} className={item <= step ? 'on' : undefined} />
+          ))}
+        </ol>
+        <p className="muted">
+          Step {Math.min(step, 3)} of 3: {['Item', 'Payout', 'Share'][Math.min(step, 3) - 1]}
+        </p>
+      </div>
 
       {step === 1 ? (
         <form className="form" onSubmit={goNext}>
-          <label>
-            Item title
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="What are you selling?" />
-          </label>
-          <label>
-            Price in sats
-            <input
-              type="number"
-              min={1000}
-              value={priceSats}
-              onChange={(e) => {
-                setPriceSats(Number(e.target.value))
-                setPriceUsd('')
-              }}
-            />
-          </label>
-          <p className="muted"><PriceAmount sats={priceSats} /></p>
-          <label>
-            Or enter USD
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={priceUsd}
-              onChange={(e) => {
-                const next = e.target.value
-                setPriceUsd(next)
-                const usd = Number(next)
-                if (usdPerBtc && Number.isFinite(usd) && usd > 0) setPriceSats(satsFromUsd(usd, usdPerBtc))
-              }}
-              placeholder={usdPerBtc ? 'Auto-fills sats from the live rate' : 'USD needs a live BTC rate'}
-              disabled={!usdPerBtc}
-            />
-          </label>
-          <label>
-            Short description
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={5}
-              required
-              placeholder="Condition, what’s included, pickup or shipping."
-            />
-          </label>
           <ListingPhotoComposer
             images={images}
             onChange={setImages}
             session={session}
             ensureSession={ensureSession}
           />
-          <fieldset className="choice-set">
+          <label>
+            What is it?
+            <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Brand and model" />
+          </label>
+          <AmountStepper label="Price" hint={unit === 'usd' ? formatSats(priceSats) : 'What the buyer pays you'} sats={priceSats} min={1000} onChange={setPriceSats} />
+          <label>
+            Condition and details
+            <textarea
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              rows={4}
+              required
+              placeholder="Wear, what is included, anything a buyer should know"
+            />
+          </label>
+          <fieldset className="plain-set">
             <legend>How the buyer gets it</legend>
-            {FULFILLMENT_OPTIONS.map((item) => (
-              <label key={item.id} className="check">
-                <input
-                  type="radio"
-                  name="fulfillment"
-                  checked={fulfillment === item.id}
-                  onChange={() => setFulfillment(item.id)}
-                />
-                {item.label}
-              </label>
-            ))}
+            <div className="bond-picker">
+              {(
+                [
+                  ['meetup', 'Meetup or pickup', meets],
+                  ['shipping', 'Delivery', ships],
+                  ['digital', 'Digital', fulfillment === 'digital'],
+                ] as const
+              ).map(([id, label, on]) => (
+                <button key={id} type="button" className={on ? 'pick on' : 'pick'} aria-pressed={on} onClick={() => toggleHandover(id)}>
+                  {label}
+                </button>
+              ))}
+            </div>
           </fieldset>
           {fulfillment === 'shipping' || fulfillment === 'both' ? (
             <label>
@@ -401,6 +387,7 @@ export function SellPage() {
             </label>
           ) : null}
           {fulfillment !== 'digital' ? (
+            <>
             <div className="stack">
               <LocationSearchInput
                 label="City or area"
@@ -433,12 +420,10 @@ export function SellPage() {
                 </div>
               ) : null}
             </div>
-          ) : (
-            <p className="muted">Digital or remote listings do not publish a meetup pin.</p>
-          )}
-          {fulfillment === 'meetup' || fulfillment === 'both' ? (
-            <>
-              <p className="muted">Approximate area only. The public listing stores a geohash and radius, never a home address.</p>
+              {meets ? (
+                <details className="plain-details">
+                  <summary>Buyers see this area within {formatRadius(radiusKm, distanceUnit)}, never your address. Change</summary>
+                  <div className="stack">
               <MeetupMap
                 center={{ lat, lon }}
                 radiusKm={radiusKm}
@@ -452,13 +437,16 @@ export function SellPage() {
               <label>
                 Meetup radius
                 <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
-                  {meetupRadiusOptions(unit).map((option) => (
+                  {meetupRadiusOptions(distanceUnit).map((option) => (
                     <option key={option.km} value={option.km}>
                       {option.label}
                     </option>
                   ))}
                 </select>
               </label>
+                  </div>
+                </details>
+              ) : null}
             </>
           ) : null}
           <button className="primary tap" type="submit">
@@ -497,7 +485,7 @@ export function SellPage() {
             </span>
           </div>
           <details className="panel advanced-box" data-disclosure="sell-advanced" open={forfeitMode === 'custom'}>
-            <summary>Advanced listing options ▾</summary>
+            <summary>Deposit, reputation and forfeit options</summary>
             <fieldset className="choice-set">
               <legend>If the trade times out, locked sats go to</legend>
               {verified.map((item) => {

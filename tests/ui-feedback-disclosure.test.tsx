@@ -139,12 +139,12 @@ describe('listing progressive disclosure', () => {
     expect(escrow.open).toBe(false)
     expect(protocol.open).toBe(false)
 
-    await user.click(screen.getByText('How escrow & bond work ▾'))
+    await user.click(screen.getByText('How a trade works'))
     expect(escrow.open).toBe(true)
     expect(screen.getByText('You lock')).toBeTruthy()
     expect(document.querySelector('[data-deposit-ledger]')).toBeTruthy()
 
-    await user.click(screen.getByText('Listing & protocol details ▾'))
+    await user.click(screen.getByText('Listing details'))
     expect(protocol.open).toBe(true)
     expect(screen.getByText('If this trade times out')).toBeTruthy()
   })

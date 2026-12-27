@@ -1,23 +1,17 @@
 import { formatSats } from '../lib/format'
-import { formatUsdFromSats } from '../lib/btcPrice'
+import { formatAmount, usePriceUnit } from '../lib/priceUnit'
 import { useBtcPrice } from '../state/BtcPrice'
 
-export function PriceAmount({
-  sats,
-  compact = false,
-  className,
-}: {
-  sats: number
-  compact?: boolean
-  className?: string
-}) {
+/** Shows one currency. Use `both` where sats are about to move, so the exact amount is visible. */
+export function PriceAmount({ sats, both = false, className }: { sats: number; both?: boolean; className?: string }) {
   const { usdPerBtc } = useBtcPrice()
-  const usd = formatUsdFromSats(sats, usdPerBtc, compact)
+  const unit = usePriceUnit()
+  const main = formatAmount(sats, usdPerBtc, unit)
+  const exact = formatSats(sats)
   return (
-    <span className={className ? `price-amount ${className}` : 'price-amount'}>
-      {usd ? <span className="price-usd">{usd}</span> : null}
-      {usd ? <span className="price-sep"> · </span> : null}
-      <span className={usd ? 'price-sats' : undefined}>{formatSats(sats)}</span>
+    <span className={className ? `price-amount ${className}` : 'price-amount'} title={exact}>
+      <span className="price-main">{main}</span>
+      {both && main !== exact ? <span className="price-sats">{exact}</span> : null}
     </span>
   )
 }

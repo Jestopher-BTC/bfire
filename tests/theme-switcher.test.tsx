@@ -44,8 +44,9 @@ function renderApp(path = '/listings') {
   )
 }
 
-function sidebar() {
-  return screen.getByRole('complementary', { name: 'Main' })
+async function appearance() {
+  await screen.findByRole('heading', { name: 'You' })
+  return within(screen.getByRole('group', { name: 'Appearance' }))
 }
 
 function storedTheme() {
@@ -77,84 +78,28 @@ afterEach(() => {
   document.documentElement.removeAttribute('data-theme')
 })
 
-describe('sidebar theme switcher', () => {
-  it('renders Light and Dark controls in the menu sidebar', async () => {
-    renderApp('/listings')
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
-
-    const appearance = within(sidebar()).getByRole('group', { name: 'Appearance' })
-    const light = within(appearance).getByRole('button', { name: 'Light mode' })
-    const dark = within(appearance).getByRole('button', { name: 'Dark mode' })
-
-    expect(light.getAttribute('aria-pressed')).toBe('true')
-    expect(dark.getAttribute('aria-pressed')).toBe('false')
-    expect(document.documentElement.dataset.theme).toBe('light')
-  })
-
-  it('toggles between light and dark mode from the sidebar', async () => {
+describe('theme switcher', () => {
+  it('switches between light and dark on the You page', async () => {
     const user = userEvent.setup()
-    renderApp('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
-
-    await user.click(within(sidebar()).getByRole('button', { name: 'Dark mode' }))
+    renderApp('/settings')
+    const group = await appearance()
+    expect(group.getByRole('button', { name: 'Light mode' }).getAttribute('aria-pressed')).toBe('true')
+    await user.click(group.getByRole('button', { name: 'Dark mode' }))
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(within(sidebar()).getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(within(sidebar()).getByRole('button', { name: 'Light mode' }).getAttribute('aria-pressed')).toBe('false')
-    expect(within(sidebar()).getByText('Night watch')).toBeTruthy()
-
-    await user.click(within(sidebar()).getByRole('button', { name: 'Light mode' }))
+    expect(group.getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
+    await user.click(group.getByRole('button', { name: 'Light mode' }))
     expect(document.documentElement.dataset.theme).toBe('light')
-    expect(within(sidebar()).getByRole('button', { name: 'Light mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(within(sidebar()).getByText('Shelter at the post')).toBeTruthy()
   })
 
-  it('persists the sidebar theme choice across reload', async () => {
+  it('keeps the choice after a reload', async () => {
     const user = userEvent.setup()
-    const view = renderApp('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
-
-    await user.click(within(sidebar()).getByRole('button', { name: 'Dark mode' }))
+    const view = renderApp('/settings')
+    await user.click((await appearance()).getByRole('button', { name: 'Dark mode' }))
     expect(storedTheme()).toBe('dark')
     view.unmount()
 
-    renderApp('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
+    renderApp('/settings')
+    expect((await appearance()).getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
     expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(within(sidebar()).getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(storedTheme()).toBe('dark')
-  })
-
-  it('stays in sync with the Settings appearance control', async () => {
-    const user = userEvent.setup()
-    renderApp('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
-
-    await user.click(within(sidebar()).getByRole('button', { name: 'Dark mode' }))
-    await user.click(within(sidebar()).getByRole('link', { name: 'Settings' }))
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Switch to Daylight Post' })).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: 'Switch to Daylight Post' }))
-    expect(document.documentElement.dataset.theme).toBe('light')
-    expect(within(sidebar()).getByRole('button', { name: 'Light mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(screen.getByRole('button', { name: 'Switch to Night Watch' })).toBeTruthy()
-    expect(storedTheme()).toBe('light')
-  })
-
-  it('shows the same switcher in the mobile hamburger menu drawer', async () => {
-    const user = userEvent.setup()
-    renderApp('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
-
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
-    const drawer = screen.getByRole('dialog', { name: 'Main menu' })
-    const appearance = within(drawer).getByRole('group', { name: 'Appearance' })
-    expect(within(appearance).getByRole('button', { name: 'Light mode' })).toBeTruthy()
-
-    await user.click(within(appearance).getByRole('button', { name: 'Dark mode' }))
-    expect(document.documentElement.dataset.theme).toBe('dark')
-    expect(within(drawer).getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(within(sidebar()).getByRole('button', { name: 'Dark mode' }).getAttribute('aria-pressed')).toBe('true')
-    expect(storedTheme()).toBe('dark')
   })
 })

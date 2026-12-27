@@ -108,7 +108,7 @@ describe('Sell multi-photo composer', () => {
   it('uploads picked files and keeps the rest of the form after a server rejection', async () => {
     const user = userEvent.setup()
     renderSell()
-    await user.type(screen.getByPlaceholderText('What are you selling?'), 'Film camera')
+    await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
 
     const file = new File([new Uint8Array([1, 2, 3])], 'camera.jpg', { type: 'image/jpeg' })
     const input = document.querySelector('input[type="file"]') as HTMLInputElement
@@ -121,7 +121,7 @@ describe('Sell multi-photo composer', () => {
     uploadBlobToBlossom.mockRejectedValueOnce(new Error('The photo server rejected the upload (500).'))
     await user.upload(input, new File([new Uint8Array([4, 5, 6])], 'side.jpg', { type: 'image/jpeg' }))
     expect(await screen.findByText('The photo server rejected the upload (500).')).toBeTruthy()
-    expect((screen.getByPlaceholderText('What are you selling?') as HTMLInputElement).value).toBe('Film camera')
+    expect((screen.getByPlaceholderText('Brand and model') as HTMLInputElement).value).toBe('Film camera')
     expect(document.querySelector('.photo-composer-item img')?.getAttribute('src')).toBe(
       'https://blossom.primal.net/uploaded.jpg',
     )

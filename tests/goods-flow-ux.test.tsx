@@ -156,20 +156,26 @@ describe('pay and lock', () => {
 })
 
 describe('before a trade', () => {
-  it('shows the full lock amount and the deadline above the buy button', async () => {
+  it('leads the item page with what the buyer gets', async () => {
+    await openApp(listingSharePath(sampleListings()[0]!))
+    await screen.findByRole('button', { name: 'Make an offer' })
+    const promises = document.querySelector('[data-item-promises]')!
+    expect(promises.textContent).toMatch(/Ships within 2 days.*You pay when you have it.*Your deposit comes back/s)
+  })
+
+  it('shows the full lock amount and the deadline before the offer goes out', async () => {
     const listing = sampleListings()[0]!
     await openApp(listingSharePath(listing))
-    const summary = await waitFor(() => document.querySelector('[data-lock-summary]')!)
-    expect(summary.textContent).toContain((listing.priceSats * 2).toLocaleString('en-US'))
-    expect(summary.textContent).toMatch(/ships goes out within 2 days/)
-    expect(summary.textContent).toMatch(/14 days.*both people lose everything they locked/)
-    const buy = screen.getByRole('button', { name: 'Buy this item' })
-    expect(summary.compareDocumentPosition(buy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    fireEvent.click(await screen.findByRole('button', { name: 'Make an offer' }))
+    await screen.findByRole('button', { name: 'Send offer' })
+    const builder = document.querySelector('[data-offer-builder]')!
+    expect(builder.querySelector('[data-offer-total]')!.textContent).toContain((listing.priceSats * 2).toLocaleString('en-US'))
+    expect(builder.textContent).toMatch(/14 days.*both people lose everything they locked/)
   })
 
   it('starts a practice trade with no account', async () => {
     await openApp(listingSharePath(sampleListings()[0]!))
-    fireEvent.click(await screen.findByRole('button', { name: 'Buy this item' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Make an offer' }))
     expect(await screen.findByRole('button', { name: 'Send offer' })).toBeTruthy()
     expect(localStorage.getItem('bfire:session')).toBeNull()
   })

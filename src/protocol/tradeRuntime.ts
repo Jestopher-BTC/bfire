@@ -26,7 +26,7 @@ import {
 import { isTradeFinished } from '../lib/tradeGuide'
 import { roleForStoredTrade } from './tradeSync'
 import { isTradeControlType } from './tradeSyncPolicy'
-import type { Listing, Role, Session, StoredTrade } from '../types'
+import type { Listing, OfferMethod, OfferTerms, Role, Session, StoredTrade } from '../types'
 
 export function localRumorId(authorTradePubkey: string, envelope: TradeEnvelope, createdAt: number): string {
   return getEventHash({
@@ -291,8 +291,13 @@ export function createOfferTrade(options: {
   return stored
 }
 
-export function offerBodyFor(stored: StoredTrade, session: Session | null): Record<string, unknown> {
+export function offerBodyFor(
+  stored: StoredTrade,
+  session: Session | null,
+  offer: { terms?: OfferTerms | null; method?: OfferMethod | null } = {},
+): Record<string, unknown> {
   return offerBody({
+    ...offer,
     listing: stored.trade.listing,
     buyerPubkey: stored.actors.buyerPubkey || session?.pubkey || '',
     sellerPubkey: stored.actors.sellerPubkey || stored.trade.listing.pubkey,

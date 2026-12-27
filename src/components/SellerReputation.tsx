@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LineIcon } from './LineIcon'
 import {
   TIER_NEW,
   bondUnlockExplanation,
@@ -26,20 +27,24 @@ export function SellerReputation({
   const positive = reputation.reviews.filter((item) => item.review.rating === 'positive').length
   const negative = reputation.reviews.filter((item) => item.review.rating === 'negative').length
 
+  const fresh = !attached || reputation.uniqueCounterparties === 0
+  const counts = loading
+    ? 'Checking finished trades…'
+    : !attached
+      ? 'Trades without a public record'
+      : reputation.uniqueCounterparties === 0
+        ? 'No finished trades yet'
+        : `${reputation.uniqueCounterparties} finished trade${reputation.uniqueCounterparties === 1 ? '' : 's'} · ${positive} positive · ${negative} negative`
+
   return (
     <section className="seller-reputation stack" data-reputation={attached ? displayTier.name : 'anonymous'}>
-      <p className="kicker">Seller reputation</p>
-      <span className={`reputation-badge reputation-${displayTier.name}`}>{displayTier.badge}</span>
-      {loading ? <p className="muted">Checking verified trade receipts…</p> : null}
-      {attached ? (
-        <p className="muted reputation-counts">
-          {reputation.uniqueCounterparties} unique verified trade{reputation.uniqueCounterparties === 1 ? '' : 's'}
-          {' · '}
-          {positive} positive · {negative} negative
-        </p>
-      ) : (
-        <p className="muted">This seller is trading anonymously at the 100% standard bond.</p>
-      )}
+      <div className="seller-line">
+        <LineIcon name="person" />
+        <div>
+          <strong>{fresh ? 'New seller' : displayTier.badge}</strong>
+          <p className="muted reputation-counts">{counts}</p>
+        </div>
+      </div>
       {attached && !compact ? (
         <p className="muted">{bondUnlockExplanation(reputation.tier, reputation.uniqueCounterparties)}</p>
       ) : null}

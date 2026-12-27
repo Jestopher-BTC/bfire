@@ -26,6 +26,15 @@ import { SettingsSaveBar } from '../components/SettingsSaveBar'
 import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
 import { settingsDraftDirty } from '../lib/settingsDraft'
 import { useActionFeedback } from '../state/ActionFeedback'
+import { SettingGroup, SettingRow } from '../components/SettingRow'
+import { ThemeSwitcher } from '../components/ThemeSwitcher'
+import { TimerAlertToggle } from '../components/TimerAlertToggle'
+import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
+
+function openRow(id: string) {
+  const target = document.getElementById(id)
+  if (target instanceof HTMLDetailsElement) target.open = true
+}
 
 export function SettingsPage() {
   const {
@@ -50,13 +59,13 @@ export function SettingsPage() {
     setLud16Draft,
     saveLightningAddress,
     theme,
-    setTheme,
   } = useAppState()
   const location = useLocation()
   const navigate = useNavigate()
   const copy = modeCopy(sandbox)
   const relays = activeRelays(customRelays)
   const { notify } = useActionFeedback()
+  const unit = usePriceUnit()
   const [status, setStatus] = useState('')
   const [payoutPhase, setPayoutPhase] = useState<'idle' | 'working' | 'saved' | 'error'>('idle')
   const [payoutNote, setPayoutNote] = useState('')
@@ -100,7 +109,7 @@ export function SettingsPage() {
     const id = location.hash.replace('#', '')
     if (!id) return
     const target = document.getElementById(id)
-    if (target instanceof HTMLDetailsElement) target.open = true
+    openRow(id)
     target?.scrollIntoView({ block: 'start' })
   }, [location.hash])
 
@@ -333,36 +342,26 @@ export function SettingsPage() {
 
   return (
     <section className={dirty ? 'stack settings-page has-unsaved-changes' : 'stack settings-page'}>
-      <p className="kicker">Settings</p>
-      <h1>Account and vault</h1>
-      <p>Payout address, relays, signer pairing, and appearance. Protocol details stay under Advanced.</p>
+      <h1>You</h1>
       {dirty ? (
         <SettingsSaveBar busy={saveBusy} onDiscard={discardChanges} onSave={() => void saveChanges()} />
       ) : null}
 
-      <article className="panel stack" id="profile">
-        <h2>Display name</h2>
+      {session?.secretHex ? (
+        <a className="backup-callout" href="#recovery" onClick={() => openRow('recovery')}>
+          <strong>Keep a copy of your recovery key</strong>
+          <span>Without it, a lost phone is a lost account.</span>
+        </a>
+      ) : null}
+
+      <SettingGroup title="Account">
+        <SettingRow id="profile" title="Display name" value={savedDisplayName || 'Not set'}>
         <label>
           Name shown on this device
           <input value={displayNameDraft} onChange={(event) => setDisplayNameDraft(event.target.value)} placeholder="Jesse" />
         </label>
-      </article>
-
-      <LocationSettingsCard />
-
-      <article className="panel stack" id="appearance">
-        <h2>Appearance</h2>
-        <p className="muted">
-          Daylight Post is the light default. Night Watch is the dark ledger. Switch anytime; the rest of BFire stays the
-          same.
-        </p>
-        <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          Switch to {theme === 'dark' ? 'Daylight Post' : 'Night Watch'}
-        </button>
-      </article>
-
-      <article className="panel stack" id="payout">
-        <h2>Lightning payout address</h2>
+        </SettingRow>
+        <SettingRow id="payout" title="Payout address" value={savedLud16 || 'Not set'} warn={!savedLud16}>
         <label>
           Lightning Address
           <input
@@ -387,11 +386,51 @@ export function SettingsPage() {
             tone={payoutPhase === 'error' ? 'error' : payoutPhase === 'working' ? 'working' : 'ok'}
           />
         </div>
-      </article>
+        </SettingRow>
+        <SettingRow id="locations" title="Locations">
+          <LocationSettingsCard />
+        </SettingRow>
+      </SettingGroup>
 
-      {session?.secretHex ? (
-        <article className="panel stack recovery-backup" id="recovery">
-          <h2>Recovery key (nsec)</h2>
+      <SettingGroup title="App">
+        <SettingRow id="mode" title="Mode" value={sandbox ? 'Practice' : 'Live'}>
+          <p>{copy.detail}</p>
+          <div className="role-switch" role="group" aria-label="Payment mode">
+            <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
+              Practice
+            </button>
+            <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
+              Live
+            </button>
+          </div>
+        </SettingRow>
+        <SettingRow id="prices" title="Show prices in" value={unit === 'usd' ? 'Dollars' : 'Sats'}>
+          <div className="role-switch" role="group" aria-label="Show prices in">
+            {(['usd', 'sats'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={unit === item ? 'chip on tap' : 'chip tap'}
+                aria-pressed={unit === item}
+                onClick={() => setPriceUnit(item)}
+              >
+                {item === 'usd' ? 'Dollars' : 'Sats'}
+              </button>
+            ))}
+          </div>
+          <p className="muted">Trades settle in sats. Before you lock or pay, you always see the exact sats too.</p>
+        </SettingRow>
+        <SettingRow id="appearance" title="Appearance" value={theme === 'dark' ? 'Dark' : 'Light'}>
+          <ThemeSwitcher />
+        </SettingRow>
+        <SettingRow id="alerts" title="Notifications">
+          <TimerAlertToggle />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup title="Security">
+        {session?.secretHex ? (
+          <SettingRow id="recovery" title="Recovery key">
           <p className="muted">This key is how you recover your account or move it to Primal or Amber later.</p>
           {showRecoveryKey && recoveryKey ? (
             <p className="mono recovery-key">{recoveryKey}</p>
@@ -422,11 +461,9 @@ export function SettingsPage() {
               {copiedRecoveryKey ? 'Copied ✓' : 'Copy'}
             </button>
           </div>
-        </article>
-      ) : null}
-
-      <article className="panel stack" id="vault">
-        <h2>Vault passphrase</h2>
+          </SettingRow>
+        ) : null}
+        <SettingRow id="vault" title="Vault passphrase" value={session?.vaultLock === 'passphrase' ? 'On' : 'Off'}>
         <p className="muted">
           {session?.vaultLock === 'passphrase'
             ? session.secretHex
@@ -481,10 +518,8 @@ export function SettingsPage() {
         ) : (
           <p className="muted">Connect and unlock BFire before changing the vault lock.</p>
         )}
-      </article>
-
-      <article className="panel stack" id="devices">
-        <h2>Devices</h2>
+        </SettingRow>
+        <SettingRow id="devices" title="Devices">
         <p className="muted">Every device that unlocks this Nostr account shares the same trade key and Arkade address.</p>
         {session?.tradePubkey ? (
           <>
@@ -515,7 +550,39 @@ export function SettingsPage() {
         ) : (
           <p className="muted">No trade key on this device yet.</p>
         )}
-      </article>
+        </SettingRow>
+        <SettingRow id="signer" title="External signer">
+        <p className="muted">Pair Primal, Amber, or another signer app. One approval stays on this device for the session.</p>
+        <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
+          {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
+        </button>
+        {pairingUri ? (
+          <div className="stack pairing-box">
+            {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => {
+                void navigator.clipboard.writeText(pairingUri)
+                note('Copied ✓')
+              }}
+            >
+              Copy pairing link
+            </button>
+          </div>
+        ) : null}
+        <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
+          Connect browser extension
+        </button>
+        <label>
+          Or paste a signer link
+          <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
+        </label>
+        <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
+          Connect pasted signer
+        </button>
+        </SettingRow>
+      </SettingGroup>
 
       {session && pendingEnvelope && pendingSecrets && pendingLock ? (
         <>
@@ -560,41 +627,20 @@ export function SettingsPage() {
         </>
       ) : null}
 
-      <article className="panel stack" id="signer">
-        <h2>External signer</h2>
-        <p className="muted">Pair Primal, Amber, or another signer app. One approval stays on this device for the session.</p>
-        <button type="button" className="primary tap" onClick={() => void openSignerApp()} disabled={pairingBusy}>
-          {pairingBusy ? 'Waiting for your signer app…' : 'Open Signer App (Primal / Amber)'}
-        </button>
-        {pairingUri ? (
-          <div className="stack pairing-box">
-            {pairingQr ? <img className="pairing-qr" src={pairingQr} alt="Signer pairing code" /> : null}
-            <button
-              type="button"
-              className="ghost tap"
-              onClick={() => {
-                void navigator.clipboard.writeText(pairingUri)
-                note('Copied ✓')
-              }}
-            >
-              Copy pairing link
-            </button>
-          </div>
-        ) : null}
-        <button type="button" className="ghost tap" onClick={() => void run('Browser signer', signInNip07)}>
-          Connect browser extension
-        </button>
-        <label>
-          Or paste a signer link
-          <input value={bunker} onChange={(e) => setBunker(e.target.value)} placeholder="bunker://…" />
-        </label>
-        <button type="button" className="ghost tap" onClick={() => void run('Remote signer', () => signInNip46(bunker))}>
-          Connect pasted signer
-        </button>
-      </article>
+      <SettingGroup title="Help">
+        <Link className="setting-link" to="/tutorial">
+          Learn how to trade
+        </Link>
+        <Link className="setting-link" to="/docs">
+          Docs
+        </Link>
+        <Link className="setting-link" to="/about">
+          About BFire
+        </Link>
+      </SettingGroup>
 
-      <article className="panel stack" id="relays">
-        <h2>Nostr relays</h2>
+      <SettingGroup title="Advanced">
+        <SettingRow id="relays" title="Nostr relays">
         <label>
           One relay URL per line
           <textarea rows={4} value={relayText} onChange={(e) => setRelayText(e.target.value)} />
@@ -611,29 +657,8 @@ export function SettingsPage() {
         >
           Save relays
         </button>
-      </article>
-
-      <details className="panel advanced-box" id="advanced">
-        <summary>Advanced</summary>
-        <p className="muted">Relays, Arkade internals, Practice or Live mode, signer reconnect, and a link to protocol logs.</p>
-
-        <article className="stack" id="mode">
-          <h3>Mode</h3>
-          <p>{copy.detail}</p>
-          <div className="role-switch" role="group" aria-label="Payment mode">
-            <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
-              Practice
-            </button>
-            <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
-              Live
-            </button>
-          </div>
-        </article>
-
-        <p className="muted">Signer pairing now lives above, next to relays.</p>
-
-        <article className="stack" id="blossom">
-          <h3>Blossom photo server</h3>
+        </SettingRow>
+        <SettingRow id="blossom" title="Photo server">
           <p className="muted">
             Listing photos upload to this https:// server. Default is {DEFAULT_BLOSSOM_SERVERS[0]}, with fallback{' '}
             {DEFAULT_BLOSSOM_SERVERS[1]}.
@@ -679,12 +704,8 @@ export function SettingsPage() {
           >
             Save Blossom server
           </button>
-        </article>
-
-        <p className="muted">Relay URLs are edited in Nostr relays above.</p>
-
-        <article className="stack" id="arkade">
-          <h3>Arkade wallet</h3>
+        </SettingRow>
+        <SettingRow id="arkade" title="Arkade wallet check">
           <button
             type="button"
             className="ghost tap"
@@ -705,10 +726,8 @@ export function SettingsPage() {
               {ark.connected ? `Operator reachable (${ark.network}).` : ark.error} {ark.address ? `Address ${ark.address}` : ''}
             </p>
           ) : null}
-        </article>
-
-        <article className="stack" id="diagnostics">
-          <h3>Diagnostics</h3>
+        </SettingRow>
+        <SettingRow id="diagnostics" title="Logs and diagnostics">
           <p className="muted">Protocol, handshake, and diagnostic logs live on their own page so Settings stays short.</p>
           <Link className="text-link tap" to="/settings/logs">
             Protocol & sync logs
@@ -722,14 +741,8 @@ export function SettingsPage() {
               {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
             </button>
           ) : null}
-        </article>
-      </details>
-
-      <p>
-        <Link className="text-link tap" to="/wallet">
-          Lightning Address and wallet
-        </Link>
-      </p>
+        </SettingRow>
+      </SettingGroup>
       {status ? <InlineConfirm message={status} /> : null}
       {pendingLeaveTo ? (
         <UnsavedChangesModal

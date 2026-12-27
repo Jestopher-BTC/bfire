@@ -1,209 +1,133 @@
-import { useEffect, useState } from 'react'
-import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
+import { useEffect } from 'react'
+import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { APP_NAV, isPracticePath, isPublicBrowsePath, sellActionForPath, viewTitleForPath } from '../lib/nav'
+import {
+  APP_TABS,
+  backLinkForPath,
+  isPracticePath,
+  isPublicBrowsePath,
+  sellActionForPath,
+  tabForPath,
+  viewTitleForPath,
+} from '../lib/nav'
+import { hasWithdrawableWalletBalance } from '../lib/withdrawNow'
+import { formatSats } from '../lib/format'
 import { isBtcListing } from '../lib/btcOffers'
 import { findListingByShareId } from '../protocol/listing'
-import { formatSats } from '../lib/format'
-import { hasWithdrawableWalletBalance } from '../lib/withdrawNow'
 import { Inspector } from './Inspector'
-import { ModeBanner } from './ModeBanner'
+import { ModePill } from './ModeBanner'
+import { NavIcon } from './NavIcon'
 import { SettledBalanceBanner } from './SettledBalanceBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
 import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
-import { ThemeSwitcher } from './ThemeSwitcher'
 import { Wordmark } from './Wordmark'
 
-function NavItems({
-  unreadTradeCount,
-  walletBalanceSats,
-  onNavigate,
-}: {
-  unreadTradeCount: number
-  walletBalanceSats: number | null
-  onNavigate?: () => void
-}) {
+function BrandLink() {
   return (
-    <>
-      {APP_NAV.map((link) => (
-        <NavLink key={link.to} to={link.to} onClick={onNavigate}>
-          {link.label}
-          {link.to === '/trades' && unreadTradeCount > 0 ? (
-            <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
-              {unreadTradeCount}
-            </span>
-          ) : null}
-          {link.to === '/wallet' && walletBalanceSats != null ? (
-            <span className="nav-badge" aria-label={`${formatSats(walletBalanceSats)} in wallet`}>
-              {formatSats(walletBalanceSats)}
-            </span>
-          ) : null}
-        </NavLink>
-      ))}
-    </>
-  )
-}
-
-function BrandLink({ onClick }: { onClick?: () => void }) {
-  return (
-    <NavLink to="/" className="sidebar-brand landing-brand" onClick={onClick} aria-label="₿Fire home">
+    <NavLink to="/" className="brand-link" aria-label="₿Fire home">
       <BrandMark />
       <Wordmark />
     </NavLink>
   )
 }
 
-function SidebarFooter({ theme }: { theme: 'dark' | 'light' }) {
+/** The four tabs. They sit in the header on a computer and at the bottom on a phone. */
+function Tabs({ place, unreadTradeCount, balanceSats }: { place: 'top' | 'bottom'; unreadTradeCount: number; balanceSats: number | null }) {
+  const active = tabForPath(useLocation().pathname)
   return (
-    <div className="sidebar-footer">
-      <ThemeSwitcher />
-      <p className="sidebar-note">
-        <strong>{theme === 'dark' ? 'Night watch' : 'Shelter at the post'}</strong>
-        <span>
-          {theme === 'dark'
-            ? 'Same shelter, lit by the hearth.'
-            : 'Both sides lock a refundable deposit before the trade.'}
-        </span>
-      </p>
-    </div>
+    <nav className={`tabs tabs-${place}`} aria-label={place === 'top' ? 'Main' : 'Main, bottom'}>
+      {APP_TABS.map((tab) => (
+        <Link key={tab.id} to={tab.to} className={active === tab.id ? 'tab on' : 'tab'} aria-current={active === tab.id ? 'page' : undefined}>
+          {place === 'bottom' ? <NavIcon name={tab.id} /> : null}
+          <span>{tab.label}</span>
+          {tab.id === 'trades' && unreadTradeCount > 0 ? (
+            <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
+              {unreadTradeCount}
+            </span>
+          ) : null}
+          {tab.id === 'wallet' && balanceSats ? <span className="nav-dot" role="img" aria-label={`${formatSats(balanceSats)} in wallet`} /> : null}
+        </Link>
+      ))}
+    </nav>
   )
 }
 
 export function Shell() {
   const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox, arkStatus } =
     useAppState()
-  const walletBalanceSats =
-    !sandbox && hasWithdrawableWalletBalance(arkStatus?.balanceSats) ? (arkStatus?.balanceSats ?? null) : null
-  const location = useLocation()
-  const onWelcome = location.pathname === '/welcome'
-  const landing = location.pathname === '/' || location.pathname === '/tutorial'
-  const [menuOpen, setMenuOpen] = useState(false)
-  const itemId = location.pathname.startsWith('/item/') ? decodeURIComponent(location.pathname.slice('/item/'.length)) : ''
+  const balanceSats = !sandbox && hasWithdrawableWalletBalance(arkStatus?.balanceSats) ? (arkStatus?.balanceSats ?? null) : null
+  const { pathname } = useLocation()
+  const onWelcome = pathname === '/welcome'
+  const landing = pathname === '/' || pathname === '/tutorial'
+  const itemId = pathname.startsWith('/item/') ? decodeURIComponent(pathname.slice('/item/'.length)) : ''
   const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
-  const title = openListing && isBtcListing(openListing) ? 'BTC offer' : viewTitleForPath(location.pathname)
-  const sellAction =
-    openListing && isBtcListing(openListing) ? { to: '/btc/new', label: '+ Offer' } : sellActionForPath(location.pathname)
-  const openToAll = isPublicBrowsePath(location.pathname) || (sandbox && isPracticePath(location.pathname))
+  const btcItem = Boolean(openListing && isBtcListing(openListing))
+  const sellAction = sellActionForPath(btcItem ? '/btc' : pathname)
+  const back = btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
+  const openToAll = isPublicBrowsePath(pathname) || (sandbox && isPracticePath(pathname))
   const gateToWelcome = onboardingNeeded && !onWelcome && !openToAll
 
   useEffect(() => {
     window.scrollTo(0, 0)
-    setMenuOpen(false)
-  }, [location.pathname])
+    document.title = pathname === '/' ? '₿Fire' : `${viewTitleForPath(pathname)} · ₿Fire`
+  }, [pathname])
 
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', theme === 'light' ? '#F3F0EA' : '#141210')
+    if (meta) meta.setAttribute('content', theme === 'light' ? '#FAF7F2' : '#141210')
   }, [theme])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    function onKey(event: KeyboardEvent) {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [menuOpen])
 
   return (
     <div className={`${inspectorOpen ? 'app-shell inspector-open' : 'app-shell'}${landing ? ' landing-shell' : ''}`}>
-      {landing ? null : (
-        <aside className="sidebar" aria-label="Main">
-          <BrandLink />
-          <nav className="sidebar-nav">
-            <NavItems unreadTradeCount={unreadTradeCount} walletBalanceSats={walletBalanceSats} />
-          </nav>
-          <SidebarFooter theme={theme} />
-        </aside>
-      )}
-
-      <div className="app-main">
-        <div className="chrome">
-          {landing ? null : <ModeBanner />}
-          {landing ? null : <SettledBalanceBanner />}
-          {landing ? (
-            <header className="landing-top">
-              <BrandLink />
-              <nav className="landing-nav" aria-label="Landing">
-                <NavLink to="/about">About</NavLink>
-                <NavLink to="/docs">Docs</NavLink>
-                <NavLink to="/listings">Listings</NavLink>
-                <NavLink to="/btc">Buy/Sell BTC</NavLink>
-              </nav>
-              <button
-                type="button"
-                className="menu-button tap landing-menu"
-                aria-label="Open menu"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(true)}
-              >
-                Menu
-              </button>
-            </header>
-          ) : (
-            <header className="topbar">
-              <button
-                type="button"
-                className="menu-button tap"
-                aria-label="Open menu"
-                aria-expanded={menuOpen}
-                onClick={() => setMenuOpen(true)}
-              >
-                Menu
-              </button>
-              <BrandLink />
-              <div className="topbar-title">
-                <strong>{title}</strong>
-              </div>
-              <NavLink to={sellAction.to} className="topbar-sell tap">
+      <div className="chrome">
+        {landing ? (
+          <header className="landing-top">
+            <BrandLink />
+            <nav className="landing-nav" aria-label="Landing">
+              <NavLink to="/listings">Market</NavLink>
+              <NavLink to="/docs">Docs</NavLink>
+              <NavLink to="/about">About</NavLink>
+            </nav>
+          </header>
+        ) : (
+          <header className="topbar">
+            <BrandLink />
+            <ModePill />
+            <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} />
+            {pathname === '/sell' || pathname === '/btc/new' ? null : (
+              <Link to={sellAction.to} className="topbar-sell tap">
                 {sellAction.label}
-              </NavLink>
-            </header>
-          )}
-        </div>
-
-        <main className="page">
-          {gateToWelcome ? <Navigate to="/welcome" replace /> : null}
-          {setupToast ? (
-            <div className="trade-toast" role="status">
-              <p>{setupToast}</p>
-              <button type="button" className="ghost tap" onClick={dismissSetupToast}>
-                Dismiss
-              </button>
-            </div>
-          ) : null}
-          <TradeToast />
-          <Outlet />
-          <ActionToast />
-        </main>
+              </Link>
+            )}
+          </header>
+        )}
+        {landing ? null : <SettledBalanceBanner />}
       </div>
 
-      {menuOpen ? (
-        <>
-          <button type="button" className="drawer-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />
-          <div className="drawer" role="dialog" aria-modal="true" aria-label="Main menu">
-            <header>
-              <span className="drawer-brand">
-                <BrandMark />
-                <Wordmark />
-              </span>
-              <button type="button" className="ghost tap" onClick={() => setMenuOpen(false)}>
-                Close
-              </button>
-            </header>
-            <nav className="drawer-nav">
-              <NavItems
-                unreadTradeCount={unreadTradeCount}
-                walletBalanceSats={walletBalanceSats}
-                onNavigate={() => setMenuOpen(false)}
-              />
-            </nav>
-            <SidebarFooter theme={theme} />
+      <main className="page">
+        {gateToWelcome ? <Navigate to="/welcome" replace /> : null}
+        {back ? (
+          <Link className="back-link" to={back.to}>
+            <NavIcon name="back" />
+            {back.label}
+          </Link>
+        ) : null}
+        {setupToast ? (
+          <div className="trade-toast" role="status">
+            <p>{setupToast}</p>
+            <button type="button" className="ghost tap" onClick={dismissSetupToast}>
+              Dismiss
+            </button>
           </div>
-        </>
-      ) : null}
+        ) : null}
+        <TradeToast />
+        <Outlet />
+        <ActionToast />
+      </main>
+
+      {landing || onWelcome ? null : <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} />}
 
       <TimerWatcher />
       {inspectorOpen ? <Inspector /> : null}

@@ -227,7 +227,7 @@ describe('payout swap-in QR restore', () => {
       selector: '[data-lightning-invoice] .mono',
     })
     expect(invoiceCard).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Add funds over Lightning' })).toBeTruthy()
+    expect((document.getElementById('add-funds') as HTMLDetailsElement).open).toBe(true)
     await waitFor(() => {
       expect(screen.getByAltText('Lightning invoice QR code')).toBeTruthy()
     })

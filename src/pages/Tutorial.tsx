@@ -583,7 +583,7 @@ export function TutorialPage() {
                 </span>
                 <strong>{entry.name}</strong>
                 {entry.detail ? <span className="muted">{entry.detail}</span> : null}
-                <PriceAmount sats={entry.sats} compact />
+                <PriceAmount sats={entry.sats} />
                 <span className="tutorial-card-pick">{selected ? 'Selected' : 'Pick to practice'}</span>
               </button>
             )

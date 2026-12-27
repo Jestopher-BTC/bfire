@@ -12,11 +12,13 @@ import { TradeLedgerStrip } from '../components/TradeLedgerStrip'
 import { TradeTimeline } from '../components/TradeTimeline'
 import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
-import { StepSchedule } from '../components/StepSchedule'
+import { TradeHeader } from '../components/TradeHeader'
+import type { OfferDraft } from '../components/OfferBuilder'
+import { applyOfferTerms } from '../protocol/offerTerms'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { liveNow, readTradeTimer } from '../lib/timers'
 import { readTradeSchedule } from '../lib/tradeSchedule'
-import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
+import { isTradeFinished, roleLabel, tradeHasLockedSats } from '../lib/tradeGuide'
 import {
   desiredListingStatusForTrade,
   isBondedTradeStage,
@@ -30,7 +32,7 @@ import { useSellerReputation } from '../hooks/useSellerReputation'
 import { currentUserStep } from '../lib/tradeGuide'
 import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
 import { activeRelays } from '../nostr/relayList'
-import { trimCancelNote } from '../protocol/tradeReducer'
+import { ARRIVED_KIND, trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
 import { useEscrowCheck } from '../hooks/useEscrowCheck'
 import { EscrowCheckBanner, ESCROW_UNCONFIRMED_MESSAGE } from '../components/EscrowCheckBanner'
@@ -423,6 +425,19 @@ export function TradePage() {
     }
   }
 
+  async function sendOffer(draft: OfferDraft) {
+    try {
+      if (!stored!.demo) assertSafeLiveTerms(applyOfferTerms(stored!.trade.listing, draft.terms))
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Check the offer and try again.'
+      setError(message)
+      notify(message, 'error')
+      return
+    }
+    await act('trade.offer', offerBodyFor(stored!, session, draft))
+    if (draft.message) await act('trade.chat', { text: draft.message, msgId: randomId('msg') })
+  }
+
   async function lockDeposit() {
     const { payoff } = stored!.trade
     await act('trade.fund_psbt', { role, sats: role === 'buyer' ? payoff.buyerLock : payoff.sellerBond })
@@ -497,32 +512,6 @@ export function TradePage() {
 
   return (
     <section className="trade-screen">
-      {finished && (trade.stage === 'closed' || trade.stage === 'partial') ? (
-        <article className="panel receipt-card trade-complete-banner" data-trade-complete="true">
-          <p className="kicker">Done</p>
-          <h2>Trade complete</h2>
-          <p>{completeCopy}</p>
-          {!sandbox && !stored.demo && canWithdrawSettled ? (
-            <Link className="primary tap" to="/wallet">
-              Withdraw in Wallet
-            </Link>
-          ) : null}
-          <Link className="ghost tap" to="/trades">
-            Back to Your Trades
-          </Link>
-        </article>
-      ) : null}
-      {showReceiptPrompt ? (
-        <TradeReceiptPrompt
-          session={session}
-          tradeId={trade.tradeId}
-          termsHash={receiptTermsHash}
-          counterpartyPubkey={receiptCounterparty}
-          role={role}
-          outcome={receiptOutcome}
-          relays={activeRelays(customRelays)}
-        />
-      ) : null}
 
       {needsRelayStatusPublish && desiredStatus && actionCopy ? (
         <div className="panel sold-actions listing-status-banner" data-listing-status-banner="true">
@@ -560,34 +549,30 @@ export function TradePage() {
       ) : null}
       {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
 
-      <div className="trade-screen-meta">
-        <p className="kicker">{stored.demo ? 'Practice trade' : 'Trade'}</p>
-        {trade.listing.scenarioBadge ? <span className="scenario-badge">{trade.listing.scenarioBadge}</span> : null}
-        {stored.demo ? (
-          <div className="demo-bar">
-            <div className="role-switch" role="group" aria-label="Viewing as">
-              <span className="muted">Viewing as:</span>
-              <button type="button" className={role === 'buyer' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('buyer')}>
-                Buyer
-              </button>
-              <button type="button" className={role === 'seller' ? 'chip on tap' : 'chip tap'} onClick={() => setDemoRole('seller')}>
-                Seller
-              </button>
-            </div>
-          </div>
-        ) : (
-          <p className="muted">You are the {role}.</p>
-        )}
-      </div>
+      {stored.demo ? (
+        <div className="role-switch demo-roles" role="group" aria-label="Viewing as">
+          <span className="muted">Viewing as</span>
+          {(['buyer', 'seller'] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              className={role === item ? 'chip on tap' : 'chip tap'}
+              aria-pressed={role === item}
+              onClick={() => setDemoRole(item)}
+            >
+              {roleLabel(item)}
+            </button>
+          ))}
+        </div>
+      ) : null}
 
-      <TradeLedgerStrip
-        trade={trade}
-        role={role}
-        timer={finished || (schedule && !timer?.runningLow) ? null : timer}
-        withdrawSettled={finished ? canWithdrawSettled : undefined}
-      />
+      <TradeHeader trade={trade} />
+      {timer && !finished && (!schedule || timer.runningLow) ? (
+        <p className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
+          {timer.label}
+        </p>
+      ) : null}
 
-      {schedule ? <StepSchedule schedule={schedule} role={role} /> : null}
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
       {mustLock ? (
@@ -599,6 +584,11 @@ export function TradePage() {
         />
       ) : null}
 
+      {error ? (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      ) : null}
       {escrowUnconfirmed ? <EscrowCheckBanner check={stored.escrowCheck} /> : null}
       {stored.termsFromPeer && trade.stage === 'offered' && role === 'seller' ? (
         <p className="error" role="alert">
@@ -615,8 +605,26 @@ export function TradePage() {
         lockReady={!mustLock || (lockReady && walletCoversLock)}
         payingToLock={payingToLock}
         escrowUnconfirmed={escrowUnconfirmed}
+        schedule={schedule}
+        finishedCard={
+          completeCopy ? (
+            <div className="trade-complete" data-trade-complete="true">
+              <img src="/tutorial/art-arrival-firepit.webp" alt="" />
+              <h2 className="whose-turn">Trade complete</h2>
+              <p>{completeCopy}</p>
+              {!sandbox && !stored.demo && canWithdrawSettled ? (
+                <Link className="primary tap" to="/wallet">
+                  Withdraw in Wallet
+                </Link>
+              ) : null}
+            </div>
+          ) : undefined
+        }
+        asking={currentListing === trade.listing ? null : currentListing}
+        advisedBond={reputationAttached && !reputationLoading ? reputation.tier.bondRatio : 1}
         actions={{
-          onSendOffer: () => void act('trade.offer', offerBodyFor(stored, session)),
+          onSendOffer: (draft) => void sendOffer(draft),
+          onArrived: () => void act('trade.chat', { text: 'It arrived.', msgId: randomId('msg'), kind: ARRIVED_KIND }),
           onAccept: () =>
             void act('trade.accept', {
               sellerArkPk: session?.arkPubkey || stored.actors.sellerArkPk,
@@ -654,28 +662,33 @@ export function TradePage() {
         }}
       />
 
-      {finished &&
-      (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') &&
-      !sandbox &&
-      !stored.demo &&
-      canWithdrawSettled ? (
+      {trade.stage === 'canceled' && !sandbox && !stored.demo && canWithdrawSettled ? (
         <WithdrawNowPrompt compact actionHref="/wallet" actionLabel="Withdraw in Wallet" />
       ) : null}
-
-      <TradeTimeline trade={trade} variant="mobile" />
-
-      <div className="trade-middle">
-        <TradeTimeline trade={trade} variant="desktop" />
-        <TradeChat
-          trade={trade}
+      {showReceiptPrompt ? (
+        <TradeReceiptPrompt
+          session={session}
+          tradeId={trade.tradeId}
+          termsHash={receiptTermsHash}
+          counterpartyPubkey={receiptCounterparty}
           role={role}
-          busy={busy}
-          onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
+          outcome={receiptOutcome}
+          relays={activeRelays(customRelays)}
         />
-      </div>
+      ) : null}
+
+      <TradeChat
+        trade={trade}
+        role={role}
+        busy={busy}
+        onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
+      />
 
       <details className="panel advanced-box trade-more" data-disclosure="trade-details">
-        <summary>Trade details ▾</summary>
+        <summary>Money, safety and history</summary>
+        <TradeLedgerStrip trade={trade} role={role} withdrawSettled={finished ? canWithdrawSettled : undefined} />
+        <TradeTimeline trade={trade} />
+        {stored.demo ? null : <p className="muted">You are the {role}.</p>}
         {isBtcListing(trade.listing) ? (
           <p className="muted trade-btc-note">
             Settle the {paymentRailLabel(listingPaymentRail(trade.listing))} payment in chat after both deposits lock.
@@ -697,10 +710,6 @@ export function TradePage() {
         <ProtocolSyncLog stored={stored} />
       </details>
 
-      {error ? <p className="error">{error}</p> : null}
-      <Link className="text-link tap" to="/trades">
-        Back to Your Trades
-      </Link>
     </section>
   )
 }

@@ -59,14 +59,14 @@ afterEach(() => {
 describe('settings logs page', () => {
   it('titles /settings/logs as Logs', () => {
     expect(viewTitleForPath('/settings/logs')).toBe('Logs')
-    expect(viewTitleForPath('/settings')).toBe('Settings')
+    expect(viewTitleForPath('/settings')).toBe('You')
   })
 
   it('keeps Settings free of the inline log dump and links to /settings/logs under Advanced', async () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings')
 
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'You' })).toBeTruthy()
     expect(screen.queryByRole('heading', { name: 'Handshake log' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Trade log' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Copy JSON' })).toBeNull()

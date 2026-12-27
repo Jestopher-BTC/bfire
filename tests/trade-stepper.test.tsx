@@ -169,7 +169,7 @@ describe('TradeStepper', () => {
     const waitingSeller = renderStep(stored.trade, 'buyer')
     expect(expandedSteps(waitingSeller.container)).toHaveLength(1)
     expect(stepperPrimaryButtons(waitingSeller.container)).toHaveLength(0)
-    expect(screen.getByText('Waiting on seller')).toBeTruthy()
+    expect(screen.getByText('Your offer is with the seller')).toBeTruthy()
     cleanup()
 
     const sellerOffer = renderStep(stored.trade, 'seller')
@@ -187,7 +187,7 @@ describe('TradeStepper', () => {
     stored = applyLocalAction(stored, null, 'buyer', 'trade.fund_psbt', { role: 'buyer' }).stored
     const waitingLock = renderStep(stored.trade, 'buyer')
     expect(stepperPrimaryButtons(waitingLock.container)).toHaveLength(0)
-    expect(screen.getByText('Waiting on seller')).toBeTruthy()
+    expect(screen.getByText('Waiting for the seller to lock')).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
@@ -197,14 +197,14 @@ describe('TradeStepper', () => {
     expect(expandedSteps(deliveryBuyer.container)[0].getAttribute('data-step')).toBe('3')
     expect(stepperPrimaryButtons(deliveryBuyer.container)).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Send delivery details' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
     cleanup()
 
     const handoffSeller = renderStep(stored.trade, 'seller')
     expect(expandedSteps(handoffSeller.container)[0].getAttribute('data-step')).toBe('3')
-    expect(stepperPrimaryButtons(handoffSeller.container)).toHaveLength(0)
-    expect(screen.getByText('Add shipping or handoff update (optional). You can chat, or record what you already agreed.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add handoff update (optional)' })).toBeTruthy()
+    expect(stepperPrimaryButtons(handoffSeller.container)).toHaveLength(1)
+    expect(screen.getByText('Agree on a place and a time in chat.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I handed it over' })).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', {
@@ -213,26 +213,26 @@ describe('TradeStepper', () => {
     }).stored
     const waitingBuyer = renderStep(stored.trade, 'buyer')
     expect(stepperPrimaryButtons(waitingBuyer.container)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
     expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
     cleanup()
 
     const sellerSeesDetails = renderStep(stored.trade, 'seller')
-    expect(stepperPrimaryButtons(sellerSeesDetails.container)).toHaveLength(0)
+    expect(stepperPrimaryButtons(sellerSeesDetails.container)).toHaveLength(1)
     expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add handoff update (optional)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I handed it over' })).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Cafe' }).stored
     const release = renderStep(stored.trade, 'buyer')
     expect(expandedSteps(release.container)[0].getAttribute('data-step')).toBe('4')
     expect(stepperPrimaryButtons(release.container)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
     cleanup()
 
     const waitingRelease = renderStep(stored.trade, 'seller')
     expect(stepperPrimaryButtons(waitingRelease.container)).toHaveLength(0)
-    expect(screen.getByText('Waiting on buyer')).toBeTruthy()
+    expect(screen.getByText('Waiting for the buyer to check it and pay')).toBeTruthy()
   })
 
   it('opens Something wrong? with a free-form split and cancel', async () => {
@@ -247,17 +247,17 @@ describe('TradeStepper', () => {
 
     const user = userEvent.setup()
     renderStep(stored.trade, 'buyer')
-    await user.click(screen.getByText('More options ▾'))
-    await user.click(screen.getByRole('button', { name: 'Something wrong?' }))
+    await user.click(screen.getByText('Something is wrong'))
+    await user.click(screen.getByRole('button', { name: 'Propose your own split' }))
     expect(screen.getByRole('dialog', { name: 'Propose this split?' })).toBeTruthy()
     expect(screen.getByLabelText('You get')).toBeTruthy()
     expect(screen.getByLabelText('Other side gets')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Confirm split' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
-    await user.click(screen.getByText('More options ▾'))
-    await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
-    expect(screen.getByRole('dialog', { name: 'Ask to mutually cancel?' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Confirm mutual cancel' })).toBeTruthy()
+    await user.click(screen.getByText('Something is wrong'))
+    await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
+    expect(screen.getByRole('dialog', { name: 'Ask for a full refund?' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm refund request' })).toBeTruthy()
   })
 
   it('hides the primary action while waiting on a proposed split', () => {
@@ -278,7 +278,7 @@ describe('TradeStepper', () => {
 
     const waiting = renderStep(stored.trade, 'buyer')
     expect(stepperPrimaryButtons(waiting.container)).toHaveLength(0)
-    expect(screen.getByText('Waiting on the other person')).toBeTruthy()
+    expect(screen.getByText('Waiting for the seller to answer your request')).toBeTruthy()
     cleanup()
 
     const review = renderStep(stored.trade, 'seller')
@@ -289,7 +289,7 @@ describe('TradeStepper', () => {
   it('lets buyer and seller exit after accept and before deposits lock, but only after confirm', async () => {
     const user = userEvent.setup()
     render(<PracticeExitHarness initial={acceptedTrade()} startRole="buyer" />)
-    await user.click(screen.getByText('More options ▾'))
+    await user.click(screen.getByText('Leave this trade'))
     expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Exit trade' }))
     expect(screen.getByRole('dialog', { name: 'Exit this trade?' })).toBeTruthy()
@@ -299,7 +299,7 @@ describe('TradeStepper', () => {
     cleanup()
 
     render(<PracticeExitHarness initial={acceptedTrade()} startRole="seller" />)
-    await user.click(screen.getByText('More options ▾'))
+    await user.click(screen.getByText('Leave this trade'))
     expect(screen.getByRole('button', { name: 'Exit trade' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Exit trade' }))
     await confirmAction(user, 'Confirm exit')
@@ -310,34 +310,34 @@ describe('TradeStepper', () => {
     const user = userEvent.setup()
     render(<PracticeExitHarness initial={lockedShippedTrade()} startRole="seller" />)
 
-    await user.click(screen.getByText('More options ▾'))
-    expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Something wrong?' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
+    await user.click(screen.getByText('Something is wrong'))
+    expect(screen.getByRole('button', { name: 'Ask for a full refund' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Propose your own split' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
-    await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
-    expect(screen.getByText('Waiting on the other person')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))
+    expect(screen.getByText('Waiting for the buyer to agree to a refund')).toBeTruthy()
     expect(screen.getByText("Reason: Can't ship to that address")).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Buyer' }))
-    expect(screen.getByText('Your turn: review the cancel request')).toBeTruthy()
+    expect(screen.getByText('The seller asks to cancel and refund everyone')).toBeTruthy()
     expect(screen.getByText("Reason: Can't ship to that address")).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Decline' }))
     await confirmAction(user, 'Confirm')
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Seller' }))
-    await user.click(screen.getByText('More options ▾'))
-    await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
+    await user.click(screen.getByText('Something is wrong'))
+    await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
-    await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))
     await user.click(screen.getByRole('button', { name: 'Withdraw request' }))
     await confirmAction(user, 'Confirm')
-    expect(screen.getByRole('button', { name: 'Add shipping update (optional)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I shipped it' })).toBeTruthy()
 
-    await user.click(screen.getByText('More options ▾'))
-    await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
+    await user.click(screen.getByText('Something is wrong'))
+    await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))
     await user.click(screen.getByRole('button', { name: 'Buyer' }))
     await user.click(screen.getByRole('button', { name: 'Accept' }))
     await confirmAction(user, 'Confirm refund everyone')

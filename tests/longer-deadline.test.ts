@@ -140,7 +140,9 @@ describe('step schedule', () => {
       ['trade.fulfill', NOW + 5 * DAY],
     ])
     // A second shipping note must not give the seller more time.
-    expect(readTradeSchedule(shipped, NOW + 6 * DAY)).toMatchObject({ step: 'check', owner: 'buyer', dueAt: NOW + 8 * DAY })
+    expect(readTradeSchedule(shipped, NOW + 5 * DAY)).toMatchObject({ step: 'arrive', owner: 'buyer', dueAt: NOW + 6 * DAY })
+    const arrived = { ...shipped, receivedAt: NOW + 4 * DAY }
+    expect(readTradeSchedule(arrived, NOW + 5 * DAY)).toMatchObject({ step: 'check', owner: 'buyer', dueAt: NOW + 6 * DAY })
   })
 
   it('shows the month and day of a deadline', () => {

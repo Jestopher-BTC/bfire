@@ -124,11 +124,11 @@ describe('ArkadeWalletPanel on Payout live mode', () => {
         <ArkadeWalletPanel />
       </MemoryRouter>,
     )
-    expect(screen.getByRole('heading', { name: 'BFire wallet' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Move money' })).toBeTruthy()
     expect(screen.getByText('Mutinynet')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Create Lightning swap-in invoice' })).toBeTruthy()
-    expect(screen.getByText(/Advanced \/ Arkade wallet/)).toBeTruthy()
-    expect(screen.getByText(/Pending swaps and recovery/)).toBeTruthy()
+    expect(screen.getByText('Wallet recovery and escrow tools')).toBeTruthy()
+    expect(screen.getByText('Lightning swaps')).toBeTruthy()
   })
 
   it('shows net sats to receive and the full invoice amount including solver fee', async () => {

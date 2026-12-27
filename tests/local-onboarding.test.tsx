@@ -203,7 +203,7 @@ describe('settings recovery key', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('heading', { name: 'Recovery key (nsec)' })).toBeTruthy()
+    expect(screen.getByText('Recovery key')).toBeTruthy()
     expect(screen.queryByText(nsec)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Reveal recovery key' }))
     expect(screen.getByText(nsec)).toBeTruthy()

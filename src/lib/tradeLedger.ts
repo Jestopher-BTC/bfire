@@ -1,16 +1,16 @@
 import { isBtcListing, listingPaymentRail, paymentRailLabel } from './btcOffers'
 import { formatChatWhen, lud16Handle } from './format'
-import { formatSatsWithUsd } from './btcPrice'
+import { formatAmount } from './priceUnit'
 import {
   currentUserStep,
-  defaultHandoffMode,
+  agreedHandoffMode,
   isTradeFinished,
   otherRole,
   roleLabel,
   tradeHasLockedSats,
 } from './tradeGuide'
 import { flakeWindowPhrase } from '../protocol/constants'
-import type { HandoffMode, Role, TradeState } from '../types'
+import type { Role, TradeState } from '../types'
 
 export interface LedgerMilestone {
   id: string
@@ -71,14 +71,13 @@ export function handoffSummary(trade: TradeState): string {
   if (isBtcListing(listing)) {
     return `${paymentRailLabel(listingPaymentRail(listing))} settlement after both deposits lock`
   }
-  const mode = trade.deliveryMode ?? trade.handoffMode ?? defaultHandoffMode(listing)
-  const modeLabel = mode === 'ship' ? 'Insured ship' : 'Local pickup'
+  const modeLabel = agreedHandoffMode(trade) === 'ship' ? 'Delivery' : trade.offerMethod === 'pickup' ? 'Pickup' : 'Meetup'
   const place = listing.location?.trim()
   return place ? `${modeLabel} (${place})` : modeLabel
 }
 
 export function ledgerWhatLine(trade: TradeState): string {
-  return `${trade.listing.title} · ${handoffSummary(trade)}`
+  return handoffSummary(trade)
 }
 
 export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string; secondary: string } {
@@ -93,23 +92,23 @@ export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string
   if (role === 'buyer') {
     const verb = mineLocked ? 'locked' : 'to lock'
     return {
-      primary: `Item price + refundable bond = ${formatSatsWithUsd(lock)} ${verb}`,
+      primary: `Item price + refundable bond = ${formatAmount(lock)} ${verb}`,
       secondary: theirsLocked
-        ? `${other} also locked ${formatSatsWithUsd(theirLock)}`
+        ? `${other} also locked ${formatAmount(theirLock)}`
         : locked
-          ? `Waiting on ${other} to lock ${formatSatsWithUsd(theirLock)}`
-          : `${other} will lock ${formatSatsWithUsd(theirLock)}`,
+          ? `Waiting on ${other} to lock ${formatAmount(theirLock)}`
+          : `${other} will lock ${formatAmount(theirLock)}`,
     }
   }
 
   const payout = trade.payoff.happy.seller
   return {
     primary: mineLocked
-      ? `${formatSatsWithUsd(bond)} refundable deposit locked · ${formatSatsWithUsd(payout)} paid on release`
-      : `${formatSatsWithUsd(bond)} refundable deposit to lock · ${formatSatsWithUsd(payout)} paid on release`,
+      ? `${formatAmount(bond)} refundable deposit locked · ${formatAmount(payout)} paid on release`
+      : `${formatAmount(bond)} refundable deposit to lock · ${formatAmount(payout)} paid on release`,
     secondary: theirsLocked
-      ? `${other} locked ${formatSatsWithUsd(theirLock)}`
-      : `${other} will lock ${formatSatsWithUsd(theirLock)} for the item price plus refundable bond`,
+      ? `${other} locked ${formatAmount(theirLock)}`
+      : `${other} will lock ${formatAmount(theirLock)} for the item price plus refundable bond`,
   }
 }
 
@@ -119,7 +118,7 @@ export function depositBackCopy(
   options?: { withdrawSettled?: boolean },
 ): string {
   const lud16 = partyLud16(trade, role) || 'your Lightning Address'
-  const bond = formatSatsWithUsd(myBondAmount(trade, role))
+  const bond = formatAmount(myBondAmount(trade, role))
   const other = roleLabel(otherRole(role)).toLowerCase()
   const withdrawHint =
     options?.withdrawSettled === false ? '' : ` Withdraw now to ${lud16} from Wallet.`
@@ -131,7 +130,7 @@ export function depositBackCopy(
   }
   if (trade.stage === 'partial') {
     const mine = role === 'buyer' ? trade.payoff.partial?.buyer : trade.payoff.partial?.seller
-    return `Settled with a split. ${formatSatsWithUsd(mine ?? 0)} is ready.${withdrawHint}`
+    return `Settled with a split. ${formatAmount(mine ?? 0)} is ready.${withdrawHint}`
   }
   if (trade.stage === 'canceled' && tradeHasLockedSats(trade)) {
     return `Canceled. Locked sats returned.${withdrawHint}`
@@ -142,7 +141,7 @@ export function depositBackCopy(
   if (trade.splitRequest) {
     const delta = discountDeltaFromSplit(trade)
     if (delta) {
-      return `A ${formatSatsWithUsd(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. After settlement, withdraw now to ${lud16} from Wallet.`
+      return `A ${formatAmount(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. After settlement, withdraw now to ${lud16} from Wallet.`
     }
     return `A split is waiting. Approve it to settle, or decline to keep going. After settlement, withdraw now to ${lud16} from Wallet.`
   }
@@ -189,7 +188,7 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
   const handoffAt = handshakeAt(trade, 'trade.fulfill')
   const splitAt = trade.splitRequest?.createdAt ?? handshakeAt(trade, 'trade.split_propose')
   const closedAt = handshakeAt(trade, 'trade.release') ?? handshakeAt(trade, 'trade.split_accept')
-  const mode: HandoffMode = trade.handoffMode ?? trade.deliveryMode ?? defaultHandoffMode(trade.listing)
+  const mode = agreedHandoffMode(trade)
   const handoffLabel = trade.shipped
     ? mode === 'ship' ? 'Shipped' : 'Handed off'
     : mode === 'ship' ? 'Ship the item' : 'Meet and hand off'
@@ -212,7 +211,7 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
       id: 'locked',
       label: escrowCommitted ? 'Both deposits locked' : 'Lock both deposits',
       detail: escrowCommitted
-        ? `${lockedAt ? `${formatChatWhen(lockedAt)} · ` : ''}${formatSatsWithUsd(trade.payoff.totalLocked)} · done`
+        ? `${lockedAt ? `${formatChatWhen(lockedAt)} · ` : ''}${formatAmount(trade.payoff.totalLocked)} · done`
         : trade.buyerBoarded && trade.sellerBoarded
           ? 'Combining funding signatures'
           : step === 2
@@ -239,9 +238,9 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
       id: 'discount',
       label: trade.stage === 'partial' ? 'Discount settled' : 'Discount proposed',
       detail: delta
-        ? `${splitAt ? `${formatChatWhen(splitAt)} · ` : ''}−${formatSatsWithUsd(delta)}${trade.stage === 'partial' ? ' · done' : ' · active'}`
+        ? `${splitAt ? `${formatChatWhen(splitAt)} · ` : ''}−${formatAmount(delta)}${trade.stage === 'partial' ? ' · done' : ' · active'}`
         : trade.splitRequest
-          ? `Buyer ${formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller ${formatSatsWithUsd(trade.splitRequest.sellerSats)}`
+          ? `Buyer ${formatAmount(trade.splitRequest.buyerSats)} · seller ${formatAmount(trade.splitRequest.sellerSats)}`
           : 'Done',
       at: splitAt,
       status: trade.stage === 'partial' ? 'done' : 'active',
@@ -283,7 +282,7 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
     events.push({
       id: 'evt-locked',
       at,
-      label: `Both deposits locked · ${formatSatsWithUsd(trade.payoff.totalLocked)} in escrow`,
+      label: `Both deposits locked · ${formatAmount(trade.payoff.totalLocked)} in escrow`,
     })
   } else if (trade.buyerBoarded && trade.sellerBoarded) {
     const at = handshakeAt(trade, 'trade.fund_psbt') ?? agreedAt ?? 0
@@ -311,8 +310,8 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
       id: 'evt-discount',
       at: trade.splitRequest.createdAt,
       label: delta
-        ? `Discount proposed · −${formatSatsWithUsd(delta)}`
-        : `Split proposed · buyer ${formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller ${formatSatsWithUsd(trade.splitRequest.sellerSats)}`,
+        ? `Discount proposed · −${formatAmount(delta)}`
+        : `Split proposed · buyer ${formatAmount(trade.splitRequest.buyerSats)} · seller ${formatAmount(trade.splitRequest.sellerSats)}`,
     })
   }
 
@@ -360,7 +359,7 @@ export function payoutPreview(
 ): string {
   const buyer = partyLud16(trade, 'buyer') || 'the buyer'
   const seller = partyHandle(trade, 'seller')
-  return `${formatSatsWithUsd(sellerSats)} to ${seller} · ${formatSatsWithUsd(buyerSats)} back to ${buyer}`
+  return `${formatAmount(sellerSats)} to ${seller} · ${formatAmount(buyerSats)} back to ${buyer}`
 }
 
 export function currentStepCaption(trade: TradeState): string {

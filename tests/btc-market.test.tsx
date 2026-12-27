@@ -54,7 +54,7 @@ describe('Buy/Sell BTC market', () => {
       </AppStateProvider>,
     )
 
-    expect(await screen.findByRole('heading', { name: 'Buy/Sell BTC' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Bitcoin offers' })).toBeTruthy()
     expect(screen.getByText(sampleBtcOffers()[0]!.summary)).toBeTruthy()
     expect(screen.getAllByText(/Zelle/).length).toBeGreaterThan(0)
   })

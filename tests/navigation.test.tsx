@@ -8,6 +8,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { AppStateProvider } from '../src/state/AppState'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
+import { backLinkForPath, tabForPath } from '../src/lib/nav'
 import { Shell } from '../src/components/Shell'
 import { AboutPage } from '../src/pages/About'
 import { ArrivalPage } from '../src/pages/Arrival'
@@ -72,31 +73,37 @@ afterEach(() => {
 })
 
 describe('app navigation', () => {
-  it('opens Arrival at the firepit and keeps About, Listings, Buy/Sell BTC, Your Trades, and Settings reachable', async () => {
+  it('opens Arrival at the firepit with Market, Docs, and About in reach and no app tabs', async () => {
     renderShell('/')
     expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'About' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Listings' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Buy/Sell BTC' }).length).toBeGreaterThan(0)
+    for (const name of ['Market', 'Docs', 'About']) expect(screen.getByRole('link', { name })).toBeTruthy()
     expect(screen.getAllByLabelText('₿Fire home').length).toBeGreaterThan(0)
-    expect(screen.queryByRole('navigation', { name: /bottom/i })).toBeNull()
+    expect(screen.queryByRole('navigation', { name: 'Main, bottom' })).toBeNull()
   })
 
-  it('shows the full app nav on Listings', async () => {
+  it('shows the same four tabs in the header and at the bottom', async () => {
     renderShell('/listings')
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'Your Trades' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Wallet' }).length).toBeGreaterThan(0)
-    expect(screen.getAllByRole('link', { name: 'Settings' }).length).toBeGreaterThan(0)
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
+    for (const place of ['Main', 'Main, bottom']) {
+      const links = within(screen.getByRole('navigation', { name: place })).getAllByRole('link')
+      expect(links.map((link) => link.textContent)).toEqual(['Market', 'Trades', 'Wallet', 'You'])
+      expect(links[0]!.getAttribute('aria-current')).toBe('page')
+    }
   })
 
-  it('opens the mobile drawer from the hamburger menu', async () => {
+  it('moves between goods and Bitcoin inside the Market tab', async () => {
     const user = userEvent.setup()
     renderShell('/listings')
-    await screen.findByRole('heading', { name: 'Listings' })
-    await user.click(screen.getByRole('button', { name: 'Open menu' }))
-    expect(screen.getByRole('dialog', { name: 'Main menu' })).toBeTruthy()
-    await user.click(within(screen.getByRole('dialog', { name: 'Main menu' })).getByRole('link', { name: 'Buy/Sell BTC' }))
-    expect(await screen.findByRole('heading', { name: 'Buy/Sell BTC' })).toBeTruthy()
+    await screen.findByRole('heading', { name: 'Market' })
+    await user.click(screen.getByRole('link', { name: 'Bitcoin' }))
+    expect(await screen.findByRole('heading', { name: 'Bitcoin offers' })).toBeTruthy()
+    expect(tabForPath('/btc')).toBe('market')
+  })
+
+  it('gives every page below a tab a way back', () => {
+    expect(backLinkForPath('/trades/abc')?.to).toBe('/trades')
+    expect(backLinkForPath('/item/abc')?.to).toBe('/listings')
+    expect(backLinkForPath('/settings/logs')?.to).toBe('/settings')
+    expect(backLinkForPath('/trades')).toBeNull()
   })
 })

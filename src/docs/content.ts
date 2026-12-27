@@ -25,8 +25,8 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ol',
             items: [
-              'Save your recovery key, then save a Lightning Address on Payout that can receive payouts.',
-              'Browse listings, or post one from Sell.',
+              'Save your recovery key, then save a Lightning Address on Wallet that can receive payouts.',
+              'Browse the Market, or tap Sell to post an item.',
               'Buyer and seller each lock a refundable deposit.',
               'Arrange meetup or shipping in the private trade chat.',
               'The buyer confirms. Settled funds land in each embedded wallet. Withdraw to your Lightning Address right away.',
@@ -40,7 +40,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Switch modes from the banner or Settings. Before a Live trade, read [Live mainnet trades](/docs/live) for timing, withdraw-now, and Lightning Address payout notes.',
+            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Tap the mode label at the top of any page to switch. Before a Live trade, read [Live mainnet trades](/docs/live) for timing, withdraw-now, and Lightning Address payout notes.',
           },
           {
             type: 'p',
@@ -60,7 +60,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               'Open [Welcome](/welcome) and create a local account, or connect a NIP-07 or NIP-46 signer. Save the recovery key, and the optional passphrase if you set one, before you fund live sats.',
               'Save a Lightning Address on [Wallet](/wallet). Cash App users can use `cashtag@cash.app`. Strike users can use `you@strike.me`. See [Live mainnet trades](/docs/live).',
               'Try the 60-second demo from [About](/about), or replay the [tutorial](/tutorial).',
-              'Browse [Listings](/listings), or [sell an item](/sell). After a Live trade finishes, withdraw from Payout right away.',
+              'Browse the [Market](/listings), or [sell an item](/sell). After a Live trade finishes, withdraw from Wallet right away.',
             ],
           },
         ],
@@ -361,7 +361,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Enter the price in sats. The form shows a live USD estimate from the BTC price feed. You can also type a USD amount; ₿Fire converts it to sats when a live rate is available. Goods listings must be at least 1,000 sats. The default goods bond is 100% of the price. Verified reputation can unlock a 50% or 25% bond.',
+            text: 'Prices show in dollars or sats. Change this in [You](/settings). ₿Fire always stores the price in sats and converts with a live rate. Goods listings must be at least 1,000 sats. The default goods bond is 100% of the price. Verified reputation can unlock a 50% or 25% bond.',
           },
           {
             type: 'p',
@@ -381,7 +381,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Default public servers that accept browser uploads from `https://bfire.org` are `https://blossom.primal.net` and `https://cdn.nostrcheck.me`. Change the preferred server in Settings. Uploads need a signed Blossom auth event (`kind 24242`) with a 5-minute expiration. Only `https://` image and server URLs are accepted.',
+            text: 'Default public servers that accept browser uploads from `https://bfire.org` are `https://blossom.primal.net` and `https://cdn.nostrcheck.me`. Change the preferred server in You, under Photo server. Uploads need a signed Blossom auth event (`kind 24242`) with a 5-minute expiration. Only `https://` image and server URLs are accepted.',
           },
         ],
       },
@@ -391,11 +391,11 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Choose how the buyer gets the item: Shipping, Local Meetup, Both, or Digital / Remote. Shipping listings pick a region: Worldwide, US only, EU / Regional, or a custom region such as “West Coast”. Those values publish as `fulfillment`, `region`, and `custom_region` tags.',
+            text: 'Choose how the buyer can get the item: Meetup or pickup, Delivery, both, or Digital. Delivery listings pick a region: Worldwide, US only, EU / Regional, or a custom region such as “West Coast”. Those values publish as `fulfillment`, `region`, and `custom_region` tags.',
           },
           {
             type: 'p',
-            text: 'After a trade locks, the buyer can send private delivery details (`trade.delivery_info`): a shipping address and instructions, or a preferred meetup time and place. Those updates are optional. The buyer can also release payment as soon as both deposits are locked and they have the item. The trade keeps a delivery history of every update.',
+            text: 'After a trade locks, the buyer can send private delivery details (`trade.delivery_info`): a shipping address and instructions, or a preferred meetup time and place. Those updates are optional. The buyer can also pay the seller as soon as both deposits are locked and they have the item. The trade keeps a delivery history of every update.',
           },
         ],
       },
@@ -434,7 +434,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: `Open a listing and start the trade. The buyer sends \`trade.offer\`. The seller accepts. Both sides then lock deposits. Offers expire after 24 hours. After accept, both people have ${flakeWindowPhrase()} to lock. See [Live mainnet trades](/docs/live) for realistic timing.`,
+        text: `Open a listing and tap Make an offer. The buyer picks meetup, pickup, or delivery, and can change the price, add money for delivery, or propose a smaller deposit. We advise a 100% deposit with a seller you do not know. An offer is free to send. The seller accepts or declines, then both people lock deposits. Offers expire after 24 hours. After accept, both people have ${flakeWindowPhrase()} to lock. See [Live mainnet trades](/docs/live) for realistic timing.`,
       },
     ],
     sections: [
@@ -460,11 +460,11 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'After both deposits lock, either person can propose a partial refund. The buyer asks; the seller can offer. The discount must be a whole number of sats from 1 to one less than the item price. Presets such as 10% or 25% are rounded into that range.',
+            text: 'After both deposits lock, either person can propose a partial refund under Something is wrong. The discount must be a whole number of sats from 1 to one less than the item price. Presets such as 10% or 25% are rounded into that range.',
           },
           {
             type: 'p',
-            text: 'A partial refund is a two-way settle. Both deposits return. The buyer gets the discount back. The seller keeps the rest of the item price. The other person must Agree & Close Trade, or Decline. One signature is not enough.',
+            text: 'A partial refund is a two-way settle. Both deposits return. The buyer gets the discount back. The seller keeps the rest of the item price. The other person must approve or decline. One signature is not enough.',
           },
         ],
       },
@@ -474,7 +474,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Either person can Ask to Cancel (Full Refund), with an optional note up to 140 characters. The other person can Agree & Refund Everyone or Keep Trade Going. A mutual cancel returns the buyer’s full payment and the seller’s deposit. Timeout forfeit stays a separate last resort if someone stops responding.',
+            text: 'Either person can open Something is wrong and tap Ask for a full refund, with an optional note up to 140 characters. The other person can accept or decline. A mutual cancel returns the buyer’s full payment and the seller’s deposit. Timeout forfeit stays a separate last resort if someone stops responding.',
           },
         ],
       },
@@ -487,7 +487,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ul',
             items: [
               '**Delivery / meetup:** the buyer’s private `trade.delivery_info` updates, including optional map pin and what3words, plus the delivery history on the trade screen.',
-              '**Shipping:** the seller can record a tracking number or shipping note and mark the item shipped (`trade.fulfill`). That update is optional and does not gate payment release.',
+              '**Shipping:** the seller can record a tracking number or shipping note and mark the item shipped (`trade.fulfill`). That update is optional and does not gate the payment. The buyer can tap It arrived, which tells the seller and starts the time to check the item.',
               '**Payment:** Lightning lock and payout status show on the trade ledger. Practice mode simulates the invoice; Live mode uses the Arkade wallet and swap adapter.',
               '**Receipt:** after close or partial settle, each person can publish a `kind 30403` receipt tagged `bfire-receipt`. A receipt counts only after both people sign matching records for the same trade id and terms hash. Optional reviews are `kind 30404`, tagged `bfire-review`, and stay gated to a verified receipt pair.',
             ],
@@ -542,7 +542,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              '**Local key:** generated on this device. Settings can reveal the recovery key (`nsec`). Keep it offline.',
+              '**Local key:** generated on this device. The You tab can reveal the recovery key (`nsec`). Keep it offline.',
               '**NIP-07:** a browser extension signs events. Trade messages still need NIP-44 decrypt support.',
               '**NIP-46:** a remote signer approves signatures. ₿Fire does not sync gift-wrap DMs through a NIP-46 session that cannot decrypt them.',
               '**Ephemeral session:** a throwaway local key for a quick start. Export or upgrade it if you want to keep the account.',

@@ -5,8 +5,9 @@ import { PriceAmount } from '../components/PriceAmount'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
+import { MarketTabs } from '../components/MarketTabs'
 import { LocationBar } from '../components/LocationBar'
-import { fulfillmentLabel, listingMatchesFulfillment } from '../lib/listingLocation'
+import { listingMatchesFulfillment } from '../lib/listingLocation'
 import {
   listingDistanceLabel,
   listingMatchesScope,
@@ -92,15 +93,7 @@ export function MarketPage() {
 
   return (
     <section className="stack market-page">
-      <header className="page-head market-head">
-        <div>
-          <h1>Listings</h1>
-          <p>Both people lock a deposit, so both have a reason to finish. <Link className="inline-link" to="/about">How it works</Link></p>
-        </div>
-        <Link className="primary tap hide-mobile" to="/sell">
-          Sell an Item
-        </Link>
-      </header>
+      <h1 className="visually-hidden">Market</h1>
 
       <div id="listings" className="stack">
         <div className="market-search">
@@ -111,9 +104,11 @@ export function MarketPage() {
             placeholder="Search items or cities"
             aria-label="Search items or cities"
           />
+        </div>
+        <MarketTabs>
           <button
             type="button"
-            className={filterActive ? 'chip on tap' : 'chip tap'}
+            className={filterActive || filtersOpen ? 'tab-tool on' : 'tab-tool'}
             aria-expanded={filtersOpen}
             aria-controls="market-filters"
             onClick={() => setFiltersOpen((value) => !value)}
@@ -122,13 +117,13 @@ export function MarketPage() {
           </button>
           <button
             type="button"
-            className={view === 'map' ? 'chip on tap' : 'chip tap'}
+            className={view === 'map' ? 'tab-tool on' : 'tab-tool'}
             aria-pressed={view === 'map'}
             onClick={() => setView((value) => (value === 'map' ? 'list' : 'map'))}
           >
             Map
           </button>
-        </div>
+        </MarketTabs>
         {filterActive ? (
           <div className="feed-filter-status" role="status" aria-live="polite">
             <span>
@@ -241,23 +236,19 @@ export function MarketPage() {
             {visible.map((item) => {
               const distance = listingDistanceLabel(item, origin, unit)
               return (
-                <Link key={item.id} to={listingSharePath(item)} className="listing-card protected">
+                <Link key={item.id} to={listingSharePath(item)} className="listing-card">
                   <div className="listing-card-photo">
                     <img src={listingCoverImage(item)} alt="" />
                     {listingImages(item).length > 1 ? (
                       <span className="photo-count-badge">{listingImages(item).length} photos</span>
                     ) : null}
                   </div>
-                  <div>
-                    {item.scenarioBadge ? <span className="scenario-badge">{item.scenarioBadge}</span> : null}
-                    <p className="kicker">
-                      {item.location || 'Nearby'}
-                      {distance ? ` · ${distance}` : ''}
-                    </p>
+                  <div className="listing-card-text">
                     <h2>{item.title}</h2>
-                    <p>{item.summary}</p>
-                    <p className="muted">{fulfillmentLabel(item, unit)}</p>
                     <p className="price"><PriceAmount sats={item.priceSats} /></p>
+                    <p className="muted">
+                      {[item.location || 'Nearby', distance, item.scenarioBadge].filter(Boolean).join(' · ')}
+                    </p>
                   </div>
                 </Link>
               )

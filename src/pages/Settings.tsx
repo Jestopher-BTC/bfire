@@ -30,6 +30,7 @@ import { SettingGroup, SettingRow } from '../components/SettingRow'
 import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
+import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 
 function openRow(id: string) {
   const target = document.getElementById(id)
@@ -350,7 +351,7 @@ export function SettingsPage() {
       {session?.secretHex ? (
         <a className="backup-callout" href="#recovery" onClick={() => openRow('recovery')}>
           <strong>Keep a copy of your recovery key</strong>
-          <span>Without it, a lost phone is a lost account.</span>
+          <span>Save it in a password manager or Signal Note to Self. Without it, a lost phone is a lost account.</span>
         </a>
       ) : null}
 
@@ -431,7 +432,8 @@ export function SettingsPage() {
       <SettingGroup title="Security">
         {session?.secretHex ? (
           <SettingRow id="recovery" title="Recovery key">
-          <p className="muted">This key is how you recover your account or move it to Primal or Amber later.</p>
+          <p className="muted">This key is how you get back into your account later.</p>
+          <p className="muted">{RECOVERY_KEY_BACKUP_TIP}</p>
           {showRecoveryKey && recoveryKey ? (
             <p className="mono recovery-key">{recoveryKey}</p>
           ) : (

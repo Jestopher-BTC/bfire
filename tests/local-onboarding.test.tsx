@@ -130,18 +130,25 @@ describe('local account onboarding', () => {
       </MemoryRouter>,
     )
 
-    expect(screen.getByRole('button', { name: 'Create a new account' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
+    expect(screen.queryByText('Step 1 of 3')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Practice on this device' })).toBeTruthy()
     expect(
       screen.getByLabelText('Share sanitized beta debug logs to help fix issues (turn off anytime in You → Logs)'),
     ).toHaveProperty('checked', true)
     expect(screen.queryByPlaceholderText('nsec1…')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Create a new account' }))
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
     expect(await screen.findByRole('heading', { level: 1, name: 'Save your recovery key' })).toBeTruthy()
+    expect(screen.getByText('Step 2 of 2')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send to Signer' })).toBeNull()
-    expect(screen.getByText(/This key is how you recover your account or move it to Primal or Amber later/)).toBeTruthy()
+    expect(screen.getByText(/This key is how you get back into your account later/)).toBeTruthy()
     expect(screen.getByText(/before you fund live sats/)).toBeTruthy()
+    expect(screen.getByText(/1Password, Bitwarden, or Apple Passwords/)).toBeTruthy()
+    expect(screen.getByText(/Signal \(Note to Self\)/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Continue to Market' })).toBeTruthy()
     expect(screen.getByText(/nsec1•+/)).toBeTruthy()
     expect(publishBfireIdentity).toHaveBeenCalled()
@@ -165,6 +172,7 @@ describe('local account onboarding', () => {
       </MemoryRouter>,
     )
 
+    await user.click(screen.getByRole('button', { name: 'Already have a Nostr account?' }))
     await user.click(screen.getByRole('button', { name: 'Have a recovery key (nsec)?' }))
     await user.type(screen.getByPlaceholderText('nsec1…'), ['ns', 'ec1', 'notavalidkey'].join(''))
     await user.click(screen.getByRole('button', { name: 'Restore with recovery key' }))
@@ -185,6 +193,37 @@ describe('local account onboarding', () => {
     expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Check relays' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Explicitly create fresh wallet (warning)' })).toBeTruthy()
+  })
+
+  it('keeps Nostr sign-in collapsed until asked, then still connects a browser extension', async () => {
+    const user = userEvent.setup()
+    const signInNip07 = vi.fn(async () => {})
+    const signInNip46 = vi.fn(async () => {})
+    mockAppState = { ...mockAppState, signInNip07, signInNip46 }
+    render(
+      <MemoryRouter>
+        <WelcomeHarness />
+      </MemoryRouter>,
+    )
+
+    expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Connect Primal or Amber' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
+    expect(screen.queryByPlaceholderText('bunker://…')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Have a recovery key (nsec)?' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'Already have a Nostr account?' }))
+    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'true')
+    expect(screen.getByRole('button', { name: 'Connect Primal or Amber' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Connect pasted signer' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('bunker://…')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Connect browser extension' }))
+    expect(signInNip07).toHaveBeenCalledTimes(1)
+
+    await user.type(screen.getByPlaceholderText('bunker://…'), 'bunker://example')
+    await user.click(screen.getByRole('button', { name: 'Connect pasted signer' }))
+    expect(signInNip46).toHaveBeenCalledWith('bunker://example')
   })
 })
 
@@ -207,6 +246,10 @@ describe('settings recovery key', () => {
     )
 
     expect(screen.getByText('Recovery key')).toBeTruthy()
+    expect(screen.getByText(/Save it in a password manager or Signal Note to Self/)).toBeTruthy()
+    await user.click(screen.getByText('Recovery key'))
+    expect(screen.getByText(/1Password, Bitwarden, or Apple Passwords/)).toBeTruthy()
+    expect(screen.getByText(/Signal \(Note to Self\)/)).toBeTruthy()
     expect(screen.queryByText(nsec)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Reveal recovery key' }))
     expect(screen.getByText(nsec)).toBeTruthy()

@@ -1137,6 +1137,13 @@ pre {
 }
 @keyframes spin { to { transform: rotate(360deg); } }
 .welcome-page .how-list { margin: 0; }
+.welcome-page .nostr-signin-toggle {
+  justify-self: start;
+}
+.welcome-page .nostr-signin {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
 .recovery-backup,
 .restore-box,
 .recovery-key {

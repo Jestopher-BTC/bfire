@@ -184,7 +184,7 @@ describe('before a trade', () => {
     localStorage.setItem('bfire:schemaVersion', JSON.stringify(PROTOCOL_VERSION))
     localStorage.setItem('bfire:sandbox', 'false')
     await openApp('/trades')
-    expect(await screen.findByRole('heading', { name: 'Set up BFire' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
   })
 })
 

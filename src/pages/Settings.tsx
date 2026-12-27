@@ -31,6 +31,7 @@ import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
+import { isPlausibleEndpointUrl, isPreviewMode, loadSnapEndpointUrl, saveSnapEndpointUrl } from '../lib/snapToList'
 
 function openRow(id: string) {
   const target = document.getElementById(id)
@@ -94,6 +95,8 @@ export function SettingsPage() {
   const [showTradeKey, setShowTradeKey] = useState(false)
   const [showRecoveryKey, setShowRecoveryKey] = useState(false)
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
+  const [snapEndpoint, setSnapEndpoint] = useState(() => loadSnapEndpointUrl())
+  const [snapEndpointNote, setSnapEndpointNote] = useState('')
   const recoveryKey = recoveryKeyFromSession(session)
 
   const dirty = settingsDraftDirty({
@@ -426,6 +429,43 @@ export function SettingsPage() {
         </SettingRow>
         <SettingRow id="alerts" title="Notifications">
           <TimerAlertToggle />
+        </SettingRow>
+        <SettingRow
+          id="snap-l402"
+          title="Snap-to-List L402 Endpoint URL"
+          value={isPreviewMode(snapEndpoint) ? 'Preview' : 'Saved'}
+        >
+          <p className="muted">
+            Leave blank for local preview mode. Snap to List uses simulated L402 payment and research until a live
+            service is wired to this URL.
+          </p>
+          <label>
+            Endpoint URL
+            <input
+              value={snapEndpoint}
+              onChange={(event) => setSnapEndpoint(event.target.value)}
+              placeholder="https://snap.example/l402"
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+          </label>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              if (!isPlausibleEndpointUrl(snapEndpoint)) {
+                setSnapEndpointNote('Enter an http(s) URL, or leave it blank for preview mode.')
+                return
+              }
+              const saved = saveSnapEndpointUrl(snapEndpoint)
+              setSnapEndpoint(saved)
+              setSnapEndpointNote(saved ? 'Endpoint saved.' : 'Preview mode. No live L402 endpoint is set.')
+              note(saved ? 'Snap-to-List endpoint saved ✓' : 'Snap to List stays in preview mode.')
+            }}
+          >
+            Save endpoint
+          </button>
+          {snapEndpointNote ? <p className="muted">{snapEndpointNote}</p> : null}
         </SettingRow>
       </SettingGroup>
 

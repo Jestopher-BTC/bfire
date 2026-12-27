@@ -1,0 +1,101 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import type { Event as NostrEvent } from 'nostr-tools'
+import { AppStateProvider } from '../src/state/AppState'
+import { SellPage } from '../src/pages/Sell'
+
+const fetchListings = vi.fn(async () => [] as NostrEvent[])
+
+vi.mock('../src/nostr/relays', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/nostr/relays')>()
+  return {
+    ...actual,
+    fetchListings: (...args: unknown[]) => fetchListings(...args),
+    publishEvent: async (event: NostrEvent) => ({ ok: ['wss://relay.example'], failed: [], reasons: {}, event }),
+    fetchListingByShareId: async () => null,
+    queryEvents: async () => [],
+    onRelayReconnect: () => () => {},
+  }
+})
+
+function renderSell() {
+  return render(
+    <AppStateProvider>
+      <MemoryRouter>
+        <SellPage />
+      </MemoryRouter>
+    </AppStateProvider>,
+  )
+}
+
+beforeEach(() => {
+  localStorage.clear()
+  localStorage.setItem('bfire:schemaVersion', JSON.stringify('0.2'))
+  fetchListings.mockReset()
+  fetchListings.mockImplementation(async () => [])
+})
+
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+
+describe('Snap to List on the Sell screen', () => {
+  it('keeps the manual form and opens a structured preview flow from a demo scenario', async () => {
+    const user = userEvent.setup()
+    renderSell()
+
+    expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('Brand and model')).toBeTruthy()
+    expect(screen.getByText('Preview')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
+    expect(screen.getByRole('heading', { name: 'Snap to List' })).toBeTruthy()
+    expect(screen.queryByPlaceholderText('Brand and model')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: /prompt|chat/i })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: /One camera, several angles/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
+    expect(screen.getByText(/200 sats/)).toBeTruthy()
+    expect(screen.getByText(/lnbc2000n1pvwsnap2listpreview/)).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' }))
+    expect(await screen.findByRole('heading', { name: 'Draft deck' }, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByDisplayValue('Canon AE-1 Program 35mm film camera')).toBeTruthy()
+    expect(screen.getAllByText(/preview \/ example data/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/Sold comps/)).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Load into Sell Form' }))
+    expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
+    expect((screen.getByPlaceholderText('Brand and model') as HTMLInputElement).value).toMatch(/Canon AE-1 Program/)
+    expect((screen.getByPlaceholderText('Wear, what is included, anything a buyer should know') as HTMLTextAreaElement).value).toMatch(
+      /Condition:/,
+    )
+  })
+
+  it('builds a three-card deck for the table demo and can skip a card', async () => {
+    const user = userEvent.setup()
+    renderSell()
+    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
+    await user.click(screen.getByRole('button', { name: /Clear a table — 3 items at once/ }))
+    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
+    expect(screen.getByText(/500 sats/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' }))
+    expect(await screen.findByRole('heading', { name: 'Draft deck' }, { timeout: 4000 })).toBeTruthy()
+    expect(screen.getByDisplayValue('Sony WH-1000XM4 wireless headphones')).toBeTruthy()
+    expect(screen.getByDisplayValue('Keychron K2 mechanical keyboard')).toBeTruthy()
+    expect(screen.getByDisplayValue('Vintage city bicycle, 54cm')).toBeTruthy()
+    expect(screen.getAllByText(/Lithium battery · Ground only/).length).toBeGreaterThan(0)
+    expect(screen.getByText('Local Pickup')).toBeTruthy()
+
+    const keepButtons = screen.getAllByRole('button', { name: 'Keep' })
+    await user.click(keepButtons[1]!)
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Publish Selected (2)' })).toBeTruthy()
+  })
+})

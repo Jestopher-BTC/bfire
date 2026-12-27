@@ -697,17 +697,30 @@ export function TutorialPage() {
       ) : null}
 
       {beat === 5 ? (
-        <div className="tutorial-end hero-actions">
-          <Link className="primary tap" to="/listings">
-            Start trading
-          </Link>
-          <Link className="ghost tap" to="/btc">
-            Buy / Sell BTC
-          </Link>
-          <button type="button" className="ghost tap" onClick={replay}>
-            Replay
-          </button>
-        </div>
+        <>
+          <aside className="tutorial-callout">
+            <p className="kicker">Before a Live trade</p>
+            <p>
+              Save your recovery key first. After a real trade finishes, settled sats land in your embedded wallet.
+              Withdraw them to your Lightning Address right away. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and
+              Ambosspay work smoothly for payouts.
+            </p>
+            <p>
+              <Link to="/docs/live">Read what to expect on a Live mainnet trade</Link>
+            </p>
+          </aside>
+          <div className="tutorial-end hero-actions">
+            <Link className="primary tap" to="/listings">
+              Start trading
+            </Link>
+            <Link className="ghost tap" to="/btc">
+              Buy / Sell BTC
+            </Link>
+            <button type="button" className="ghost tap" onClick={replay}>
+              Replay
+            </button>
+          </div>
+        </>
       ) : null}
 
       <TutorialScrollCue visible={scrollCueVisible} onScrollDown={scrollTowardContinue} />

@@ -24,11 +24,11 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ol',
             items: [
-              'Save a Lightning Address on Payout.',
+              'Save your recovery key, then save a Lightning Address on Payout that can receive payouts.',
               'Browse listings, or post one from Sell.',
               'Buyer and seller each lock a refundable deposit.',
               'Arrange meetup or shipping in the private trade chat.',
-              'The buyer confirms. The seller is paid, and both deposits return.',
+              'The buyer confirms. Settled funds land in each embedded wallet. Withdraw to your Lightning Address right away.',
             ],
           },
         ],
@@ -39,7 +39,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Switch modes from the banner or Settings.',
+            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Switch modes from the banner or Settings. Before a Live trade, read [Live mainnet trades](/docs/live) for timing, withdraw-now, and Lightning Address payout notes.',
           },
           {
             type: 'p',
@@ -56,10 +56,10 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ol',
             items: [
-              'Open [Welcome](/welcome) and create a local account, or connect a NIP-07 or NIP-46 signer.',
-              'Save a Lightning Address on [Payout](/payout). Cash App users can use `cashtag@cash.app`.',
+              'Open [Welcome](/welcome) and create a local account, or connect a NIP-07 or NIP-46 signer. Save the recovery key, and the optional passphrase if you set one, before you fund live sats.',
+              'Save a Lightning Address on [Payout](/payout). Cash App users can use `cashtag@cash.app`. For payouts, pick a wallet whose invoices last about 10 minutes or longer. See [Live mainnet trades](/docs/live).',
               'Try the 60-second demo from [About](/about), or replay the [tutorial](/tutorial).',
-              'Browse [Listings](/listings), or [sell an item](/sell).',
+              'Browse [Listings](/listings), or [sell an item](/sell). After a Live trade finishes, withdraw from Payout right away.',
             ],
           },
         ],
@@ -95,11 +95,11 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              '**Lightning Address (`lud16`):** an email-shaped payout name such as `you@strike.me` or `cashtag@cash.app`.',
+              '**Lightning Address (`lud16`):** an email-shaped payout name such as `cashtag@cash.app`. Payouts need invoices that last about 10 minutes or longer.',
               '**BOLT11:** a Lightning invoice. Mainnet invoices start with `lnbc`.',
               '**Bond:** a refundable deposit both sides lock before the item moves.',
               '**Partial refund:** a two-way discount settle that needs both signatures.',
-              '**Forfeit / trail fund:** the neutral timeout destination. Mainnet Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. OpenSats and a custom Lightning Address remain available.',
+              '**Forfeit / trail fund:** the neutral timeout destination. Mainnet default is the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`, pinned to `ark1…flame` in Live mode. OpenSats and Brink wait for their own Live `ark1` pins.',
               '**Blossom:** photo hosting for listing images.',
               '**what3words:** an optional private meetup pin.',
               '**NIP-99:** Nostr classified listings, `kind 30402`.',
@@ -112,13 +112,137 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     ],
   },
   {
+    slug: 'live',
+    kicker: 'Live mode',
+    title: 'Live Mainnet Trades: What to Expect',
+    lede: [
+      {
+        type: 'p',
+        text: 'This page is the plain-English guide for a real trade on [https://bfire.org](https://bfire.org) in Live mode. Practice mode still simulates payments. Save your recovery key, and the optional vault passphrase if you set one, before you fund live sats. After a trade finishes, withdraw settled funds to your Lightning Address right away.',
+      },
+    ],
+    sections: [
+      {
+        id: 'how-a-trade-works',
+        heading: 'How a trade works',
+        glossary: ['MAD escrow', 'bond', 'flake window'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Goods listings use a 3× MAD bond. The minimum listing price is **1,000 sats**. The buyer locks **2×** the item price (price + deposit). The seller locks **1×** the item price (deposit). Example: a 1,000 sat listing locks 2,000 sats from the buyer and 1,000 sats from the seller, 3,000 sats total.',
+          },
+          {
+            type: 'p',
+            text: 'After the seller accepts, both people have a **10-minute lock window**. Each side pays a Lightning invoice, or uses sats already in the embedded wallet, then the 2-of-2 escrow locks.',
+          },
+          {
+            type: 'p',
+            text: 'Realistic timing once both parties act:',
+          },
+          {
+            type: 'ol',
+            items: [
+              'Funding takes about **10–30 seconds** after you pay the BOLT11 invoice.',
+              'Locking the 2-of-2 escrow takes about **3–10 seconds**.',
+              'Cooperative **Release** takes about **3–10 seconds** while both parties are online, or once both reopen the trade.',
+              'Lightning withdrawal takes about **5–15 seconds**.',
+            ],
+          },
+          {
+            type: 'p',
+            text: 'If one side closes the browser mid-swap, reopen ₿Fire. Pending swaps recover automatically.',
+          },
+        ],
+      },
+      {
+        id: 'withdraw-now',
+        heading: 'Withdraw immediately',
+        glossary: ['Lightning Address'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Settled funds land in your temporary embedded Arkade wallet first. That way a failed Lightning payout never loses your sats. Withdraw those sats to your Lightning Address as soon as the trade finishes.',
+          },
+          {
+            type: 'p',
+            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Payout](/payout), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open. Keep the page open until your Lightning wallet shows the payment.',
+          },
+        ],
+      },
+      {
+        id: 'lightning-payouts',
+        heading: 'Lightning Address payouts',
+        glossary: ['BOLT11', 'Lightning Address', 'cashtag'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Any Lightning wallet can **pay** the in-trade BOLT11 QR to fund a trade.',
+          },
+          {
+            type: 'p',
+            text: 'Receiving a payout through a Lightning Address is stricter. The mainnet `beta-solver` needs LNURL-pay invoices with a standard expiry of about **10 minutes or longer**.',
+          },
+          {
+            type: 'ul',
+            items: [
+              'Cash App (`cashtag@cash.app`), Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly for payouts.',
+              'Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about **60 seconds**. Those invoices can expire before the swap settles.',
+            ],
+          },
+          {
+            type: 'p',
+            text: 'If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again. See [Lightning Addresses & Payouts](/docs/lightning).',
+          },
+        ],
+      },
+      {
+        id: 'swap-limits',
+        heading: 'Swap limits, fees, and partial fills',
+        glossary: ['beta-solver'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Mainnet Lightning swaps use the pinned `beta-solver` card: **335–400,000 sats** per swap chunk, about **35 bps** solver fee, and a **330-sat** dust floor. Leftover wallet change must be 0 or at least 330 sats.',
+          },
+          {
+            type: 'p',
+            text: 'Larger lockups, or a moment of tight Lightning liquidity, use **partial-fill funding**: ₿Fire can show more than one smaller Lightning invoice until the lockup target is reached. Withdrawals use **partial-payout chunking**: ₿Fire splits a withdrawal into dust-safe chunks that stay inside the solver min/max.',
+          },
+        ],
+      },
+      {
+        id: 'forfeit-recovery',
+        heading: 'Forfeit beneficiary and self-custody recovery',
+        glossary: ['forfeit'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'If a locked trade times out and nobody agrees on a fix, the locked sats go to the listing’s forfeit destination. The verified mainnet default is **₿Fire Protocol Maintainers** (`bfire@ambosspay.com`), backed by this pinned vanity Arkade address:',
+          },
+          {
+            type: 'p',
+            text: '`ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame`',
+          },
+          {
+            type: 'p',
+            text: 'That address ends in `ark1…flame`. OpenSats and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses.',
+          },
+          {
+            type: 'p',
+            text: 'Before you fund live sats, save your recovery key offline, and save the optional vault passphrase if you set one. Power users can expand **Protocol & Sync** details on a trade to inspect relay, txid, and swap status when troubleshooting.',
+          },
+        ],
+      },
+    ],
+  },
+  {
     slug: 'lightning',
     kicker: 'Payouts',
     title: 'Lightning Addresses & Payouts',
     lede: [
       {
         type: 'p',
-        text: '₿Fire uses a Lightning Address (`lud16`) as the human-facing payout destination. It looks like an email address, such as `you@strike.me`. The app checks the shape with `isLightningAddress` in `src/lib/lightning.ts`: a local part, an `@`, and a domain.',
+        text: '₿Fire uses a Lightning Address (`lud16`) as the human-facing payout destination. It looks like an email address, such as `cashtag@cash.app`. The app checks the shape with `isLightningAddress` in `src/lib/lightning.ts`: a local part, an `@`, and a domain. After a Live trade finishes, withdraw settled funds to that address right away. See [Live mainnet trades](/docs/live).',
       },
     ],
     sections: [
@@ -129,7 +253,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Save the address on [Payout](/payout), in Settings, or while publishing a listing. Refunds and payments use the saved address. The sell form asks for a Lightning Address like `you@strike.me`.',
+            text: 'Save the address on [Payout](/payout), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Prefer a wallet whose payout invoices last about 10 minutes or longer, such as `cashtag@cash.app`.',
           },
         ],
       },
@@ -144,7 +268,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'In Practice mode, invoice payment and `lud16` auto-sweep are simulated. Live mode can swap Lightning in or out through the Arkade swap adapter. VTXOs stay in the background; you still think in Lightning Addresses.',
+            text: 'In Practice mode, invoice payment and `lud16` auto-sweep are simulated. Live mode can swap Lightning in or out through the Arkade swap adapter. Any Lightning wallet can pay the in-trade BOLT11 QR. Settled funds land in the embedded wallet first; withdraw them to your Lightning Address right away.',
           },
         ],
       },
@@ -155,7 +279,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Bond math lives in `src/protocol/payoff.ts`. For a goods listing the default bond ratio is `1.0`, so each side locks a deposit equal to the item price. If a trade times out, locked sats go to the listing forfeit destination. Mainnet Practice listings default to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. OpenSats (`opensats@npub.cash`) and a custom Lightning Address stay available.',
+            text: 'Bond math lives in `src/protocol/payoff.ts`. For a goods listing the default bond ratio is `1.0`, so the buyer locks price + deposit and the seller locks a matching deposit. If a trade times out, locked sats go to the listing forfeit destination. Mainnet default is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, pinned to `ark1…flame` in Live mode. OpenSats (`opensats@npub.cash`) and Brink wait for their own Live `ark1` pins. A custom Lightning Address stays available.',
           },
           {
             type: 'ul',
@@ -168,7 +292,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet; withdraw them to the saved Lightning Address from Payout.',
+            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw them to the saved Lightning Address from Payout.',
           },
         ],
       },
@@ -179,7 +303,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Any wallet that gives you a Lightning Address works, as long as the address can receive. Common options already named in the app include Strike, Primal, Wallet of Satoshi, Phoenix, and Zeus.',
+            text: 'Any Lightning wallet can pay a BOLT11 invoice to fund a trade. For receiving payouts, the mainnet `beta-solver` needs LNURL-pay invoices with a standard expiry of about 10 minutes or longer.',
           },
           { type: 'h3', text: 'Cash App' },
           {
@@ -195,10 +319,25 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              'Strike: typically `you@strike.me`',
-              'Wallet of Satoshi, Phoenix, Zeus, Primal, and similar Lightning wallets: copy the Lightning Address from the receive screen',
-              'Alby, Mutiny, and other LNURL-pay wallets also work if they publish a Lightning Address',
+              'Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay: copy the Lightning Address from the receive screen. These work smoothly for payouts.',
+              'Strike: typically `you@strike.me`. Strike can pay a funding invoice. Its Lightning Address currently issues invoices that expire in about 60 seconds, which can expire before a payout swap settles.',
+              'Alby, Mutiny, and other LNURL-pay wallets can work if they publish a Lightning Address whose invoices last about 10 minutes or longer.',
             ],
+          },
+          {
+            type: 'p',
+            text: 'If a payout fails because the receiving invoice expired too soon, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.',
+          },
+        ],
+      },
+      {
+        id: 'swap-limits',
+        heading: 'Swap limits and partial fills',
+        glossary: ['beta-solver'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Mainnet Lightning swaps use the pinned `beta-solver` card: 335–400,000 sats per chunk, about 35 bps solver fee, and a 330-sat dust floor. Larger lockups can use partial-fill funding with more than one smaller invoice. Withdrawals can split into dust-safe payout chunks.',
           },
         ],
       },
@@ -281,7 +420,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Practice listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. You can also pick OpenSats or enter a custom Lightning Address. Live listings resolve the maintainer Lightning Address to the pinned `ark1…flame` forfeit address on `https://arkade.computer`. OpenSats and Brink stay awaiting their own pinned `ark1` until they supply one. A Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
+            text: 'Step 2 asks for your Lightning Address and the timeout forfeit destination. Listings default to the ₿Fire Protocol Maintainers at `bfire@ambosspay.com`. You can also pick OpenSats or enter a custom Lightning Address. Live listings resolve the maintainer Lightning Address to the pinned vanity address `ark1…flame` on `https://arkade.computer`. OpenSats and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses. A Lightning Address cannot receive the covenant forfeit output. See [Buying, Negotiating & Settling](/docs/trading).',
           },
         ],
       },
@@ -294,7 +433,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: 'Open a listing and start the trade. The buyer sends `trade.offer`. The seller accepts. Both sides then lock deposits. Offers expire after 24 hours. After accept, both people have 10 minutes to lock or the flake window returns boarded funds.',
+        text: 'Open a listing and start the trade. The buyer sends `trade.offer`. The seller accepts. Both sides then lock deposits. Offers expire after 24 hours. After accept, both people have 10 minutes to lock. See [Live mainnet trades](/docs/live) for realistic timing.',
       },
     ],
     sections: [
@@ -309,7 +448,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'The lockbox is a 2-of-2 Arkade MAD escrow. Cooperative close, cancel, and split spends need the parties and the operator path described in the Arkade guide. Until both deposits lock, either person can still walk away before funds are committed.',
+            text: 'The lockbox is a 2-of-2 Arkade MAD escrow. Cooperative close, cancel, and split spends need the parties and the operator path described in the Arkade guide. Until both deposits lock, either person can still walk away before funds are committed. Once both parties act, funding takes about 10–30 seconds after paying the BOLT11 invoice, and locking the escrow takes about 3–10 seconds. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.',
           },
         ],
       },
@@ -365,13 +504,13 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'If the trade times out, locked sats go to the listing’s forfeit destination. Use a neutral third party so neither buyer nor seller can profit by stalling. The default mainnet Practice destination is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. Verified beneficiaries in this build:',
+            text: 'If the trade times out, locked sats go to the listing’s forfeit destination. Use a neutral third party so neither buyer nor seller can profit by stalling. The verified mainnet default is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. Verified beneficiaries in this build:',
           },
           {
             type: 'ul',
             items: [
-              'Mainnet default: ₿Fire Protocol Maintainers (`bfire@ambosspay.com`, or `VITE_BFIRE_MAINTAINER_FORFEIT`) pin the official `ark1…flame` forfeit address on `https://arkade.computer`, with `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` as an override.',
-              'Mainnet alternative: OpenSats (`opensats@npub.cash`) and Brink (`donate@brink.dev`) stay verified Lightning beneficiaries and await their own pinned `ark1` addresses in Live mode.',
+              'Mainnet default: ₿Fire Protocol Maintainers (`bfire@ambosspay.com`, or `VITE_BFIRE_MAINTAINER_FORFEIT`) pin the official vanity forfeit address `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame` (`ark1…flame`) on `https://arkade.computer`, with `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` as an override.',
+              'Mainnet alternative: OpenSats (`opensats@npub.cash`) and Brink (`donate@brink.dev`) stay verified Lightning beneficiaries. They will be enabled in Live mode once they publish their own pinned `ark1` addresses.',
               'Mutinynet: faucet return `refund@lnurl.mutinynet.com`.',
             ],
           },
@@ -504,9 +643,11 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             items: [
               'Live funded mainnet spends still need coins in both wallets.',
               'Live listings need an Arkade forfeit address. A Lightning Address cannot be pinned as the covenant forfeit script.',
+              'Arkade VTXOs have a ~30-day refresh/expiry window. Withdraw settled funds to a Lightning Address after a trade finishes.',
+              'Mainnet Lightning uses the pinned `beta-solver` card: 335–400,000 sats per chunk, about 35 bps, and a 330-sat dust floor. Larger amounts use partial-fill funding and partial-payout chunking.',
               'Arkade operator policy currently accepts a fixed set of tapscript shapes. Output pinning is enforced by the ₿Fire client and recorded in the contract params. A later Arkade Script covenant can pin `outputs[0]` on the operator path.',
               'Unit tests derive scripts against the live operator and sign PSBTs. They do not submit every funded mainnet spend.',
-              'Lightning uses `@arkade-os/swap` 0.1.27 with SDK 0.5.25. Mainnet Lightning pins the documented beta solver card because the public mainnet registry does not list that solver yet.',
+              'Lightning uses `@arkade-os/swap` 0.1.27 with SDK 0.5.25. Mainnet Lightning pins the documented `beta-solver` card because the public mainnet registry does not list that solver yet.',
               'Practice mode never opens the real wallet or sends sats.',
             ],
           },
@@ -634,7 +775,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'It is the neutral destination that receives locked sats if a trade stalls past the timeout. ₿Fire defaults mainnet Practice listings to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`. OpenSats (`opensats@npub.cash`) is another verified choice, and you can enter a custom Lightning Address for a different neutral third party. Live escrow needs an Arkade address for that destination. Pick a third party neither trader controls.',
+            text: 'It is the neutral destination that receives locked sats if a trade stalls past the timeout. ₿Fire defaults mainnet listings to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, backed in Live mode by the pinned vanity address `ark1…flame`. OpenSats (`opensats@npub.cash`) and Brink stay verified Lightning choices and will be enabled in Live mode once they publish their own pinned `ark1` addresses. You can enter a custom Lightning Address for a different neutral third party. Live escrow needs an Arkade address for that destination. Pick a third party neither trader controls.',
           },
         ],
       },
@@ -646,7 +787,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'If they never lock, the 10-minute flake window returns boarded funds. If both deposits are locked and the other person stops responding, wait for the trade timeout (48 hours by default). After `timeoutAt`, the forfeit path can donate the locked sats. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline.',
+            text: 'Both sides need to lock within the 10-minute window after the seller accepts. If a trade never locks, funds that never entered escrow stay in the embedded BFire wallet; withdraw them from Payout. If both deposits are locked and the other person stops responding, wait for the trade timeout (48 hours by default). After `timeoutAt`, the forfeit path can donate the locked sats. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.',
           },
         ],
       },
@@ -658,7 +799,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Yes. Cash App can pay Lightning invoices, and it has a native Lightning Address: `$cashtag` becomes `cashtag@cash.app`. Save that address on Payout. See [Lightning Addresses & Payouts](/docs/lightning).',
+            text: 'Yes. Cash App can pay Lightning invoices, and it has a native Lightning Address: `$cashtag` becomes `cashtag@cash.app`. Cash App payout invoices last long enough for the mainnet solver. Save that address on Payout. See [Lightning Addresses & Payouts](/docs/lightning).',
           },
         ],
       },
@@ -671,7 +812,42 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Public listings are visible on Nostr relays. Exact shipping addresses, meetup pins, and what3words stay in the private trade. Trade chat is NIP-17 / NIP-44. Keep your `nsec` recovery key offline. Per-trade keys limit how much a single trade key can do. Read [Nostr Keys, Trade Keys & NIPs](/docs/nostr) before connecting a signer.',
+            text: 'Public listings are visible on Nostr relays. Exact shipping addresses, meetup pins, and what3words stay in the private trade. Trade chat is NIP-17 / NIP-44. Keep your `nsec` recovery key offline, and save the optional vault passphrase if you set one, before you fund live sats. Per-trade keys limit how much a single trade key can do. Read [Nostr Keys, Trade Keys & NIPs](/docs/nostr) before connecting a signer.',
+          },
+        ],
+      },
+      {
+        id: 'withdraw-now',
+        heading: 'When do I withdraw after a Live trade?',
+        faq: true,
+        glossary: ['Lightning Address'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Right away. Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a ~30-day refresh/expiry window, so ₿Fire is built for active trades. See [Live mainnet trades](/docs/live).',
+          },
+        ],
+      },
+      {
+        id: 'strike-payouts',
+        heading: 'Can I receive a payout to Strike?',
+        faq: true,
+        glossary: ['Lightning Address', 'BOLT11'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Strike can pay a funding invoice. Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about 60 seconds, which can expire before the payout swap settles. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly for payouts. If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.',
+          },
+        ],
+      },
+      {
+        id: 'how-long',
+        heading: 'How long does a Live trade take once both sides act?',
+        faq: true,
+        blocks: [
+          {
+            type: 'p',
+            text: 'Funding takes about 10–30 seconds after you pay the BOLT11 invoice. Locking the 2-of-2 escrow takes about 3–10 seconds. Cooperative Release takes about 3–10 seconds while both parties are online, or once both reopen. Lightning withdrawal takes about 5–15 seconds. Both sides still need to lock within the 10-minute window after the seller accepts.',
           },
         ],
       },

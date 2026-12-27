@@ -647,7 +647,7 @@ export function WelcomePage() {
       {localBackup && session && recoveryKey ? (
         <article className="panel stack recovery-backup">
           <h2>Back up this key now</h2>
-          <p>This key is how you recover your account or move it to Primal or Amber later.</p>
+          <p>This key is how you recover your account or move it to Primal or Amber later. Save it, and the optional passphrase if you add one, before you fund live sats.</p>
           <p className="mono recovery-key">{revealNsec ? recoveryKey : 'nsec1••••••••••••••••••••••••••••••••••••••••••••••••••••'}</p>
           <div className="role-switch">
             <button type="button" className="ghost tap" onClick={() => setRevealNsec((value) => !value)}>

@@ -138,6 +138,7 @@ describe('local account onboarding', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Save your recovery key' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Send to Signer' })).toBeNull()
     expect(screen.getByText(/This key is how you recover your account or move it to Primal or Amber later/)).toBeTruthy()
+    expect(screen.getByText(/before you fund live sats/)).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Continue to Market' })).toBeTruthy()
     expect(screen.getByText(/nsec1•+/)).toBeTruthy()
     expect(publishBfireIdentity).toHaveBeenCalled()

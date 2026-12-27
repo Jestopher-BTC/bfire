@@ -37,16 +37,30 @@ export function AboutPage() {
       <article className="panel stack">
         <h2>How the shared deposit works</h2>
         <ol className="how-list">
-          <li>The seller posts a listing and shares a BFire link.</li>
-          <li>Buyer and seller each lock a refundable deposit.</li>
+          <li>The seller posts a listing and shares a BFire link. Goods listings start at 1,000 sats.</li>
+          <li>
+            Buyer and seller each lock a refundable deposit. On a goods listing the buyer locks twice the item price
+            (price + deposit) and the seller locks a matching deposit.
+          </li>
           <li>They arrange pickup, shipping, or a fiat payment such as Zelle in a private chat.</li>
-          <li>The buyer confirms. The seller is paid, and both deposits come back.</li>
+          <li>The buyer confirms. Settled funds land in each embedded wallet, and both deposits come back.</li>
         </ol>
         <p>
-          If the other person never locks their deposit, yours comes back. If something is a little off, either person
-          can propose a partial refund. If you both agree to stop, you can cancel together and everyone gets a full
-          refund. If a trade stalls and nobody agrees on a fix, the deposits are donated so neither side can profit by
-          walking away.
+          After the seller accepts, both sides have 10 minutes to lock. Once both parties act, funding takes about
+          10–30 seconds after paying the Lightning invoice, locking takes about 3–10 seconds, Release takes about 3–10
+          seconds, and a Lightning withdrawal takes about 5–15 seconds. If you close the browser mid-swap, reopen ₿Fire
+          and pending swaps recover automatically.
+        </p>
+        <p>
+          If the other person never locks, sats that never entered escrow stay in the embedded wallet so you can
+          withdraw them. If something is a little off, either person can propose a partial refund. If you both agree to
+          stop, you can cancel together and everyone gets a full refund. If a trade stalls and nobody agrees on a fix,
+          the deposits are donated so neither side can profit by walking away.
+        </p>
+        <p>
+          ₿Fire is built for active trades. Withdraw settled funds to your Lightning Address right away. Arkade funds
+          have a ~30-day refresh window. For payouts, Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay
+          work smoothly. Read the full Live guide in <Link to="/docs/live">Docs</Link>.
         </p>
       </article>
 

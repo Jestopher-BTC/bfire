@@ -2850,6 +2850,54 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 }
 .snap-hazmat { background: var(--warning-bg); color: var(--warn); }
 .snap-ship p { margin: 0; }
+.snap-comps a { color: var(--accent-ink); overflow-wrap: anywhere; }
+
+.amboss-checkout-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--bg) 42%, #1c1916 28%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(0.5rem, env(safe-area-inset-top, 0px)) 0.5rem max(0.5rem, env(safe-area-inset-bottom, 0px));
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.amboss-checkout {
+  width: min(480px, 100%);
+  max-width: 100%;
+  max-height: calc(100dvh - 1rem);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  gap: 0;
+  border: 0;
+  padding: 0;
+  background: var(--surface);
+}
+.amboss-checkout-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 12px;
+  flex-shrink: 0;
+}
+.amboss-checkout-bar h2 {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.2;
+}
+.amboss-checkout-frame {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 56px);
+  border: 0;
+  background: var(--bg);
+}
 
 @media (min-width: 560px) {
   .snap-scenarios { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

@@ -1,10 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { PhotoAttachActions } from './PhotoAttachActions'
 import { AmountStepper } from './AmountStepper'
-import { compressListingPhoto } from '../lib/photo'
+import { AmbossCheckoutModal } from './AmbossCheckoutModal'
 import { formatSats } from '../lib/format'
 import { formatUsdFromSats } from '../lib/btcPrice'
+import { lightningInvoiceUri } from '../lib/lightning'
 import { useBtcPrice } from '../state/BtcPrice'
+import { isAmbossCheckoutUrl } from '../lib/ambossCheckout'
+import { cropSnapPhoto, prepareSnapImages, prepareSnapPhoto } from '../lib/snapImage'
+import {
+  applyLiveDraftImages,
+  buildSnapLiveRequest,
+  getWebLnProvider,
+  l402AuthorizationHeader,
+  payInvoiceWithWebLn,
+  postSnapLive,
+  shouldUseLiveSnap,
+  type L402Challenge,
+  type SnapLiveRequest,
+} from '../lib/snapToListClient'
 import {
   SNAP_PHOTO_MAX,
   SNAP_RESEARCH_STAGES,
@@ -52,10 +66,12 @@ export function SnapToListEntry({
           <p className="kicker">Photo to listing</p>
           <h2>Snap to List</h2>
         </div>
-        {preview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Endpoint saved</span>}
+        {preview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live endpoint</span>}
       </div>
       <p className="muted">
-        Snap or pick photos, pay a simulated L402 invoice, then edit the draft listings. Manual listing stays below.
+        {preview
+          ? 'Snap or pick photos, pay a simulated L402 invoice, then edit the draft listings. Manual listing stays below.'
+          : 'Snap or pick photos, pay the L402 invoice, then edit the draft listings. Manual listing stays below.'}
       </p>
       <button type="button" className="primary tap" onClick={onStart}>
         Start Snap to List
@@ -88,12 +104,24 @@ export function SnapToListFlow({
   const [paid, setPaid] = useState(false)
   const [researchIndex, setResearchIndex] = useState(0)
   const [drafts, setDrafts] = useState<SnapDraft[]>([])
+  const [liveBusy, setLiveBusy] = useState(false)
+  const [liveError, setLiveError] = useState('')
+  const [challenge, setChallenge] = useState<L402Challenge | null>(null)
+  const [checkoutOpen, setCheckoutOpen] = useState(false)
+  const [checkoutNote, setCheckoutNote] = useState('')
+  const [copiedInvoice, setCopiedInvoice] = useState(false)
+  const [liveRate, setLiveRate] = useState<number | null>(null)
   const researchTimers = useRef<number[]>([])
+  const liveRequest = useRef<SnapLiveRequest | null>(null)
+  const sourcePhotos = useRef<string[]>([])
   const preview = isPreviewMode(endpoint)
-  const fee = l402FeeSats(mode)
-  const invoice = mockBolt11(fee)
+  const live = shouldUseLiveSnap(endpoint, photos.length, scenario)
+  const fee = challenge?.amountSats || l402FeeSats(mode)
+  const invoice = challenge?.invoice || mockBolt11(fee)
   const ready = canStartSnap({ photos, scenario, zipPrefix })
   const kept = selectedDrafts(drafts)
+  const displayRate = liveRate ?? usdPerBtc
+  const weblnAvailable = Boolean(getWebLnProvider())
 
   useEffect(() => {
     return () => {
@@ -101,12 +129,12 @@ export function SnapToListFlow({
     }
   }, [])
 
-  function finishResearch() {
+  function finishPreviewResearch() {
     setDrafts(generateSnapDrafts({ mode, pricing, zipPrefix, photos, scenario }))
     setStep('drafts')
   }
 
-  function startResearch() {
+  function startPreviewResearch() {
     for (const timer of researchTimers.current) window.clearTimeout(timer)
     researchTimers.current = []
     setPaid(true)
@@ -114,14 +142,118 @@ export function SnapToListFlow({
     setStep('research')
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     if (reduce) {
-      finishResearch()
+      finishPreviewResearch()
       return
     }
     researchTimers.current = [
       window.setTimeout(() => setResearchIndex(1), 700),
       window.setTimeout(() => setResearchIndex(2), 1400),
-      window.setTimeout(() => finishResearch(), 2200),
+      window.setTimeout(() => finishPreviewResearch(), 2200),
     ]
+  }
+
+  async function finishLiveResearch(nextDrafts: SnapDraft[], rate: number | null) {
+    const withImages = await applyLiveDraftImages(nextDrafts, sourcePhotos.current, cropSnapPhoto)
+    setLiveRate(rate)
+    setDrafts(withImages)
+    setResearchIndex(SNAP_RESEARCH_STAGES.length)
+    setStep('drafts')
+    setLiveBusy(false)
+  }
+
+  function startLiveResearchChrome() {
+    for (const timer of researchTimers.current) window.clearTimeout(timer)
+    researchTimers.current = []
+    setPaid(true)
+    setResearchIndex(0)
+    setStep('research')
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    if (!reduce) {
+      researchTimers.current = [
+        window.setTimeout(() => setResearchIndex(1), 700),
+        window.setTimeout(() => setResearchIndex(2), 1400),
+      ]
+    } else {
+      setResearchIndex(2)
+    }
+  }
+
+  async function replayPaidRequest(preimage?: string) {
+    const body = liveRequest.current
+    const macaroon = challenge?.macaroon
+    if (!body || !macaroon) {
+      setLiveError('The payment challenge is missing. Request a fresh invoice.')
+      setLiveBusy(false)
+      return
+    }
+    setLiveBusy(true)
+    setLiveError('')
+    setCheckoutNote('')
+    setCheckoutOpen(false)
+    startLiveResearchChrome()
+    const response = await postSnapLive({
+      endpointUrl: endpoint,
+      body,
+      authorization: l402AuthorizationHeader(macaroon, preimage),
+    })
+    if (response.kind === 'result') {
+      await finishLiveResearch(response.result.drafts, response.result.btcUsdRate)
+      return
+    }
+    setLiveBusy(false)
+    setStep('payment')
+    if (response.kind === 'challenge') {
+      setChallenge(response.challenge)
+      setLiveError('Payment is not settled yet. Pay the invoice, then try again.')
+      return
+    }
+    setLiveError(response.message)
+  }
+
+  async function requestLiveChallenge() {
+    setLiveBusy(true)
+    setLiveError('')
+    setCheckoutNote('')
+    setPaid(false)
+    try {
+      const prepared = await prepareSnapImages(photos)
+      sourcePhotos.current = prepared.map((image) => image.dataUrl)
+      const body = buildSnapLiveRequest({
+        mode,
+        pricing,
+        zipPrefix,
+        images: prepared,
+      })
+      liveRequest.current = body
+      const response = await postSnapLive({ endpointUrl: endpoint, body })
+      if (response.kind === 'challenge') {
+        setChallenge(response.challenge)
+        setCheckoutOpen(isAmbossCheckoutUrl(response.challenge.checkoutUrl))
+        setStep('payment')
+        return
+      }
+      if (response.kind === 'result') {
+        startLiveResearchChrome()
+        await finishLiveResearch(response.result.drafts, response.result.btcUsdRate)
+        return
+      }
+      setLiveError(response.message)
+      setStep('payment')
+    } catch (error) {
+      setLiveError(error instanceof Error ? error.message : 'Could not start live Snap to List.')
+      setStep('payment')
+    } finally {
+      setLiveBusy(false)
+    }
+  }
+
+  async function continueFromInput() {
+    if (live) {
+      setStep('payment')
+      await requestLiveChallenge()
+      return
+    }
+    setStep('payment')
   }
 
   const heading = useMemo(() => {
@@ -144,7 +276,8 @@ export function SnapToListFlow({
     try {
       const next = [...photos]
       for (const file of files.slice(0, slots)) {
-        next.push(await compressListingPhoto(file))
+        const prepared = await prepareSnapPhoto(file)
+        next.push(prepared.dataUrl)
       }
       setPhotos(next)
       setScenario(null)
@@ -173,8 +306,37 @@ export function SnapToListFlow({
     const saved = saveSnapEndpointUrl(endpointDraft)
     setEndpoint(saved)
     setEndpointDraft(saved)
-    setEndpointNote(saved ? 'Endpoint saved. This demo still uses simulated research.' : 'Preview mode. No live L402 endpoint is set.')
+    setEndpointNote(
+      saved
+        ? 'Endpoint saved. Upload photos to run live research, or pick a demo scenario for preview.'
+        : 'Preview mode. No live L402 endpoint is set.',
+    )
   }
+
+  async function copyInvoice() {
+    try {
+      await navigator.clipboard.writeText(invoice)
+      setCopiedInvoice(true)
+      window.setTimeout(() => setCopiedInvoice(false), 2200)
+    } catch {
+      setCopiedInvoice(false)
+    }
+  }
+
+  async function payWithWebLn() {
+    if (!challenge) return
+    setLiveBusy(true)
+    setLiveError('')
+    try {
+      const preimage = await payInvoiceWithWebLn(challenge.invoice)
+      await replayPaidRequest(preimage)
+    } catch (error) {
+      setLiveBusy(false)
+      setLiveError(error instanceof Error ? error.message : 'WebLN payment did not finish.')
+    }
+  }
+
+  const compsArePreview = drafts.some((draft) => draft.comps.some((comp) => comp.preview))
 
   return (
     <section className="stack snap-flow" data-snap-step={step}>
@@ -183,7 +345,7 @@ export function SnapToListFlow({
           <p className="kicker">Snap to List</p>
           <h1>{heading}</h1>
         </div>
-        {preview ? <span className="snap-preview-badge">Preview</span> : null}
+        {preview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live</span>}
       </div>
 
       {step === 'input' ? (
@@ -276,7 +438,7 @@ export function SnapToListFlow({
             <button type="button" className="ghost tap" onClick={onCancel}>
               Back to manual listing
             </button>
-            <button type="button" className="primary tap" disabled={!ready} onClick={() => setStep('payment')}>
+            <button type="button" className="primary tap" disabled={!ready} onClick={() => void continueFromInput()}>
               Continue to L402 invoice
             </button>
           </div>
@@ -286,20 +448,63 @@ export function SnapToListFlow({
       {step === 'payment' ? (
         <div className="stack">
           <div className="panel snap-invoice">
-            <p className="kicker">L402 invoice · Preview</p>
-            <p className="snap-invoice-amount">{usdLabel(fee, usdPerBtc)}</p>
+            <p className="kicker">{live ? 'L402 invoice' : 'L402 invoice · Preview'}</p>
+            {live && liveBusy && !challenge ? <p className="muted">Requesting a Lightning invoice…</p> : null}
+            <p className="snap-invoice-amount">{usdLabel(fee, displayRate)}</p>
             <p className="muted">
-              {mode === 'multi' ? 'Multi-item batch research' : 'Single-item research'} · simulated until a live endpoint is wired.
+              {live
+                ? `${mode === 'multi' ? 'Multi-item batch research' : 'Single-item research'} · pay this invoice to run live research.`
+                : `${mode === 'multi' ? 'Multi-item batch research' : 'Single-item research'} · simulated until a live endpoint is used with photos.`}
             </p>
-            <p className="mono snap-bolt11">{invoice}</p>
-            <button
-              type="button"
-              className="primary tap"
-              onClick={startResearch}
-            >
-              Simulate L402 Payment (Preview)
-            </button>
-            {paid ? <p className="muted">Preview payment recorded.</p> : null}
+            {invoice ? <p className="mono snap-bolt11">{invoice}</p> : null}
+            {live ? (
+              <div className="stack">
+                {challenge?.checkoutUrl && isAmbossCheckoutUrl(challenge.checkoutUrl) ? (
+                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => setCheckoutOpen(true)}>
+                    Pay with Amboss checkout
+                  </button>
+                ) : null}
+                <div className="role-switch">
+                  <button type="button" className="ghost tap" onClick={() => void copyInvoice()}>
+                    {copiedInvoice ? 'Copied ✓' : 'Copy invoice'}
+                  </button>
+                  {invoice ? (
+                    <a className="ghost tap" href={lightningInvoiceUri(invoice)}>
+                      Open in Lightning wallet
+                    </a>
+                  ) : null}
+                  {weblnAvailable ? (
+                    <button type="button" className="ghost tap" disabled={liveBusy || !challenge} onClick={() => void payWithWebLn()}>
+                      Pay with WebLN
+                    </button>
+                  ) : null}
+                </div>
+                {challenge ? (
+                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void replayPaidRequest()}>
+                    I paid — continue
+                  </button>
+                ) : null}
+                {liveError ? <p className="muted">{liveError}</p> : null}
+                {checkoutNote ? (
+                  <div className="stack">
+                    <p className="muted">{checkoutNote}</p>
+                    <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
+                      Request a fresh invoice
+                    </button>
+                  </div>
+                ) : null}
+                {liveError && !challenge ? (
+                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
+                    Try again
+                  </button>
+                ) : null}
+              </div>
+            ) : (
+              <button type="button" className="primary tap" onClick={startPreviewResearch}>
+                Simulate L402 Payment (Preview)
+              </button>
+            )}
+            {paid && !live ? <p className="muted">Preview payment recorded.</p> : null}
           </div>
 
           <details className="panel advanced-box">
@@ -314,7 +519,7 @@ export function SnapToListFlow({
                 autoCorrect="off"
               />
             </label>
-            <p className="muted">Leave blank for local preview mode. A live service can use this URL later.</p>
+            <p className="muted">Leave blank for local preview mode. A live service uses this URL with uploaded photos.</p>
             <button type="button" className="ghost tap" onClick={saveEndpoint}>
               Save endpoint
             </button>
@@ -336,7 +541,12 @@ export function SnapToListFlow({
               </li>
             ))}
           </ol>
-          <p className="muted">Using preview research data. Comps are examples, not live sold listings.</p>
+          <p className="muted">
+            {live
+              ? 'Running live research on your photos.'
+              : 'Using preview research data. Comps are examples, not live sold listings.'}
+          </p>
+          {liveError ? <p className="muted">{liveError}</p> : null}
         </div>
       ) : null}
 
@@ -419,20 +629,27 @@ export function SnapToListFlow({
 
               <AmountStepper
                 label="Price"
-                hint={usdLabel(draft.priceSats, usdPerBtc)}
+                hint={usdLabel(draft.priceSats, displayRate)}
                 sats={draft.priceSats}
                 min={1000}
                 onChange={(priceSats) => setDrafts((current) => updateDraft(current, draft.id, { priceSats }))}
               />
 
               <div className="snap-comps">
-                <p className="kicker">Sold comps · preview / example data</p>
+                <p className="kicker">{compsArePreview ? 'Sold comps · preview / example data' : 'Sold comps'}</p>
                 <ul>
                   {draft.comps.map((comp) => (
-                    <li key={comp.title}>
-                      <span>{comp.title}</span>
+                    <li key={`${comp.title}-${comp.url ?? ''}`}>
+                      {!comp.preview && comp.url ? (
+                        <a href={comp.url} target="_blank" rel="noreferrer">
+                          {comp.title}
+                        </a>
+                      ) : (
+                        <span>{comp.title}</span>
+                      )}
                       <span className="muted">
-                        {comp.condition} · {usdLabel(comp.soldSats, usdPerBtc)} · example
+                        {comp.condition} · {usdLabel(comp.soldSats, displayRate)}
+                        {comp.preview ? ' · example' : ''}
                       </span>
                     </li>
                   ))}
@@ -444,7 +661,7 @@ export function SnapToListFlow({
                   <strong>{draft.weightLbs} lbs</strong> · {draft.boxPreset}
                 </p>
                 {draft.fulfillment === 'shipping' ? (
-                  <p className="muted">Est. shipping {usdLabel(draft.shippingSats, usdPerBtc)}</p>
+                  <p className="muted">Est. shipping {usdLabel(draft.shippingSats, displayRate)}</p>
                 ) : (
                   <p className="muted">Too bulky or heavy for a normal parcel.</p>
                 )}
@@ -457,7 +674,7 @@ export function SnapToListFlow({
               <div className="disclosure-chips">
                 <span className="disclosure-chip">Expires in {Math.round(draft.expirationHours / 24)} days</span>
                 <span className="disclosure-chip">
-                  Refundable seller bond {usdLabel(sellerBondSats(draft.priceSats, draft.bondRatio), usdPerBtc)}
+                  Refundable seller bond {usdLabel(sellerBondSats(draft.priceSats, draft.bondRatio), displayRate)}
                 </span>
               </div>
 
@@ -486,6 +703,24 @@ export function SnapToListFlow({
             Back to manual listing
           </button>
         </div>
+      ) : null}
+
+      {checkoutOpen && challenge?.checkoutUrl ? (
+        <AmbossCheckoutModal
+          checkoutUrl={challenge.checkoutUrl}
+          onClose={() => setCheckoutOpen(false)}
+          onStatus={(status) => {
+            if (status === 'paid') {
+              void replayPaidRequest()
+              return
+            }
+            setCheckoutNote(
+              status === 'expired'
+                ? 'This checkout expired. Request a fresh invoice to try again.'
+                : 'This checkout failed. Request a fresh invoice to try again.',
+            )
+          }}
+        />
       ) : null}
     </section>
   )

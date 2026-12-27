@@ -416,8 +416,8 @@ export function SettingsPage() {
           value={snapToListEnabled ? 'On' : 'Off'}
         >
           <p className="muted">
-            Photo-to-listing preview with simulated L402 payment and research. Off by default. The Sell screen stays
-            unchanged until you turn this on.
+            Photo-to-listing drafts with L402 payment and research. Off by default. Leave the endpoint blank for local
+            preview. The Sell screen stays unchanged until you turn this on.
           </p>
           <div className="role-switch" role="group" aria-label="Snap to List preview">
             <button
@@ -446,8 +446,8 @@ export function SettingsPage() {
           {snapToListEnabled ? (
             <div className="stack" id="snap-l402">
               <p className="muted">
-                Snap-to-List L402 Endpoint URL. Leave blank for local preview mode. A live service can use this URL
-                later.
+                Snap-to-List L402 Endpoint URL. Leave blank for local preview mode. With a live URL, uploaded photos
+                request a real invoice and research.
               </p>
               <label>
                 Endpoint URL

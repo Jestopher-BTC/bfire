@@ -15,6 +15,7 @@ import { SellPage } from '../src/pages/Sell'
 import { WelcomePage } from '../src/pages/Welcome'
 import { listingFromEvent } from '../src/protocol/listing'
 import { decodeGeohash } from '../src/lib/geohash'
+import { resetBtcPriceCacheForTests } from '../src/lib/btcPrice'
 import { AppStateProvider } from '../src/state/AppState'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
 
@@ -80,14 +81,23 @@ async function fillLamp(user: ReturnType<typeof userEvent.setup>, town: string) 
 beforeEach(() => {
   localStorage.clear()
   sessionStorage.clear()
+  resetBtcPriceCacheForTests()
   relay.up = true
   relay.events = []
   store('schemaVersion', '0.2')
   store('btcUsd', { usdPerBtc: 100_000, fetchedAt: Date.now(), source: 'test' })
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => {
+      throw new Error('offline')
+    }),
+  )
 })
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  resetBtcPriceCacheForTests()
+  vi.unstubAllGlobals()
 })
 
 describe('first visit to an item for sale', () => {

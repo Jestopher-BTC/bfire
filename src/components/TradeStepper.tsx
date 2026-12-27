@@ -835,7 +835,7 @@ export function TradeStepper({
             <>
               <p>
                 {formatSatsWithUsd(trade.payoff.happy.seller)} goes to {theirName}'s embedded BFire wallet. {formatSatsWithUsd(trade.payoff.happy.buyer)} returns
-                to your embedded BFire wallet. Withdraw now to {myLud16 || 'your Lightning Address'} from Payout. BFire is for active trades, not storage.
+                to your embedded BFire wallet. Withdraw now to {myLud16 || 'your Lightning Address'} from Wallet. BFire is for active trades, not storage.
               </p>
               <p>This settle is final.</p>
             </>

@@ -36,8 +36,8 @@ export default function App() {
               <Route path="/trades" element={<TradesPage />} />
               <Route path="/trades/:id" element={<TradePage />} />
               <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
-              <Route path="/wallet" element={<Navigate to="/payout" replace />} />
-              <Route path="/payout" element={<WalletPage />} />
+              <Route path="/wallet" element={<WalletPage />} />
+              <Route path="/payout" element={<Navigate to="/wallet" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/docs" element={<DocsPage />} />

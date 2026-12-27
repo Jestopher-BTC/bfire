@@ -703,8 +703,8 @@ export function SettingsPage() {
       </details>
 
       <p>
-        <Link className="text-link tap" to="/payout">
-          Lightning Address and payout
+        <Link className="text-link tap" to="/wallet">
+          Lightning Address and wallet
         </Link>
       </p>
       {status ? <InlineConfirm message={status} /> : null}

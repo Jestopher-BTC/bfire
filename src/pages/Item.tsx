@@ -301,7 +301,7 @@ export function ItemPage() {
                 : 'You lock a refundable deposit when a buyer starts a trade. Share this link so a buyer can pay the item price plus their own refundable deposit.'
               : isBtcListing(listing)
                 ? `Both sides lock a refundable deposit. After deposits lock, complete the ${paymentRailLabel(listingPaymentRail(listing))} payment and confirm in chat. Mutual cancel and partial refund still work.`
-                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, withdraw your returned deposit now to your Lightning Address from Payout. BFire is for active trades, not storage.'}
+                : 'You pay the item price plus a refundable deposit. After you confirm you got the item, withdraw your returned deposit now to your Lightning Address from Wallet. BFire is for active trades, not storage.'}
           </p>
         </details>
         <details className="panel advanced-box" data-disclosure="listing-protocol">

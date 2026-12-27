@@ -69,9 +69,8 @@ import {
 } from '../protocol/liveSettlement'
 import { publishSettlementWrap } from '../nostr/tradeSync'
 import { LightningFundingPanel } from '../components/LightningFundingPanel'
-import { LightningPayoutPanel } from '../components/LightningPayoutPanel'
 import { WithdrawNowPrompt } from '../components/WithdrawNowPrompt'
-import { WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
+import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 import { myLockAmount } from '../lib/tradeLedger'
 import { canLockWithBalance } from '../ark/partialFill'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
@@ -459,11 +458,16 @@ export function TradePage() {
     }
   }
 
+  const canWithdrawSettled = hasWithdrawableWalletBalance(arkStatus?.balanceSats)
   const completeCopy =
     trade.stage === 'closed'
-      ? `This trade is settled. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
+      ? canWithdrawSettled
+        ? `This trade is settled. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
+        : 'This trade is settled.'
       : trade.stage === 'partial'
-        ? `This trade finished with a split both sides accepted. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
+        ? canWithdrawSettled
+          ? `This trade finished with a split both sides accepted. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
+          : 'This trade finished with a split both sides accepted.'
         : null
   const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
   const receiptTermsHash =
@@ -481,14 +485,10 @@ export function TradePage() {
           <p className="kicker">Done</p>
           <h2>Trade complete</h2>
           <p>{completeCopy}</p>
-          {!sandbox && !stored.demo ? (
-            <button
-              type="button"
-              className="primary tap"
-              onClick={() => document.querySelector('[data-lightning-payout="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-            >
-              Withdraw now
-            </button>
+          {!sandbox && !stored.demo && canWithdrawSettled ? (
+            <Link className="primary tap" to="/wallet">
+              Withdraw in Wallet
+            </Link>
           ) : null}
           <Link className="ghost tap" to="/trades">
             Back to Your Trades
@@ -563,7 +563,12 @@ export function TradePage() {
         )}
       </div>
 
-      <TradeLedgerStrip trade={trade} role={role} timer={finished ? null : timer} />
+      <TradeLedgerStrip
+        trade={trade}
+        role={role}
+        timer={finished ? null : timer}
+        withdrawSettled={finished ? canWithdrawSettled : undefined}
+      />
 
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
@@ -630,11 +635,12 @@ export function TradePage() {
         }}
       />
 
-      {finished && (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') && !sandbox && !stored.demo ? (
-        <>
-          <WithdrawNowPrompt compact />
-          <LightningPayoutPanel heading="Withdraw settled funds now" />
-        </>
+      {finished &&
+      (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') &&
+      !sandbox &&
+      !stored.demo &&
+      canWithdrawSettled ? (
+        <WithdrawNowPrompt compact actionHref="/wallet" actionLabel="Withdraw in Wallet" />
       ) : null}
 
       <TradeTimeline trade={trade} variant="mobile" />

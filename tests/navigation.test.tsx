@@ -86,6 +86,7 @@ describe('app navigation', () => {
     renderShell('/listings')
     expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
     expect(screen.getAllByRole('link', { name: 'Your Trades' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Wallet' }).length).toBeGreaterThan(0)
     expect(screen.getAllByRole('link', { name: 'Settings' }).length).toBeGreaterThan(0)
   })
 

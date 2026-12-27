@@ -113,22 +113,28 @@ export function ledgerCostCopy(trade: TradeState, role: Role): { primary: string
   }
 }
 
-export function depositBackCopy(trade: TradeState, role: Role): string {
+export function depositBackCopy(
+  trade: TradeState,
+  role: Role,
+  options?: { withdrawSettled?: boolean },
+): string {
   const lud16 = partyLud16(trade, role) || 'your Lightning Address'
   const bond = formatSatsWithUsd(myBondAmount(trade, role))
   const other = roleLabel(otherRole(role)).toLowerCase()
+  const withdrawHint =
+    options?.withdrawSettled === false ? '' : ` Withdraw now to ${lud16} from Wallet.`
 
   if (trade.stage === 'closed') {
     return role === 'buyer'
-      ? `Settled. Your ${bond} deposit is ready. Withdraw now to ${lud16} from Payout.`
-      : `Settled. Your ${bond} deposit and the item payment are ready. Withdraw now to ${lud16} from Payout.`
+      ? `Settled. Your ${bond} deposit is ready.${withdrawHint}`
+      : `Settled. Your ${bond} deposit and the item payment are ready.${withdrawHint}`
   }
   if (trade.stage === 'partial') {
     const mine = role === 'buyer' ? trade.payoff.partial?.buyer : trade.payoff.partial?.seller
-    return `Settled with a split. ${formatSatsWithUsd(mine ?? 0)} is ready. Withdraw now to ${lud16} from Payout.`
+    return `Settled with a split. ${formatSatsWithUsd(mine ?? 0)} is ready.${withdrawHint}`
   }
   if (trade.stage === 'canceled' && tradeHasLockedSats(trade)) {
-    return `Canceled. Locked sats returned. Withdraw now to ${lud16} from Payout.`
+    return `Canceled. Locked sats returned.${withdrawHint}`
   }
   if (isTradeFinished(trade)) {
     return 'This trade ended before deposits locked. Nothing moved.'
@@ -136,14 +142,14 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
   if (trade.splitRequest) {
     const delta = discountDeltaFromSplit(trade)
     if (delta) {
-      return `A ${formatSatsWithUsd(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. After settlement, withdraw now to ${lud16} from Payout.`
+      return `A ${formatSatsWithUsd(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. After settlement, withdraw now to ${lud16} from Wallet.`
     }
-    return `A split is waiting. Approve it to settle, or decline to keep going. After settlement, withdraw now to ${lud16} from Payout.`
+    return `A split is waiting. Approve it to settle, or decline to keep going. After settlement, withdraw now to ${lud16} from Wallet.`
   }
   if (trade.cancelRequest) {
     return trade.cancelRequest.from === role
-      ? `You asked to cancel. If the ${other} agrees, every locked sat returns, including your deposit. Withdraw now to ${lud16} from Payout.`
-      : `The ${other} asked to cancel. Agree and every locked sat returns, including your deposit. Withdraw now to ${lud16} from Payout.`
+      ? `You asked to cancel. If the ${other} agrees, every locked sat returns, including your deposit. Withdraw now to ${lud16} from Wallet.`
+      : `The ${other} asked to cancel. Agree and every locked sat returns, including your deposit. Withdraw now to ${lud16} from Wallet.`
   }
 
   const step = currentUserStep(trade)
@@ -153,14 +159,14 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
   if (step === 2) {
     const mineLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
     if (!mineLocked) {
-      return `Lock within ${flakeWindowPhrase()} of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns when the trade settles or both sides cancel. Withdraw now to ${lud16} from Payout.`
+      return `Lock within ${flakeWindowPhrase()} of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns when the trade settles or both sides cancel. Withdraw now to ${lud16} from Wallet.`
     }
     return `Your deposit is in. If the ${other} does not lock within ${flakeWindowPhrase()}, this trade ends. Locked sats stay recoverable from escrow; they do not automatically hop to ${lud16}.`
   }
   if (role === 'buyer') {
-    return `Coordinate delivery or meetup in chat, then release payment once you have the item — ${bond} returns. Withdraw now to ${lud16} from Payout.`
+    return `Coordinate delivery or meetup in chat, then release payment once you have the item — ${bond} returns. Withdraw now to ${lud16} from Wallet.`
   }
-  return `The buyer can release payment once they have the item. Optional shipping or handoff notes help, and they are not required. Withdraw now to ${lud16} from Payout.`
+  return `The buyer can release payment once they have the item. Optional shipping or handoff notes help, and they are not required. Withdraw now to ${lud16} from Wallet.`
 }
 
 function handshakeAt(trade: TradeState, type: string): number | null {

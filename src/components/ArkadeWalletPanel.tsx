@@ -375,6 +375,9 @@ export function ArkadeWalletPanel() {
           Available:{' '}
           <strong>{arkStatus?.balanceSats != null ? formatSats(arkStatus.balanceSats) : '—'}</strong>
         </p>
+        {arkStatus?.balanceSats === 0 ? (
+          <p className="muted">0 sats. No settled funds are waiting to withdraw.</p>
+        ) : null}
         <button type="button" className="ghost tap" onClick={() => void refreshArkWallet()} disabled={!arkWallet}>
           Refresh balance
         </button>
@@ -418,7 +421,7 @@ export function ArkadeWalletPanel() {
 
       <LightningPayoutPanel heading="Withdraw over Lightning" compact />
 
-      <h3>Swap out a custom amount</h3>
+      <h3>Withdraw to a Lightning Address or BOLT11 invoice</h3>
       <label>
         Swap-out amount in sats
         <input value={swapOutAmount} onChange={(e) => setSwapOutAmount(e.target.value)} inputMode="numeric" />
@@ -436,49 +439,48 @@ export function ArkadeWalletPanel() {
         Swap out over Lightning
       </button>
 
-      <details className="panel advanced-box">
-        <summary>Advanced / Arkade wallet</summary>
+      <h3>Receive to this Arkade wallet</h3>
+      <p className="muted">
+        Live {networkLabel} wallet on {operator}. Addresses use the {prefix} prefix. Minimum send is {minimum} sat
+        {minimum === 1 ? '' : 's'}.
+      </p>
+      {arkStatus?.address ? (
+        <AddressBlock
+          label="Arkade address"
+          value={arkStatus.address}
+          qr={addressQr}
+          onCopy={() => void copy(arkStatus.address!, 'Arkade address')}
+        />
+      ) : null}
+      {arkStatus?.boardingAddress ? (
+        <AddressBlock
+          label="Boarding address"
+          value={arkStatus.boardingAddress}
+          qr={boardingQr}
+          onCopy={() => void copy(arkStatus.boardingAddress!, 'Boarding address')}
+        />
+      ) : null}
+      <p className="muted">
+        Boarding: {formatSats(arkStatus?.boardingSats ?? 0)}
+        {arkStatus?.boardingConfirmedSats != null
+          ? ` (${formatSats(arkStatus.boardingConfirmedSats)} confirmed, ${formatSats(arkStatus.boardingUnconfirmedSats ?? 0)} unconfirmed)`
+          : ''}
+        .
+      </p>
+      {arkStatus?.boardingSats ? (
+        <button type="button" className="ghost tap" onClick={() => void settleBoarding()} disabled={!arkWallet || sendBusy}>
+          Settle boarding deposits
+        </button>
+      ) : null}
+      {liveNetwork === 'mutinynet' ? (
         <p className="muted">
-          Live {networkLabel} wallet on {operator}. Addresses use the {prefix} prefix. Minimum send is {minimum} sat
-          {minimum === 1 ? '' : 's'}.
+          Fund this wallet from the Mutinynet faucet at https://faucet.mutinynet.com using the boarding address.
         </p>
-        {arkStatus?.address ? (
-          <AddressBlock
-            label="Arkade address"
-            value={arkStatus.address}
-            qr={addressQr}
-            onCopy={() => void copy(arkStatus.address!, 'Arkade address')}
-          />
-        ) : null}
-        {arkStatus?.boardingAddress ? (
-          <AddressBlock
-            label="Boarding address"
-            value={arkStatus.boardingAddress}
-            qr={boardingQr}
-            onCopy={() => void copy(arkStatus.boardingAddress!, 'Boarding address')}
-          />
-        ) : null}
-        <p className="muted">
-          Boarding: {formatSats(arkStatus?.boardingSats ?? 0)}
-          {arkStatus?.boardingConfirmedSats != null
-            ? ` (${formatSats(arkStatus.boardingConfirmedSats)} confirmed, ${formatSats(arkStatus.boardingUnconfirmedSats ?? 0)} unconfirmed)`
-            : ''}
-          .
-        </p>
-        {arkStatus?.boardingSats ? (
-          <button type="button" className="ghost tap" onClick={() => void settleBoarding()} disabled={!arkWallet || sendBusy}>
-            Settle boarding deposits
-          </button>
-        ) : null}
-        {liveNetwork === 'mutinynet' ? (
-          <p className="muted">
-            Fund this wallet from the Mutinynet faucet at https://faucet.mutinynet.com using the boarding address.
-          </p>
-        ) : (
-          <p className="muted">Mainnet sends need at least 330 sats. This wallet uses real bitcoin.</p>
-        )}
+      ) : (
+        <p className="muted">Mainnet sends need at least 330 sats. This wallet uses real bitcoin.</p>
+      )}
 
-        <h3>Send</h3>
+      <h3>Send</h3>
         <label>
           Destination Arkade address
           <input
@@ -543,6 +545,8 @@ export function ArkadeWalletPanel() {
           </p>
         ))}
 
+      <details className="panel advanced-box">
+        <summary>Advanced / Arkade wallet</summary>
         <h3>Recovery and diagnostics</h3>
         <p className="muted">Virtual outputs: {arkStatus?.vtxoCount ?? '—'}.</p>
         <p className="muted">

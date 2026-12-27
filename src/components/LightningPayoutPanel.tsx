@@ -6,6 +6,7 @@ import { loadPayoutSweep, reconcilePayoutSweep, runPayoutSweep, startPayoutSweep
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
 import { isInvoiceExpiredFailure, solverExpiryErrorMessage } from '../ark/invoiceExpiry'
 import { isLightningAddress } from '../lib/lightning'
+import { bolt11AmountSats, isBolt11Invoice, normalizeBolt11Invoice } from '../lib/bolt11'
 import { formatSats } from '../lib/format'
 import { loadAutoWithdraw, saveAutoWithdraw } from '../lib/autoWithdraw'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
@@ -32,6 +33,8 @@ export function LightningPayoutPanel({
   const [autoWithdraw, setAutoWithdraw] = useState(() => loadAutoWithdraw())
   const [sweep, setSweep] = useState<PayoutSweepRecord | null>(() => reconcilePayoutSweep(loadPayoutSweep()))
   const parsedAmount = useMemo(() => Number.parseInt(amount, 10), [amount])
+  const invoiceDestination = isBolt11Invoice(destination)
+  const payoutDestinationOk = isLightningAddress(destination) || invoiceDestination
   const estimatedDrain = sizeExactDrain({ balanceSats, limits, dustSats: ARKADE_DUST_SATS })
   const drain = drainQuote ?? estimatedDrain
   const progress = sweepProgress(sweep)
@@ -74,7 +77,7 @@ export function LightningPayoutPanel({
   }, [])
 
   useEffect(() => {
-    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || !parsedAmount) {
+    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || invoiceDestination || !parsedAmount) {
       setQuote(null)
       return
     }
@@ -93,10 +96,10 @@ export function LightningPayoutPanel({
     return () => {
       cancelled = true
     }
-  }, [adapter, destination, parsedAmount])
+  }, [adapter, destination, parsedAmount, invoiceDestination])
 
   useEffect(() => {
-    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || balanceSats < limits.minSats) {
+    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || invoiceDestination || balanceSats < limits.minSats) {
       setDrainQuote(null)
       return
     }
@@ -119,7 +122,7 @@ export function LightningPayoutPanel({
     return () => {
       cancelled = true
     }
-  }, [adapter, destination, balanceSats, limits.minSats, limits.maxSats, limits.feeBps])
+  }, [adapter, destination, balanceSats, limits.minSats, limits.maxSats, limits.feeBps, invoiceDestination])
 
   if (sandbox) {
     return (
@@ -132,13 +135,21 @@ export function LightningPayoutPanel({
 
   async function runSweep(drainAll: boolean, requested?: number, retryFailed = false) {
     if (!adapter) return
-    if (!isLightningAddress(destination)) {
-      setStatus('Enter a Lightning Address like you@strike.me')
+    if (!payoutDestinationOk) {
+      setStatus('Enter a Lightning Address like you@strike.me or paste a BOLT11 invoice')
       return
     }
     setBusy(true)
     setStatus(drainAll ? 'Withdrawing available balance…' : 'Sending Lightning payout…')
     try {
+      if (invoiceDestination) {
+        const invoice = normalizeBolt11Invoice(destination)
+        const invoiceSats = bolt11AmountSats(invoice) ?? requested
+        await adapter.payLightning(invoice, invoiceSats)
+        await refreshArkWallet()
+        setStatus(`Paid ${invoiceSats ? formatSats(invoiceSats) : 'the invoice'} to the pasted BOLT11 invoice.`)
+        return
+      }
       const record = await startPayoutSweep({
         destination,
         balanceSats,
@@ -212,11 +223,11 @@ export function LightningPayoutPanel({
         Available: <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats)}</strong>
       </p>
       <label>
-        Lightning Address
+        Lightning Address or BOLT11 invoice
         <input
           value={destination}
           onChange={(event) => setDestination(event.target.value)}
-          placeholder="you@strike.me"
+          placeholder="you@strike.me or lnbc…"
           autoCapitalize="none"
           autoCorrect="off"
         />

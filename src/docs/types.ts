@@ -5,7 +5,6 @@ export type DocBlock =
   | { type: 'ol'; items: string[] }
   | { type: 'table'; headers: string[]; rows: string[][] }
   | { type: 'guides' }
-  | { type: 'phase2'; title: string; text: string }
 
 export interface DocSection {
   id: string

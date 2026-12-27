@@ -25,10 +25,10 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ol',
             items: [
-              'Save your recovery key, then save a Lightning Address on Wallet that can receive payouts.',
+              'Save your recovery key, then save a Lightning Address on [Wallet](/wallet) that can receive payouts.',
               'Browse the Market, or tap Sell to post an item.',
               'Buyer and seller each lock a refundable deposit.',
-              'Arrange meetup or shipping in the private trade chat.',
+              'Arrange meetup or shipping in the private trade chat. Delivery proofs are documented in the [proofs guide](/docs/proofs).',
               'The buyer confirms. Settled funds land in each embedded wallet. Withdraw to your Lightning Address right away.',
             ],
           },
@@ -40,7 +40,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Tap the mode label at the top of any page to switch. Before a Live trade, read [Live mainnet trades](/docs/live) for timing, withdraw-now, and Lightning Address payout notes.',
+            text: 'Practice mode is the default. Lightning payments and Arkade settlement are simulated, so you can walk a trade with no real sats. Listings still publish to real Nostr relays. Live mode opens a real Arkade wallet on the configured network. Tap the mode label at the top of any page to switch. Appearance uses the Light / Dark switcher on [You](/settings). Before a Live trade, read [Live mainnet trades](/docs/live) for timing, withdraw-now, and Lightning Address payout notes. Deep settlement details are in the [Arkade guide](/docs/arkade).',
           },
           {
             type: 'p',
@@ -105,7 +105,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               '**what3words:** an optional private meetup pin.',
               '**NIP-99:** Nostr classified listings, `kind 30402`.',
               '**MAD escrow:** the Arkade 2-of-2 lockbox.',
-              '**MCP:** a candidate agent tool server for the trade lifecycle.',
+              '**MCP:** a specified agent tool server for the trade lifecycle. See the [MCP specification](/docs/mcp).',
             ],
           },
         ],
@@ -166,7 +166,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Wallet](/wallet), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open. Keep the page open until your Lightning wallet shows the payment.',
+            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Wallet](/wallet), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open, and it stays paused until the live escrow lock finalizes. Keep the page open until your Lightning wallet shows the payment.',
           },
         ],
       },
@@ -203,7 +203,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Mainnet Lightning swaps use the pinned `beta-solver` card: **335–400,000 sats** per swap chunk, about **35 bps** solver fee, and a **330-sat** dust floor. Leftover wallet change must be 0 or at least 330 sats.',
+            text: 'Mainnet Lightning swaps use the pinned `beta-solver` card from `src/ark/solverLimits.ts`: **335–400,000 sats** per swap chunk, about **35 bps** solver fee, and a **330-sat** dust floor. Leftover wallet change must be 0 or at least 330 sats. See [Arkade Escrow, Settlement & Limitations](/docs/arkade) for `coinLife`, `payoutSweep`, and `verifyLive`.',
           },
           {
             type: 'p',
@@ -254,7 +254,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Save the address on [Wallet](/wallet), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Any valid address can be tried, including `cashtag@cash.app` and `you@strike.me`.',
+            text: 'Save the address on [Wallet](/wallet), in [You](/settings), or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Any valid address can be tried, including `cashtag@cash.app` and `you@strike.me`.',
           },
         ],
       },
@@ -293,7 +293,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: `If a trade never locks, a ${flakeWindowPhrase()} flake window (\`FLAKE_SEC\`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Payout. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.`,
+            text: `If a trade never locks, a ${flakeWindowPhrase()} flake window (\`FLAKE_SEC\`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Wallet. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.`,
           },
         ],
       },
@@ -314,7 +314,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'p',
             muted: true,
-            text: 'Example: $River → `river@cash.app`. Paste that address into Payout. ₿Fire stores it in lowercase.',
+            text: 'Example: $River → `river@cash.app`. Paste that address into Wallet. ₿Fire stores it in lowercase.',
           },
           { type: 'h3', text: 'Other wallets' },
           {
@@ -327,7 +327,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a payout fails, the sats stay in your ₿Fire wallet. The solver error is shown as returned. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again.',
+            text: 'If a payout fails, the sats stay in your ₿Fire wallet. The solver error is shown as returned. `invoiceExpiry.ts` keeps `invoice_expired` and adds: Paste a BOLT11 invoice or try another Lightning Address. Withdrawals can split through `payoutSweep.ts` when the amount is larger than one solver chunk.',
           },
         ],
       },
@@ -410,7 +410,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can search for a public place, drop a map pin, and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an Open in Maps link, which opens the device’s default maps app (Apple Maps, Google Maps, or another installed navigation app). Those details are never posted on the public listing.',
+            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can search for a public place, drop a map pin, and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an **Open in Maps** link from `src/lib/mapsUrl.ts`: Android uses a `geo:` URI for the default maps app, iOS and iPadOS use Apple Maps, and desktop uses Google Maps. Those details are never posted on the public listing. See [Proofs & Verification](/docs/proofs).',
           },
         ],
       },
@@ -449,7 +449,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'The lockbox is a 2-of-2 Arkade MAD escrow. Cooperative close, cancel, and split spends need the parties and the operator path described in the Arkade guide. Until both deposits lock, either person can still walk away before funds are committed. Once both parties act, funding takes about 10–30 seconds after paying the BOLT11 invoice, and locking the escrow takes about 3–10 seconds. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.',
+            text: 'The lockbox is a 2-of-2 Arkade MAD escrow. Cooperative close, cancel, and split spends use the `settle` tapleaf (buyer + seller + operator). Until both deposits lock, either person can still walk away before funds are committed. Once both parties act, funding takes about 10–30 seconds after paying the BOLT11 invoice, and locking the escrow takes about 3–10 seconds. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover from `recoveryStore.ts`. See [Arkade Escrow, Settlement & Limitations](/docs/arkade).',
           },
         ],
       },
@@ -486,15 +486,15 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              '**Delivery / meetup:** the buyer’s private `trade.delivery_info` updates, including optional map pin and what3words, plus the delivery history on the trade screen.',
-              '**Shipping:** the seller can record a tracking number or shipping note and mark the item shipped (`trade.fulfill`). That update is optional and does not gate the payment. The buyer can tap It arrived, which tells the seller and starts the time to check the item.',
-              '**Payment:** Lightning lock and payout status show on the trade ledger. Practice mode simulates the invoice; Live mode uses the Arkade wallet and swap adapter.',
+              '**Delivery / meetup:** the buyer’s private `trade.delivery_info` updates, including optional map pin and what3words, plus the delivery history on the trade screen. **Open in Maps** uses `geo:` on Android, Apple Maps on iOS/iPadOS, and Google Maps on desktop.',
+              '**Shipping:** the seller can record a tracking number or shipping note and mark the item shipped (`trade.fulfill`), optionally with up to 3 private delivery photos. That update is optional and does not gate the payment. The buyer can tap It arrived (`trade.chat` with `kind: arrived`), which tells the seller and starts the time to check the item.',
+              '**Payment:** Lightning lock and payout status show on the trade ledger. Practice mode simulates the invoice; Live mode uses the Arkade wallet and swap adapter. Live lock and settlement are confirmed with the operator by `verifyLive.ts`.',
               '**Receipt:** after close or partial settle, each person can publish a `kind 30403` receipt tagged `bfire-receipt`. A receipt counts only after both people sign matching records for the same trade id and terms hash. Optional reviews are `kind 30404`, tagged `bfire-review`, and stay gated to a verified receipt pair.',
             ],
           },
           {
             type: 'p',
-            text: 'The app verifies receipts by checking the event signature, kind, `d` tag, trade id, terms hash, counterparty pubkey, role, and outcome. Forfeit receipts do not count as completed trades for reputation.',
+            text: 'The app verifies receipts by checking the event signature, kind, `d` tag, trade id, terms hash, counterparty pubkey, role, and outcome. Forfeit receipts do not count as completed trades for reputation. User-level and cryptographic proofs are expanded in [Proofs & Verification](/docs/proofs).',
           },
         ],
       },
@@ -561,7 +561,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Each listing can carry a trade pubkey in the `tp` tag (`v1`). Live trades sign updates with that trade key, not with a long-lived public identity key when a trade key is present. Arkade escrow keys are separate secp256k1 keys, derived per trade from the session secret or generated at random, and backed up with NIP-44. Identity records use replaceable `kind 30078` with `d` = `bfire:identity`. Wallet backup is also `kind 30078` with `d` = `bfire-wallet`, NIP-44 self-encrypted.',
+            text: 'Each listing can carry a trade pubkey in the `tp` tag (`v1`). Live trades sign updates with that trade key, not with a long-lived public identity key when a trade key is present. Arkade escrow keys are separate secp256k1 keys, derived per trade from the session secret or generated at random (`src/ark/keys.ts`, `tradeKeys.ts`), and backed up with NIP-44 into `recoveryStore.ts`. Identity records use replaceable `kind 30078` with `d` = `bfire:identity`. Wallet backup is also `kind 30078` with `d` = `bfire-wallet`, NIP-44 self-encrypted.',
           },
         ],
       },
@@ -602,70 +602,210 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     ],
   },
   {
-    slug: 'arkade',
-    kicker: 'Settlement',
-    title: 'Arkade Escrow & Limitations',
+    slug: 'proofs',
+    kicker: 'Verification',
+    title: 'Proofs & Verification',
     lede: [
       {
         type: 'p',
-        text: 'Arkade holds the 2-of-2 MAD escrow as a virtual output. Users still pay with Lightning. The modules in `src/ark` construct, verify, fund, and settle that escrow. This page stays at the overview level while Mutinynet Level 5 settlement hardening finishes.',
+        text: '₿Fire uses two proof layers. User-level proofs help the other person see that shipping, meetup, or delivery happened. Cryptographic proofs confirm that the Arkade escrow and Nostr envelopes match the agreed terms. Neither layer lets ₿Fire pick a winner.',
+      },
+    ],
+    sections: [
+      {
+        id: 'user-proofs',
+        heading: 'User-level trade proofs',
+        glossary: ['what3words', 'Open in Maps', 'Blossom'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'After both deposits lock, the buyer can send private `trade.delivery_info` with `mode` `ship` or `meetup`, `details` up to 2,000 characters, optional `lat` / `lng`, and optional `what3words`. The trade keeps a delivery history of every update. The seller can mark handoff with `trade.fulfill`, including an optional tracking note and up to 3 private delivery photos.',
+          },
+          {
+            type: 'ul',
+            items: [
+              '**Shipping:** tracking number or shipping note on `trade.fulfill`. The buyer can tap It arrived, which sends `trade.chat` with `kind: arrived`.',
+              '**Meetup / what3words:** `parseWhat3Words` accepts three words with or without `///` and links `https://w3w.co/…`. Pins stay inside the private trade.',
+              '**Open in Maps:** `mapsUrl` in `src/lib/mapsUrl.ts` returns `geo:` on Android, `https://maps.apple.com/` on iOS and iPadOS, and Google Maps on desktop.',
+              '**Listing photos:** Blossom uploads (`kind 24242`) attach public `image` tags. Delivery photos stay inside the encrypted trade (`MAX_DELIVERY_PHOTOS` = 3, long edge 800 px).',
+              '**Receipts:** after close or partial settle, each person can publish `kind 30403` tagged `bfire-receipt`. Reviews are `kind 30404` tagged `bfire-review`.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'crypto-proofs',
+        heading: 'Cryptographic and settlement proofs',
+        glossary: ['verifyLive', 'VTXO'],
+        nips: ['NIP-17', 'NIP-44'],
+        blocks: [
+          {
+            type: 'p',
+            text: '`trade.fund_finalize` is only a peer message. `verifyLiveFunding` rebuilds the escrow from this device’s own terms, then asks the operator indexer whether the funding VTXO exists at `vout 0` with value `price + 2 * bond`. A spent or swept coin is rejected. A missing coin stays pending.',
+          },
+          {
+            type: 'p',
+            text: '`verifyLiveSettlement` checks that the escrow coin is spent by the advertised `arkTxid`, then compares each settlement output script and amount with `expectedSettlementOutputs`. A partial settle also requires a split already agreed on this device.',
+          },
+          {
+            type: 'ul',
+            items: [
+              'Trade envelopes are NIP-17 gift wraps (`kind 1059`) with seal `kind 13` and rumor `kind 14`, encrypted with NIP-44. `unwrapEvent` checks that the rumor id matches its content.',
+              'Settlement wraps use `bf: 0.2` and `kind: ark.settle` with `type` `propose` or `complete`.',
+              '`verifyEscrowContract` re-derives the advertised escrow address and pkScript. A mismatch refuses the lock.',
+              'Live cooperative release, partial refund, reload recovery, and timeout forfeit are confirmed only after the operator shows the matching spend.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'live-flows',
+        heading: 'How live two-device flows are verified',
+        blocks: [
+          {
+            type: 'ol',
+            items: [
+              '**Cooperative release:** the buyer sends `trade.release`. Live committed escrow waits for `settleArkTxid`. Both devices co-sign the `settle` leaf. `verifyLiveSettlement` must see seller `price + bond` and buyer `bond`.',
+              '**Partial refund:** `trade.split_propose` carries `buyerSats` and `sellerSats` that sum to the locked total. Live splits must give the buyer between `buyerBond + 1` and `buyerBond + price - 1`. Both signatures are required.',
+              '**Reload recovery:** pending swaps and trade Arkade backups reload from `recoveryStore.ts`. `recoverLiveFundingFromIndexer` can rediscover an unspent escrow coin if `fund_finalize` was missed.',
+              '**Timeout forfeit:** after `timeoutAt`, `buildTimeoutForfeitTx` refuses an early spend and refuses any destination other than the pinned address. The default mainnet beneficiary is `bfire@ambosspay.com`, pinned to `ark1…flame`.',
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    slug: 'arkade',
+    kicker: 'Settlement',
+    title: 'Arkade Escrow, Settlement & Limitations',
+    lede: [
+      {
+        type: 'p',
+        text: 'Live mode builds a 2-of-2 MAD escrow VTXO, funds it atomically, and settles it through the Arkade operator. Users still pay and get paid with Lightning. Every detail on this page is taken from `src/ark`, `src/protocol`, `contracts/BFireMadEscrow.ark`, and the repo notes in `docs/`.',
       },
     ],
     sections: [
       {
         id: 'mad-escrow',
-        heading: 'How Arkade powers 2-of-2 MAD escrow today',
-        glossary: ['MAD escrow'],
+        heading: 'How Arkade powers 2-of-2 MAD escrow',
+        glossary: ['MAD escrow', 'VTXO'],
         blocks: [
           {
             type: 'p',
-            text: 'Buyer and seller each fund the escrow. The locked total is item price plus two bonds. Three spend paths exist on the escrow virtual output:',
+            text: 'Buyer and seller each fund the escrow. `madEscrowTotal` is `price + 2 * bond`. For a goods listing at bond ratio `1.0`, the seller locks the bond and the buyer locks price + bond. Mainnet operator is `https://arkade.computer` with `ark1` addresses and a 330 sat minimum send. Mutinynet operator is `https://mutinynet.arkade.sh` with `tark1` addresses and a 1 sat `vtxoMinAmount`. Live operators still reject leftover change below `dust` (330 sats).',
           },
           {
-            type: 'ol',
-            items: [
-              '**Settle:** buyer + seller + operator. Happy close, two-way partial refund, rollover, and mutual cancel use this cooperative path.',
-              '**Forfeit:** after `timeoutAt`, the operator path can send the locked total to the pinned forfeit destination. The client refuses a forfeit whose first output is not that destination.',
-              '**Unilateral:** CSV exit delay + buyer + seller, the Arkade exit path if the operator is unavailable.',
+            type: 'p',
+            text: '`timeoutAt` must be at least 48 hours before the live batch expiry (`BATCH_SAFETY_SEC`). `assertSafeLiveTerms` also refuses a live goods timeout shorter than 24 hours, a bond below the trusted-tier floor of 25%, and a bond below the 330-sat dust floor. Live Bitcoin offers are paused.',
+          },
+        ],
+      },
+      {
+        id: 'contract-leaves',
+        heading: 'Contract structure and tapleaf spending paths',
+        glossary: ['tapleaf', 'forfeit'],
+        blocks: [
+          {
+            type: 'p',
+            text: '`buildMadEscrowVtxo` in `src/ark/madVtxo.ts` builds a 3-leaf `MadEscrowVtxo`. Practice mode and the wallet inspector still use the simpler script in `src/protocol/madEscrow.ts`. Do not send sats to an address from that inspector.',
+          },
+          {
+            type: 'table',
+            headers: ['Leaf', 'Who can spend', 'What it pays'],
+            rows: [
+              ['`settle`', 'buyer + seller + operator (`MultisigTapscript`)', 'Happy close, two-way partial refund, rollover, and mutual cancel'],
+              ['`forfeit`', 'operator key tweaked by the timeout Arkade Script', 'Full locked total to the pinned forfeit destination after `timeoutAt`'],
+              ['`unilateral`', 'CSV exit delay + buyer + seller', 'Arkade exit path if the operator is unavailable'],
             ],
           },
           {
             type: 'p',
-            text: '`timeoutAt` must be at least 48 hours before the live batch expiry. Both devices confirm the expiry of every funding coin with the operator before they sign, and the wallet refreshes coins that expire too soon. Mainnet operator is `https://arkade.computer` with `ark1` addresses and a 330 sat minimum send. Mutinynet operator is `https://mutinynet.arkade.sh` with `tark1` addresses and a 1 sat minimum send.',
+            text: 'The compiled contract `contracts/BFireMadEscrow.ark` names five functions: `close`, `cancel`, `split`, `forfeit`, and `unilateral`. Live cooperative spends use the shared `settle` leaf. Timeout forfeit uses the compiled `forfeit` covenant: `<OPERATOR_KEY:forfeit> OP_CHECKSIG` after `checkTime(timeoutAt)`, with `outputs[0]` pinned to the forfeit `ScriptPubKey`. A plain operator CLTV leaf is rejected by live arkd with `INVALID_PSBT_INPUT (5)`.',
+          },
+          {
+            type: 'ul',
+            items: [
+              '**Cooperative release (`close`):** seller receives `price + bond`. Buyer receives `bond`.',
+              '**Two-way partial refund (`partial` / `split`):** both deposits return. Buyer receives bond + discount. Seller keeps the rest of the item price. Discount must be a whole number of sats from 1 to `price - 1`.',
+              '**Mutual cancel (`cancel`):** buyer receives `price + bond`. Seller receives `bond`.',
+              '**Timeout forfeit:** neither party is paid. The locked total goes to the listing forfeit destination. Mainnet default is `bfire@ambosspay.com`, pinned to `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame`.',
+              '**Unilateral exit:** after the operator `unilateralExitDelay`, buyer and seller can exit without the operator. Values `>= 512` are treated as seconds.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'atomic-funding',
+        heading: 'Atomic funding',
+        blocks: [
+          {
+            type: 'p',
+            text: 'Each side publishes a `trade.fund_psbt` share with `role`, `sats`, `pubkey`, `address`, `coins`, optional signed PSBTs, and `fundingAttemptId`. `assertAtomicFundingReady` refuses a lock unless both shares carry coins. Matching `fundingAttemptId` values are required before finalize. One-sided escrow sends are refused.',
+          },
+          {
+            type: 'p',
+            text: '`buildAtomicFundingTx` spends seller coins then buyer coins into escrow output 0 for `price + 2 * bond`. Change returns to each party’s wallet script and must be 0 or at least the operator dust floor. `trade.fund_finalize` then advertises `timeoutAt`, `fundingTxid`, `escrowAddress`, `escrowPkScript`, and `forfeitAddress`. The trade is not treated as locked for shipping until `verifyLiveFunding` confirms the coin.',
+          },
+        ],
+      },
+      {
+        id: 'lightning-wrapping',
+        heading: 'Atomic funding and Lightning wrapping',
+        glossary: ['BOLT11', 'Lightning Address', 'cashtag', 'payoutSweep', 'beta-solver'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Users fund the embedded Arkade wallet with a BOLT11 invoice from `swap.ts` `receiveLightning`. `swapInProgress.ts` maps solver outcomes to `waiting`, `paid`, `claiming`, `credited`, `failed`, and `expired`. Any Lightning wallet can pay that invoice, including Cash App.',
+          },
+          {
+            type: 'p',
+            text: 'Payouts go to a Lightning Address through `lnurlPay.ts` and `payoutSweep.ts`. `invoiceFromLightningAddress` fetches `/.well-known/lnurlp/…`, requires an HTTPS callback, and checks that the returned BOLT11 amount matches `amountSats`. If the host blocks browser CORS, the app falls back to same-origin `GET /api/lnurlp`. Cash App users save `cashtag@cash.app`.',
+          },
+          {
+            type: 'p',
+            text: '`invoiceExpiry.ts` decodes invoice expiry with `@arkade-os/swap/advanced`. Solver failures matching `invoice_expired` or `expires too quickly` keep the solver error and add: Paste a BOLT11 invoice or try another Lightning Address.',
+          },
+        ],
+      },
+      {
+        id: 'keys-recovery',
+        heading: 'Key and recovery architecture',
+        glossary: ['recoveryStore'],
+        nips: ['NIP-44'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Arkade escrow keys are secp256k1 keys, separate from the public Nostr identity. `deriveTradeArkKeypair` HMACs the session secret with `bfire-ark-trade-v1:{tradeId}:{counter}`. If the session has no secret, `randomTradeArkKeypair` generates a random key. `ensureTradeArkKeypair` restores an existing NIP-44 backup from `recoveryStore.ts` when one is present.',
+          },
+          {
+            type: 'p',
+            text: 'Backups are `type: trade.ark.backup`, `bf: 0.2`, NIP-44 self-encrypted. Pending Lightning swaps persist in `recoveryStore.ts`. Terminal swap statuses are `settled`, `paid`, `claimed`, `refunded`, `cancelled`, `failed`, and `lapsed`. `vaultPersist.ts` reseals the vault after pending-swap changes. If the browser reloads mid-swap, reopen ₿Fire and the live adapter recovers open swaps.',
           },
         ],
       },
       {
         id: 'limitations',
-        heading: 'Current known limitations',
+        heading: 'Operational limitations and guardrails',
+        glossary: ['beta-solver', 'VTXO'],
         blocks: [
           {
             type: 'ul',
             items: [
-              'Live funded mainnet spends still need coins in both wallets.',
-              'Live listings need an Arkade forfeit address. A Lightning Address cannot be pinned as the covenant forfeit script.',
-              'Arkade VTXOs have a ~30-day refresh/expiry window. Withdraw settled funds to a Lightning Address after a trade finishes.',
-              'Mainnet Lightning uses the pinned `beta-solver` card: 335–400,000 sats per chunk, about 35 bps, and a 330-sat dust floor. Larger amounts use partial-fill funding and partial-payout chunking.',
-              'Arkade operator policy currently accepts a fixed set of tapscript shapes. Output pinning is enforced by the ₿Fire client and recorded in the contract params. A later Arkade Script covenant can pin `outputs[0]` on the operator path.',
-              'Unit tests derive scripts against the live operator and sign PSBTs. They do not submit every funded mainnet spend.',
-              'Lightning uses `@arkade-os/swap` 0.1.27 with SDK 0.5.25. Mainnet Lightning pins the documented `beta-solver` card because the public mainnet registry does not list that solver yet.',
-              'Practice mode never opens the real wallet or sends sats.',
+              '`solverLimits.ts`: mainnet `beta-solver` chunks are 335–400,000 sats at 35 bps. `solverFeeSats` rounds the fee up. Leftover change must be 0 or at least 330 sats.',
+              '`partialFill.ts`: if the wallet cannot cover the lockup with dust-safe leftover, ₿Fire plans more than one Lightning invoice. Chunk presets are the remaining amount, half, quarter, and the solver minimum.',
+              '`partialPayout.ts` / `payoutSweep.ts`: withdrawals split into dust-safe chunks inside the solver min/max. A liquidity failure can split a chunk in half. A budget failure steps the receive amount down.',
+              '`coinLife.ts`: an escrow inherits the earliest expiry of its funding coins. Coins must last until `timeoutAt + 48 hours`. Missing or block-height expiries are treated as unsafe. The wallet refreshes coins that expire too soon.',
+              '`liveTerms.ts`: live deadline must leave between 24 hours minus 10 minutes of clock skew and 14 days plus 10 minutes.',
+              '`verifyLive.ts` and `health.ts`: Live lock and settlement stay pending until the operator confirms them. Health checks operator `getInfo()` and, on mainnet, the pinned `beta-solver` card plus relay `wss://nostr.arkade.sh`.',
+              'Live listings need an Arkade forfeit address. A Lightning Address cannot be pinned as the covenant forfeit script. OpenSats and Brink stay verified Lightning beneficiaries until they publish pinned `ark1` addresses.',
+              'Lightning uses `@arkade-os/swap` 0.1.27 with SDK 0.5.25. Mainnet pins `MAINNET_LIGHTNING_CARD` because the public registry does not list that solver yet.',
+              'Practice mode never opens the real wallet or sends sats. Demo mode (`VITE_ARKADE_MODE=demo`) keeps operator and Lightning swaps offline.',
             ],
           },
           {
             type: 'p',
-            text: 'Module map and leaf names are also in the repo note `docs/arkade-primitives.md`.',
-          },
-        ],
-      },
-      {
-        id: 'phase2-contracts',
-        heading: 'Deep contract elements & live proof specs coming next',
-        blocks: [
-          {
-            type: 'phase2',
-            title: 'Deep contract elements & live proof specs coming next',
-            text: 'Deep Arkade contract elements, tapleaf scripts, script limitations, end-to-end cryptographic proof transcripts, and live Mutinynet Level 5 settlement traces will be filled in after the Arkade settlement hardening lands. Until then, treat `contracts/BFireMadEscrow.ark` and `src/ark/forfeit.ts` as in-progress engineering sources, not as a finished public spec.',
+            text: 'User-level and cryptographic proof checks are expanded in [Proofs & Verification](/docs/proofs). Module names are also listed in `docs/arkade-primitives.md`.',
           },
         ],
       },
@@ -674,17 +814,17 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
   {
     slug: 'mcp',
     kicker: 'Agents',
-    title: 'Agentic Trading & MCP Blueprint',
+    title: 'Agentic Trading & MCP Specification',
     lede: [
       {
         type: 'p',
-        text: 'An MCP server can drive a full ₿Fire trade by calling the same lifecycle the app already uses: publish a listing, discover and buy, negotiate, update shipping or meetup details, attach proofs, sign, and settle. This page maps that lifecycle to candidate tools. Exact wire schemas wait for Phase 2.',
+        text: 'This page is the implementation-ready MCP specification for ₿Fire. The app itself does not ship an MCP server. An MCP host should call the same lifecycle as `src/protocol` and `src/ark`: publish a listing, discover and buy, handshake, fund the 2-of-2 MAD VTXO, exchange proofs, settle, and sweep a Lightning payout. The server never becomes an arbiter.',
       },
     ],
     sections: [
       {
         id: 'architecture',
-        heading: 'High-level architecture',
+        heading: 'Architecture',
         glossary: ['MCP'],
         nips: ['NIP-07', 'NIP-46', 'NIP-17', 'NIP-44'],
         blocks: [
@@ -692,52 +832,111 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ol',
             items: [
               'The agent holds or requests a Nostr signer (local key, NIP-07, or NIP-46) and a Lightning Address.',
-              'Public reads go to Nostr relays for `kind 30402` listings and optional reputation events.',
+              'Public reads go to Nostr relays for `kind 30402` listings and optional `kind 30403` / `kind 30404` reputation events.',
               'Private trade envelopes travel as NIP-17 gift wraps encrypted with NIP-44, signed by per-trade keys.',
               'Funding and settlement talk to the Arkade operator and, in Live mode, the Lightning swap adapter.',
-              'The MCP server never becomes an arbiter. It can propose; both parties still have to sign spends.',
+              'Spend tools require an explicit confirmation gate. Ephemeral trade keys stay isolated from the long-lived identity key.',
+            ],
+          },
+        ],
+      },
+      {
+        id: 'lifecycle',
+        heading: 'End-to-end agentic trade lifecycle',
+        blocks: [
+          {
+            type: 'ol',
+            items: [
+              'Create a listing (`kind 30402`) with price, bond, timeout, fulfillment, and forfeit tags.',
+              'Discover and filter listings from relays, then open `/item/:naddr`.',
+              'Buyer sends `trade.offer`. Seller sends `trade.accept` or `trade.decline`. Buyer may send `trade.withdraw` before lock.',
+              'Each side funds the embedded wallet if needed, then publishes `trade.fund_psbt`. After both shares match, `trade.fund_finalize` locks the 2-of-2 MAD VTXO.',
+              'Buyer sends `trade.delivery_info`. Seller may send `trade.fulfill`. Either side may chat, propose a discount, or request mutual cancel.',
+              'Buyer sends `trade.release`. Both devices co-sign the settle leaf and broadcast. Or they settle a split or cancel. After `timeoutAt`, either party may submit forfeit to the pinned destination.',
+              'Sweep settled sats to the saved Lightning Address with `payoutSweep`.',
             ],
           },
         ],
       },
       {
         id: 'mcp-tools',
-        heading: 'Protocol lifecycle → candidate MCP tools',
+        heading: 'MCP tools mapped to protocol functions',
         glossary: ['MCP'],
         blocks: [
           {
             type: 'table',
-            headers: ['Lifecycle step', 'Candidate tool', 'What it maps to today'],
+            headers: ['Tool', 'Required inputs', 'Maps to', 'Preconditions'],
             rows: [
-              ['Create listing', '`bfire_create_listing`', 'NIP-99 `kind 30402` publish, Blossom photos, fulfillment tags'],
-              ['Discover / buy', '`bfire_list_listings`, `bfire_get_listing`, `bfire_start_trade`', 'Relay query, `/item/:naddr`, `trade.offer`'],
-              ['Accept or decline', '`bfire_accept_offer`, `bfire_decline_offer`', '`trade.accept`, `trade.decline`, `trade.withdraw`'],
-              ['Lock deposits', '`bfire_lock_escrow`', '`trade.fund_psbt`, `trade.fund_finalize`'],
-              ['Shipping / meetup updates', '`bfire_update_delivery`, `bfire_mark_fulfilled`', '`trade.delivery_info`, `trade.fulfill`, what3words / pin'],
-              ['Chat', '`bfire_send_chat`', '`trade.chat` (max 2000 characters)'],
-              ['Negotiate discount', '`bfire_propose_discount`, `bfire_accept_discount`, `bfire_decline_discount`', '`trade.split_propose`, `trade.split_accept`, `trade.split_decline`'],
-              ['Mutual cancel', '`bfire_request_cancel`, `bfire_approve_cancel`', '`trade.cancel_request`, `trade.cancel_approve`, `trade.cancel_decline`'],
-              ['Attach proofs / receipts', '`bfire_publish_receipt`, `bfire_publish_review`', '`kind 30403` receipts, `kind 30404` reviews'],
-              ['Sign and settle payouts', '`bfire_release`, `bfire_settle`', '`trade.release` plus Arkade cooperative settle'],
-              ['Timeout last resort', '`bfire_forfeit`', '`trade.forfeit` after `timeoutAt`, pinned destination only'],
+              ['`bfire_create_listing`', '`title`, `summary`, `priceSats`, `fulfillment`, `lud16`, `forfeit`', '`unsignedListingEvent` / `kind 30402`', 'Price at least 1,000 sats. Live forfeit must resolve to `ark1` / `tark1`.'],
+              ['`bfire_list_listings`', 'optional `query`, `fulfillment`, `near`', 'Relay query of `kind 30402`', 'Read-only.'],
+              ['`bfire_get_listing`', '`naddr` or `d`', '`listingIdFromShareInput`', 'Read-only.'],
+              ['`bfire_start_trade`', '`naddr`, optional `method`, optional `terms`', '`trade.offer`', 'No open trade for this listing. Offer expires after 24 hours.'],
+              ['`bfire_accept_offer`', '`tradeId`', '`trade.accept` with `sellerArkPk`', 'Stage `offered`. Seller only.'],
+              ['`bfire_decline_offer`', '`tradeId`', '`trade.decline`', 'Before deposits lock. Seller only.'],
+              ['`bfire_lock_escrow`', '`tradeId`, `confirmSpend: true`', '`trade.fund_psbt` then `trade.fund_finalize`', 'Stage `accepted` / `boarding` / `boarded`. Both coin shares required.'],
+              ['`bfire_update_delivery`', '`tradeId`, `mode`, `details`', '`trade.delivery_info`', 'Stage `locked` or `rolled`. Buyer only. Details max 2,000 characters.'],
+              ['`bfire_mark_fulfilled`', '`tradeId`, optional `details`, optional `photos`', '`trade.fulfill`', 'Locked deposits. Seller only. At most 3 delivery photos.'],
+              ['`bfire_send_chat`', '`tradeId`, `text`', '`trade.chat`', 'After the offer. Text max 2,000 characters.'],
+              ['`bfire_propose_discount`', '`tradeId`, `buyerSats`, `sellerSats`', '`trade.split_propose`', 'Locked deposits. Amounts must sum to the locked total.'],
+              ['`bfire_accept_discount`', '`tradeId`, `confirmSpend: true`', '`trade.split_accept` plus settle `partial`', 'The other party must accept. Live settle needs both Arkade signatures.'],
+              ['`bfire_request_cancel`', '`tradeId`, optional `note`', '`trade.cancel_request`', 'Note max 140 characters. After lock, the other party must approve.'],
+              ['`bfire_approve_cancel`', '`tradeId`, `confirmSpend: true`', '`trade.cancel_approve` plus settle `cancel`', 'Approver is not the requester.'],
+              ['`bfire_release`', '`tradeId`, `confirmSpend: true`', '`trade.release` plus settle `close`', 'Buyer only. Live release waits for operator-confirmed `settleArkTxid`.'],
+              ['`bfire_forfeit`', '`tradeId`, `confirmSpend: true`', '`trade.forfeit` / `buildTimeoutForfeitTx`', 'After `timeoutAt`. Destination must match the pinned address.'],
+              ['`bfire_sweep_payout`', '`destination`, optional `receiveSats`, `confirmSpend: true`', '`startPayoutSweep` / `runPayoutSweep`', 'Respect solver min/max and dust leftover.'],
+              ['`bfire_publish_receipt`', '`tradeId`', '`kind 30403` `bfire-receipt`', 'Trade closed or partially settled.'],
+              ['`bfire_verify_escrow`', '`tradeId`', '`verifyLiveFunding` / `verifyLiveSettlement`', 'Read-only operator check.'],
             ],
           },
         ],
       },
       {
-        id: 'phase2-schema',
-        heading: 'Final MCP server and wire schemas pending',
-        glossary: ['MCP'],
+        id: 'envelopes',
+        heading: 'Nostr trade envelope types',
+        nips: ['NIP-17', 'NIP-44'],
         blocks: [
           {
-            type: 'phase2',
-            title: 'Final MCP server and wire schemas pending',
-            text: 'The table above is a workflow map, not a locked tool schema. Exact JSON-RPC names, argument types, Arkade PSBT fields, live proof transcripts, and error codes will be specified after Phase 2, once Mutinynet Level 5 settlement and `src/ark/forfeit.ts` hardening are complete.',
+            type: 'p',
+            text: 'Every live trade message is a `TradeEnvelope` from `src/protocol/tradeEnvelope.ts`: `bf` (`0.2`), `type`, `tradeId`, `seq`, `lamport`, `prev`, `ackSeq`, `termsHash`, and `body`. Clock fields `clock`, `clockAt`, and `flakeDeadline` are forbidden. The reducer in `tradeReducer.ts` applies these types:',
+          },
+          {
+            type: 'ul',
+            items: [
+              '`trade.offer`, `trade.accept`, `trade.decline`, `trade.withdraw`',
+              '`trade.fund_psbt`, `trade.fund_finalize`',
+              '`trade.delivery_info`, `trade.fulfill`, `trade.chat`',
+              '`trade.release`',
+              '`trade.split_propose`, `trade.split_accept`, `trade.split_decline`',
+              '`trade.cancel_request`, `trade.cancel_approve`, `trade.cancel_decline`',
+              '`trade.forfeit`, `trade.resync`, `trade.ack`',
+            ],
+          },
+          {
+            type: 'p',
+            text: '`trade.fund_psbt` body fields are `role`, `sats`, `pubkey`, `address`, `coins`, optional `signedArkTxPsbt` / `signedCheckpointPsbts`, and `fundingAttemptId`. `trade.fund_finalize` body fields are `timeoutAt`, `fundingTxid`, `escrowAddress`, `escrowPkScript`, and `forfeitAddress`. Settlement wraps are a separate payload: `kind: ark.settle`.',
+          },
+        ],
+      },
+      {
+        id: 'safety',
+        heading: 'Idempotency, confirmation gates, and key isolation',
+        blocks: [
+          {
+            type: 'ul',
+            items: [
+              'Retrying a tool with the same `tradeId` and envelope `seq` must be idempotent. Duplicate rumor ids are ignored by the reducer.',
+              'Any tool that moves sats requires `confirmSpend: true` and a human or policy confirmation. Co-signing is consent (`settlementPolicy.ts`).',
+              'Spend tools must enforce `solverLimits` min/max, dust leftover, and the live bond / timeout checks in `liveTerms.ts`.',
+              'Arkade trade secrets stay in `tradeKeys.ts` / `recoveryStore.ts`. MCP hosts must not log `secretHex`, vault passphrases, or pending-swap invoices.',
+              'A Live MCP host must call `verifyLiveFunding` before treating a trade as locked, and `verifyLiveSettlement` before treating it as paid.',
+              'Forfeit tools may pay only the pinned destination. Mainnet default remains `bfire@ambosspay.com` / `ark1…flame`.',
+            ],
           },
         ],
       },
     ],
   },
+
   {
     slug: 'faq',
     kicker: 'Help',
@@ -788,7 +987,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: `Both sides need to lock within the ${flakeWindowPhrase()} window after the seller accepts. If a trade never locks, funds that never entered escrow stay in the embedded BFire wallet; withdraw them from Payout. If both deposits are locked and the other person stops responding, wait for the trade timeout (48 hours by default). After \`timeoutAt\`, the forfeit path can donate the locked sats. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.`,
+            text: `Both sides need to lock within the ${flakeWindowPhrase()} window after the seller accepts. If a trade never locks, funds that never entered escrow stay in the embedded BFire wallet; withdraw them from Wallet. If both deposits are locked and the other person stops responding, wait for the trade timeout. New goods listings use 14 days (\`DEFAULT_TIMEOUT_SEC\`). Older listings that carry no window still read as 48 hours (\`UNSTATED_TIMEOUT_SEC\`). After \`timeoutAt\`, the forfeit path can donate the locked sats to the pinned destination, default \`bfire@ambosspay.com\`. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.`,
           },
         ],
       },
@@ -800,7 +999,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Yes. Cash App can pay Lightning invoices, and it has a native Lightning Address: `$cashtag` becomes `cashtag@cash.app`. Cash App payout invoices last long enough for the mainnet solver. Save that address on Payout. See [Lightning Addresses & Payouts](/docs/lightning).',
+            text: 'Yes. Cash App can pay Lightning invoices, and it has a native Lightning Address: `$cashtag` becomes `cashtag@cash.app`. Cash App payout invoices last long enough for the mainnet solver. Save that address on Wallet. See [Lightning Addresses & Payouts](/docs/lightning).',
           },
         ],
       },
@@ -825,7 +1024,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Right away. Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a ~30-day refresh/expiry window, so ₿Fire is built for active trades. See [Live mainnet trades](/docs/live).',
+            text: 'Right away. Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a ~30-day refresh/expiry window, so ₿Fire is built for active trades. Auto-withdraw pauses until the escrow lock finalizes. See [Live mainnet trades](/docs/live).',
           },
         ],
       },

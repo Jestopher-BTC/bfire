@@ -24,6 +24,20 @@ describe('docs full-text search', () => {
     expect(searchDocs('MCP').some((hit) => hit.record.path === '/docs/mcp')).toBe(true)
   })
 
+  it('finds Phase 2 Arkade, payout, and MCP terms', () => {
+    expect(searchDocs('VTXO').some((hit) => hit.record.path === '/docs/arkade' || hit.record.href.includes('vtxo'))).toBe(true)
+    expect(searchDocs('solverLimits').some((hit) => hit.record.path === '/docs/arkade' || hit.record.path === '/docs/live')).toBe(true)
+    expect(searchDocs('payoutSweep').some((hit) => hit.record.path === '/docs/arkade' || hit.record.path === '/docs/lightning')).toBe(true)
+    expect(searchDocs('recoveryStore').some((hit) => hit.record.path === '/docs/arkade')).toBe(true)
+    expect(searchDocs('trade.fund_psbt').some((hit) => hit.record.path === '/docs/mcp' || hit.record.path === '/docs/arkade')).toBe(true)
+    expect(searchDocs('verifyLive').some((hit) => hit.record.path === '/docs/proofs' || hit.record.path === '/docs/arkade')).toBe(true)
+    expect(searchDocs('cashtag').some((hit) => hit.record.href === '/docs/lightning#get-lightning-address')).toBe(true)
+    expect(searchDocs('bfire@ambosspay.com').some((hit) => hit.record.href.includes('forfeit') || hit.record.href.includes('trail-fund'))).toBe(
+      true,
+    )
+    expect(searchDocs('Open in Maps').some((hit) => hit.record.path === '/docs/proofs' || hit.record.path === '/docs/listings')).toBe(true)
+  })
+
   it('indexes NIP numbers and FAQ questions', () => {
     expect(topHref('NIP-99')).toContain('/docs/nostr')
     expect(searchDocs('NIP-99').some((hit) => hit.record.href === '/docs/nostr#nips')).toBe(true)

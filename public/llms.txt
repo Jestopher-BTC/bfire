@@ -2,18 +2,19 @@
 
 > Zero-server, zero-arbiter peer-to-peer physical commerce. Discovery and messaging use Nostr. Settlement uses an Arkade 2-of-2 MAD escrow. People pay and get paid with Lightning Addresses (`lud16`). There is no company holding the money in the middle.
 
-This file is the agent-readable index for ₿Fire documentation. Prefer the in-app guides at `/docs` for user, merchant, listing, logistics, Lightning, Nostr, protocol-overview, and FAQ material. Deep Arkade contract scripts, tapleaf specs, live proof transcripts, and the final MCP wire schema are Phase 2 and will land after Mutinynet Level 5 settlement hardening.
+This file is the agent-readable index for ₿Fire documentation. Prefer the in-app guides at `/docs` for user, merchant, listing, logistics, Lightning, Nostr, proofs, Arkade settlement, MCP, and FAQ material. Deep Arkade contract scripts, tapleaf specs, live proof transcripts, and the MCP wire schema are documented from the current `main` sources.
 
 ## In-app documentation
 
 - [Overview & Getting Started](https://bfire.org/docs): What ₿Fire is, zero-server design, and how to start
 - [Live Mainnet Trades: What to Expect](https://bfire.org/docs/live): 3× MAD bond, realistic timing, withdraw-now, Lightning Address payout compatibility, `beta-solver` limits, forfeit `ark1…flame`, and recovery
-- [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payout compatibility, withdraw-now. Timeout forfeit defaults to `bfire@ambosspay.com`
-- [Creating Listings & Media](https://bfire.org/docs/listings): sats + live USD, Blossom photos, shipping destinations, meetup locations, what3words, default forfeit `bfire@ambosspay.com`
+- [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payout compatibility, withdraw-now, `payoutSweep`. Timeout forfeit defaults to `bfire@ambosspay.com`
+- [Creating Listings & Media](https://bfire.org/docs/listings): sats + live USD, Blossom photos, shipping destinations, meetup locations, what3words, native Open in Maps, default forfeit `bfire@ambosspay.com`
 - [Buying, Negotiating & Settling](https://bfire.org/docs/trading): 2-of-2 lockbox, two-way partial refund, mutual cancel, proofs, forfeit addresses. Default mainnet forfeit is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`; OpenSats and custom neutral third-party addresses remain available
+- [Proofs & Verification](https://bfire.org/docs/proofs): shipping/tracking, meetup/what3words, Open in Maps (`geo:` / Apple Maps / Google Maps), Blossom and private delivery photos, `verifyLive`, NIP-17/NIP-44 envelopes
 - [Nostr Keys, Trade Keys & NIPs](https://bfire.org/docs/nostr): NIP-07, NIP-46, local keys, ephemeral trade keys, NIPs applied in this repo
-- [Arkade Escrow & Limitations](https://bfire.org/docs/arkade): High-level MAD escrow and known limitations; deep contract specs pending Phase 2
-- [Agentic Trading & MCP Blueprint](https://bfire.org/docs/mcp): Candidate MCP tools mapped to the trade lifecycle; exact wire schemas pending Phase 2
+- [Arkade Escrow, Settlement & Limitations](https://bfire.org/docs/arkade): 3-leaf MAD VTXO (`settle` / `forfeit` / `unilateral`), atomic `trade.fund_psbt` funding, Lightning wrapping, `solverLimits`, `coinLife`, `recoveryStore`, `verifyLive`, `health`
+- [Agentic Trading & MCP Specification](https://bfire.org/docs/mcp): MCP tools, envelope types (`trade.fund_psbt`, `trade.fund_finalize`, offer/accept/shipping/discount/release/cancel/forfeit), confirmation gates, and key isolation
 - [FAQs](https://bfire.org/docs/faq): Bond, withdraw-now, Strike payout invoices, trail fund (`bfire@ambosspay.com` default), ghosting, Cash App, privacy, keys
 
 ## Repository docs
@@ -31,6 +32,16 @@ This file is the agent-readable index for ₿Fire documentation. Prefer the in-a
 - `src/protocol/tradeReducer.ts` — trade state machine
 - `src/protocol/payoff.ts` — bond, happy close, partial refund, cancel, forfeit math
 - `src/protocol/reputation.ts` — receipts `kind 30403`, reviews `kind 30404`
+- `src/protocol/settlementPolicy.ts` — co-signing consent rules
+- `src/ark/madVtxo.ts` — live 3-leaf MAD VTXO
+- `src/ark/madEscrow.ts` — compiled `BFireMadEscrow` covenant helpers
+- `src/ark/funding.ts` / `src/ark/liveTrade.ts` — atomic 2-of-2 funding
+- `src/ark/settle.ts` / `src/ark/forfeit.ts` — cooperative settle and timeout forfeit
+- `src/ark/solverLimits.ts` / `src/ark/partialFill.ts` / `src/ark/payoutSweep.ts` — Lightning solver bounds and sweeps
+- `src/ark/coinLife.ts` — VTXO expiry vs trade deadline
+- `src/ark/verifyLive.ts` / `src/ark/health.ts` — operator confirmation and health
+- `src/ark/keys.ts` / `src/ark/tradeKeys.ts` / `src/ark/recoveryStore.ts` — per-trade keys and reload recovery
+- `src/lib/mapsUrl.ts` — native Open in Maps routing
 - `src/lib/` — Lightning Address checks, listing location, what3words, forfeit registry
 
 ## Optional

@@ -2379,13 +2379,6 @@ pre {
   border-left-color: var(--ember);
   color: var(--ink);
 }
-.docs-nav-flag {
-  font-family: var(--font-mono);
-  font-size: 10px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--warn);
-}
 .docs-article {
   min-width: 0;
 }
@@ -2424,18 +2417,6 @@ pre {
 .docs-guide-list span {
   color: var(--muted);
   font-size: 13px;
-}
-.docs-phase2 {
-  padding: 12px;
-  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--line));
-  border-radius: var(--radius-lg);
-  background: var(--warning-bg);
-}
-.docs-phase2 h2 {
-  margin: 0 0 6px;
-}
-.docs-phase2-body p:last-child {
-  margin-bottom: 0;
 }
 .docs-table-wrap {
   overflow-x: auto;

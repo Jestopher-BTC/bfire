@@ -49,11 +49,74 @@ export function shouldRememberTradeWrap(read: TradeWrapReadResult): boolean {
 
 export const TRADE_WRAP_HISTORY_LIMIT = 500
 export const TRADE_WRAP_CATCH_UP_MS = 8_000
+/** Per-page catch-up timeout so one slow relay cannot stall the rest of the walk. */
+export const TRADE_WRAP_PAGE_TIMEOUT_MS = 4_000
+/** NIP-17 backdates gift wraps by up to 2 days; keep a day of safety margin. */
+export const TRADE_WRAP_CATCH_UP_WINDOW_SEC = 3 * 24 * 60 * 60
+/** Cold boot with no local trades walks further back, still bounded by the page cap. */
+export const TRADE_WRAP_COLD_BOOT_WINDOW_SEC = 14 * 24 * 60 * 60
+export const TRADE_WRAP_MAX_PAGES = 10
+/** Persist enough wrap IDs to cover a full catch-up window without re-decrypting on every pageshow. */
+export const SEEN_TRADE_WRAP_LIMIT = 8_000
 
-export function tradeWrapFilter(tradePubkey: string): Filter {
+export function tradeWrapFilter(tradePubkey: string, until?: number): Filter {
   // Gift-wrap timestamps are randomized, so catch-up always re-reads recent history
   // for this trade key rather than filtering by trade start time.
-  return { kinds: [GIFT_WRAP_KIND], '#p': [tradePubkey], limit: TRADE_WRAP_HISTORY_LIMIT }
+  const filter: Filter = { kinds: [GIFT_WRAP_KIND], '#p': [tradePubkey], limit: TRADE_WRAP_HISTORY_LIMIT }
+  if (until != null) filter.until = until
+  return filter
+}
+
+export function trimSeenTradeWrapIds(ids: Iterable<string>, limit = SEEN_TRADE_WRAP_LIMIT): string[] {
+  const unique: string[] = []
+  const seen = new Set<string>()
+  for (const id of ids) {
+    if (!id || seen.has(id)) continue
+    seen.add(id)
+    unique.push(id)
+  }
+  return unique.length > limit ? unique.slice(-limit) : unique
+}
+
+export function rememberSeenTradeWrapId(
+  ids: Iterable<string>,
+  id: string,
+  limit = SEEN_TRADE_WRAP_LIMIT,
+): string[] {
+  const next: string[] = []
+  const seen = new Set<string>()
+  for (const item of ids) {
+    if (!item || item === id || seen.has(item)) continue
+    seen.add(item)
+    next.push(item)
+  }
+  if (id) next.push(id)
+  return next.length > limit ? next.slice(-limit) : next
+}
+
+export function oldestCreatedAt(events: Array<{ created_at: number }>): number | null {
+  if (!events.length) return null
+  let oldest = events[0]!.created_at
+  for (const event of events) {
+    if (event.created_at < oldest) oldest = event.created_at
+  }
+  return oldest
+}
+
+/** Step `until` backward without looping when a relay repeats the same timestamps. */
+export function nextTradeWrapUntil(
+  page: Array<{ created_at: number }>,
+  previousUntil?: number,
+): number | null {
+  const oldest = oldestCreatedAt(page)
+  if (oldest == null) return null
+  const nextUntil = oldest - 1
+  if (previousUntil != null && nextUntil >= previousUntil) return null
+  return nextUntil
+}
+
+export function tradeWrapCatchUpWindowSec(deep = false): number {
+  return deep ? TRADE_WRAP_COLD_BOOT_WINDOW_SEC : TRADE_WRAP_CATCH_UP_WINDOW_SEC
 }
 
 export function sessionTradePubkey(session: Session): string {
@@ -197,16 +260,98 @@ export async function readTradeWrap(session: Session, wrap: NostrEvent): Promise
   }
 }
 
+async function queryTradeWrapPage(
+  filter: Filter,
+  timeoutMs: number,
+  relay: string,
+  client?: RelayClient,
+): Promise<NostrEvent[]> {
+  if (client) return queryEvents(filter, timeoutMs, [relay], client)
+  return queryEvents(filter, timeoutMs, [relay])
+}
+
+export async function fetchTradeWrapsFromRelay(
+  tradePubkey: string,
+  relay: string,
+  options: {
+    timeoutMs?: number
+    client?: RelayClient
+    deep?: boolean
+    nowSec?: number
+    maxPages?: number
+    pageSize?: number
+  } = {},
+): Promise<NostrEvent[]> {
+  const timeoutMs = options.timeoutMs ?? TRADE_WRAP_PAGE_TIMEOUT_MS
+  const pageSize = options.pageSize ?? TRADE_WRAP_HISTORY_LIMIT
+  const maxPages = options.maxPages ?? TRADE_WRAP_MAX_PAGES
+  const nowSec = options.nowSec ?? Math.floor(Date.now() / 1000)
+  const cutoff = nowSec - tradeWrapCatchUpWindowSec(options.deep)
+  const collected = new Map<string, NostrEvent>()
+  let until: number | undefined
+
+  for (let pageIndex = 0; pageIndex < maxPages; pageIndex += 1) {
+    const filter = tradeWrapFilter(tradePubkey, until)
+    filter.limit = pageSize
+    const page = await queryTradeWrapPage(filter, timeoutMs, relay, options.client)
+    if (!page.length) break
+
+    let added = 0
+    for (const event of page) {
+      if (!event?.id || collected.has(event.id)) continue
+      collected.set(event.id, event)
+      added += 1
+    }
+    // A repeated page means `until` stopped advancing, even if the relay ignored the filter.
+    if (added === 0) break
+
+    const oldest = oldestCreatedAt(page)
+    if (oldest == null) break
+    // Walk the full backdate window even when this page was only already-seen wraps.
+    if (oldest < cutoff) break
+    if (page.length < pageSize) break
+
+    const stepped = nextTradeWrapUntil(page, until)
+    if (stepped == null) break
+    until = stepped
+  }
+
+  return [...collected.values()]
+}
+
 export async function fetchTradeWraps(
   session: Session,
   relays: string[],
-  timeoutMs = TRADE_WRAP_CATCH_UP_MS,
+  timeoutMs = TRADE_WRAP_PAGE_TIMEOUT_MS,
   client?: RelayClient,
+  options: { deep?: boolean; nowSec?: number; maxPages?: number } = {},
 ): Promise<NostrEvent[]> {
-  const filter = tradeWrapFilter(sessionTradePubkey(session))
+  const tradePubkey = sessionTradePubkey(session)
   const targets = activeRelays(relays)
-  if (client) return queryEvents(filter, timeoutMs, targets, client)
-  return queryEvents(filter, timeoutMs, targets)
+  const pages = await Promise.all(
+    targets.map((relay) =>
+      fetchTradeWrapsFromRelay(tradePubkey, relay, {
+        timeoutMs,
+        client,
+        deep: options.deep,
+        nowSec: options.nowSec,
+        maxPages: options.maxPages,
+      }),
+    ),
+  )
+  const byId = new Map<string, NostrEvent>()
+  for (const page of pages) {
+    for (const event of page) {
+      if (!event?.id || byId.has(event.id)) continue
+      byId.set(event.id, event)
+    }
+  }
+  diagLog('trade', 'catch-up', {
+    relays: targets.length,
+    wraps: byId.size,
+    deep: Boolean(options.deep),
+  })
+  return [...byId.values()]
 }
 
 export function subscribeTradeWraps(

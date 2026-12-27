@@ -41,8 +41,12 @@ describe('trade wrap relay filters', () => {
       tradeWrapFilter(session.tradePubkey!),
     ]
     expect(filters.length).toBeGreaterThan(0)
+    expect(queryEvents.mock.calls.length).toBeGreaterThan(0)
+    for (const call of queryEvents.mock.calls) {
+      expect(call[2]).toEqual(['wss://relay.example'])
+    }
     for (const filter of filters) {
-      expect(filter).toEqual({ kinds: [1059], '#p': [session.tradePubkey], limit: 500 })
+      expect(filter).toMatchObject({ kinds: [1059], '#p': [session.tradePubkey], limit: 500 })
       expect(filter['#p']).not.toContain(session.pubkey)
     }
   })

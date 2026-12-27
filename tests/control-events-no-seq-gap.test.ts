@@ -373,4 +373,70 @@ describe('legacy mid-stream control-event gaps (trade_9f9390f22381aff1 seller si
     const result = applyVerifiedEvent(seller, offerAgain, s.ctx.sellerSession)
     expect(result.stored.bufferedEvents?.length).toBe(1)
   })
+
+  const record = (event: VerifiedTradeEvent) => ({
+    rumorId: event.rumorId,
+    authorTradePubkey: event.authorTradePubkey,
+    createdAt: event.createdAt,
+    envelope: event.envelope,
+  })
+
+  function stuckSeller(order: (s: ReturnType<typeof sellerSide>) => VerifiedTradeEvent[]) {
+    const s = sellerSide()
+    const stuck: StoredTrade = JSON.parse(JSON.stringify(s.seller))
+    stuck.events = [...(stuck.events ?? []), ...s.resyncs.map(record)]
+    stuck.bufferedEvents = order(s).map(record)
+    return { s, stuck }
+  }
+
+  const appliedSeqs = (stored: StoredTrade) =>
+    (stored.events ?? [])
+      .filter((event) => event.envelope.seq >= 19)
+      .map((event) => `${event.envelope.type}:${event.envelope.seq}`)
+      .sort()
+
+  it('heals buffered deposit events stored newest-first behind a later chat', () => {
+    const { stuck } = stuckSeller((s) => [s.paid, s.fund2, s.fund1])
+    const healed = healStoredTrade(stuck)
+    expect(healed.trade.buyerBoarded).toBe(true)
+    expect(healed.bufferedEvents ?? []).toEqual([])
+    expect(appliedSeqs(healed)).toEqual(['trade.chat:21', 'trade.fund_psbt:19', 'trade.fund_psbt:20'])
+    expect(healed.trade.chat?.some((item) => item.text === 'Paid')).toBe(true)
+  })
+
+  it('heals buffered deposit events stored out of order ahead of the chat', () => {
+    const { stuck } = stuckSeller((s) => [s.fund2, s.fund1, s.paid])
+    const healed = healStoredTrade(stuck)
+    expect(healed.trade.buyerBoarded).toBe(true)
+    expect(healed.bufferedEvents ?? []).toEqual([])
+    expect(appliedSeqs(healed)).toEqual(['trade.chat:21', 'trade.fund_psbt:19', 'trade.fund_psbt:20'])
+  })
+
+  it('does not let a standalone chat behind a legacy gap jump past an unarrived deposit', () => {
+    const { s, stuck } = stuckSeller((s) => [s.paid])
+    const healed = healStoredTrade(stuck)
+    expect(healed.trade.buyerBoarded).toBeFalsy()
+    expect((healed.bufferedEvents ?? []).map((event) => event.envelope.seq)).toEqual([21])
+    expect(appliedSeqs(healed)).toEqual([])
+
+    let seller = applyVerifiedEvent(healed, s.fund1, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.fund2, s.ctx.sellerSession).stored
+    expect(seller.trade.buyerBoarded).toBe(true)
+    expect(seller.bufferedEvents ?? []).toEqual([])
+    expect(appliedSeqs(seller)).toEqual(['trade.chat:21', 'trade.fund_psbt:19', 'trade.fund_psbt:20'])
+    expect(seller.trade.chat?.some((item) => item.text === 'Paid')).toBe(true)
+  })
+
+  it('does not let a live chat behind a legacy gap jump past an unarrived deposit', () => {
+    const s = sellerSide()
+    let seller = s.seller
+    for (const event of s.resyncs) seller = applyVerifiedEvent(seller, event, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.paid, s.ctx.sellerSession).stored
+    expect((seller.bufferedEvents ?? []).map((event) => event.envelope.seq)).toEqual([21])
+    seller = applyVerifiedEvent(seller, s.fund1, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.fund2, s.ctx.sellerSession).stored
+    expect(seller.trade.buyerBoarded).toBe(true)
+    expect(seller.bufferedEvents ?? []).toEqual([])
+    expect(appliedSeqs(seller)).toEqual(['trade.chat:21', 'trade.fund_psbt:19', 'trade.fund_psbt:20'])
+  })
 })

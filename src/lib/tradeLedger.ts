@@ -186,21 +186,27 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
   const splitAt = trade.splitRequest?.createdAt ?? handshakeAt(trade, 'trade.split_propose')
   const closedAt = handshakeAt(trade, 'trade.release') ?? handshakeAt(trade, 'trade.split_accept')
   const mode: HandoffMode = trade.handoffMode ?? trade.deliveryMode ?? defaultHandoffMode(trade.listing)
-  const handoffLabel = mode === 'ship' ? 'Shipped' : 'Meetup set'
+  const handoffLabel = trade.shipped
+    ? mode === 'ship' ? 'Shipped' : 'Handed off'
+    : mode === 'ship' ? 'Ship the item' : 'Meet and hand off'
   const delta = discountDeltaFromSplit(trade)
   const showDiscount = Boolean(trade.splitRequest) || trade.stage === 'partial'
 
+  const agreed = Boolean(agreedAt) || step > 1
+  const paidOut = trade.stage === 'closed' || trade.stage === 'partial'
+
+  // A label names what happened only after it happened. Until then, it names the task.
   const items: LedgerMilestone[] = [
     {
       id: 'agreed',
-      label: 'Offer agreed',
+      label: agreed ? 'Offer agreed' : trade.stage === 'offered' ? 'Offer sent' : 'Send the offer',
       detail: agreedAt ? formatChatWhen(agreedAt) : finished || step > 1 ? 'Done' : 'Waiting',
       at: agreedAt,
       status: agreedAt || step > 1 || (finished && trade.stage !== 'declined' && trade.stage !== 'withdrawn') ? 'done' : step === 1 ? 'active' : 'pending',
     },
     {
       id: 'locked',
-      label: 'Both deposits locked',
+      label: escrowCommitted ? 'Both deposits locked' : 'Lock both deposits',
       detail: escrowCommitted
         ? `${lockedAt ? `${formatChatWhen(lockedAt)} · ` : ''}${formatSatsWithUsd(trade.payoff.totalLocked)} · done`
         : trade.buyerBoarded && trade.sellerBoarded
@@ -240,13 +246,13 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
 
   items.push({
     id: 'release',
-    label: 'Release & payout',
+    label: paidOut ? 'Payment released' : 'Release payment',
     detail:
-      trade.stage === 'closed' || trade.stage === 'partial'
+      paidOut
         ? `${closedAt ? `${formatChatWhen(closedAt)} · ` : ''}done`
         : 'pending',
     at: closedAt,
-    status: trade.stage === 'closed' || trade.stage === 'partial' ? 'done' : step === 4 && !trade.splitRequest ? 'active' : 'pending',
+    status: paidOut ? 'done' : step === 4 && !trade.splitRequest ? 'active' : 'pending',
   })
 
   return items
@@ -273,14 +279,14 @@ export function chatLedgerEvents(trade: TradeState): ChatLedgerEvent[] {
     events.push({
       id: 'evt-locked',
       at,
-      label: `Both deposits locked · ${formatSatsWithUsd(trade.payoff.totalLocked)} in 2-of-2 escrow`,
+      label: `Both deposits locked · ${formatSatsWithUsd(trade.payoff.totalLocked)} in escrow`,
     })
   } else if (trade.buyerBoarded && trade.sellerBoarded) {
     const at = handshakeAt(trade, 'trade.fund_psbt') ?? agreedAt ?? 0
     events.push({
       id: 'evt-locked',
       at,
-      label: 'Both deposits submitted · combining 2-of-2 escrow funding',
+      label: 'Both deposits submitted · waiting for the escrow to confirm',
     })
   }
 

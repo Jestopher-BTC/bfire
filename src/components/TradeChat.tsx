@@ -53,7 +53,7 @@ export function TradeChat({
     <article className="panel trade-chat" aria-label="Private trade chat">
       <header className="trade-chat-head">
         <p className="kicker">Encrypted trade chat · {partyHandle(trade, 'buyer')} & {partyHandle(trade, 'seller')}</p>
-        <span className="muted">NIP-44</span>
+        <span className="muted" title="Encrypted with NIP-44">Private</span>
       </header>
       <div className="chat-stream" ref={streamRef}>
         {stream.length ? (

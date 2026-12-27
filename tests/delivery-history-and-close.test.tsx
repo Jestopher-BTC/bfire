@@ -378,7 +378,7 @@ describe('closed trades and listing takedown', () => {
       trade: liveTrade(listingItem, 'closed', 'buyer'),
     })
     const buyerMarket = render(<AppRoutes path="/" />)
-    await screen.findByText('Browse listings')
+    await screen.findByRole('heading', { name: 'Listings' })
     expect(screen.queryByText(LISTING_TITLE)).toBeNull()
     buyerMarket.unmount()
 
@@ -388,7 +388,7 @@ describe('closed trades and listing takedown', () => {
       trade: liveTrade(listingItem, 'locked', 'seller'),
     })
     render(<AppRoutes path="/" />)
-    await screen.findByText('Browse listings')
+    await screen.findByRole('heading', { name: 'Listings' })
     expect(screen.queryByText(LISTING_TITLE)).toBeNull()
   })
 })

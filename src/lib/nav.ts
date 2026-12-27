@@ -21,6 +21,11 @@ export function isPublicBrowsePath(pathname: string): boolean {
   return pathname.startsWith('/item/') || pathname.startsWith('/docs/')
 }
 
+/** Practice trades are pretend and stay on this device, so they need no account. */
+export function isPracticePath(pathname: string): boolean {
+  return pathname === '/trades' || pathname.startsWith('/trades/')
+}
+
 export function viewTitleForPath(pathname: string): string {
   if (pathname === '/') return 'Arrival'
   if (pathname === '/about') return 'About'

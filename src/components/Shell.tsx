@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { APP_NAV, isPublicBrowsePath, sellActionForPath, viewTitleForPath } from '../lib/nav'
+import { APP_NAV, isPracticePath, isPublicBrowsePath, sellActionForPath, viewTitleForPath } from '../lib/nav'
 import { isBtcListing } from '../lib/btcOffers'
 import { findListingByShareId } from '../protocol/listing'
 import { Inspector } from './Inspector'
@@ -63,7 +63,7 @@ function SidebarFooter({ theme }: { theme: 'dark' | 'light' }) {
 }
 
 export function Shell() {
-  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings } = useAppState()
+  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox } = useAppState()
   const location = useLocation()
   const onWelcome = location.pathname === '/welcome'
   const landing = location.pathname === '/' || location.pathname === '/tutorial'
@@ -73,7 +73,8 @@ export function Shell() {
   const title = openListing && isBtcListing(openListing) ? 'BTC offer' : viewTitleForPath(location.pathname)
   const sellAction =
     openListing && isBtcListing(openListing) ? { to: '/btc/new', label: '+ Offer' } : sellActionForPath(location.pathname)
-  const gateToWelcome = onboardingNeeded && !onWelcome && !isPublicBrowsePath(location.pathname)
+  const openToAll = isPublicBrowsePath(location.pathname) || (sandbox && isPracticePath(location.pathname))
+  const gateToWelcome = onboardingNeeded && !onWelcome && !openToAll
 
   useEffect(() => {
     window.scrollTo(0, 0)

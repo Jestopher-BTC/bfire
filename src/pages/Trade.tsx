@@ -107,6 +107,7 @@ export function TradePage() {
   const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet } =
     useAppState()
   const [lockReady, setLockReady] = useState(true)
+  const [payingToLock, setPayingToLock] = useState(false)
   const { notify } = useActionFeedback()
   const stored = trades.find((item) => item.id === id)
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
@@ -269,6 +270,31 @@ export function TradePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stored?.id, stored?.events?.length, stored?.trade.stage])
 
+  const mustLock = Boolean(
+    stored &&
+      !stored.demo &&
+      !sandbox &&
+      currentUserStep(stored.trade) === 2 &&
+      !isTradeFinished(stored.trade) &&
+      !(role === 'buyer' ? stored.trade.buyerBoarded : stored.trade.sellerBoarded),
+  )
+  const walletCoversLock = Boolean(
+    stored && canLockWithBalance({ lockSats: myLockAmount(stored.trade, role), balanceSats: arkStatus?.balanceSats ?? 0 }),
+  )
+  useEffect(() => {
+    if (!payingToLock) return
+    // The user confirmed this exact lock before paying. Any request or exit that opened since then cancels it.
+    if (!mustLock || stored?.trade.cancelRequest || stored?.trade.splitRequest) {
+      setPayingToLock(false)
+      return
+    }
+    if (!walletCoversLock || busy) return
+    setPayingToLock(false)
+    void lockDeposit()
+    // lockDeposit closes over the current trade, like the funding effect above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [payingToLock, mustLock, walletCoversLock, busy, stored?.trade.cancelRequest, stored?.trade.splitRequest])
+
   if (!stored) {
     return (
       <section className="stack">
@@ -376,6 +402,11 @@ export function TradePage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function lockDeposit() {
+    const { payoff } = stored!.trade
+    await act('trade.fund_psbt', { role, sats: role === 'buyer' ? payoff.buyerLock : payoff.sellerBond })
   }
 
   async function settleLive(action: SettlementAction) {
@@ -529,8 +560,13 @@ export function TradePage() {
 
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
-      {!sandbox && !stored.demo && currentUserStep(trade) === 2 && !(role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded) ? (
-        <LightningFundingPanel lockSats={myLockAmount(trade, role)} onReadyChange={setLockReady} />
+      {mustLock ? (
+        <LightningFundingPanel
+          lockSats={myLockAmount(trade, role)}
+          autoPay={payingToLock}
+          onReadyChange={setLockReady}
+          onStopAutoPay={() => setPayingToLock(false)}
+        />
       ) : null}
 
       {escrowUnconfirmed ? <EscrowCheckBanner check={stored.escrowCheck} /> : null}
@@ -546,7 +582,8 @@ export function TradePage() {
         role={role}
         busy={busy}
         demo={stored.demo}
-        lockReady={stored.demo || sandbox ? true : lockReady && canLockWithBalance({ lockSats: myLockAmount(trade, role), balanceSats: arkStatus?.balanceSats ?? 0 })}
+        lockReady={!mustLock || (lockReady && walletCoversLock)}
+        payingToLock={payingToLock}
         actions={{
           onSendOffer: () => void act('trade.offer', offerBodyFor(stored, session)),
           onAccept: () =>
@@ -556,11 +593,8 @@ export function TradePage() {
             }),
           onDecline: () => void act('trade.decline'),
           onWithdraw: () => void act('trade.withdraw'),
-          onLock: () =>
-            void act('trade.fund_psbt', {
-              role,
-              sats: role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond,
-            }),
+          onLock: () => void lockDeposit(),
+          onPayToLock: () => setPayingToLock(true),
           onDeliveryInfo: (mode: HandoffMode, details: string, extra) =>
             void act('trade.delivery_info', { mode, details, ...extra }),
           onHandoff: (mode: HandoffMode, details: string) => void act('trade.fulfill', { mode, details }),

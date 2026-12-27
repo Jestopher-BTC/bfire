@@ -1,36 +1,51 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type SwapAdapter } from '../ark/swap'
-import { canLockWithBalance, chooseFillChunk, fillProgress, lockupNeed, planFillChunk } from '../ark/partialFill'
+import { canLockWithBalance, chooseFillChunk, lockupNeed, planFillChunk } from '../ark/partialFill'
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
 import { openPendingSwapIn } from '../ark/recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 import { formatSats } from '../lib/format'
+import { formatSatsWithUsd } from '../lib/btcPrice'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
 
+/** The credit message can arrive before the balance does. */
+const BALANCE_POLL_MS = 2_000
+
+/**
+ * Collects the Lightning payment for a deposit.
+ *
+ * With `autoPay` on, the user already confirmed the lock. The panel creates each invoice itself,
+ * and the trade page locks the deposit when the balance covers it.
+ */
 export function LightningFundingPanel({
   lockSats,
+  autoPay = false,
   onReadyChange,
+  onStopAutoPay,
 }: {
   lockSats: number
+  autoPay?: boolean
   onReadyChange?: (ready: boolean) => void
+  onStopAutoPay?: () => void
 }) {
   const { sandbox, arkWallet, arkStatus, arkOpening, refreshArkWallet } = useAppState()
   const limits = lightningSolverLimitsFor()
   const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats ?? 0
-  const need = lockupNeed({ lockSats, balanceSats, dustSats: ARKADE_DUST_SATS })
-  const progress = fillProgress(balanceSats, Math.max(lockSats, balanceSats + need.remainingSats))
-  const plan = planFillChunk(need.remainingSats, limits)
+  const { remainingSats } = lockupNeed({ lockSats, balanceSats, dustSats: ARKADE_DUST_SATS })
+  const plan = planFillChunk(remainingSats, limits)
+  const paymentsLeft = Math.ceil(remainingSats / limits.maxSats)
   const [chunkSats, setChunkSats] = useState(plan.defaultChunkSats)
   const [custom, setCustom] = useState('')
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [invoice, setInvoice] = useState('')
   const [swapId, setSwapId] = useState('')
   const [quote, setQuote] = useState<{ netSats: number; invoiceSats: number; feeSats: number } | null>(null)
-  const [status, setStatus] = useState('')
+  const [balanceAtInvoice, setBalanceAtInvoice] = useState<number | null>(null)
+  const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const ready = canLockWithBalance({ lockSats, balanceSats, dustSats: ARKADE_DUST_SATS })
   const watch = useSwapInWatch({
@@ -63,8 +78,8 @@ export function LightningFundingPanel({
         }
         setAdapter(next)
       })
-      .catch((error: unknown) => {
-        if (!cancelled) setStatus(error instanceof Error ? error.message : 'Lightning solver unreachable')
+      .catch((cause: unknown) => {
+        if (!cancelled) setError(cause instanceof Error ? cause.message : 'Could not reach the Lightning service.')
       })
     return () => {
       cancelled = true
@@ -84,61 +99,122 @@ export function LightningFundingPanel({
     if (!pending?.invoice) return
     setInvoice(pending.invoice)
     setSwapId(pending.id)
-    const nextQuote = swapInQuote(pending.netSats ?? pending.amountSats, pending.invoice)
-    setQuote(nextQuote)
-    setStatus(`Scan or copy this invoice. After it pays, this wallet should gain ${formatSats(nextQuote.netSats)}.`)
+    setQuote(swapInQuote(pending.netSats ?? pending.amountSats, pending.invoice))
   }, [])
 
-  if (sandbox) return null
-
-  async function createInvoice(amount = chunkSats) {
+  async function createInvoice(amount: number) {
     if (!adapter) return
-    const nextAmount = chooseFillChunk(amount, need.remainingSats, limits)
+    const nextAmount = chooseFillChunk(amount, remainingSats, lightningSolverLimitsFor())
     if (nextAmount <= 0) return
     setBusy(true)
-    setStatus('')
+    setError('')
+    setBalanceAtInvoice(balanceSats)
     try {
       const request = await adapter.receiveLightning(nextAmount)
       setInvoice(request.invoice)
       setSwapId(request.swapId ?? openPendingSwapIn()?.id ?? '')
       setQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
-      setStatus(`Scan or copy this invoice. After it pays, this wallet should gain ${formatSats(request.netSats)}.`)
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not create a Lightning invoice.')
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Could not create a Lightning invoice.')
     } finally {
       setBusy(false)
     }
   }
 
-  const showFundingControls = need.remainingSats > 0 || Boolean(invoice)
+  // Ask for the next payment only after the last one shows in the balance, so nobody pays the same part twice.
+  const lastPaymentArrived =
+    watch.phase === 'credited' && balanceAtInvoice != null && balanceSats > balanceAtInvoice
+  const awaitingBalance = watch.phase === 'credited' && remainingSats > 0 && !lastPaymentArrived
+  useEffect(() => {
+    if (!awaitingBalance) return
+    const timer = window.setInterval(() => void refreshArkWallet(), BALANCE_POLL_MS)
+    return () => window.clearInterval(timer)
+  }, [awaitingBalance, refreshArkWallet])
+  const needsInvoice =
+    autoPay && Boolean(adapter) && !walletSyncing && !busy && !error && remainingSats > 0 && (!invoice || lastPaymentArrived)
+  useEffect(() => {
+    if (!needsInvoice) return
+    const timer = window.setTimeout(() => void createInvoice(remainingSats), 0)
+    return () => window.clearTimeout(timer)
+    // createInvoice reads the current balance. needsInvoice decides when to run it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [needsInvoice, remainingSats])
+
+  if (sandbox) return null
+
+  const invoiceCard = invoice ? (
+    <LightningInvoiceCard
+      invoice={invoice}
+      netSats={quote?.netSats}
+      invoiceSats={quote?.invoiceSats}
+      feeSats={quote?.feeSats}
+      phase={watch.phase}
+      surface="trade"
+      failure={watch.progress?.failure}
+      onRetry={() => void createInvoice(remainingSats || (quote?.netSats ?? chunkSats))}
+    />
+  ) : null
 
   return (
     <article className="panel stack" data-lightning-funding="true">
-      <p className="kicker">Fund this lock</p>
-      <h2>Lightning funding</h2>
-      <p>
-        Embedded wallet balance:{' '}
-        <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats)}</strong>
-      </p>
-      <p>
-        Lock needs <strong>{formatSats(lockSats)}</strong>
-        {need.remainingSats
-          ? `. Still needed: ${formatSats(need.remainingSats)} (includes the ${ARKADE_DUST_SATS}-sat dust floor when leftover change would be too small).`
-          : '. Your wallet already covers this lock.'}
-      </p>
-      <p className="muted">
-        Funded {formatSats(progress.fundedSats)} / {formatSats(progress.targetSats)} · remaining{' '}
-        {formatSats(need.remainingSats)}
-      </p>
-      {showFundingControls ? (
+      {autoPay ? (
         <>
-          {need.remainingSats > 0 ? (
+          <h2>Pay your deposit</h2>
+          <p>
+            {remainingSats > 0
+              ? `Pay this invoice from any Lightning wallet. Your deposit locks by itself when ${paymentsLeft > 1 ? 'the last payment arrives' : 'the payment arrives'}.`
+              : 'Payment received. Locking your deposit…'}
+          </p>
+          {paymentsLeft > 1 ? (
+            <p data-payments-left={paymentsLeft}>
+              <strong>{paymentsLeft} payments left.</strong> Each Lightning payment can carry up to{' '}
+              {formatSatsWithUsd(limits.maxSats)}. The next invoice appears after each payment.
+            </p>
+          ) : null}
+          {!invoice && !error ? <p role="status">Creating your invoice…</p> : null}
+        </>
+      ) : (
+        <>
+          <p>
+            {walletSyncing ? (
+              'Syncing wallet balance…'
+            ) : (
+              <>
+                Wallet balance: <strong>{formatSats(balanceSats)}</strong>.{' '}
+                {remainingSats > 0
+                  ? `You need ${formatSatsWithUsd(remainingSats)} more to lock.`
+                  : 'This covers your deposit.'}
+              </>
+            )}
+          </p>
+        </>
+      )}
+      {invoiceCard}
+      {error ? (
+        <div className="stack">
+          <p className="error">{error}</p>
+          {adapter && remainingSats > 0 ? (
+            <button type="button" className="ghost tap" disabled={busy} onClick={() => void createInvoice(remainingSats)}>
+              Try again
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {autoPay && remainingSats > 0 && onStopAutoPay ? (
+        <button type="button" className="quiet-link tap" onClick={onStopAutoPay}>
+          Stop automatic lock
+        </button>
+      ) : null}
+      <details className="advanced-box" data-disclosure="funding-options">
+        <summary>Payment options ▾</summary>
+        <div className="stack">
+          {remainingSats > 0 ? (
             <>
               <p className="muted">
-                Large Lightning payments can fail on solver limits ({formatSats(limits.minSats)}–
-                {formatSats(limits.maxSats)} per swap) or routing liquidity. Fund in smaller invoices if needed.
+                If a large payment fails, pay in smaller parts. Each part can be {formatSats(limits.minSats)} to{' '}
+                {formatSats(limits.maxSats)}.
               </p>
-              <div className="role-switch" role="group" aria-label="Funding chunk presets">
+              <div className="role-switch" role="group" aria-label="Payment size">
                 {plan.presets.map((preset) => (
                   <button
                     key={preset}
@@ -154,7 +230,7 @@ export function LightningFundingPanel({
                 ))}
               </div>
               <label>
-                Custom chunk in sats
+                Other amount in sats
                 <input
                   value={custom}
                   onChange={(event) => setCustom(event.target.value)}
@@ -164,36 +240,19 @@ export function LightningFundingPanel({
               </label>
               <button
                 type="button"
-                className="primary tap"
+                className="ghost tap"
                 disabled={!adapter || busy}
                 onClick={() => void createInvoice(Number.isInteger(parsedCustom) && parsedCustom > 0 ? parsedCustom : chunkSats)}
               >
-                {busy ? 'Creating invoice…' : 'Create Lightning swap-in invoice'}
+                {busy ? 'Creating invoice…' : 'Create invoice for this amount'}
               </button>
             </>
-          ) : (
-            <p>Lock is enabled. After this trade settles, withdraw immediately to your Lightning Address. BFire is for active trades, not storage.</p>
-          )}
-          {invoice ? (
-            <LightningInvoiceCard
-              invoice={invoice}
-              netSats={quote?.netSats}
-              invoiceSats={quote?.invoiceSats}
-              feeSats={quote?.feeSats}
-              phase={watch.phase}
-              surface="trade"
-              failure={watch.progress?.failure}
-              onRetry={() => void createInvoice(quote?.netSats ?? chunkSats)}
-            />
           ) : null}
           <button type="button" className="ghost tap" onClick={() => void refreshArkWallet()} disabled={!arkWallet}>
             Refresh balance
           </button>
-        </>
-      ) : (
-        <p>Lock is enabled. After this trade settles, withdraw immediately to your Lightning Address. BFire is for active trades, not storage.</p>
-      )}
-      {status && watch.phase === 'waiting' ? <p>{status}</p> : null}
+        </div>
+      </details>
     </article>
   )
 }

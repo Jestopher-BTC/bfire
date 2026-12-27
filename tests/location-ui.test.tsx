@@ -124,6 +124,7 @@ describe('location picker and listings filter', () => {
     )
 
     expect((await screen.findAllByText(/mi away/)).length).toBeGreaterThan(0)
+    await user.click(screen.getByRole('button', { name: 'Filters' }))
     expect(screen.getByRole('button', { name: '25 mi' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'km' }))
     expect((await screen.findAllByText(/km away/)).length).toBeGreaterThan(0)

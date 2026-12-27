@@ -11,6 +11,7 @@ import { formatSats } from '../lib/format'
 import { AUTO_WITHDRAW_PAUSED_NOTE, loadAutoWithdraw, saveAutoWithdraw, shouldPauseAutoWithdraw } from '../lib/autoWithdraw'
 import { loadPendingSwaps } from '../ark/recoveryStore'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
+import { reservedForTradesNote, summarizeWalletBalances } from '../lib/walletBalance'
 
 export function LightningPayoutPanel({
   heading = 'Withdraw to Lightning',
@@ -20,6 +21,9 @@ export function LightningPayoutPanel({
   compact?: boolean
 }) {
   const { sandbox, session, arkWallet, arkStatus, arkOpening, refreshArkWallet, trades } = useAppState()
+  const balanceSummary = summarizeWalletBalances(arkStatus?.balanceSats, trades ?? [], session)
+  const reservedSats = balanceSummary.reservedSats
+  const readySats = balanceSummary.readyToWithdrawSats
   const saved = session?.lud16 ?? ''
   const limits = lightningSolverLimitsFor()
   const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
@@ -139,6 +143,11 @@ export function LightningPayoutPanel({
 
   async function runSweep(drainAll: boolean, requested?: number, retryFailed = false) {
     if (!adapter) return
+    if (reservedSats > 0) {
+      // Coin selection cannot tell reserved funding coins apart, so hold every payout until the escrow locks or the trade ends.
+      setStatus(`${reservedForTradesNote(reservedSats, balanceSummary.reservedTrades.length)} Withdrawals resume once it locks or the trade ends.`)
+      return
+    }
     if (!payoutDestinationOk) {
       setStatus('Enter a Lightning Address like you@strike.me or paste a BOLT11 invoice')
       return
@@ -224,8 +233,14 @@ export function LightningPayoutPanel({
         </p>
       ) : null}
       <p>
-        Available: <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats)}</strong>
+        Available: <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(reservedSats > 0 ? readySats : balanceSats)}</strong>
       </p>
+      {reservedSats > 0 ? (
+        <p className="muted" data-payout-reserved-note="true">
+          {formatSats(balanceSummary.walletSats)} in wallet. {reservedForTradesNote(reservedSats, balanceSummary.reservedTrades.length)}{' '}
+          Withdrawals resume once it locks or the trade ends.
+        </p>
+      ) : null}
       <label>
         Lightning Address or BOLT11 invoice
         <input
@@ -265,7 +280,7 @@ export function LightningPayoutPanel({
         <button
           type="button"
           className="primary tap"
-          disabled={!adapter || busy || drain.receiveSats <= 0}
+          disabled={!adapter || busy || drain.receiveSats <= 0 || reservedSats > 0}
           onClick={() => {
             setDestination(saved)
             void runSweep(true)
@@ -279,7 +294,7 @@ export function LightningPayoutPanel({
       <button
         type="button"
         className="ghost tap"
-        disabled={!adapter || busy || !parsedAmount}
+        disabled={!adapter || busy || !parsedAmount || reservedSats > 0}
         onClick={() => {
           void (async () => {
             if (!adapter?.quotePayLightning) {
@@ -334,7 +349,7 @@ export function LightningPayoutPanel({
             <button
               type="button"
               className="ghost tap"
-              disabled={!adapter || busy}
+              disabled={!adapter || busy || reservedSats > 0}
               onClick={() => void runSweep(sweep.drain, undefined, true)}
             >
               Retry remaining chunks

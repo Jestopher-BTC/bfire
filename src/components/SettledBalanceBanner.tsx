@@ -1,18 +1,20 @@
 import { Link, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { isTradeFinished } from '../lib/tradeGuide'
-import { shouldPromptWithdrawSettledBalance, WITHDRAW_NOW_SHORT } from '../lib/withdrawNow'
+import { shouldPromptWithdrawSettledBalance, withdrawableWalletSats, WITHDRAW_NOW_SHORT } from '../lib/withdrawNow'
 import { formatSats } from '../lib/format'
 
 export function SettledBalanceBanner() {
-  const { sandbox, arkStatus, trades } = useAppState()
+  const { sandbox, arkStatus, trades, session } = useAppState()
   const location = useLocation()
   const balanceSats = arkStatus?.balanceSats
+  const readySats = withdrawableWalletSats({ balanceSats, trades, session })
   if (
     !shouldPromptWithdrawSettledBalance({
       sandbox,
       balanceSats,
       trades,
+      session,
     })
   ) {
     return null
@@ -27,7 +29,7 @@ export function SettledBalanceBanner() {
   return (
     <div className="settled-balance-banner" role="status" data-settled-balance-banner="true">
       <p>
-        <strong>{formatSats(balanceSats ?? 0)} settled.</strong> {WITHDRAW_NOW_SHORT}
+        <strong>{formatSats(readySats)} settled.</strong> {WITHDRAW_NOW_SHORT}
       </p>
       <Link className="primary tap" to="/wallet">
         Withdraw now

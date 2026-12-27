@@ -7,11 +7,9 @@ import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { PriceAmount } from '../components/PriceAmount'
 import { SettingGroup, SettingRow } from '../components/SettingRow'
-import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
-import { myLockAmount } from '../lib/tradeLedger'
-import { roleForStoredTrade } from '../protocol/tradeSync'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
+import { reservedForTradesNote, summarizeWalletBalances } from '../lib/walletBalance'
 
 export function WalletPage() {
   const {
@@ -27,11 +25,12 @@ export function WalletPage() {
   const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
   const [phase, setPhase] = useState<'idle' | 'working' | 'saved' | 'error'>('idle')
-  const locked = trades
-    .filter((item) => tradeHasLockedSats(item.trade) && !isTradeFinished(item.trade))
-    .map((item) => ({ item, role: roleForStoredTrade(item, session) }))
   const walletSyncing = Boolean(!sandbox && (arkOpening || arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats
+  const summary = summarizeWalletBalances(balanceSats, trades, session)
+  const readySats = summary.readyToWithdrawSats
+  const reservedSats = summary.reservedSats
+  const canWithdraw = !walletSyncing && hasWithdrawableWalletBalance(readySats)
   const emptyBalance = !sandbox && balanceSats === 0
 
   function openWithdraw() {
@@ -71,11 +70,20 @@ export function WalletPage() {
         </article>
       ) : (
         <article className="balance-card" data-wallet-balance="true">
-          <p>{hasWithdrawableWalletBalance(balanceSats) ? 'Ready to withdraw' : 'Balance'}</p>
-          <strong>{walletSyncing ? 'Syncing wallet balance…' : <PriceAmount sats={balanceSats ?? 0} both />}</strong>
+          <p>{canWithdraw ? 'Ready to withdraw' : 'Balance'}</p>
+          <strong>
+            {walletSyncing ? (
+              'Syncing wallet balance…'
+            ) : (
+              <PriceAmount sats={reservedSats > 0 ? readySats : (balanceSats ?? 0)} both />
+            )}
+          </strong>
+          {!walletSyncing && reservedSats > 0 ? (
+            <p data-wallet-reserved-note="true">{reservedForTradesNote(reservedSats, summary.reservedTrades.length)}</p>
+          ) : null}
           {emptyBalance ? (
             <p>0 sats. Nothing settled is waiting in this wallet.</p>
-          ) : hasWithdrawableWalletBalance(balanceSats) ? (
+          ) : canWithdraw ? (
             <>
               <button type="button" className="glow-button" onClick={openWithdraw}>
                 Withdraw now
@@ -83,14 +91,35 @@ export function WalletPage() {
               <p>{WITHDRAW_NOW_BODY}</p>
             </>
           ) : (
-            <p>The live Arkade balance appears here once the wallet finishes opening.</p>
+            <p>
+              {reservedSats > 0 && !walletSyncing
+                ? 'Nothing is free to withdraw until the escrow locks or the trade ends.'
+                : 'The live Arkade balance appears here once the wallet finishes opening.'}
+            </p>
           )}
         </article>
       )}
 
-      {locked.length ? (
+      {summary.reservedTrades.length ? (
+        <SettingGroup title="Reserved for trades">
+          {summary.reservedTrades.map(({ item, role, sats }) => (
+            <Link key={item.id} className="setting-link" to={`/trades/${item.id}`}>
+              <span>
+                {item.trade.listing.title}
+                <small>Waiting to lock — still in your wallet until the escrow locks</small>
+              </span>
+              <span className="setting-value">
+                <PriceAmount sats={sats} />
+                <small>{role === 'buyer' ? 'Your deposit' : 'Your bond'}</small>
+              </span>
+            </Link>
+          ))}
+        </SettingGroup>
+      ) : null}
+
+      {summary.lockedTrades.length ? (
         <SettingGroup title="Locked in trades">
-          {locked.map(({ item, role }) => (
+          {summary.lockedTrades.map(({ item, role, sats }) => (
             <Link key={item.id} className="setting-link" to={`/trades/${item.id}`}>
               <span>
                 {item.trade.listing.title}
@@ -100,7 +129,7 @@ export function WalletPage() {
                 </small>
               </span>
               <span className="setting-value">
-                <PriceAmount sats={myLockAmount(item.trade, role)} />
+                <PriceAmount sats={sats} />
               </span>
             </Link>
           ))}

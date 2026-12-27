@@ -18,7 +18,6 @@ function DocsNav() {
               <li key={entry.path}>
                 <NavLink to={entry.path} end={entry.slug === ''}>
                   {entry.navLabel}
-                  {entry.phase2 ? <span className="docs-nav-flag">Phase 2</span> : null}
                 </NavLink>
               </li>
             ))}

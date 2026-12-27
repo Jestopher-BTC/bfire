@@ -1,6 +1,5 @@
 import { Link } from 'react-router-dom'
 import { DOC_ENTRIES } from './catalog'
-import { Phase2Callout } from './Phase2Callout'
 import { renderInline } from './markup'
 import type { DocBlock, DocPageContent } from './types'
 
@@ -78,11 +77,7 @@ function DocBlocks({ blocks }: { blocks: DocBlock[] }) {
         if (block.type === 'guides') {
           return <GuideLinks key={index} />
         }
-        return (
-          <Phase2Callout key={index} title={block.title}>
-            <p>{renderInline(block.text)}</p>
-          </Phase2Callout>
-        )
+        return null
       })}
     </>
   )
@@ -94,22 +89,12 @@ export function DocArticle({ page }: { page: DocPageContent }) {
       <p className="kicker">{page.kicker}</p>
       <h1>{page.title}</h1>
       <DocBlocks blocks={page.lede} />
-      {page.sections.map((section) => {
-        const phase2Only = section.blocks.length === 1 && section.blocks[0]?.type === 'phase2'
-        if (phase2Only) {
-          return (
-            <div key={section.id} id={section.id} className="docs-section">
-              <DocBlocks blocks={section.blocks} />
-            </div>
-          )
-        }
-        return (
-          <article key={section.id} id={section.id} className="panel stack docs-section">
-            <h2>{section.heading}</h2>
-            <DocBlocks blocks={section.blocks} />
-          </article>
-        )
-      })}
+      {page.sections.map((section) => (
+        <article key={section.id} id={section.id} className="panel stack docs-section">
+          <h2>{section.heading}</h2>
+          <DocBlocks blocks={section.blocks} />
+        </article>
+      ))}
     </>
   )
 }

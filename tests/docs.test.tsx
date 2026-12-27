@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe('documentation catalog', () => {
   it('lists every Phase 1 guide and keeps docs public', () => {
-    expect(DOC_SLUGS).toEqual(['live', 'lightning', 'listings', 'trading', 'nostr', 'arkade', 'mcp', 'faq'])
+    expect(DOC_SLUGS).toEqual(['live', 'lightning', 'listings', 'trading', 'proofs', 'nostr', 'arkade', 'mcp', 'faq'])
     expect(isPublicBrowsePath('/docs')).toBe(true)
     expect(isPublicBrowsePath('/docs/lightning')).toBe(true)
     expect(viewTitleForPath('/docs/faq')).toBe('Docs')
@@ -89,8 +89,11 @@ describe('documentation catalog', () => {
       expect(llms).toContain(`https://bfire.org${entry.path}`)
     }
     expect(llms).toContain('docs/arkade-primitives.md')
-    expect(llms).toContain('Phase 2')
+    expect(llms).toContain('https://bfire.org/docs/proofs')
+    expect(llms).toContain('trade.fund_psbt')
+    expect(llms).toContain('solverLimits')
     expect(llms).toContain('bfire@ambosspay.com')
+    expect(llms).not.toContain('pending Phase 2')
   })
 })
 
@@ -111,9 +114,10 @@ describe('documentation hub routing', () => {
     ['/docs/lightning', 'Lightning Addresses & Payouts', /cashtag@cash\.app/],
     ['/docs/listings', 'Creating Listings & Media', /Blossom/],
     ['/docs/trading', 'Buying, Negotiating & Settling', /2-of-2 mutual escrow/i],
+    ['/docs/proofs', 'Proofs & Verification', /verifyLiveFunding/],
     ['/docs/nostr', 'Nostr Keys, Trade Keys & NIPs', /NIP-99/],
-    ['/docs/arkade', 'Arkade Escrow & Limitations', /Deep contract elements/i],
-    ['/docs/mcp', 'Agentic Trading & MCP Blueprint', /bfire_create_listing/],
+    ['/docs/arkade', 'Arkade Escrow, Settlement & Limitations', /MadEscrowVtxo/],
+    ['/docs/mcp', 'Agentic Trading & MCP Specification', /bfire_create_listing/],
     ['/docs/faq', 'FAQs', /Why lock double/i],
   ] as const)('renders %s', async (path, heading, snippet) => {
     renderDocs(path)
@@ -127,11 +131,20 @@ describe('documentation hub routing', () => {
     ['/docs/listings', 'Creating Listings & Media'],
     ['/docs/trading', 'Buying, Negotiating & Settling'],
     ['/docs/faq', 'FAQs'],
+    ['/docs/arkade', 'Arkade Escrow, Settlement & Limitations'],
   ] as const)('names the default maintainer forfeit address on %s', async (path, heading) => {
     renderDocs(path)
     expect(await screen.findByRole('heading', { name: heading })).toBeTruthy()
     expect(screen.getAllByText(/bfire@ambosspay\.com/).length).toBeGreaterThan(0)
     expect(screen.getAllByText(/OpenSats|opensats@npub\.cash/).length).toBeGreaterThan(0)
+  })
+
+  it('does not show Phase 2 coming-soon placeholders', async () => {
+    renderDocs('/docs/arkade')
+    expect(await screen.findByRole('heading', { name: 'Arkade Escrow, Settlement & Limitations' })).toBeTruthy()
+    expect(screen.queryByText(/coming next/i)).toBeNull()
+    expect(screen.getAllByText(/solverLimits/).length).toBeGreaterThan(0)
+    expect(screen.getAllByText(/payoutSweep/).length).toBeGreaterThan(0)
   })
 
   it('shows a not-found guide for an unknown slug', async () => {

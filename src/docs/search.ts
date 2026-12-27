@@ -27,7 +27,6 @@ function blockText(block: DocBlock): string {
   if (block.type === 'p' || block.type === 'h3') return plainText(block.text)
   if (block.type === 'ul' || block.type === 'ol') return block.items.map(plainText).join(' ')
   if (block.type === 'table') return [...block.headers, ...block.rows.flat()].map(plainText).join(' ')
-  if (block.type === 'phase2') return `${block.title} ${plainText(block.text)}`
   return ''
 }
 

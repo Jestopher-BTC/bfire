@@ -6,7 +6,6 @@ export interface DocEntry {
   section: string
   summary: string
   keywords: string[]
-  phase2?: boolean
 }
 
 export const DOC_SECTIONS = [
@@ -45,6 +44,8 @@ export const DOC_ENTRIES: DocEntry[] = [
       'vtxo',
       'recovery key',
       'bfire@ambosspay.com',
+      'solverLimits',
+      'coinLife',
     ],
   },
   {
@@ -54,7 +55,7 @@ export const DOC_ENTRIES: DocEntry[] = [
     navLabel: 'Lightning',
     section: 'Trade',
     summary: 'lud16 addresses, BOLT11 invoices, Cash App, payout compatibility, and withdraw-now.',
-    keywords: ['lightning', 'lud16', 'bolt11', 'cash app', 'cashtag', 'payout', 'strike', 'invoice', 'withdraw'],
+    keywords: ['lightning', 'lud16', 'bolt11', 'cash app', 'cashtag', 'payout', 'strike', 'invoice', 'withdraw', 'payoutSweep'],
   },
   {
     slug: 'listings',
@@ -72,7 +73,28 @@ export const DOC_ENTRIES: DocEntry[] = [
     navLabel: 'Trading',
     section: 'Trade',
     summary: 'Buy a listing, lock the 2-of-2 deposit, negotiate a discount, cancel, and attach proofs.',
-    keywords: ['buy', 'escrow', 'bond', 'discount', 'partial refund', 'cancel', 'forfeit', 'proof', 'receipt', 'bfire@ambosspay.com', 'opensats'],
+    keywords: ['buy', 'escrow', 'bond', 'discount', 'partial refund', 'cancel', 'forfeit', 'proof', 'receipt', 'bfire@ambosspay.com', 'opensats', 'Open in Maps'],
+  },
+  {
+    slug: 'proofs',
+    path: '/docs/proofs',
+    title: 'Proofs & Verification',
+    navLabel: 'Proofs',
+    section: 'Trade',
+    summary: 'User-level delivery proofs and cryptographic Arkade / Nostr settlement verification.',
+    keywords: [
+      'proof',
+      'verifyLive',
+      'txid',
+      'VTXO',
+      'what3words',
+      'Open in Maps',
+      'Blossom',
+      'NIP-17',
+      'NIP-44',
+      'receipt',
+      'forfeit',
+    ],
   },
   {
     slug: 'nostr',
@@ -86,22 +108,35 @@ export const DOC_ENTRIES: DocEntry[] = [
   {
     slug: 'arkade',
     path: '/docs/arkade',
-    title: 'Arkade Escrow & Limitations',
+    title: 'Arkade Escrow, Settlement & Limitations',
     navLabel: 'Arkade',
     section: 'Protocol',
-    summary: 'High-level 2-of-2 MAD escrow, known limitations, and Phase 2 contract specs.',
-    keywords: ['arkade', 'escrow', 'mad', 'vtxo', 'mutinynet', 'forfeit', 'limitations'],
-    phase2: true,
+    summary: '2-of-2 MAD VTXO leaves, atomic funding, Lightning wrapping, keys, and live guardrails.',
+    keywords: [
+      'arkade',
+      'escrow',
+      'mad',
+      'vtxo',
+      'tapleaf',
+      'mutinynet',
+      'forfeit',
+      'limitations',
+      'solverLimits',
+      'coinLife',
+      'payoutSweep',
+      'recoveryStore',
+      'verifyLive',
+      'trade.fund_psbt',
+    ],
   },
   {
     slug: 'mcp',
     path: '/docs/mcp',
-    title: 'Agentic Trading & MCP Blueprint',
+    title: 'Agentic Trading & MCP Specification',
     navLabel: 'MCP',
     section: 'Protocol',
-    summary: 'How an MCP server can drive listings, buys, negotiation, logistics, and settlement.',
-    keywords: ['mcp', 'agent', 'tools', 'agentic', 'schema', 'automation'],
-    phase2: true,
+    summary: 'Implementation-ready MCP tools, envelope types, and safety gates mapped to src/protocol and src/ark.',
+    keywords: ['mcp', 'agent', 'tools', 'agentic', 'schema', 'automation', 'trade.fund_psbt', 'trade.fund_finalize'],
   },
   {
     slug: 'faq',

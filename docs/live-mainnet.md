@@ -33,7 +33,7 @@ Settled funds land in your temporary embedded Arkade wallet first. That way a fa
 
 Withdraw those sats to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and short holds around a trade.
 
-Open **Payout**, confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open. Keep the page open until your Lightning wallet shows the payment.
+Open **Wallet**, confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open, and it stays paused until the live escrow lock finalizes. Keep the page open until your Lightning wallet shows the payment.
 
 ## Lightning Address payouts
 

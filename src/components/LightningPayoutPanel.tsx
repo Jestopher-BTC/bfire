@@ -40,8 +40,12 @@ export function LightningPayoutPanel({
   const [pendingSwaps, setPendingSwaps] = useState(() => loadPendingSwaps())
   const autoWithdrawPaused = shouldPauseAutoWithdraw(trades ?? [], pendingSwaps)
   const parsedAmount = useMemo(() => Number.parseInt(amount, 10), [amount])
-  const invoiceDestination = isBolt11Invoice(destination)
-  const payoutDestinationOk = isLightningAddress(destination) || invoiceDestination
+  const trimmedDestination = destination.trim()
+  const invoiceDestination = isBolt11Invoice(trimmedDestination)
+  const lightningAddressOk = isLightningAddress(trimmedDestination)
+  const invoiceSats = invoiceDestination ? bolt11AmountSats(trimmedDestination) : null
+  const invoiceHasAmount = invoiceSats != null && invoiceSats > 0
+  const partialAmountOk = Number.isInteger(parsedAmount) && parsedAmount > 0
   const estimatedDrain = sizeExactDrain({ balanceSats, limits, dustSats: ARKADE_DUST_SATS })
   const drain = drainQuote ?? estimatedDrain
   const progress = sweepProgress(sweep)
@@ -85,13 +89,13 @@ export function LightningPayoutPanel({
   }, [])
 
   useEffect(() => {
-    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || invoiceDestination || !parsedAmount) {
+    if (!adapter?.quotePayLightning || !isLightningAddress(trimmedDestination) || invoiceDestination || !parsedAmount) {
       setQuote(null)
       return
     }
     let cancelled = false
     void adapter
-      .quotePayLightning(destination, parsedAmount)
+      .quotePayLightning(trimmedDestination, parsedAmount)
       .then((next) => {
         if (!cancelled) setQuote(next)
       })
@@ -104,10 +108,10 @@ export function LightningPayoutPanel({
     return () => {
       cancelled = true
     }
-  }, [adapter, destination, parsedAmount, invoiceDestination])
+  }, [adapter, trimmedDestination, parsedAmount, invoiceDestination])
 
   useEffect(() => {
-    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || invoiceDestination || balanceSats < limits.minSats) {
+    if (!adapter?.quotePayLightning || !isLightningAddress(trimmedDestination) || invoiceDestination || balanceSats < limits.minSats) {
       setDrainQuote(null)
       return
     }
@@ -117,7 +121,7 @@ export function LightningPayoutPanel({
       limits,
       dustSats: ARKADE_DUST_SATS,
       quote: async (receiveSats) => {
-        const live = await adapter.quotePayLightning!(destination, receiveSats)
+        const live = await adapter.quotePayLightning!(trimmedDestination, receiveSats)
         return { receiveSats: live.receiveSats, feeSats: live.feeSats, walletCostSats: live.walletCostSats }
       },
     })
@@ -130,7 +134,7 @@ export function LightningPayoutPanel({
     return () => {
       cancelled = true
     }
-  }, [adapter, destination, balanceSats, limits.minSats, limits.maxSats, limits.feeBps, invoiceDestination])
+  }, [adapter, trimmedDestination, balanceSats, limits.minSats, limits.maxSats, limits.feeBps, invoiceDestination])
 
   if (sandbox) {
     return (
@@ -141,30 +145,38 @@ export function LightningPayoutPanel({
     )
   }
 
-  async function runSweep(drainAll: boolean, requested?: number, retryFailed = false) {
+  async function runSweep(
+    drainAll: boolean,
+    requested?: number,
+    retryFailed = false,
+    payoutDestination = destination.trim(),
+  ) {
     if (!adapter) return
+    const trimmedPayoutDestination = payoutDestination.trim()
+    const invoicePayout = isBolt11Invoice(trimmedPayoutDestination)
+    const lightningPayout = isLightningAddress(trimmedPayoutDestination)
     if (reservedSats > 0) {
       // Coin selection cannot tell reserved funding coins apart, so hold every payout until the escrow locks or the trade ends.
       setStatus(`${reservedForTradesNote(reservedSats, balanceSummary.reservedTrades.length)} Withdrawals resume once it locks or the trade ends.`)
       return
     }
-    if (!payoutDestinationOk) {
+    if (!lightningPayout && !invoicePayout) {
       setStatus('Enter a Lightning Address like you@strike.me or paste a BOLT11 invoice')
       return
     }
     setBusy(true)
     setStatus(drainAll ? 'Withdrawing available balance…' : 'Sending Lightning payout…')
     try {
-      if (invoiceDestination) {
-        const invoice = normalizeBolt11Invoice(destination)
-        const invoiceSats = bolt11AmountSats(invoice) ?? requested
-        await adapter.payLightning(invoice, invoiceSats)
+      if (invoicePayout) {
+        const invoice = normalizeBolt11Invoice(trimmedPayoutDestination)
+        const paySats = bolt11AmountSats(invoice) ?? requested
+        await adapter.payLightning(invoice, paySats)
         await refreshArkWallet()
-        setStatus(`Paid ${invoiceSats ? formatSats(invoiceSats) : 'the invoice'} to the pasted BOLT11 invoice.`)
+        setStatus(`Paid ${paySats ? formatSats(paySats) : 'the invoice'} to the pasted BOLT11 invoice.`)
         return
       }
       const record = await startPayoutSweep({
-        destination,
+        destination: trimmedPayoutDestination,
         balanceSats,
         requestedReceiveSats: requested,
         drain: drainAll,
@@ -186,7 +198,7 @@ export function LightningPayoutPanel({
       setStatus(
         next.remainingSats
           ? `Sent ${formatSats(next.sentSats)} of ${formatSats(next.totalSats)}. Remaining payout ${formatSats(next.remainingSats)}.`
-          : `Sent ${formatSats(next.sentSats)} to ${destination}. Confirm the payment in your Lightning wallet.`,
+          : `Sent ${formatSats(next.sentSats)} to ${trimmedPayoutDestination}. Confirm the payment in your Lightning wallet.`,
       )
     } catch (error) {
       setSweep(reconcilePayoutSweep(loadPayoutSweep()))
@@ -276,29 +288,47 @@ export function LightningPayoutPanel({
           {partialPlan.chunks.length === 1 ? '' : 's'} so leftover change stays 0 or at least {ARKADE_DUST_SATS} sats.
         </p>
       ) : null}
-      {saved ? (
+      {lightningAddressOk ? (
         <button
           type="button"
           className="primary tap"
           disabled={!adapter || busy || drain.receiveSats <= 0 || reservedSats > 0}
           onClick={() => {
-            setDestination(saved)
-            void runSweep(true)
+            void runSweep(true, undefined, false, trimmedDestination)
           }}
         >
-          Withdraw to {saved}
+          Withdraw to {trimmedDestination}
+        </button>
+      ) : invoiceDestination ? (
+        <button
+          type="button"
+          className="primary tap"
+          disabled={!adapter || busy || reservedSats > 0 || !(invoiceHasAmount || partialAmountOk)}
+          onClick={() => {
+            void runSweep(false, invoiceHasAmount ? (invoiceSats ?? undefined) : parsedAmount, false, trimmedDestination)
+          }}
+        >
+          {invoiceHasAmount && invoiceSats != null ? `Pay ${formatSats(invoiceSats)} invoice` : 'Pay invoice'}
         </button>
       ) : (
-        <p className="muted">Save a Lightning Address to enable one-tap withdraw.</p>
+        <>
+          <button type="button" className="primary tap" disabled>
+            Withdraw
+          </button>
+          <p className="muted">
+            Enter a Lightning Address or BOLT11 invoice to withdraw. You can also save a Lightning Address below for
+            one-tap withdraw.
+          </p>
+        </>
       )}
       <button
         type="button"
         className="ghost tap"
-        disabled={!adapter || busy || !parsedAmount || reservedSats > 0}
+        disabled={!adapter || busy || !lightningAddressOk || !partialAmountOk || reservedSats > 0}
         onClick={() => {
           void (async () => {
             if (!adapter?.quotePayLightning) {
-              void runSweep(false, parsedAmount)
+              void runSweep(false, parsedAmount, false, trimmedDestination)
               return
             }
             const sized = await sizePartialPayoutFromQuotes({
@@ -307,11 +337,11 @@ export function LightningPayoutPanel({
               limits,
               dustSats: ARKADE_DUST_SATS,
               quote: async (receiveSats) => {
-                const live = await adapter.quotePayLightning!(destination, receiveSats)
+                const live = await adapter.quotePayLightning!(trimmedDestination, receiveSats)
                 return { receiveSats: live.receiveSats, feeSats: live.feeSats, walletCostSats: live.walletCostSats }
               },
             })
-            void runSweep(false, sized.receiveSats || parsedAmount)
+            void runSweep(false, sized.receiveSats || parsedAmount, false, trimmedDestination)
           })()
         }}
       >
@@ -350,7 +380,7 @@ export function LightningPayoutPanel({
               type="button"
               className="ghost tap"
               disabled={!adapter || busy || reservedSats > 0}
-              onClick={() => void runSweep(sweep.drain, undefined, true)}
+              onClick={() => void runSweep(sweep.drain, undefined, true, sweep.destination)}
             >
               Retry remaining chunks
             </button>

@@ -58,6 +58,7 @@ import { migrateToV02 } from '../lib/migrate'
 import { markOnboardingComplete, needsOnboarding } from '../lib/onboarding'
 import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { notificationPermission, showTradeNotification } from '../lib/notifications'
+import { isViewingTradeInForeground, shouldSurfaceTradeUpdate } from '../lib/tradeAttention'
 import {
   fetchTradeWraps,
   publishLiveTrade,
@@ -654,21 +655,45 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const dismissTradeToast = useCallback(() => setTradeToast(null), [])
 
-  const notifyIncomingTrade = useCallback((stored: StoredTrade, created: boolean) => {
-    if (!created && isTradeFinished(stored.trade)) {
-      setTradeToast((current) => (current?.tradeId === stored.id ? null : current))
-      return
-    }
-    setUnreadTradeIds((prev) => (prev.includes(stored.id) ? prev : [stored.id, ...prev]))
-    const title = created ? 'New trade' : 'Trade update'
-    const body = created
-      ? `${stored.trade.listing.title} — a buyer started this trade.`
-      : `${stored.trade.listing.title} — the other person updated this trade.`
-    setTradeToast({ tradeId: stored.id, title, body })
-    if (notificationPermission() === 'granted') {
-      void showTradeNotification(title, body, `trade:${stored.id}:${stored.updatedAt ?? 0}`, `${window.location.origin}/trades/${stored.id}`)
-    }
-  }, [])
+  const notifyIncomingTrade = useCallback(
+    (
+      stored: StoredTrade,
+      created: boolean,
+      options?: { eventType?: string; applied?: boolean; previous?: StoredTrade | null },
+    ) => {
+      if (!created && isTradeFinished(stored.trade)) {
+        setTradeToast((current) => (current?.tradeId === stored.id ? null : current))
+        return
+      }
+      if (isViewingTradeInForeground(stored.id)) {
+        setUnreadTradeIds((prev) => prev.filter((id) => id !== stored.id))
+        setTradeToast((current) => (current?.tradeId === stored.id ? null : current))
+        return
+      }
+      if (
+        !shouldSurfaceTradeUpdate({
+          tradeId: stored.id,
+          created,
+          eventType: options?.eventType,
+          applied: options?.applied,
+          previous: options?.previous,
+          next: stored,
+        })
+      ) {
+        return
+      }
+      setUnreadTradeIds((prev) => (prev.includes(stored.id) ? prev : [stored.id, ...prev]))
+      const title = created ? 'New trade' : 'Trade update'
+      const body = created
+        ? `${stored.trade.listing.title} — a buyer started this trade.`
+        : `${stored.trade.listing.title} — the other person updated this trade.`
+      setTradeToast({ tradeId: stored.id, title, body })
+      if (notificationPermission() === 'granted') {
+        void showTradeNotification(title, body, `trade:${stored.id}`, `${window.location.origin}/trades/${stored.id}`)
+      }
+    },
+    [],
+  )
 
   const flushTradeAck = useCallback(async (tradeId: string) => {
     const currentSession = sessionRef.current
@@ -890,7 +915,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           }
         }
         upsertTrade(next, { publish: false })
-        if (incoming) notifyIncomingTrade(next, !existing)
+        if (incoming) {
+          notifyIncomingTrade(next, !existing, {
+            eventType: verified.envelope.type,
+            applied: applied.applied,
+            previous: existing ?? null,
+          })
+        }
         return { next, existing, applied, localRole, incoming, finalizeEvent }
         })
         if (!locked) return

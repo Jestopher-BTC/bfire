@@ -52,6 +52,8 @@ import { assertSafeLiveTerms } from '../ark/liveTerms'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { SnapToListEntry, SnapToListFlow } from '../components/SnapToListFlow'
+import { dataUrlToBlob } from '../lib/snapImage'
+import { uploadBlobToBlossom } from '../nostr/blossom'
 import {
   draftToSellFields,
   isPreviewMode,
@@ -273,6 +275,21 @@ export function SellPage() {
         fail('Choose where the deposits go if a sale times out.')
         return
       }
+      const hostedImages: string[] = []
+      for (const item of images.length ? images : [DEFAULT_LISTING_IMAGE]) {
+        if (item.startsWith('data:image/')) {
+          setStatus('Uploading listing photo…')
+          const uploaded = await uploadBlobToBlossom({
+            blob: dataUrlToBlob(item),
+            session: active,
+            onStatus: setStatus,
+          })
+          hostedImages.push(uploaded.url)
+        } else {
+          hostedImages.push(item)
+        }
+      }
+      if (hostedImages.length) setImages(hostedImages)
       const listingDraft = {
         title: title.trim(),
         summary,
@@ -286,8 +303,8 @@ export function SellPage() {
         forfeit: chosenForfeit,
         forfeitLabel: forfeitLabelFor(chosenForfeit, forfeitLabel),
         expirationHours: 168,
-        image,
-        images: images.length ? images : [DEFAULT_LISTING_IMAGE],
+        image: hostedImages[0] ?? DEFAULT_LISTING_IMAGE,
+        images: hostedImages.length ? hostedImages : [DEFAULT_LISTING_IMAGE],
         category: 'goods',
         tradePubkey: active.tradePubkey,
         fulfillment,
@@ -429,7 +446,7 @@ export function SellPage() {
         <>
           <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
           {snapLoaded ? (
-            <p className="muted">Loaded from Snap to List preview. Tweak anything, then put it up for sale.</p>
+            <p className="muted">Loaded from Snap to List. Tweak anything, then put it up for sale.</p>
           ) : (
             <p className="muted">Or list it yourself.</p>
           )}

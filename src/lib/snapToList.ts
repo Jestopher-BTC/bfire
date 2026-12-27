@@ -25,7 +25,8 @@ export interface SnapComp {
   title: string
   soldSats: number
   condition: string
-  preview: true
+  preview: boolean
+  url?: string
 }
 
 export interface SnapCatalogItem {
@@ -67,6 +68,8 @@ export interface SnapDraft {
   images: string[]
   keep: boolean
   placeholder: string
+  cropBox?: [number, number, number, number]
+  sourcePhotoIndex?: number
 }
 
 export interface SnapInput {

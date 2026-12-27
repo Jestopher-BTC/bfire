@@ -98,8 +98,8 @@ export function waitingOnRole(trade: TradeState, role: Role): Role | null {
     return null
   }
   if (step === 3) {
-    if (!trade.deliveryReady) return role === 'buyer' ? null : 'buyer'
-    return role === 'seller' ? null : 'seller'
+    // Delivery and handoff updates are optional once deposits lock. The buyer can release anytime.
+    return role === 'buyer' ? null : 'buyer'
   }
   if (step === 4) return role === 'buyer' ? null : 'buyer'
   return null
@@ -128,10 +128,7 @@ export function whoseTurnLabel(trade: TradeState, role: Role): string {
     return waiting === 'buyer' ? 'Waiting on buyer' : 'Waiting on seller'
   }
   if (step === 3) {
-    if (!trade.deliveryReady) {
-      return role === 'buyer' ? 'Your turn: share delivery details' : 'Waiting on buyer'
-    }
-    return role === 'seller' ? 'Your turn: confirm shipment or handoff' : 'Waiting on seller'
+    return role === 'buyer' ? 'Your turn: coordinate delivery or release payment' : 'Waiting on buyer'
   }
   if (step === 4) return role === 'buyer' ? 'Your turn: release payment' : 'Waiting on buyer'
   return waiting ? `Waiting on ${waiting}` : 'Your turn'

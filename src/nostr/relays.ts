@@ -27,6 +27,8 @@ let pool = createPool()
 let inFlightQueries = 0
 let resumeHandlerInstalled = false
 let tabWasHidden = false
+let relayGeneration = 0
+const PUBLISH_HARD_CAP_MS = 20_000
 
 interface TrackedSubscription {
   filter: Filter
@@ -98,7 +100,12 @@ export function onRelayReconnect(listener: (reason: string) => void): () => void
   }
 }
 
+export function currentRelayGeneration(): number {
+  return relayGeneration
+}
+
 export function resetRelayConnections(): void {
+  relayGeneration += 1
   try {
     pool.destroy()
   } catch {
@@ -121,15 +128,19 @@ export function installRelayResumeHandler(): void {
     }
     const resumed = tabWasHidden
     tabWasHidden = false
-    if (resumed) notifyRelayReconnect('visible')
+    if (resumed) resetRelayConnections()
   })
-  window.addEventListener('pageshow', () => {
+  window.addEventListener('pageshow', (event) => {
+    const persisted = Boolean((event as PageTransitionEvent).persisted)
+    if (tabWasHidden || persisted) {
+      tabWasHidden = false
+      resetRelayConnections()
+      return
+    }
     notifyRelayReconnect('pageshow')
   })
   window.addEventListener('online', () => {
-    // SimplePool reconnects sockets on demand. Destroying the pool here would
-    // drop in-flight queries and orphan live subscriptions.
-    notifyRelayReconnect('online')
+    resetRelayConnections()
   })
 }
 
@@ -499,14 +510,19 @@ export async function publishEvent(
   const targets = relayTargets(relays)
   const pending = new Set(targets)
   const quorum = publishQuorum(targets.length)
+  const boundedTimeoutMs = Math.min(timeoutMs, PUBLISH_HARD_CAP_MS)
+  const generation = relayGeneration
+  const usingSharedPool = client === pool
 
   await new Promise<void>((resolve) => {
     let settled = false
     let graceTimer: ReturnType<typeof setTimeout> | undefined
+    let resetWatch: ReturnType<typeof setInterval> | undefined
     const finish = () => {
       if (settled) return
       settled = true
       if (graceTimer) clearTimeout(graceTimer)
+      if (resetWatch) clearInterval(resetWatch)
       resolve()
     }
 
@@ -517,7 +533,20 @@ export async function publishEvent(
       }
       pending.clear()
       finish()
-    }, timeoutMs)
+    }, boundedTimeoutMs)
+
+    resetWatch = usingSharedPool
+      ? setInterval(() => {
+          if (relayGeneration === generation) return
+          for (const relay of pending) {
+            failed.push(relay)
+            reasons[relay] = reasons[relay] || 'relay connections reset'
+          }
+          pending.clear()
+          clearTimeout(timer)
+          finish()
+        }, 250)
+      : undefined
 
     const settleIfReady = () => {
       if (pending.size === 0) {
@@ -534,7 +563,7 @@ export async function publishEvent(
     }
 
     for (const relay of targets) {
-      void publishToRelay(client, relay, event, timeoutMs).then(
+      void publishToRelay(client, relay, event, boundedTimeoutMs).then(
         () => {
           if (!pending.has(relay)) return
           pending.delete(relay)

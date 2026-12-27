@@ -138,6 +138,7 @@ export function TradeStepper({
   demo = false,
   lockReady = true,
   payingToLock = false,
+  escrowUnconfirmed = false,
   actions,
 }: {
   trade: TradeState
@@ -146,6 +147,7 @@ export function TradeStepper({
   demo?: boolean
   lockReady?: boolean
   payingToLock?: boolean
+  escrowUnconfirmed?: boolean
   actions: TradeStepperActions
 }) {
   const step = currentUserStep(trade)
@@ -191,6 +193,7 @@ export function TradeStepper({
   const pendingTheirsCancel = Boolean(trade.cancelRequest && trade.cancelRequest.from !== role)
   const pendingTheirsSplit = Boolean(trade.splitRequest && trade.splitRequest.from !== role)
   const lockedSats = tradeHasLockedSats(trade)
+  const depositsLocked = trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled'
   const cancelNoteText = trade.cancelRequest?.note?.trim() ?? ''
   const other = otherRole(role)
   const myName = partyHandle(trade, role)
@@ -325,18 +328,10 @@ export function TradeStepper({
       if (!myLocked) return `${theirName} still needs to lock after you.`
       if (!theirsLocked) return `Waiting on ${theirName} to lock ${formatSatsWithUsd(role === 'buyer' ? trade.payoff.sellerBond : trade.payoff.buyerLock)}.`
     }
-    if (step === 3) {
-      if (!trade.deliveryReady) {
-        return role === 'buyer' ? `${theirName} is waiting for delivery details.` : `Waiting on ${theirName} for delivery details.`
-      }
-      return role === 'seller'
-        ? `${theirName} is waiting for you to confirm shipment or handoff.`
-        : `Waiting on ${theirName} to confirm shipment or handoff.`
-    }
-    if (step === 4) {
+    if (step === 3 || step === 4) {
       return role === 'buyer'
-        ? `${theirName} is waiting for you to confirm and release.`
-        : `Waiting on ${theirName} to confirm and release.`
+        ? `You can coordinate delivery or meetup with ${theirName}, or release payment once you have the item.`
+        : `Waiting on ${theirName} to release payment. Shipping or handoff notes are optional.`
     }
     return whoseTurnLabel(trade, other)
   })()
@@ -420,9 +415,11 @@ export function TradeStepper({
                                   : 'Confirm'
 
   const showBuyerDeliveryForm =
-    step === 3 && role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+    depositsLocked && role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
   const showSellerHandoffForm =
-    step === 3 && role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+    depositsLocked && role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+  const showBuyerRelease =
+    depositsLocked && role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
 
   return (
     <div className="trade-stepper">
@@ -473,7 +470,7 @@ export function TradeStepper({
                 <>
                   <p>You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
                   <DeliveryHistory trade={trade} />
-                  <p>Waiting on the seller to confirm shipment or handoff. You can update these details until then.</p>
+                  <p>Share delivery details (optional). You can update them until the seller records a handoff, or release payment once you have the item.</p>
                   <button
                     type="button"
                     className="ghost tap"
@@ -498,7 +495,7 @@ export function TradeStepper({
               ) : (
                 <>
                   {trade.deliveryReady ? <DeliveryHistory trade={trade} /> : null}
-                  <p>Tell the seller how you want to receive the item. You can also agree in chat first.</p>
+                  <p>Share delivery details (optional). Tell the seller how you want to receive the item, or agree in chat first.</p>
                   <label>
                     Ship or meetup
                     <select value={deliveryMode} onChange={(event) => setDeliveryMode(event.target.value as HandoffMode)}>
@@ -565,7 +562,7 @@ export function TradeStepper({
                   ) : null}
                   <button
                     type="button"
-                    className="primary tap"
+                    className="ghost tap"
                     disabled={busy || !composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails) || wordsInvalid}
                     onClick={() => setConfirm('delivery')}
                   >
@@ -584,7 +581,7 @@ export function TradeStepper({
                   <DeliveryHistory trade={trade} />
                 </>
               ) : (
-                <p>Waiting for the buyer's delivery details. You can chat, or record what you already agreed.</p>
+                <p>Add shipping or handoff update (optional). You can chat, or record what you already agreed.</p>
               )}
               <label>
                 Ship or meetup
@@ -613,13 +610,13 @@ export function TradeStepper({
                   placeholder={handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'}
                 />
               </label>
-              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('handoff')}>
-                {handoffMode === 'ship' ? 'Confirm & mark shipped' : 'Confirm & mark handed off'}
+              <button type="button" className="ghost tap" disabled={busy} onClick={() => setConfirm('handoff')}>
+                {handoffMode === 'ship' ? 'Add shipping update (optional)' : 'Add handoff update (optional)'}
               </button>
             </div>
           ) : null}
 
-          {step === 4 && (trade.deliveryReady || deliveryHistoryOf(trade).length) ? (
+          {(step === 3 || step === 4) && (trade.deliveryReady || deliveryHistoryOf(trade).length) && trade.shipped ? (
             <details className="next-step-delivery">
               <summary>
                 {modeLabel(trade.deliveryMode ?? trade.handoffMode ?? listingDefault)} · {trade.deliveryDetails || trade.handoffDetails || 'Delivery details'}
@@ -631,15 +628,21 @@ export function TradeStepper({
             </details>
           ) : null}
 
-          {step === 4 && role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+          {showBuyerRelease ? (
             <>
-              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('release')}>
-                Release payment
-              </button>
-              <p className="payout-preview">
-                {formatSatsWithUsd(trade.payoff.happy.seller)} to {theirName} · {formatSatsWithUsd(trade.payoff.happy.buyer)} back to{' '}
-                {myLud16 || 'your Lightning Address'}
-              </p>
+              {escrowUnconfirmed ? (
+                <p>Confirming the locked escrow before payment can be released.</p>
+              ) : (
+                <>
+                  <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('release')}>
+                    Release payment
+                  </button>
+                  <p className="payout-preview">
+                    {formatSatsWithUsd(trade.payoff.happy.seller)} to {theirName} · {formatSatsWithUsd(trade.payoff.happy.buyer)} back to{' '}
+                    {myLud16 || 'your Lightning Address'}
+                  </p>
+                </>
+              )}
             </>
           ) : null}
 
@@ -816,14 +819,14 @@ export function TradeStepper({
               <p>
                 Share {modeLabel(deliveryMode).toLowerCase()} details with {theirName}: {composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails)}
               </p>
-              <p>No sats move. You can update these details until the seller confirms handoff.</p>
+              <p>No sats move. These details are optional. You can still release payment once you have the item.</p>
             </>
           ) : null}
           {confirm === 'handoff' ? (
             <>
               <p>
-                Record that the item is {handoffMode === 'ship' ? 'shipped' : 'handed off'}. The buyer can then inspect and release
-                payment.
+                Record an optional {handoffMode === 'ship' ? 'shipping' : 'handoff'} update. The buyer can release payment once
+                both deposits are locked.
               </p>
               <p>No sats move yet. Release still needs the buyer.</p>
             </>

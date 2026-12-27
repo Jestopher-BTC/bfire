@@ -144,7 +144,7 @@ describe('trade chat and delivery UI', () => {
     await user.click(screen.getByRole('button', { name: 'Seller' }))
     expect(screen.getByText('88 Valencia Street')).toBeTruthy()
     await user.type(screen.getByLabelText('Tracking number or shipping note'), 'TRACK-88')
-    await user.click(screen.getByRole('button', { name: 'Confirm & mark shipped' }))
+    await user.click(screen.getByRole('button', { name: 'Add shipping update (optional)' }))
     await user.click(screen.getByRole('button', { name: 'Confirm handoff' }))
 
     await user.click(screen.getByRole('button', { name: 'Buyer' }))

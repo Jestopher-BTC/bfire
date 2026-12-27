@@ -139,6 +139,17 @@ describe('settlements both people agreed to still complete', () => {
     expect(submitted).toHaveLength(1)
   })
 
+  it('co-signs when the buyer releases payment from locked without a seller handoff', async () => {
+    const trade = await lockedLiveTrade()
+    expect(trade.stored('seller').trade.stage).toBe('locked')
+    expect(trade.stored('seller').trade.shipped).toBe(false)
+    const onWrap = await openDevice(trade.seller, trade.stored('seller'))
+    const proposal = await proposalFrom(trade.buyer, 'buyer', trade.stored('buyer'), 'close')
+    onWrap(await wrapSettlementPayload(trade.buyer, trade.seller.tradePubkey!, proposal))
+    await waitFor(() => expect(savedTrade().trade.stage).toBe('closed'))
+    expect(submitted).toHaveLength(1)
+  })
+
   it('co-signs a cancel that this user requested', async () => {
     const trade = await lockedLiveTrade()
     const asked = applyLocalAction(trade.stored('buyer'), trade.buyer, 'buyer', 'trade.cancel_request', { note: '' }).stored

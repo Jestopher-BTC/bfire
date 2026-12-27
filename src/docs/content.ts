@@ -395,7 +395,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'After a trade locks, the buyer sends private delivery details (`trade.delivery_info`): a shipping address and instructions, or a preferred meetup time and place. The buyer can update those details until the seller confirms shipment or handoff. The trade keeps a delivery history of every update.',
+            text: 'After a trade locks, the buyer can send private delivery details (`trade.delivery_info`): a shipping address and instructions, or a preferred meetup time and place. Those updates are optional. The buyer can also release payment as soon as both deposits are locked and they have the item. The trade keeps a delivery history of every update.',
           },
         ],
       },
@@ -487,7 +487,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ul',
             items: [
               '**Delivery / meetup:** the buyer’s private `trade.delivery_info` updates, including optional map pin and what3words, plus the delivery history on the trade screen.',
-              '**Shipping:** the seller records a tracking number or shipping note and marks the item shipped (`trade.fulfill`).',
+              '**Shipping:** the seller can record a tracking number or shipping note and mark the item shipped (`trade.fulfill`). That update is optional and does not gate payment release.',
               '**Payment:** Lightning lock and payout status show on the trade ledger. Practice mode simulates the invoice; Live mode uses the Arkade wallet and swap adapter.',
               '**Receipt:** after close or partial settle, each person can publish a `kind 30403` receipt tagged `bfire-receipt`. A receipt counts only after both people sign matching records for the same trade id and terms hash. Optional reviews are `kind 30404`, tagged `bfire-review`, and stay gated to a verified receipt pair.',
             ],

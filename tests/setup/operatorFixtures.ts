@@ -37,3 +37,70 @@ if (!LIVE_TESTS) {
     return realFetch(input, init)
   }) as typeof fetch
 }
+
+/**
+ * Offline relay transport.
+ *
+ * Without this, any code path that publishes to relays
+ * opens real `wss://` sockets. In the jsdom environment a successful
+ * connection makes Node's WebSocket dispatch a Node `Event`, which jsdom's
+ * `EventTarget` rejects, and the resulting unhandled error fails the run.
+ * This stand-in never touches the network and reports "connection failed"
+ * asynchronously, the same outcome as an unreachable relay. Tests that need
+ * relay behaviour inject their own `RelayClient`. `BFIRE_LIVE_TESTS=1` keeps
+ * the real WebSocket.
+ */
+class OfflineWebSocket {
+  static readonly CONNECTING = 0
+  static readonly OPEN = 1
+  static readonly CLOSING = 2
+  static readonly CLOSED = 3
+  readonly CONNECTING = 0
+  readonly OPEN = 1
+  readonly CLOSING = 2
+  readonly CLOSED = 3
+  readonly url: string
+  readyState = 0
+  onopen: ((event: unknown) => void) | null = null
+  onerror: ((event: unknown) => void) | null = null
+  onclose: ((event: unknown) => void) | null = null
+  onmessage: ((event: unknown) => void) | null = null
+  private listeners = new Map<string, Set<(event: unknown) => void>>()
+
+  constructor(url: string | URL) {
+    this.url = String(url)
+    queueMicrotask(() => {
+      if (this.readyState === OfflineWebSocket.CLOSED) return
+      this.readyState = OfflineWebSocket.CLOSED
+      this.emit('error', { type: 'error', target: this })
+      this.emit('close', { type: 'close', code: 1006, reason: '', wasClean: false, message: 'offline test: network disabled', target: this })
+    })
+  }
+
+  private emit(type: string, event: unknown) {
+    const handler = (this as unknown as Record<string, unknown>)[`on${type}`]
+    if (typeof handler === 'function') (handler as (event: unknown) => void)(event)
+    for (const listener of this.listeners.get(type) ?? []) listener(event)
+  }
+
+  addEventListener(type: string, listener: (event: unknown) => void) {
+    if (!this.listeners.has(type)) this.listeners.set(type, new Set())
+    this.listeners.get(type)!.add(listener)
+  }
+
+  removeEventListener(type: string, listener: (event: unknown) => void) {
+    this.listeners.get(type)?.delete(listener)
+  }
+
+  send() {
+    // Nothing is connected, so outgoing frames are dropped.
+  }
+
+  close() {
+    this.readyState = OfflineWebSocket.CLOSED
+  }
+}
+
+if (!LIVE_TESTS) {
+  globalThis.WebSocket = OfflineWebSocket as unknown as typeof WebSocket
+}

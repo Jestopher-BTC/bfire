@@ -20,6 +20,7 @@ export function LightningInvoiceCard({
   surface = 'payout',
   failure,
   onRetry,
+  retryBusy = false,
 }: {
   invoice: string
   netSats?: number
@@ -29,6 +30,7 @@ export function LightningInvoiceCard({
   surface?: SwapInSurface
   failure?: string
   onRetry?: () => void
+  retryBusy?: boolean
 }) {
   const [qr, setQr] = useState('')
   const [copied, setCopied] = useState<'invoice' | 'uri' | ''>('')
@@ -109,8 +111,8 @@ export function LightningInvoiceCard({
         </div>
       ) : null}
       {failed && onRetry ? (
-        <button type="button" className="primary tap" onClick={onRetry}>
-          Create a new invoice
+        <button type="button" className="primary tap" disabled={retryBusy} aria-busy={retryBusy || undefined} onClick={onRetry}>
+          {retryBusy ? 'Creating Lightning invoice…' : 'Create a new invoice'}
         </button>
       ) : null}
     </div>

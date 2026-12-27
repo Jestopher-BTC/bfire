@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { qrDataUrl } from '../lib/qr'
 import { formatSats } from '../lib/format'
@@ -16,7 +16,9 @@ import { validateArkadeSend } from '../ark/wallet'
 import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
 import { isPendingSwapOpen, isSwapResumable, loadPendingSwaps, openPendingSwapIn } from '../ark/recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
+import { withLightningInvoiceTimeout } from '../lib/lightningInvoiceTimeout'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
+import { LightningBusyLabel, LightningInvoiceError, LightningInvoiceLoading } from './LightningInvoiceLoading'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
 import { SettingGroup, SettingRow } from './SettingRow'
 import { LightningPayoutPanel } from './LightningPayoutPanel'
@@ -82,6 +84,9 @@ export function ArkadeWalletPanel() {
   const [swapQuote, setSwapQuote] = useState<{ netSats: number; invoiceSats: number; feeSats: number } | null>(null)
   const [swapOutDest, setSwapOutDest] = useState(session?.lud16 ?? '')
   const [swapBusy, setSwapBusy] = useState(false)
+  const [swapInBusy, setSwapInBusy] = useState(false)
+  const [swapInError, setSwapInError] = useState('')
+  const swapInFlight = useRef(false)
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [liveSwaps, setLiveSwaps] = useState<SwapRecordView[]>([])
   useSwapRefundClock()
@@ -274,10 +279,16 @@ export function ArkadeWalletPanel() {
   }
 
   async function swapIn() {
-    if (!adapter) return
+    if (!adapter || swapInFlight.current) return
+    swapInFlight.current = true
     setSwapBusy(true)
+    setSwapInBusy(true)
+    setSwapInError('')
+    setSwapInvoice('')
+    setSwapId('')
+    setSwapQuote(null)
     try {
-      const request = await adapter.receiveLightning(parsedSwapInAmount)
+      const request = await withLightningInvoiceTimeout(adapter.receiveLightning(parsedSwapInAmount))
       setSwapInvoice(request.invoice)
       setSwapId(request.swapId ?? openPendingSwapIn()?.id ?? '')
       setSwapQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
@@ -285,8 +296,12 @@ export function ArkadeWalletPanel() {
         `You receive ${formatSats(request.netSats)}. Pay ${formatSats(request.invoiceSats)} including the solver fee.`,
       )
     } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Lightning solver unreachable')
+      const message = error instanceof Error ? error.message : 'Lightning solver unreachable'
+      setSwapInError(message)
+      setStatus(message)
     } finally {
+      swapInFlight.current = false
+      setSwapInBusy(false)
       setSwapBusy(false)
     }
   }
@@ -378,7 +393,7 @@ export function ArkadeWalletPanel() {
       {arkError ? <p className="error">{arkError}</p> : null}
       {status ? <p role="status">{status}</p> : null}
       <SettingGroup title="Move money">
-        <SettingRow id="add-funds" title="Add funds" open={Boolean(swapInvoice) || undefined}>
+        <SettingRow id="add-funds" title="Add funds" open={Boolean(swapInvoice) || swapInBusy || Boolean(swapInError) || undefined}>
       <p className="muted">
         Create a swap-in invoice. Large amounts can be split because the solver currently allows 335–400,000 sats per
         swap.
@@ -387,10 +402,20 @@ export function ArkadeWalletPanel() {
         Swap-in amount in sats
         <input value={swapInAmount} onChange={(e) => setSwapInAmount(e.target.value)} inputMode="numeric" />
       </label>
-      <button type="button" className="primary tap" onClick={() => void swapIn()} disabled={!adapter || swapBusy || !parsedSwapInAmount}>
-        Create Lightning swap-in invoice
+      <button
+        type="button"
+        className="primary tap"
+        onClick={() => void swapIn()}
+        disabled={!adapter || swapBusy || swapInBusy || !parsedSwapInAmount}
+        aria-busy={swapInBusy || undefined}
+      >
+        <LightningBusyLabel idle="Create Lightning swap-in invoice" busy={swapInBusy} />
       </button>
-      {swapQuote ? (
+      {swapInBusy ? <LightningInvoiceLoading /> : null}
+      {swapInError && !swapInBusy ? (
+        <LightningInvoiceError message={swapInError} busy={swapInBusy} onRetry={() => void swapIn()} />
+      ) : null}
+      {swapQuote && !swapInBusy ? (
         <div className="stack">
           <p>
             You receive <strong>{formatSats(swapQuote.netSats)}</strong> in this BFire wallet.
@@ -401,7 +426,7 @@ export function ArkadeWalletPanel() {
           </p>
         </div>
       ) : null}
-      {swapInvoice ? (
+      {swapInvoice && !swapInBusy ? (
         <LightningInvoiceCard
           invoice={swapInvoice}
           netSats={swapQuote?.netSats}
@@ -410,6 +435,7 @@ export function ArkadeWalletPanel() {
           phase={swapWatch.phase}
           surface="payout"
           failure={swapWatch.progress?.failure}
+          retryBusy={swapInBusy}
           onRetry={() => void swapIn()}
         />
       ) : null}

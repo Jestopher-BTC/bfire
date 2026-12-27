@@ -235,6 +235,32 @@ describe('TradeStepper', () => {
     expect(screen.getByText('Waiting for the buyer to check it and pay')).toBeTruthy()
   })
 
+  it('renders Something is wrong as a button that toggles refund actions', async () => {
+    let stored = practice()
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
+    stored = applyLocalAction(stored, null, 'seller', 'trade.accept', {}).stored
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.fund_psbt', { role: 'buyer' }).stored
+    stored = applyLocalAction(stored, null, 'seller', 'trade.fund_psbt', { role: 'seller' }).stored
+    const timeoutAt = (stored.trade.acceptedAt ?? 1) + stored.trade.listing.timeoutSec
+    stored = applyLocalAction(stored, null, 'seller', 'trade.fund_finalize', { timeoutAt }).stored
+
+    const user = userEvent.setup()
+    renderStep(stored.trade, 'buyer')
+    const toggle = screen.getByRole('button', { name: 'Something is wrong' })
+    expect(toggle.tagName).toBe('BUTTON')
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Ask for a full refund' })).toBeNull()
+
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('true')
+    expect(screen.getByRole('button', { name: 'Ask for a full refund' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ask for a lower price' })).toBeTruthy()
+
+    await user.click(toggle)
+    expect(toggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('button', { name: 'Ask for a full refund' })).toBeNull()
+  })
+
   it('opens Something wrong? with a free-form split and cancel', async () => {
     let stored = practice()
     stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
@@ -254,7 +280,9 @@ describe('TradeStepper', () => {
     expect(screen.getByLabelText('Other side gets')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Confirm split' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
-    await user.click(screen.getByText('Something is wrong'))
+    if (screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded') !== 'true') {
+      await user.click(screen.getByRole('button', { name: 'Something is wrong' }))
+    }
     await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     expect(screen.getByRole('dialog', { name: 'Ask for a full refund?' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Confirm refund request' })).toBeTruthy()
@@ -327,7 +355,9 @@ describe('TradeStepper', () => {
     expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Seller' }))
-    await user.click(screen.getByText('Something is wrong'))
+    if (screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded') !== 'true') {
+      await user.click(screen.getByRole('button', { name: 'Something is wrong' }))
+    }
     await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
     await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))
@@ -335,7 +365,9 @@ describe('TradeStepper', () => {
     await confirmAction(user, 'Confirm')
     expect(screen.getByRole('button', { name: 'I shipped it' })).toBeTruthy()
 
-    await user.click(screen.getByText('Something is wrong'))
+    if (screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded') !== 'true') {
+      await user.click(screen.getByRole('button', { name: 'Something is wrong' }))
+    }
     await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))
     await user.click(screen.getByRole('button', { name: 'Buyer' }))

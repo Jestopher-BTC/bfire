@@ -121,7 +121,7 @@ describe('trade screen layout', () => {
 
     expect(screen.getByRole('heading', { name: 'Take your time and check it' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
-    expect((document.querySelector('[data-disclosure="trade-more-options"]') as HTMLDetailsElement).open).toBe(false)
+    expect(screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded')).toBe('false')
 
     expect(screen.getByLabelText('Private trade chat')).toBeTruthy()
     expect(screen.getByPlaceholderText('Message dan…')).toBeTruthy()

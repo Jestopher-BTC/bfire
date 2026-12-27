@@ -103,12 +103,12 @@ export function BtcMarketPage() {
           className="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search offers, rails, or cities"
+          placeholder="Search offers, payment methods, or cities"
         />
       </div>
-      <div className="filter-pills" role="group" aria-label="Payment rail">
+      <div className="filter-pills" role="group" aria-label="Payment method">
         <button type="button" className={rail === 'all' ? 'chip on tap' : 'chip tap'} onClick={() => setRail('all')}>
-          All rails
+          Any payment method
         </button>
         {PAYMENT_RAILS.map((item) => (
           <button
@@ -136,7 +136,7 @@ export function BtcMarketPage() {
               <th>Side</th>
               <th>Amount</th>
               <th>Premium</th>
-              <th>Rail</th>
+              <th>Pay with</th>
               <th className="hide-mobile">Bond</th>
               <th className="hide-mobile">Range</th>
               <th className="hide-mobile">Location</th>
@@ -158,7 +158,7 @@ export function BtcMarketPage() {
                 <td className="tabular" data-label="Premium">
                   <Link to={listingSharePath(item)}>{formatPremium(item.premiumPct)}</Link>
                 </td>
-                <td data-label="Rail">
+                <td data-label="Pay with">
                   <Link to={listingSharePath(item)}>{paymentRailLabel(listingPaymentRail(item))}</Link>
                 </td>
                 <td className="hide-mobile tabular">

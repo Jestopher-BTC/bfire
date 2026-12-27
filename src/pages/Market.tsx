@@ -5,7 +5,6 @@ import { PriceAmount } from '../components/PriceAmount'
 import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
-import { ShelterCallout } from '../components/EscrowSeals'
 import { LocationBar } from '../components/LocationBar'
 import { fulfillmentLabel, listingMatchesFulfillment } from '../lib/listingLocation'
 import {
@@ -31,6 +30,7 @@ export function MarketPage() {
   const [query, setQuery] = useState('')
   const [shareLink, setShareLink] = useState('')
   const [linkError, setLinkError] = useState('')
+  const [filtersOpen, setFiltersOpen] = useState(false)
   const [view, setView] = useState<'list' | 'map'>('list')
   const [fulfillment, setFulfillment] = useState<FulfillmentKind | 'all'>('all')
   const [kindScope, setKindScope] = useState<MarketScope>('all')
@@ -92,107 +92,120 @@ export function MarketPage() {
 
   return (
     <section className="stack market-page">
-      <header className="page-head">
+      <header className="page-head market-head">
         <div>
-          <p className="kicker">Trading post · Physical goods</p>
           <h1>Listings</h1>
-          <p>Physical goods. Both sides lock a refundable deposit.</p>
+          <p>Both people lock a deposit, so both have a reason to finish. <Link className="inline-link" to="/about">How it works</Link></p>
         </div>
-        <div className="hero-actions">
-          <Link className="ghost tap" to="/about">
-            How it works
-          </Link>
-          <Link className="primary tap" to="/sell">
-            Sell an Item
-          </Link>
-        </div>
+        <Link className="primary tap hide-mobile" to="/sell">
+          Sell an Item
+        </Link>
       </header>
-      <details className="panel advanced-box" data-disclosure="market-how">
-        <summary>How escrow works ▾</summary>
-        <ShelterCallout compact />
-      </details>
-
-      <LocationBar
-        shown={visible.length}
-        total={baseVisible.length}
-        filterActive={filterActive}
-        filterSummary={filterSummary || 'Location'}
-        onShowAll={showAllListings}
-      />
-
-      <form className="panel share-box" onSubmit={openShareLink}>
-        <label>
-          Have a BFire link?
-          <input
-            value={shareLink}
-            onChange={(e) => setShareLink(e.target.value)}
-            placeholder="Paste the link here"
-            inputMode="url"
-          />
-        </label>
-        <button className="ghost tap" type="submit">
-          Open listing
-        </button>
-        {linkError ? <p className="error">{linkError}</p> : null}
-      </form>
 
       <div id="listings" className="stack">
-        <div className="section-head">
-          <h2>Browse listings</h2>
-          <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
-            Refresh
+        <div className="market-search">
+          <input
+            className="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search items or cities"
+            aria-label="Search items or cities"
+          />
+          <button
+            type="button"
+            className={filterActive ? 'chip on tap' : 'chip tap'}
+            aria-expanded={filtersOpen}
+            aria-controls="market-filters"
+            onClick={() => setFiltersOpen((value) => !value)}
+          >
+            Filters
           </button>
-        </div>
-        <input
-          className="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search items or cities"
-        />
-        <div className="filter-pills" role="group" aria-label="Listing kind">
-          {(
-            [
-              ['all', 'All'],
-              ['nearby', 'Nearby pickup'],
-              ['ships', 'Ships to me'],
-              ['digital', 'Digital'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={kindScope === id ? 'chip on tap' : 'chip tap'}
-              onClick={() => setKindScope(id)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="filter-pills" role="group" aria-label="Sort and view">
-          {(
-            [
-              ['nearest', 'Nearest'],
-              ['newest', 'Newest'],
-              ['price', 'Price'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={sort === id ? 'chip on tap' : 'chip tap'}
-              disabled={id === 'nearest' && !location}
-              onClick={() => setSort(id)}
-            >
-              {label}
-            </button>
-          ))}
-          <button type="button" className={view === 'list' ? 'chip on tap' : 'chip tap'} onClick={() => setView('list')}>
-            List
-          </button>
-          <button type="button" className={view === 'map' ? 'chip on tap' : 'chip tap'} onClick={() => setView('map')}>
+          <button
+            type="button"
+            className={view === 'map' ? 'chip on tap' : 'chip tap'}
+            aria-pressed={view === 'map'}
+            onClick={() => setView((value) => (value === 'map' ? 'list' : 'map'))}
+          >
             Map
           </button>
         </div>
+        {filterActive ? (
+          <div className="feed-filter-status" role="status" aria-live="polite">
+            <span>
+              Filtered: {filterSummary} · {visible.length} of {baseVisible.length}
+            </span>
+            <button type="button" className="ghost tap" onClick={showAllListings}>
+              Show all
+            </button>
+          </div>
+        ) : null}
+        {filtersOpen ? (
+          <div id="market-filters" className="panel stack">
+            <LocationBar
+              shown={visible.length}
+              total={baseVisible.length}
+              filterActive={false}
+              filterSummary=""
+              onShowAll={showAllListings}
+            />
+            <div className="filter-pills" role="group" aria-label="Delivery">
+              {(
+                [
+                  ['all', 'All'],
+                  ['nearby', 'Nearby pickup'],
+                  ['ships', 'Ships to me'],
+                  ['digital', 'Digital'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={kindScope === id ? 'chip on tap' : 'chip tap'}
+                  onClick={() => setKindScope(id)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="filter-pills" role="group" aria-label="Sort">
+              {(
+                [
+                  ['nearest', 'Nearest'],
+                  ['newest', 'Newest'],
+                  ['price', 'Price'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  className={sort === id ? 'chip on tap' : 'chip tap'}
+                  disabled={id === 'nearest' && !location}
+                  onClick={() => setSort(id)}
+                >
+                  {label}
+                </button>
+              ))}
+              <button type="button" className="chip tap" onClick={() => void refreshListings()}>
+                Refresh
+              </button>
+            </div>
+            <form className="share-box" onSubmit={openShareLink}>
+              <label>
+                Have a BFire link?
+                <input
+                  value={shareLink}
+                  onChange={(e) => setShareLink(e.target.value)}
+                  placeholder="Paste the link here"
+                  inputMode="url"
+                />
+              </label>
+              <button className="ghost tap" type="submit">
+                Open listing
+              </button>
+              {linkError ? <p className="error">{linkError}</p> : null}
+            </form>
+          </div>
+        ) : null}
         {view === 'map' ? <MeetupMap listings={visible} center={origin ?? undefined} radiusKm={nearbyOn ? prefs.radiusKm : null} height={260} /> : null}
         {visible.length === 0 ? (
           query ? (

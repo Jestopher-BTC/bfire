@@ -124,13 +124,13 @@ describe('trade screen layout', () => {
     expect(screen.getByText('Trade ledger · What')).toBeTruthy()
     expect(screen.getByRole('button', { name: /Breakdown/ })).toBeTruthy()
     expect(document.querySelector('[data-trade-breakdown="true"]')).toBeNull()
-    expect(screen.getByText(/2-of-2 Escrow Protected/)).toBeTruthy()
+    expect(screen.getByText(/Both must sign/)).toBeTruthy()
 
     expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
     expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Both deposits locked').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Meetup set').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Release & payout').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Handed off').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Release payment').length).toBeGreaterThan(0)
     expect(screen.getByText(/Step \d of \d/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /Timeline/ })).toBeTruthy()
 

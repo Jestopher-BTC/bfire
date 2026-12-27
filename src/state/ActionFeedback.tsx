@@ -47,7 +47,7 @@ export function ActionFeedbackProvider({ children }: { children: ReactNode }) {
       timer.current = window.setTimeout(() => {
         setToast((current) => (current?.id === id ? null : current))
         timer.current = null
-      }, tone === 'working' ? 8000 : 4200)
+      }, tone === 'working' ? 8000 : tone === 'error' ? 6000 : 2500)
     },
     [],
   )

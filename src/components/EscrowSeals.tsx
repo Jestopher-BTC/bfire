@@ -1,7 +1,7 @@
 type SealKind = 'escrow' | 'bond' | 'safe'
 
 const SEALS: Array<{ kind: SealKind; label: string; icon: 'shield' | 'lock' | 'hearth' }> = [
-  { kind: 'escrow', label: '2-of-2 Escrow Protected', icon: 'shield' },
+  { kind: 'escrow', label: 'Both must sign', icon: 'shield' },
   { kind: 'bond', label: 'Bond Locked', icon: 'lock' },
   { kind: 'safe', label: 'Safe Trade', icon: 'hearth' },
 ]
@@ -73,7 +73,7 @@ export function ShelterCallout({ compact = false }: { compact?: boolean }) {
       <div className="shelter-copy">
         <strong>
           <SealIcon name="shield" />
-          2-of-2 Escrow Protected
+          Escrow opens only when both people sign
         </strong>
         <p>Both sides lock a refundable deposit before the trade.</p>
       </div>

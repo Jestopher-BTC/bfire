@@ -1,3 +1,4 @@
+import { LockSummary } from '../components/LockSummary'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
@@ -254,6 +255,8 @@ export function ItemPage() {
                   : 'This listing is hidden while a trade is in escrow.'}
               </p>
             ) : (
+              <>
+              {isBtcListing(listing) ? null : <LockSummary listing={listing} payoff={payoff} role={viewerRole} />}
               <div className="hero-actions">
                 <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
                   {busy
@@ -270,6 +273,7 @@ export function ItemPage() {
                   {copied ? 'Copied ✓' : 'Copy share link'}
                 </button>
               </div>
+              </>
             )}
             {buyError ? <p className="error">{buyError}</p> : null}
           </>

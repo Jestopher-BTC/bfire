@@ -27,6 +27,7 @@ import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint } from '../lib/listingLocation'
 import { UNVERIFIED_FORFEIT_WARNING, isVerifiedForfeitAddress } from '../lib/forfeitRegistry'
 import { listingForfeitAddress } from './ForfeitBeneficiary'
+import { DeadlineNote } from './LockSummary'
 import { DeliveryLinks } from './DeliveryLinks'
 import { MeetupMap } from './MeetupMap'
 import { TradeConfirmModal } from './TradeConfirmModal'
@@ -38,6 +39,8 @@ export interface TradeStepperActions {
   onDecline?: () => void
   onWithdraw?: () => void
   onLock?: () => void
+  /** Confirmed, but the wallet still needs a Lightning payment. Lock when it arrives. */
+  onPayToLock?: () => void
   onDeliveryInfo?: (
     mode: HandoffMode,
     details: string,
@@ -123,6 +126,7 @@ export function TradeStepper({
   busy = false,
   demo = false,
   lockReady = true,
+  payingToLock = false,
   actions,
 }: {
   trade: TradeState
@@ -130,6 +134,7 @@ export function TradeStepper({
   busy?: boolean
   demo?: boolean
   lockReady?: boolean
+  payingToLock?: boolean
   actions: TradeStepperActions
 }) {
   const step = currentUserStep(trade)
@@ -235,7 +240,7 @@ export function TradeStepper({
     if (confirm === 'accept') actions.onAccept?.()
     if (confirm === 'decline') actions.onDecline?.()
     if (confirm === 'withdraw') actions.onWithdraw?.()
-    if (confirm === 'lock') actions.onLock?.()
+    if (confirm === 'lock') (lockReady ? actions.onLock : actions.onPayToLock)?.()
     if (confirm === 'delivery') {
       actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim(), {
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
@@ -375,7 +380,7 @@ export function TradeStepper({
           : confirm === 'withdraw'
             ? 'Confirm withdraw'
             : confirm === 'lock'
-              ? 'Confirm lock deposit'
+              ? lockReady ? 'Confirm lock deposit' : 'Confirm and pay'
               : confirm === 'delivery'
                 ? 'Confirm delivery details'
                 : confirm === 'handoff'
@@ -437,12 +442,13 @@ export function TradeStepper({
 
           {step === 2 && !myLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
             <>
-              <button type="button" className="primary tap" disabled={busy || !lockReady} onClick={() => setConfirm('lock')}>
-                Lock {formatSatsWithUsd(myLock)}
-              </button>
-              {!lockReady ? (
-                <p className="muted">Add Lightning funds until the embedded wallet covers this lock, then tap Lock.</p>
-              ) : null}
+              {payingToLock ? (
+                <p>Pay the invoice above. Your deposit locks when the payment arrives.</p>
+              ) : (
+                <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
+                  {lockReady ? 'Lock' : 'Pay and lock'} {formatSatsWithUsd(myLock)}
+                </button>
+              )}
               <CashAppHint />
             </>
           ) : null}
@@ -742,16 +748,20 @@ export function TradeStepper({
           ) : null}
           {confirm === 'lock' ? (
             <>
-              <p>You will lock this amount into 2-of-2 escrow.</p>
+              <p>
+                {lockReady
+                  ? 'This amount goes into escrow. Nobody can move it alone.'
+                  : 'You get a Lightning invoice next. When you pay it, this amount goes into escrow by itself.'}
+              </p>
               <DepositLedger
                 role={role}
                 itemSats={trade.listing.priceSats}
                 bondSats={myBondAmount(trade, role)}
               />
-              <p>
-                If the other person does not lock within 10 minutes, this trade ends. Withdraw any unlocked wallet balance to your
-                Lightning Address. After both deposits lock, a refund needs the other person's agreement or the timeout path.
-                When the trade settles, withdraw now to {myLud16 || 'your Lightning Address'} from Payout.
+              <DeadlineNote listing={trade.listing} />
+              <p className="muted">
+                If the other person does not lock within 10 minutes, the trade ends and your sats stay in your wallet.
+                After both deposits lock, a refund needs both people to agree.
               </p>
               {demo || isVerifiedForfeitAddress(listingForfeitAddress(trade.listing)) ? null : (
                 <p className="forfeit-warning" role="alert">
@@ -875,7 +885,7 @@ export function TradeStepper({
                       placeholder="Can't ship to that address"
                     />
                   </label>
-                  <p>This request is reversible until the other person approves. After lock, cancel is strictly 2-of-2.</p>
+                  <p>This request is reversible until the other person approves. After both deposits lock, you both must agree to cancel.</p>
                 </>
               ) : (
                 <>

@@ -38,7 +38,7 @@ function isLocalAccount(session: { method?: string; secretHex?: string } | null)
 export function WelcomePage() {
   const {
     session,
-    signInEphemeral,
+    setSandbox,
     signInLocal,
     signInWithNsec,
     signInNip07,
@@ -216,17 +216,9 @@ export function WelcomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.pubkey, session?.method, session?.vaultUnlocked, relays, onboardingNeeded])
 
-  async function connectPractice() {
-    setBusy(true)
-    setStatus('')
-    localIntent.current = null
-    try {
-      await signInEphemeral()
-    } catch (error) {
-      setStatus(error instanceof Error ? error.message : 'Could not start a practice account.')
-    } finally {
-      setBusy(false)
-    }
+  function startPractice() {
+    setSandbox(true)
+    navigate('/listings')
   }
 
   async function createAccount() {
@@ -498,10 +490,10 @@ export function WelcomePage() {
               </button>
             </div>
           ) : null}
-          <button type="button" className="ghost tap" onClick={() => void connectPractice()} disabled={busy}>
+          <button type="button" className="ghost tap" onClick={startPractice} disabled={busy}>
             Practice on this device
           </button>
-          <p className="muted">Practice is a demo on this device. It is not a real account.</p>
+          <p className="muted">Try pretend trades with no account and no real sats.</p>
         </article>
       ) : null}
 

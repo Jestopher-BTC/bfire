@@ -454,8 +454,9 @@ img { max-width: 100%; display: block; }
 }
 .action-toast {
   position: fixed;
+  /* Sit over the header, never over the form the person is filling in. */
   left: 50%;
-  bottom: max(16px, env(safe-area-inset-bottom, 0px));
+  top: max(12px, env(safe-area-inset-top, 0px));
   transform: translateX(-50%);
   z-index: 80;
   display: flex;
@@ -547,6 +548,14 @@ img { max-width: 100%; display: block; }
   font-size: 11px;
   font-weight: 600;
 }
+.market-head { display: flex; gap: 12px; align-items: flex-end; justify-content: space-between; }
+@media (max-width: 859px) { .market-head .hide-mobile { display: none; } }
+.inline-link { color: var(--ember); text-decoration: underline; }
+.market-search { display: flex; gap: 8px; align-items: center; }
+.market-search .search { flex: 1 1 auto; min-width: 0; }
+.market-search .chip { flex: 0 0 auto; }
+.lock-summary p { margin: 0; }
+.lock-summary-total { font-size: 18px; }
 .market-toolbar {
   display: flex;
   flex-wrap: wrap;

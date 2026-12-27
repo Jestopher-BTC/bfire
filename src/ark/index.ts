@@ -87,6 +87,7 @@ export {
   signOffchainTx,
   signWithIdentities,
   submitSignedOffchainTx,
+  extractDuplicatedOffchainTxid,
 } from './offchain'
 export { fundMadEscrow, getEscrowBalance, sumUnspentVtxoSats } from './escrow'
 export { openArkWallet, ensureArkWallet, probeOperator } from './wallet'

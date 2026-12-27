@@ -15,8 +15,10 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import { fundMadEscrow, getEscrowBalance } from '../ark/escrow'
 import { validateArkadeSend } from '../ark/wallet'
 import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
-import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap } from '../ark/recoveryStore'
+import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn, upsertPendingSwap } from '../ark/recoveryStore'
+import { swapInQuote } from '../lib/bolt11'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
+import { useSwapInWatch } from '../hooks/useSwapInWatch'
 import { LightningPayoutPanel } from './LightningPayoutPanel'
 import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
@@ -65,12 +67,23 @@ export function ArkadeWalletPanel() {
   const [swapInAmount, setSwapInAmount] = useState('')
   const [swapOutAmount, setSwapOutAmount] = useState('')
   const [swapInvoice, setSwapInvoice] = useState('')
+  const [swapId, setSwapId] = useState('')
   const [swapQuote, setSwapQuote] = useState<{ netSats: number; invoiceSats: number; feeSats: number } | null>(null)
   const [swapOutDest, setSwapOutDest] = useState(session?.lud16 ?? '')
   const [swapBusy, setSwapBusy] = useState(false)
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [liveSwaps, setLiveSwaps] = useState<SwapRecordView[]>([])
   const pendingSwaps = loadPendingSwaps()
+  const swapWatch = useSwapInWatch({
+    adapter,
+    swapId,
+    invoice: swapInvoice,
+    surface: 'payout',
+    netSats: swapQuote?.netSats,
+    onCredited: () => {
+      void refreshArkWallet()
+    },
+  })
 
   const liveNetwork = parseArkadeNetwork(arkStatus?.network ?? arkWallet?.network ?? ARKADE_NETWORK)
   const networkLabel = networkLabelFor(liveNetwork)
@@ -142,6 +155,17 @@ export function ArkadeWalletPanel() {
       void adapter?.dispose()
     }
   }, [adapter])
+
+  useEffect(() => {
+    const pending = openPendingSwapIn()
+    if (!pending?.invoice) return
+    setSwapInvoice(pending.invoice)
+    setSwapId(pending.id)
+    const quote = swapInQuote(pending.netSats ?? pending.amountSats, pending.invoice)
+    setSwapQuote(quote)
+    setSwapInAmount(String(pending.netSats ?? pending.amountSats))
+    setStatus(`Scan or copy this invoice. After it pays, this wallet should gain ${formatSats(quote.netSats)}.`)
+  }, [])
 
   const parsedAmount = useMemo(() => Number.parseInt(sendAmount, 10), [sendAmount])
   const parsedSwapInAmount = useMemo(() => Number.parseInt(swapInAmount, 10), [swapInAmount])
@@ -246,6 +270,7 @@ export function ArkadeWalletPanel() {
     try {
       const request = await adapter.receiveLightning(parsedSwapInAmount)
       setSwapInvoice(request.invoice)
+      setSwapId(request.swapId ?? openPendingSwapIn()?.id ?? '')
       setSwapQuote({ netSats: request.netSats, invoiceSats: request.invoiceSats, feeSats: request.feeSats })
       setStatus(
         `You receive ${formatSats(request.netSats)}. Pay ${formatSats(request.invoiceSats)} including the solver fee.`,
@@ -395,6 +420,10 @@ export function ArkadeWalletPanel() {
           netSats={swapQuote?.netSats}
           invoiceSats={swapQuote?.invoiceSats}
           feeSats={swapQuote?.feeSats}
+          phase={swapWatch.phase}
+          surface="payout"
+          failure={swapWatch.progress?.failure}
+          onRetry={() => void swapIn()}
         />
       ) : null}
 

@@ -5,6 +5,11 @@ import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 import { assertInvoiceExpiryLongEnough, isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from './invoiceExpiry'
+import {
+  swapInProgressFromUpdate,
+  type SwapInProgress,
+  type SwapInUpdateLike,
+} from './swapInProgress'
 
 export type SwapAdapterMode = 'live' | 'mock'
 
@@ -49,6 +54,7 @@ export interface SwapAdapter {
   quotePayLightning?(invoiceOrLud16: string, amountSats?: number): Promise<LightningPayQuote>
   listSwaps(): Promise<SwapRecordView[]>
   recoverSwap(id: string): Promise<SwapRecordView>
+  watchSwapIn?(swapId: string, listener: (progress: SwapInProgress) => void): () => void
   dispose(): Promise<void>
 }
 
@@ -78,6 +84,7 @@ interface LiveSwapClient {
   }>
   swaps(filter?: unknown): Promise<Array<Record<string, unknown>>>
   recover(swapId: string): Promise<unknown>
+  onUpdate(fn: (update: SwapInUpdateLike & { swap: { id?: string } }) => void): () => void
   start(): Promise<void>
   stop(): Promise<void>
 }
@@ -141,18 +148,57 @@ function nowSec(): number {
   return Math.floor(Date.now() / 1000)
 }
 
+function amountFromUnknown(value: unknown): number | undefined {
+  if (typeof value === 'bigint') return Number(value)
+  if (typeof value === 'number') return value
+  return undefined
+}
+
 function viewFromUnknown(raw: Record<string, unknown>): SwapRecordView {
   const id = String(raw.id ?? raw.swapId ?? '')
   const status = String(raw.status ?? raw.outcome ?? 'pending')
-  const amount = raw.amount ?? raw.amountSats
+  const take = raw.take && typeof raw.take === 'object' ? (raw.take as { amount?: unknown }) : undefined
+  const artifact = raw.artifact && typeof raw.artifact === 'object' ? (raw.artifact as { bolt11?: unknown }) : undefined
+  const amount = raw.amount ?? raw.amountSats ?? take?.amount
+  const invoice =
+    typeof raw.invoice === 'string'
+      ? raw.invoice
+      : typeof raw.bolt11 === 'string'
+        ? raw.bolt11
+        : typeof artifact?.bolt11 === 'string'
+          ? artifact.bolt11
+          : undefined
   return {
     id,
     status,
-    amountSats: typeof amount === 'bigint' ? Number(amount) : typeof amount === 'number' ? amount : undefined,
-    invoice: typeof raw.invoice === 'string' ? raw.invoice : typeof raw.bolt11 === 'string' ? raw.bolt11 : undefined,
+    amountSats: amountFromUnknown(amount),
+    invoice,
     refundLocktime: typeof raw.refundLocktime === 'number' ? raw.refundLocktime : undefined,
     preimageHash: typeof raw.preimageHash === 'string' ? raw.preimageHash : undefined,
   }
+}
+
+function persistSwapInProgress(progress: SwapInProgress): void {
+  const previous = loadPendingSwaps().find((item) => item.id === progress.id)
+  if (!previous) return
+  const status =
+    progress.phase === 'credited'
+      ? 'claimed'
+      : progress.phase === 'expired'
+        ? 'lapsed'
+        : progress.phase === 'failed'
+          ? 'failed'
+          : progress.phase === 'waiting'
+            ? previous.status === 'pending'
+              ? 'pending'
+              : progress.outcome
+            : progress.outcome
+  persistSwap({
+    ...previous,
+    invoice: progress.invoice ?? previous.invoice,
+    status,
+    updatedAt: nowSec(),
+  })
 }
 
 function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
@@ -208,6 +254,9 @@ function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
     },
     async recoverSwap(id) {
       return { id, status: 'refunded' }
+    },
+    watchSwapIn() {
+      return () => {}
     },
     async dispose() {},
   }
@@ -338,6 +387,7 @@ async function liveAdapter(input: {
             id: view.id,
             direction: previous?.direction ?? 'out',
             amountSats: view.amountSats ?? previous?.amountSats ?? 0,
+            netSats: previous?.netSats,
             invoice: view.invoice ?? previous?.invoice,
             refundLocktime: view.refundLocktime ?? previous?.refundLocktime,
             preimageHash: view.preimageHash ?? previous?.preimageHash,
@@ -371,6 +421,40 @@ async function liveAdapter(input: {
       } catch (error) {
         throw solverError(error)
       }
+    },
+    watchSwapIn(swapId, listener) {
+      const emit = (update: SwapInUpdateLike & { swap?: { id?: string } }) => {
+        const id = String(update.swap?.id ?? '')
+        if (id !== swapId) return
+        const progress = swapInProgressFromUpdate(swapId, update)
+        persistSwapInProgress(progress)
+        listener(progress)
+      }
+      const unsubscribe = client.onUpdate(emit)
+      void client
+        .swaps()
+        .then((rows) => {
+          const found = rows.find((row) => String(row.id ?? '') === swapId)
+          if (!found) return
+          emit({
+            swap: {
+              id: swapId,
+              outcome: typeof found.outcome === 'string' ? found.outcome : undefined,
+              failure: typeof found.failure === 'string' ? found.failure : undefined,
+              artifact:
+                found.artifact && typeof found.artifact === 'object'
+                  ? (found.artifact as { bolt11?: string })
+                  : undefined,
+            },
+            outcome: typeof found.outcome === 'string' ? found.outcome : typeof found.status === 'string' ? found.status : 'open',
+            status: typeof found.status === 'string' ? found.status : undefined,
+            failure: typeof found.failure === 'string' ? found.failure : undefined,
+          })
+        })
+        .catch(() => {
+          // The live onUpdate stream remains the source of truth if this snapshot read fails.
+        })
+      return unsubscribe
     },
     async dispose() {
       await client.stop()

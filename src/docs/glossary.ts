@@ -4,7 +4,7 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
   {
     term: 'Lightning Address',
     aliases: ['lud16', 'lightning address'],
-    definition: 'An email-shaped payout name such as you@strike.me or cashtag@cash.app.',
+    definition: 'An email-shaped payout name such as cashtag@cash.app. Payouts need LNURL-pay invoices that last about 10 minutes or longer.',
     path: '/docs/lightning',
     sectionId: 'get-lightning-address',
   },
@@ -39,7 +39,7 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
   {
     term: 'forfeit',
     aliases: ['trail fund', 'donation address', 'timeout', 'bfire@ambosspay.com'],
-    definition: 'The last-resort destination for locked sats if a trade stalls past timeoutAt. Mainnet Practice listings default to bfire@ambosspay.com.',
+    definition: 'The last-resort destination for locked sats if a trade stalls past timeoutAt. Mainnet default is ₿Fire Protocol Maintainers at bfire@ambosspay.com, pinned to ark1…flame in Live mode.',
     path: '/docs/trading',
     sectionId: 'forfeit-addresses',
   },
@@ -86,9 +86,16 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
     sectionId: 'mcp-tools',
   },
   {
+    term: 'beta-solver',
+    aliases: ['solver', 'swap limits', '35 bps'],
+    definition: 'The mainnet Lightning swap solver. Each chunk is 335–400,000 sats, with about a 35 bps fee and a 330-sat dust floor.',
+    path: '/docs/live',
+    sectionId: 'swap-limits',
+  },
+  {
     term: 'flake window',
     aliases: ['FLAKE_SEC', '10-minute'],
-    definition: 'The 10-minute lock window after accept. If a trade never locks, boarded funds return.',
+    definition: 'The 10-minute lock window after accept. Both sides need to lock in that window. Funds that never entered escrow stay in the embedded BFire wallet until you withdraw them.',
     path: '/docs/faq',
     sectionId: 'ghosts',
   },

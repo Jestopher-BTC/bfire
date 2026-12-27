@@ -7,17 +7,19 @@ This file is the agent-readable index for ₿Fire documentation. Prefer the in-a
 ## In-app documentation
 
 - [Overview & Getting Started](https://bfire.org/docs): What ₿Fire is, zero-server design, and how to start
-- [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payouts on release / discount / cancel. Timeout forfeit defaults to `bfire@ambosspay.com`
+- [Live Mainnet Trades: What to Expect](https://bfire.org/docs/live): 3× MAD bond, realistic timing, withdraw-now, Lightning Address payout compatibility, `beta-solver` limits, forfeit `ark1…flame`, and recovery
+- [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payout compatibility, withdraw-now. Timeout forfeit defaults to `bfire@ambosspay.com`
 - [Creating Listings & Media](https://bfire.org/docs/listings): sats + live USD, Blossom photos, shipping destinations, meetup locations, what3words, default forfeit `bfire@ambosspay.com`
 - [Buying, Negotiating & Settling](https://bfire.org/docs/trading): 2-of-2 lockbox, two-way partial refund, mutual cancel, proofs, forfeit addresses. Default mainnet forfeit is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`; OpenSats and custom neutral third-party addresses remain available
 - [Nostr Keys, Trade Keys & NIPs](https://bfire.org/docs/nostr): NIP-07, NIP-46, local keys, ephemeral trade keys, NIPs applied in this repo
 - [Arkade Escrow & Limitations](https://bfire.org/docs/arkade): High-level MAD escrow and known limitations; deep contract specs pending Phase 2
 - [Agentic Trading & MCP Blueprint](https://bfire.org/docs/mcp): Candidate MCP tools mapped to the trade lifecycle; exact wire schemas pending Phase 2
-- [FAQs](https://bfire.org/docs/faq): Bond, trail fund (`bfire@ambosspay.com` default), ghosting, Cash App, privacy, keys
+- [FAQs](https://bfire.org/docs/faq): Bond, withdraw-now, Strike payout invoices, trail fund (`bfire@ambosspay.com` default), ghosting, Cash App, privacy, keys
 
 ## Repository docs
 
 - [README](https://github.com/Jestopher-BTC/bfire/blob/main/README.md): Local development, Practice vs Live, protocol defaults
+- [Live mainnet trades](https://github.com/Jestopher-BTC/bfire/blob/main/docs/live-mainnet.md): User-facing Live trade timing, withdraw-now, Lightning Address payouts, solver limits, and recovery
 - [Arkade escrow primitives](https://github.com/Jestopher-BTC/bfire/blob/main/docs/arkade-primitives.md): Modules in `src/ark`, MadEscrowVtxo leaves, live vs constructed spends
 - [Phase 3 C1 escrow spike](https://github.com/Jestopher-BTC/bfire/blob/main/docs/phase3-c1-escrow-spike.md): Earlier escrow spike notes
 

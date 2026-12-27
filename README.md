@@ -4,6 +4,59 @@
 
 Discovery and messaging use Nostr (`NIP-99`, `NIP-40`, `NIP-17`, `NIP-44`, `NIP-89`). Settlement uses an Arkade 2-of-2 MAD Escrow. Users pay with Lightning invoices and `lud16` Lightning Addresses; VTXOs stay in the background.
 
+## Live mainnet: what to expect
+
+This section is the short guide for a real trade on [https://bfire.org](https://bfire.org). The longer user guide is [docs/live-mainnet.md](docs/live-mainnet.md) and the in-app page [Live mainnet trades](https://bfire.org/docs/live).
+
+Save your recovery key, and the optional vault passphrase if you set one, **before** you fund live sats.
+
+### How a trade works
+
+Goods listings use a 3× MAD bond. The minimum listing price is **1,000 sats**.
+
+- Buyer locks **2×** the item price (price + deposit).
+- Seller locks **1×** the item price (deposit).
+- Example: a 1,000 sat listing locks 2,000 sats from the buyer and 1,000 sats from the seller.
+
+After the seller accepts, both sides need to lock within the **10-minute lock window**. Once both parties act:
+
+- Funding takes about **10–30 seconds** after paying the BOLT11 invoice.
+- Locking the 2-of-2 escrow takes about **3–10 seconds**.
+- Cooperative **Release** takes about **3–10 seconds** while both parties are online, or once both reopen the trade.
+- Lightning withdrawal takes about **5–15 seconds**.
+
+If one side closes the browser mid-swap, reopen ₿Fire. Pending swaps recover automatically.
+
+### Withdraw immediately
+
+Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address right away after a trade finishes.
+
+Arkade VTXOs have a **~30-day refresh/expiry window**. ₿Fire is built for active trades and the short hold around a trade.
+
+### Lightning Address payouts
+
+Any Lightning wallet can **pay** the in-trade BOLT11 QR to fund a trade.
+
+Receiving a payout through a Lightning Address needs LNURL-pay invoices with a standard expiry of about **10 minutes or longer**. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly. Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about **60 seconds**, which can expire before the swap settles.
+
+If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.
+
+### Swap limits, fees, and partial fills
+
+Mainnet Lightning swaps use the pinned `beta-solver` card: **335–400,000 sats** per chunk, about **35 bps** solver fee, and a **330-sat** dust floor.
+
+Larger lockups, or tight Lightning liquidity, use **partial-fill funding** (more than one smaller Lightning invoice toward the lockup target). Withdrawals use **partial-payout chunking** (dust-safe chunks inside the solver min/max).
+
+### Forfeit beneficiary and recovery
+
+The verified mainnet forfeit default is **₿Fire Protocol Maintainers** (`bfire@ambosspay.com`), backed by the pinned vanity Arkade address:
+
+`ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame`
+
+(`ark1…flame`). OpenSats and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses.
+
+Power users can expand **Protocol & Sync Log** on a trade to inspect relay, txid, and swap status when troubleshooting.
+
 ## Local development
 
 ```bash
@@ -29,7 +82,7 @@ To fund a Mutinynet wallet during developer testing, send faucet coins from [htt
 
 The default screens are written for people who know a Lightning Address and have never used Nostr. Open **About** for the 60-second demo, then walk a pretend trade with **Viewing as: Buyer / Seller** and one **Next Step** button. Use the left sidebar on desktop, or the menu on a phone, to move between About, Listings, Buy/Sell BTC, Your Trades, and Settings. A slim banner on every page shows whether you are in **Practice mode** (simulated payments, no real sats) or **Live mode** (real Arkade wallet on the configured network, with Lightning swap-in and swap-out). Practice stays on unless you switch modes from the banner or **Settings**.
 
-If a trade has not locked yet, either person can cancel with one tap and nothing moves. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Settled funds land in each person's embedded BFire wallet; withdraw or auto-withdraw to the saved Lightning Address from Payout. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit to those embedded wallets. Timeout forfeit stays a separate last resort if someone stops responding.
+If a trade has not locked yet, either person can cancel with one tap and nothing moves. After both deposits are locked, either person can propose a **Partial Refund** (buyer: Ask for a Partial Refund; seller: Offer a Partial Refund). The other person can **Agree & Close Trade** or **Decline**. A partial refund is a cooperative settle: both deposits return in full, the buyer gets the discount back, and the seller keeps the rest of the item price. Settled funds land in each person's embedded BFire wallet first. Withdraw them to the saved Lightning Address from Payout as soon as the trade finishes. Either person can also **Ask to Cancel (Full Refund)**. The other person can **Agree & Refund Everyone** or **Keep Trade Going**. A mutual cancel is a cooperative settle that returns the buyer's full payment and the seller's deposit to those embedded wallets. Timeout forfeit stays a separate last resort if someone stops responding.
 
 Live countdown timers show how long both sides have to lock deposits, then how long remains before the trade deadline. Low-timer warnings stay on this phone: an in-app banner, optional browser alerts, and a calendar reminder file for locked trades. The demo bar can jump the timer so you can preview those warnings without waiting.
 
@@ -54,7 +107,7 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 - Bond ratio `1.0x` for goods listings; BTC / fiat offers default to `0.15x` and can be set from `5%` to `100%`
 - BTC offers publish as `kind 30402` with `t` tags `bfire`, `bfire-btc`, and the payment rail (`zelle` by default)
 - Default network: Bitcoin mainnet (`https://arkade.computer`) with Lightning swaps. Mutinynet remains available with `VITE_ARKADE_NETWORK=mutinynet`.
-- Forfeit / donation: mainnet defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, with Live escrow using the pinned `ark1…flame` forfeit address unless `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` overrides it. OpenSats (`opensats@npub.cash`) and Brink remain awaiting their own Live `ark1` pins. A custom Lightning Address remains available. Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
+- Forfeit / donation: mainnet defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, with Live escrow using the pinned vanity address `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame` (`ark1…flame`) unless `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` overrides it. OpenSats (`opensats@npub.cash`) and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses. A custom Lightning Address remains available. Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
 - Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 

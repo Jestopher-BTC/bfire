@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe('documentation catalog', () => {
   it('lists every Phase 1 guide and keeps docs public', () => {
-    expect(DOC_SLUGS).toEqual(['lightning', 'listings', 'trading', 'nostr', 'arkade', 'mcp', 'faq'])
+    expect(DOC_SLUGS).toEqual(['live', 'lightning', 'listings', 'trading', 'nostr', 'arkade', 'mcp', 'faq'])
     expect(isPublicBrowsePath('/docs')).toBe(true)
     expect(isPublicBrowsePath('/docs/lightning')).toBe(true)
     expect(viewTitleForPath('/docs/faq')).toBe('Docs')
@@ -107,6 +107,7 @@ describe('documentation hub routing', () => {
   })
 
   it.each([
+    ['/docs/live', 'Live Mainnet Trades: What to Expect', /Withdraw immediately/],
     ['/docs/lightning', 'Lightning Addresses & Payouts', /cashtag@cash\.app/],
     ['/docs/listings', 'Creating Listings & Media', /Blossom/],
     ['/docs/trading', 'Buying, Negotiating & Settling', /2-of-2 mutual escrow/i],
@@ -121,6 +122,7 @@ describe('documentation hub routing', () => {
   })
 
   it.each([
+    ['/docs/live', 'Live Mainnet Trades: What to Expect'],
     ['/docs/lightning', 'Lightning Addresses & Payouts'],
     ['/docs/listings', 'Creating Listings & Media'],
     ['/docs/trading', 'Buying, Negotiating & Settling'],

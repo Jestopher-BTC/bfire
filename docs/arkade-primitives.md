@@ -4,7 +4,7 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 
 ## Network
 
-- Default: Bitcoin mainnet, operator `https://arkade.computer`, addresses `ark1`, Lightning via the pinned mainnet swap solver
+- Default: Bitcoin mainnet, operator `https://arkade.computer`, addresses `ark1`, Lightning via the pinned mainnet `beta-solver` card (335–400,000 sats per swap, ~35 bps, 330-sat dust floor)
 - Optional developer network: `VITE_ARKADE_NETWORK=mutinynet`, operator `https://mutinynet.arkade.sh`, addresses `tark1`
 - Demo / offline: `VITE_ARKADE_MODE=demo` keeps operator and Lightning swaps offline. Live mode does not silently fall back to mock swaps.
 
@@ -33,4 +33,6 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 
 Unit tests derive scripts against the live mainnet operator, sign funding and settlement PSBTs, and check independent buyer verification. They do not submit funded spends.
 
-`@arkade-os/boltz-swap` still depends on SDK 0.4.x, so Lightning uses `@arkade-os/swap` 0.1.27, which matches SDK 0.5.25. Mainnet Lightning pins the documented beta solver card because the public mainnet registry does not list that solver yet. Mutinynet Lightning uses the public solver registry.
+Lightning uses `@arkade-os/swap` 0.1.27, which matches SDK 0.5.25. Mainnet Lightning pins the documented `beta-solver` card because the public mainnet registry does not list that solver yet. Mutinynet Lightning uses the public solver registry.
+
+User-facing Live trade timing, withdraw-now guidance, Lightning Address payout compatibility, and the pinned maintainer forfeit address are in [live-mainnet.md](live-mainnet.md).

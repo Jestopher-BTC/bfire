@@ -818,7 +818,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: 'This page is the implementation-ready MCP specification for ₿Fire. The app itself does not ship an MCP server. An MCP host should call the same lifecycle as `src/protocol` and `src/ark`: publish a listing, discover and buy, handshake, fund the 2-of-2 MAD VTXO, exchange proofs, settle, and sweep a Lightning payout. The server never becomes an arbiter.',
+        text: 'This page is the implementation-ready MCP specification for ₿Fire. The PWA itself does not embed an MCP server. A v1 Node reference scaffold lives in `packages/bfire-mcp`: it reuses `src/protocol` and `src/ark`, defaults spend tools to dry-run planning, and stores agent state on disk. An MCP host should call the same lifecycle as the app: publish a listing, discover and buy, handshake, fund the 2-of-2 MAD VTXO, exchange proofs, settle, and sweep a Lightning payout. The server never becomes an arbiter.',
       },
     ],
     sections: [

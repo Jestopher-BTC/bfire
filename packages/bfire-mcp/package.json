@@ -1,0 +1,33 @@
+{
+  "name": "bfire-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "v1 Node MCP server for agentic BFire trading",
+  "type": "module",
+  "bin": {
+    "bfire-mcp": "./dist/index.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node scripts/build.mjs",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@arkade-os/sdk": "^0.5.25",
+    "@modelcontextprotocol/sdk": "^1.25.1",
+    "nostr-tools": "^2.26.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.27.2",
+    "tsx": "^4.21.0",
+    "typescript": "~7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

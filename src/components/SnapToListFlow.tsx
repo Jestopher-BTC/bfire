@@ -387,7 +387,8 @@ export function SnapToListFlow({
               </div>
               <label>
                 Title
-                <input
+                <textarea
+                  rows={2}
                   value={draft.title}
                   onChange={(event) => setDrafts((current) => updateDraft(current, draft.id, { title: event.target.value }))}
                 />

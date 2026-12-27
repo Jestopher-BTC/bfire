@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { MAX_DELIVERY_PHOTOS } from '../protocol/constants'
 import {
   compressDeliveryPhoto,
@@ -77,7 +78,7 @@ export function DeliveryPhotoLightbox({
 
   if (!photo) return null
 
-  return (
+  return createPortal(
     <div
       className="delivery-photo-lightbox-backdrop"
       onMouseDown={(event) => {
@@ -115,7 +116,8 @@ export function DeliveryPhotoLightbox({
           </div>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

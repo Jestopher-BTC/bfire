@@ -81,7 +81,7 @@ describe('settings logs page', () => {
     expect(screen.queryByRole('heading', { name: 'Handshake log' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Trade log' })).toBeNull()
     expect(document.querySelector('pre')).toBeNull()
-    expect(screen.getByText(/Debug logging is on by default during beta testing/)).toBeTruthy()
+    expect(screen.getByText(/Local debug logging is on by default/)).toBeTruthy()
   })
 
   it('renders the full log viewer with copy and clear controls on /settings/logs', async () => {
@@ -98,16 +98,23 @@ describe('settings logs page', () => {
     expect(document.querySelector('[data-log-viewer="diagnostic"]')?.textContent).toMatch(/settings-logs-test/)
   })
 
-  it('turns diagnostic logging on by default and persists an explicit opt-out', async () => {
+  it('keeps local diagnostic logging on, remote streaming off, and persists an explicit opt-out', async () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings/logs')
 
     const localToggle = await screen.findByLabelText('Enable local diagnostic logging')
     const remoteToggle = screen.getByLabelText('Stream logs to bfire.org collector (/api/debug-log)')
     expect(localToggle).toHaveProperty('checked', true)
-    expect(remoteToggle).toHaveProperty('checked', true)
-    expect(screen.getByText(/On by default during beta testing/)).toBeTruthy()
+    expect(remoteToggle).toHaveProperty('checked', false)
+    expect(screen.getByText(/Remote streaming to the collector starts only after you create an account/)).toBeTruthy()
     expect(screen.getByText(/Turn either toggle off anytime/)).toBeTruthy()
+
+    await user.click(remoteToggle)
+    expect(remoteToggle).toHaveProperty('checked', true)
+    expect(JSON.parse(localStorage.getItem(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: true,
+      remoteEnabled: true,
+    })
 
     await user.click(remoteToggle)
     expect(remoteToggle).toHaveProperty('checked', false)

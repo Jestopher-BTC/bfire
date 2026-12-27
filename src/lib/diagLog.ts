@@ -6,9 +6,11 @@ export const DIAG_LOG_KEY = 'bfire.diag.log.v1'
 export const DIAG_MAX_ENTRIES = 300
 export const DIAG_FLUSH_MS = 1500
 export const DIAG_BATCH_SIZE = 10
-/** Beta/testing default: capture and stream sanitized debug logs unless the user opts out. */
+/** Beta/testing default: keep local sanitized logs on, but do not stream them until account creation or an explicit opt-in. */
 export const DIAG_DEFAULT_ENABLED = true
-export const DIAG_DEFAULT_REMOTE_ENABLED = true
+export const DIAG_DEFAULT_REMOTE_ENABLED = false
+export const DIAG_ACCOUNT_REMOTE_LABEL =
+  'Share sanitized beta debug logs to help fix issues (turn off anytime in You → Logs)'
 
 export type DiagCategory = 'nostr' | 'trade' | 'arkade' | 'auth' | 'ui' | 'error'
 export type DiagLevel = 'info' | 'warn' | 'error'
@@ -16,6 +18,7 @@ export type DiagLevel = 'info' | 'warn' | 'error'
 export interface DiagSettings {
   enabled: boolean
   remoteEnabled: boolean
+  remoteOptIn: boolean
   deviceId: string
 }
 
@@ -158,7 +161,19 @@ function defaultDiagSettings(deviceId = randomDeviceId()): DiagSettings {
   return {
     enabled: DIAG_DEFAULT_ENABLED,
     remoteEnabled: DIAG_DEFAULT_REMOTE_ENABLED,
+    remoteOptIn: false,
     deviceId,
+  }
+}
+
+function hasAccountSession(): boolean {
+  const raw = readRaw('bfire:session')
+  if (!raw) return false
+  try {
+    const parsed = JSON.parse(raw) as { pubkey?: unknown }
+    return typeof parsed?.pubkey === 'string' && parsed.pubkey.length > 0
+  } catch {
+    return false
   }
 }
 
@@ -167,9 +182,15 @@ function parseSettings(raw: string | null): DiagSettings | null {
   try {
     const parsed = JSON.parse(raw) as Partial<DiagSettings>
     if (!parsed || typeof parsed !== 'object') return null
+    const remoteOptIn = parsed.remoteOptIn === true
+    const storedRemote = parseDiagFlag(parsed.remoteEnabled, DIAG_DEFAULT_REMOTE_ENABLED)
+    // PR #99 persisted remote-on for every first visit. That is not an explicit opt-in,
+    // so anonymous visitors stay off until they create an account or turn Logs on.
+    const remoteEnabled = storedRemote && (remoteOptIn || hasAccountSession())
     return {
       enabled: parseDiagFlag(parsed.enabled, DIAG_DEFAULT_ENABLED),
-      remoteEnabled: parseDiagFlag(parsed.remoteEnabled, DIAG_DEFAULT_REMOTE_ENABLED),
+      remoteEnabled,
+      remoteOptIn,
       deviceId: isDeviceId(parsed.deviceId) ? parsed.deviceId : randomDeviceId(),
     }
   } catch {
@@ -293,7 +314,8 @@ export function getDiagSettings(): DiagSettings {
   const raw = readRaw(DIAG_SETTINGS_KEY)
   const stored = parseSettings(raw)
   if (stored) {
-    if (!raw || !raw.includes(stored.deviceId)) persistSettings(stored)
+    const serialized = JSON.stringify(stored)
+    if (!raw || raw !== serialized) persistSettings(stored)
     return stored
   }
   const created = defaultDiagSettings()
@@ -316,6 +338,7 @@ export function setDiagEnabled(enabled: boolean): DiagSettings {
     ...current,
     enabled,
     remoteEnabled: enabled ? current.remoteEnabled : false,
+    remoteOptIn: enabled ? current.remoteOptIn : false,
   }
   persistSettings(next)
   if (!next.enabled) {
@@ -330,9 +353,11 @@ export function setDiagEnabled(enabled: boolean): DiagSettings {
 
 export function setDiagRemoteEnabled(remoteEnabled: boolean): DiagSettings {
   const current = getDiagSettings()
+  const nextRemote = current.enabled ? remoteEnabled : false
   const next: DiagSettings = {
     ...current,
-    remoteEnabled: current.enabled ? remoteEnabled : false,
+    remoteEnabled: nextRemote,
+    remoteOptIn: nextRemote,
   }
   persistSettings(next)
   if (next.enabled && next.remoteEnabled) installFlushHandlers()
@@ -342,6 +367,18 @@ export function setDiagRemoteEnabled(remoteEnabled: boolean): DiagSettings {
   }
   notify()
   return next
+}
+
+/** Apply the account-creation checkbox: default on shares logs, unchecked persists opt-out. */
+export function applyAccountCreationDiagPreference(shareRemote: boolean): DiagSettings {
+  const current = getDiagSettings()
+  if (!current.enabled && shareRemote) setDiagEnabled(true)
+  return setDiagRemoteEnabled(shareRemote)
+}
+
+function canStreamRemote(settings: DiagSettings): boolean {
+  if (!settings.enabled || !settings.remoteEnabled) return false
+  return settings.remoteOptIn || hasAccountSession()
 }
 
 export function subscribeDiagLog(listener: () => void): () => void {
@@ -394,7 +431,7 @@ function installFlushHandlers(): void {
 
 export async function flushDiagnosticLog(): Promise<void> {
   const settings = currentSettings()
-  if (!settings.enabled || !settings.remoteEnabled) {
+  if (!canStreamRemote(settings)) {
     pendingRemote = []
     return
   }
@@ -424,7 +461,7 @@ export async function flushDiagnosticLog(): Promise<void> {
 
 function queueRemote(entry: DiagEntry): void {
   const settings = currentSettings()
-  if (!settings.enabled || !settings.remoteEnabled) return
+  if (!canStreamRemote(settings)) return
   pendingRemote.push(entry)
   installFlushHandlers()
   if (pendingRemote.length >= DIAG_BATCH_SIZE) {

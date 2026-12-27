@@ -132,6 +132,9 @@ describe('local account onboarding', () => {
 
     expect(screen.getByRole('button', { name: 'Create a new account' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Practice on this device' })).toBeTruthy()
+    expect(
+      screen.getByLabelText('Share sanitized beta debug logs to help fix issues (turn off anytime in You → Logs)'),
+    ).toHaveProperty('checked', true)
     expect(screen.queryByPlaceholderText('nsec1…')).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Create a new account' }))

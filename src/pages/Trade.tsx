@@ -16,7 +16,12 @@ import { TradeTimerCard } from '../components/TradeTimerCard'
 import { TradeHeader } from '../components/TradeHeader'
 import type { OfferDraft } from '../components/OfferBuilder'
 import { applyOfferTerms } from '../protocol/offerTerms'
-import { LIVE_LISTING_DEMO_OFFER_MESSAGE, isLiveListing } from '../lib/liveOfferGate'
+import {
+  LIVE_LISTING_DEMO_OFFER_MESSAGE,
+  LIVE_OFFER_ACCOUNT_MESSAGE,
+  isLiveListing,
+  liveOfferAccountReady,
+} from '../lib/liveOfferGate'
 import { listingSharePath } from '../lib/lightning'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { liveNow, readTradeTimer } from '../lib/timers'
@@ -506,6 +511,9 @@ export function TradePage() {
       if (stored!.demo && isLiveListing(stored!.trade.listing)) {
         throw new Error(LIVE_LISTING_DEMO_OFFER_MESSAGE)
       }
+      if (!stored!.demo && !liveOfferAccountReady(session)) {
+        throw new Error(LIVE_OFFER_ACCOUNT_MESSAGE)
+      }
       if (!stored!.demo) assertSafeLiveTerms(applyOfferTerms(stored!.trade.listing, draft.terms))
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Check the offer and try again.'
@@ -691,7 +699,7 @@ export function TradePage() {
         role={role}
         busy={busy}
         demo={stored.demo}
-        offerBlocked={stored.demo && isLiveListing(stored.trade.listing)}
+        offerBlocked={(stored.demo && isLiveListing(stored.trade.listing)) || (!stored.demo && !liveOfferAccountReady(session))}
         lockReady={!mustLock || (lockReady && walletCoversLock)}
         payingToLock={payingToLock}
         escrowUnconfirmed={escrowUnconfirmed}

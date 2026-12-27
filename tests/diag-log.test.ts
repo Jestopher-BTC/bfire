@@ -7,6 +7,7 @@ import {
   diagLog,
   exportDiagnosticLog,
   flushDiagnosticLog,
+  applyAccountCreationDiagPreference,
   getDiagSettings,
   getDiagnosticLogCount,
   resetDiagLogForTests,
@@ -72,20 +73,58 @@ describe('diagLog privacy and buffering', () => {
     vi.useRealTimers()
   })
 
-  it('enables local and remote debug logging by default for fresh sessions', async () => {
+  it('keeps local debug logging on and remote streaming off for a fresh anonymous visit', async () => {
     const settings = getDiagSettings()
     expect(settings.enabled).toBe(true)
-    expect(settings.remoteEnabled).toBe(true)
+    expect(settings.remoteEnabled).toBe(false)
     expect(JSON.parse(store.get(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
       enabled: true,
-      remoteEnabled: true,
+      remoteEnabled: false,
     })
 
     diagLog('trade', 'publish', { tradeId: 'fresh-1' })
     await flushDiagnosticLog()
     expect(getDiagnosticLogCount()).toBe(1)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('does not stream leftover default-on remote logs for an anonymous visitor', async () => {
+    store.set(
+      DIAG_SETTINGS_KEY,
+      JSON.stringify({ enabled: true, remoteEnabled: true, deviceId: 'dev-abc123' }),
+    )
+    resetDiagLogForTests()
+    expect(getDiagSettings()).toMatchObject({ enabled: true, remoteEnabled: false })
+    diagLog('trade', 'publish', { tradeId: 'anon-legacy' })
+    await flushDiagnosticLog()
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('keeps remote streaming on for an existing account that already had it enabled', async () => {
+    store.set('bfire:session', JSON.stringify({ pubkey: 'aa'.repeat(32) }))
+    store.set(
+      DIAG_SETTINGS_KEY,
+      JSON.stringify({ enabled: true, remoteEnabled: true, deviceId: 'dev-abc123' }),
+    )
+    resetDiagLogForTests()
+    expect(getDiagSettings()).toMatchObject({ enabled: true, remoteEnabled: true })
+    diagLog('trade', 'publish', { tradeId: 'existing-account' })
+    await flushDiagnosticLog()
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/debug-log')
+  })
+
+  it('enables remote logging when account creation keeps the default share checkbox', async () => {
+    expect(getDiagSettings().remoteEnabled).toBe(false)
+    applyAccountCreationDiagPreference(true)
+    expect(getDiagSettings()).toMatchObject({ enabled: true, remoteEnabled: true, remoteOptIn: true })
+    diagLog('trade', 'publish', { tradeId: 'created-account' })
+    await flushDiagnosticLog()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('persists an explicit opt-out when account creation unchecks debug log sharing', () => {
+    applyAccountCreationDiagPreference(false)
+    expect(getDiagSettings()).toMatchObject({ enabled: true, remoteEnabled: false, remoteOptIn: false })
   })
 
   it('is a complete no-op when logging is disabled', async () => {
@@ -180,6 +219,7 @@ describe('diagLog privacy and buffering', () => {
       deviceId: 'dev-abc123',
     })
 
+    store.set('bfire:session', JSON.stringify({ pubkey: 'bb'.repeat(32) }))
     store.set(
       DIAG_SETTINGS_KEY,
       JSON.stringify({ enabled: '1', remoteEnabled: 'true', deviceId: 'dev-abc123' }),

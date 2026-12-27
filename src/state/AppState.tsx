@@ -68,8 +68,11 @@ import {
   publishSettlementWrap,
   readSettlementWrap,
   readTradeWrap,
+  rememberSeenTradeWrapId,
+  SEEN_TRADE_WRAP_LIMIT,
   shouldRememberTradeWrap,
   subscribeTradeWraps,
+  trimSeenTradeWrapIds,
 } from '../nostr/tradeSync'
 import { arkadeNetwork } from '../ark/config'
 import {
@@ -226,8 +229,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const sessionRef = useRef(session)
   const sandboxRef = useRef(sandbox)
   const customRelaysRef = useRef(customRelays)
-  const seenWrapIds = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])))
+  const seenWrapIds = useRef(new Set(trimSeenTradeWrapIds(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, []))))
   const inFlightWrapIds = useRef(new Set<string>())
+  const pendingListingWraps = useRef(new Map<string, NostrEvent>())
   const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
   const listingStatusInFlight = useRef(new Set<string>())
   const localListingsRef = useRef(localListings)
@@ -278,10 +282,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     persistTrades(trades)
     tradesRef.current = trades
   }, [trades])
-
-  useEffect(() => {
-    listingsRef.current = listings
-  }, [listings])
 
   useEffect(() => {
     sessionRef.current = session
@@ -460,6 +460,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (stored) persistSession(stored)
   }, [session, persistSession])
 
+  const replayPendingListingWraps = useCallback(() => {
+    if (pendingListingWraps.current.size === 0) return
+    const pending = [...pendingListingWraps.current.values()]
+    pendingListingWraps.current.clear()
+    for (const wrap of pending) void ingestRef.current(wrap)
+  }, [])
+
+  useEffect(() => {
+    listingsRef.current = listings
+    replayPendingListingWraps()
+  }, [listings, replayPendingListingWraps])
+
   const refreshListings = useCallback(async () => {
     const remote = await fetchListings(undefined, activeRelays(customRelays))
     const parsed = remote
@@ -467,8 +479,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .filter((item): item is Listing => Boolean(item))
     const local = loadLocalListings()
     setLocalListings(local)
-    setListings(mergeListings(parsed, local, sampleListingsForMode(sandboxRef.current)))
-  }, [customRelays])
+    const merged = mergeListings(parsed, local, sampleListingsForMode(sandboxRef.current))
+    listingsRef.current = merged
+    setListings(merged)
+    replayPendingListingWraps()
+  }, [customRelays, replayPendingListingWraps])
 
   useEffect(() => {
     void refreshListings()
@@ -537,8 +552,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   )
 
   const rememberWrapId = useCallback((id: string) => {
-    seenWrapIds.current.add(id)
-    saveJson(STORAGE_KEYS.seenTradeWraps, [...seenWrapIds.current].slice(-400))
+    const next = rememberSeenTradeWrapId(seenWrapIds.current, id, SEEN_TRADE_WRAP_LIMIT)
+    seenWrapIds.current = new Set(next)
+    saveJson(STORAGE_KEYS.seenTradeWraps, next)
   }, [])
 
   const rememberListingStatusAttempt = useCallback((key: string) => {
@@ -859,12 +875,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           listingFromBody && typeof listingFromBody === 'object' && 'd' in listingFromBody
             ? String((listingFromBody as { d?: string }).d ?? '')
             : existing?.trade.listing.d ?? ''
+        const listingNaddr =
+          typeof read.payload.body.listingNaddr === 'string' ? read.payload.body.listingNaddr : existing?.trade.listing.naddr ?? ''
         const sellerPubkey =
           typeof read.payload.body.sellerPubkey === 'string'
             ? read.payload.body.sellerPubkey
             : existing?.actors.sellerPubkey ?? ''
         const cachedListing =
-          listingsRef.current.find((item) => item.d === listingD && (!sellerPubkey || item.pubkey === sellerPubkey)) ??
+          listingsRef.current.find(
+            (item) =>
+              (listingD && item.d === listingD && (!sellerPubkey || item.pubkey === sellerPubkey)) ||
+              (listingNaddr && item.naddr === listingNaddr),
+          ) ??
           existing?.trade.listing ??
           (listingFromBody && typeof listingFromBody === 'object'
             ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
@@ -876,11 +898,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }
+        if (!cachedListing && !existing) {
+          // Listing fetch can lag the gift wrap. Keep the wrap retryable instead of dropping the offer.
+          pendingListingWraps.current.set(wrap.id, wrap)
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
+          return null
+        }
         if (!existing && !offerTargetsSession(read.payload.body, cachedListing, currentSession)) {
           rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'offer is not for this seller' })
           return null
         }
+        pendingListingWraps.current.delete(wrap.id)
         const base =
           existing ??
           createOfferTrade({
@@ -895,11 +924,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             buyerDisplayName: typeof read.payload.body.buyerDisplayName === 'string' ? read.payload.body.buyerDisplayName : '',
             sellerDisplayName: displayNameRef.current,
           })
-        if (!cachedListing && !existing) {
-          rememberWrapId(wrap.id)
-          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
-          return null
-        }
         const applied = applyVerifiedEvent(base, verified, currentSession)
         if (!applied.buffered) rememberWrapId(wrap.id)
         if (!applied.applied && applied.duplicate) {
@@ -1050,7 +1074,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (catchUpInFlight.current) return
     catchUpInFlight.current = true
     try {
-      const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current)
+      const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current, undefined, undefined, {
+        deep: tradesRef.current.length === 0,
+      })
       for (const wrap of wraps) {
         await ingestTradeWrap(wrap)
       }

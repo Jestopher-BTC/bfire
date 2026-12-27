@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
@@ -18,107 +18,14 @@ import {
 } from '../nostr/identity'
 import { lockVaultSecrets, vaultEnvelopeJson, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
 import { activeRelays } from '../nostr/relayList'
-import {
-  clearDiagnosticLog,
-  exportDiagnosticLog,
-  getDiagSettings,
-  getDiagnosticLogCount,
-  setDiagEnabled,
-  setDiagRemoteEnabled,
-  subscribeDiagLog,
-} from '../lib/diagLog'
 import { DEFAULT_BLOSSOM_SERVERS } from '../protocol/constants'
 import { loadBlossomServer, saveBlossomServer } from '../nostr/blossom'
 import { LocationSettingsCard } from '../components/LocationSettingsCard'
 import { InlineConfirm } from '../components/InlineConfirm'
+import { SettingsSaveBar } from '../components/SettingsSaveBar'
+import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
+import { settingsDraftDirty } from '../lib/settingsDraft'
 import { useActionFeedback } from '../state/ActionFeedback'
-
-function DiagnosticLoggingCard({ onStatus }: { onStatus: (message: string) => void }) {
-  const [settings, setSettings] = useState(() => getDiagSettings())
-  const [count, setCount] = useState(() => getDiagnosticLogCount())
-  const [cardStatus, setCardStatus] = useState('')
-
-  useEffect(() => {
-    return subscribeDiagLog(() => {
-      setSettings(getDiagSettings())
-      setCount(getDiagnosticLogCount())
-    })
-  }, [])
-
-  function note(message: string) {
-    setCardStatus(message)
-    onStatus(message)
-  }
-
-  async function copyJson() {
-    const json = JSON.stringify(exportDiagnosticLog(), null, 2)
-    await navigator.clipboard.writeText(json)
-    note('Diagnostic log copied.')
-  }
-
-  function downloadJson() {
-    const json = JSON.stringify(exportDiagnosticLog(), null, 2)
-    const blob = new Blob([json], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = `bfire-diag-${settings.deviceId}.json`
-    link.click()
-    URL.revokeObjectURL(url)
-    note('Diagnostic log downloaded.')
-  }
-
-  return (
-    <article className="stack diag-card">
-      <h3>Diagnostic logging</h3>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.enabled}
-          onChange={(event) => {
-            setCardStatus('')
-            setSettings(setDiagEnabled(event.target.checked))
-          }}
-        />
-        Enable local diagnostic logging
-      </label>
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={settings.remoteEnabled}
-          disabled={!settings.enabled}
-          onChange={(event) => setSettings(setDiagRemoteEnabled(event.target.checked))}
-        />
-        Stream logs to bfire.org collector (/api/debug-log)
-      </label>
-      <p className="muted">
-        Device ID <span className="mono">{settings.deviceId}</span>
-        {' · '}
-        {count} stored event{count === 1 ? '' : 's'}
-      </p>
-      <div className="role-switch">
-        <button type="button" className="ghost tap" onClick={() => void copyJson()}>
-          Copy JSON
-        </button>
-        <button type="button" className="ghost tap" onClick={downloadJson}>
-          Download JSON
-        </button>
-        <button
-          type="button"
-          className="ghost tap"
-          onClick={() => {
-            clearDiagnosticLog()
-            note('Diagnostic log cleared.')
-          }}
-        >
-          Clear log
-        </button>
-      </div>
-      <p className="muted">Off by default. Captures relay, trade-sync, and Arkade flow events without private keys or secrets.</p>
-      {cardStatus ? <p>{cardStatus}</p> : null}
-    </article>
-  )
-}
 
 export function SettingsPage() {
   const {
@@ -142,11 +49,11 @@ export function SettingsPage() {
     lud16Draft,
     setLud16Draft,
     saveLightningAddress,
-    trade,
     theme,
     setTheme,
   } = useAppState()
   const location = useLocation()
+  const navigate = useNavigate()
   const copy = modeCopy(sandbox)
   const relays = activeRelays(customRelays)
   const { notify } = useActionFeedback()
@@ -157,8 +64,15 @@ export function SettingsPage() {
   const [pairingUri, setPairingUri] = useState('')
   const [pairingQr, setPairingQr] = useState('')
   const [pairingBusy, setPairingBusy] = useState(false)
+  const [displayNameDraft, setDisplayNameDraft] = useState(displayName)
+  const [savedDisplayName, setSavedDisplayName] = useState(displayName)
+  const [savedLud16, setSavedLud16] = useState(session?.lud16 ?? '')
   const [relayText, setRelayText] = useState(customRelays.join('\n'))
+  const [savedRelays, setSavedRelays] = useState(customRelays.join('\n'))
   const [blossomServer, setBlossomServer] = useState(() => loadBlossomServer())
+  const [savedBlossom, setSavedBlossom] = useState(() => loadBlossomServer())
+  const [saveBusy, setSaveBusy] = useState(false)
+  const [pendingLeaveTo, setPendingLeaveTo] = useState<string | null>(null)
   const [ark, setArk] = useState<ArkWalletStatus | null>(null)
   const [passphrase, setPassphrase] = useState('')
   const [passphraseConfirm, setPassphraseConfirm] = useState('')
@@ -172,6 +86,16 @@ export function SettingsPage() {
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
   const recoveryKey = recoveryKeyFromSession(session)
 
+  const dirty = settingsDraftDirty({
+    displayName: displayNameDraft,
+    savedDisplayName,
+    lud16: lud16Draft,
+    savedLud16,
+    relays: relayText,
+    savedRelays,
+    blossom: blossomServer,
+    savedBlossom,
+  })
   useEffect(() => {
     const id = location.hash.replace('#', '')
     if (!id) return
@@ -180,9 +104,125 @@ export function SettingsPage() {
     target?.scrollIntoView({ block: 'start' })
   }, [location.hash])
 
+  useEffect(() => {
+    if (!dirty) return
+    function onBeforeUnload(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = ''
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+  }, [dirty])
+
+  useEffect(() => {
+    if (!dirty) return
+
+    function leaveTargetFromAnchor(anchor: HTMLAnchorElement): string | null {
+      if (anchor.target && anchor.target !== '_self') return null
+      if (anchor.hasAttribute('download')) return null
+      const url = new URL(anchor.href, window.location.href)
+      if (url.origin !== window.location.origin) return null
+      const next = `${url.pathname}${url.search}${url.hash}`
+      const current = `${location.pathname}${location.search}${location.hash}`
+      if (next === current) return null
+      if (url.pathname === location.pathname && url.search === location.search) return null
+      return next
+    }
+
+    function onClick(event: MouseEvent) {
+      if (!dirty) return
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return
+      }
+      const target = event.target
+      if (!(target instanceof Element)) return
+      const anchor = target.closest('a[href]')
+      if (!(anchor instanceof HTMLAnchorElement)) return
+      const next = leaveTargetFromAnchor(anchor)
+      if (!next) return
+      event.preventDefault()
+      event.stopPropagation()
+      setPendingLeaveTo(next)
+    }
+
+    function onPopState() {
+      if (!dirty) return
+      window.history.pushState({ bfireSettingsGuard: true }, '', `${location.pathname}${location.search}${location.hash}`)
+      setPendingLeaveTo('__history_back__')
+    }
+
+    window.history.pushState({ bfireSettingsGuard: true }, '', `${location.pathname}${location.search}${location.hash}`)
+    document.addEventListener('click', onClick, true)
+    window.addEventListener('popstate', onPopState)
+    return () => {
+      document.removeEventListener('click', onClick, true)
+      window.removeEventListener('popstate', onPopState)
+    }
+  }, [dirty, location.hash, location.pathname, location.search])
+
   function note(message: string, tone: 'ok' | 'error' | 'working' = 'ok') {
     setStatus(message)
     notify(message, tone)
+  }
+
+  function discardChanges() {
+    setDisplayNameDraft(savedDisplayName)
+    setLud16Draft(savedLud16)
+    setRelayText(savedRelays)
+    setBlossomServer(savedBlossom)
+    setPayoutPhase('idle')
+    setPayoutNote('')
+  }
+
+  async function saveChanges(): Promise<boolean> {
+    setSaveBusy(true)
+    try {
+      setDisplayName(displayNameDraft)
+      setSavedDisplayName(displayNameDraft)
+
+      if (lud16Draft.trim() !== savedLud16.trim()) {
+        if (lud16Draft.trim()) {
+          const next = await saveLightningAddress(lud16Draft)
+          setSavedLud16(next.lud16 ?? lud16Draft.trim())
+          setPayoutPhase('saved')
+          setPayoutNote('Saved ✓')
+        } else {
+          setSavedLud16('')
+        }
+      }
+
+      const nextRelays = relayText.split('\n')
+      setCustomRelays(nextRelays)
+      setSavedRelays(nextRelays.join('\n'))
+
+      if (blossomServer.trim() !== savedBlossom.trim()) {
+        const saved = saveBlossomServer(blossomServer)
+        setBlossomServer(saved)
+        setSavedBlossom(saved)
+      }
+
+      note('Settings saved ✓')
+      return true
+    } catch (error) {
+      note(error instanceof Error ? error.message : 'Could not save Settings.', 'error')
+      return false
+    } finally {
+      setSaveBusy(false)
+    }
+  }
+
+  async function stayAndSave() {
+    const saved = await saveChanges()
+    if (!saved) return
+    setPendingLeaveTo(null)
+  }
+
+  function discardAndLeave() {
+    discardChanges()
+    const next = pendingLeaveTo
+    setPendingLeaveTo(null)
+    if (next && next !== '__history_back__') navigate(next)
+    else if (next === '__history_back__') navigate(-1)
   }
 
   async function run(label: string, fn: () => Promise<void>) {
@@ -201,7 +241,8 @@ export function SettingsPage() {
     setPayoutNote('')
     notify('Saving Lightning Address…', 'working')
     try {
-      await saveLightningAddress(lud16Draft)
+      const next = await saveLightningAddress(lud16Draft)
+      setSavedLud16(next.lud16 ?? lud16Draft.trim())
       setPayoutPhase('saved')
       setPayoutNote('Saved ✓')
       note('Lightning Address saved ✓')
@@ -291,16 +332,19 @@ export function SettingsPage() {
   }
 
   return (
-    <section className="stack settings-page">
+    <section className={dirty ? 'stack settings-page has-unsaved-changes' : 'stack settings-page'}>
       <p className="kicker">Settings</p>
       <h1>Account and vault</h1>
       <p>Payout address, relays, signer pairing, and appearance. Protocol details stay under Advanced.</p>
+      {dirty ? (
+        <SettingsSaveBar busy={saveBusy} onDiscard={discardChanges} onSave={() => void saveChanges()} />
+      ) : null}
 
       <article className="panel stack" id="profile">
         <h2>Display name</h2>
         <label>
           Name shown on this device
-          <input value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Jesse" />
+          <input value={displayNameDraft} onChange={(event) => setDisplayNameDraft(event.target.value)} placeholder="Jesse" />
         </label>
       </article>
 
@@ -559,7 +603,9 @@ export function SettingsPage() {
           type="button"
           className="ghost tap"
           onClick={() => {
-            setCustomRelays(relayText.split('\n'))
+            const nextRelays = relayText.split('\n')
+            setCustomRelays(nextRelays)
+            setSavedRelays(nextRelays.join('\n'))
             note('Saved ✓')
           }}
         >
@@ -569,7 +615,7 @@ export function SettingsPage() {
 
       <details className="panel advanced-box" id="advanced">
         <summary>Advanced</summary>
-        <p className="muted">Relays, Arkade internals, Practice or Live mode, signer reconnect, and diagnostic logs.</p>
+        <p className="muted">Relays, Arkade internals, Practice or Live mode, signer reconnect, and a link to protocol logs.</p>
 
         <article className="stack" id="mode">
           <h3>Mode</h3>
@@ -599,12 +645,7 @@ export function SettingsPage() {
                 type="button"
                 className={blossomServer === server ? 'chip on tap' : 'chip tap'}
                 onClick={() => {
-                  try {
-                    setBlossomServer(saveBlossomServer(server))
-                    note('Saved ✓')
-                  } catch (error) {
-                    setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
-                  }
+                  setBlossomServer(server)
                 }}
               >
                 {server.replace(/^https:\/\//, '')}
@@ -627,7 +668,9 @@ export function SettingsPage() {
             className="ghost tap"
             onClick={() => {
               try {
-                setBlossomServer(saveBlossomServer(blossomServer))
+                const saved = saveBlossomServer(blossomServer)
+                setBlossomServer(saved)
+                setSavedBlossom(saved)
                 note('Saved ✓')
               } catch (error) {
                 setStatus(error instanceof Error ? error.message : 'Enter an https:// Blossom server URL.')
@@ -666,48 +709,36 @@ export function SettingsPage() {
 
         <article className="stack" id="diagnostics">
           <h3>Diagnostics</h3>
-          <p className="muted">Raw inspector, handshake log, and local diagnostic tools. These stay off the trade screen.</p>
-          <DiagnosticLoggingCard onStatus={(message) => note(message)} />
+          <p className="muted">Protocol, handshake, and diagnostic logs live on their own page so Settings stays short.</p>
+          <Link className="text-link tap" to="/settings/logs">
+            Protocol & sync logs
+          </Link>
           <label className="check">
             <input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />
             Show advanced tools
           </label>
           {advanced ? (
-            <div className="stack">
-              <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
-                {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
-              </button>
-              {trade ? (
-                <div className="stack">
-                  <h4>Handshake log</h4>
-                  {trade.handshake.length ? (
-                    trade.handshake.map((item) => (
-                      <pre key={item.id}>{JSON.stringify({ type: item.type, from: item.from, payload: item.payload }, null, 2)}</pre>
-                    ))
-                  ) : (
-                    <p className="muted">No trade messages on this device yet.</p>
-                  )}
-                  {trade.log.length ? (
-                    <>
-                      <h4>Trade log</h4>
-                      <pre>{trade.log.join('\n')}</pre>
-                    </>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="muted">Open a trade to see its handshake log here.</p>
-              )}
-            </div>
+            <button type="button" className="ghost tap" onClick={() => setInspectorOpen(!inspectorOpen)}>
+              {inspectorOpen ? 'Hide inspector' : 'Open inspector'}
+            </button>
           ) : null}
         </article>
       </details>
 
       <p>
-        <Link className="text-link tap" to="/payout">
-          Lightning Address and payout
+        <Link className="text-link tap" to="/wallet">
+          Lightning Address and wallet
         </Link>
       </p>
       {status ? <InlineConfirm message={status} /> : null}
+      {pendingLeaveTo ? (
+        <UnsavedChangesModal
+          busy={saveBusy}
+          onCancel={() => setPendingLeaveTo(null)}
+          onStayAndSave={() => void stayAndSave()}
+          onDiscardAndLeave={discardAndLeave}
+        />
+      ) : null}
     </section>
   )
 }

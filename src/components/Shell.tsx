@@ -4,6 +4,8 @@ import { useAppState } from '../state/AppState'
 import { APP_NAV, isPracticePath, isPublicBrowsePath, sellActionForPath, viewTitleForPath } from '../lib/nav'
 import { isBtcListing } from '../lib/btcOffers'
 import { findListingByShareId } from '../protocol/listing'
+import { formatSats } from '../lib/format'
+import { hasWithdrawableWalletBalance } from '../lib/withdrawNow'
 import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
 import { SettledBalanceBanner } from './SettledBalanceBanner'
@@ -16,9 +18,11 @@ import { Wordmark } from './Wordmark'
 
 function NavItems({
   unreadTradeCount,
+  walletBalanceSats,
   onNavigate,
 }: {
   unreadTradeCount: number
+  walletBalanceSats: number | null
   onNavigate?: () => void
 }) {
   return (
@@ -29,6 +33,11 @@ function NavItems({
           {link.to === '/trades' && unreadTradeCount > 0 ? (
             <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
               {unreadTradeCount}
+            </span>
+          ) : null}
+          {link.to === '/wallet' && walletBalanceSats != null ? (
+            <span className="nav-badge" aria-label={`${formatSats(walletBalanceSats)} in wallet`}>
+              {formatSats(walletBalanceSats)}
             </span>
           ) : null}
         </NavLink>
@@ -63,7 +72,10 @@ function SidebarFooter({ theme }: { theme: 'dark' | 'light' }) {
 }
 
 export function Shell() {
-  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox } = useAppState()
+  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox, arkStatus } =
+    useAppState()
+  const walletBalanceSats =
+    !sandbox && hasWithdrawableWalletBalance(arkStatus?.balanceSats) ? (arkStatus?.balanceSats ?? null) : null
   const location = useLocation()
   const onWelcome = location.pathname === '/welcome'
   const landing = location.pathname === '/' || location.pathname === '/tutorial'
@@ -101,7 +113,7 @@ export function Shell() {
         <aside className="sidebar" aria-label="Main">
           <BrandLink />
           <nav className="sidebar-nav">
-            <NavItems unreadTradeCount={unreadTradeCount} />
+            <NavItems unreadTradeCount={unreadTradeCount} walletBalanceSats={walletBalanceSats} />
           </nav>
           <SidebarFooter theme={theme} />
         </aside>
@@ -182,7 +194,11 @@ export function Shell() {
               </button>
             </header>
             <nav className="drawer-nav">
-              <NavItems unreadTradeCount={unreadTradeCount} onNavigate={() => setMenuOpen(false)} />
+              <NavItems
+                unreadTradeCount={unreadTradeCount}
+                walletBalanceSats={walletBalanceSats}
+                onNavigate={() => setMenuOpen(false)}
+              />
             </nav>
             <SidebarFooter theme={theme} />
           </div>

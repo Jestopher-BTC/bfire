@@ -1,4 +1,13 @@
 const HRP_AMOUNT = /^(lnbc|lntb|lnbcrt|lntbs)(\d+)([munp]?)1/i
+const BOLT11_PREFIX = /^(lightning:)?(lnbc|lntb|lnbcrt|lntbs)/i
+
+export function isBolt11Invoice(value: string): boolean {
+  return BOLT11_PREFIX.test(value.trim())
+}
+
+export function normalizeBolt11Invoice(value: string): string {
+  return value.trim().replace(/^lightning:/i, '')
+}
 
 const MULTIPLIER_BTC: Record<string, number> = {
   '': 1,

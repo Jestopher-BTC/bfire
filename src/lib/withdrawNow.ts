@@ -17,6 +17,11 @@ export function tradeNeedsUnlockedFunding(stored: StoredTrade): boolean {
   return currentUserStep(stored.trade) === 2
 }
 
+/** True only after the wallet has loaded a positive spendable balance. */
+export function hasWithdrawableWalletBalance(balanceSats: number | null | undefined): boolean {
+  return typeof balanceSats === 'number' && Number.isFinite(balanceSats) && balanceSats > 0
+}
+
 /** Available wallet sats that are not waiting to lock into an active trade. */
 export function shouldPromptWithdrawSettledBalance(input: {
   sandbox: boolean
@@ -24,6 +29,6 @@ export function shouldPromptWithdrawSettledBalance(input: {
   trades: StoredTrade[]
 }): boolean {
   if (input.sandbox) return false
-  if (!input.balanceSats || input.balanceSats <= 0) return false
+  if (!hasWithdrawableWalletBalance(input.balanceSats)) return false
   return !input.trades.some(tradeNeedsUnlockedFunding)
 }

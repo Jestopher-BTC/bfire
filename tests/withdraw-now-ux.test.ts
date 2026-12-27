@@ -4,6 +4,7 @@ import { bytesToHex } from '../src/lib/bytes'
 import { sampleListings } from '../src/sandbox/samples'
 import { applyLocalAction, createOfferTrade, offerBodyFor } from '../src/protocol/tradeRuntime'
 import {
+  hasWithdrawableWalletBalance,
   shouldPromptWithdrawSettledBalance,
   tradeNeedsUnlockedFunding,
   WITHDRAW_NOW_BODY,
@@ -81,5 +82,13 @@ describe('withdraw-now settled balance prompts', () => {
   it('does not prompt in practice mode or with a zero balance', () => {
     expect(shouldPromptWithdrawSettledBalance({ sandbox: true, balanceSats: 2_000, trades: [] })).toBe(false)
     expect(shouldPromptWithdrawSettledBalance({ sandbox: false, balanceSats: 0, trades: [] })).toBe(false)
+    expect(shouldPromptWithdrawSettledBalance({ sandbox: false, balanceSats: null, trades: [] })).toBe(false)
+  })
+
+  it('treats a loaded positive balance as withdrawable and ignores loading or zero', () => {
+    expect(hasWithdrawableWalletBalance(2_000)).toBe(true)
+    expect(hasWithdrawableWalletBalance(0)).toBe(false)
+    expect(hasWithdrawableWalletBalance(null)).toBe(false)
+    expect(hasWithdrawableWalletBalance(undefined)).toBe(false)
   })
 })

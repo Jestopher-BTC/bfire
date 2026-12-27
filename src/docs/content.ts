@@ -58,7 +58,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ol',
             items: [
               'Open [Welcome](/welcome) and create a local account, or connect a NIP-07 or NIP-46 signer. Save the recovery key, and the optional passphrase if you set one, before you fund live sats.',
-              'Save a Lightning Address on [Payout](/payout). Cash App users can use `cashtag@cash.app`. Strike users can use `you@strike.me`. See [Live mainnet trades](/docs/live).',
+              'Save a Lightning Address on [Wallet](/wallet). Cash App users can use `cashtag@cash.app`. Strike users can use `you@strike.me`. See [Live mainnet trades](/docs/live).',
               'Try the 60-second demo from [About](/about), or replay the [tutorial](/tutorial).',
               'Browse [Listings](/listings), or [sell an item](/sell). After a Live trade finishes, withdraw from Payout right away.',
             ],
@@ -166,7 +166,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Payout](/payout), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open. Keep the page open until your Lightning wallet shows the payment.',
+            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Wallet](/wallet), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open. Keep the page open until your Lightning wallet shows the payment.',
           },
         ],
       },
@@ -254,7 +254,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Save the address on [Payout](/payout), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Any valid address can be tried, including `cashtag@cash.app` and `you@strike.me`.',
+            text: 'Save the address on [Wallet](/wallet), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Any valid address can be tried, including `cashtag@cash.app` and `you@strike.me`.',
           },
         ],
       },

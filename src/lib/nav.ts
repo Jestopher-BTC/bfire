@@ -4,6 +4,7 @@ export const APP_NAV = [
   { to: '/listings', label: 'Listings' },
   { to: '/btc', label: 'Buy/Sell BTC' },
   { to: '/trades', label: 'Your Trades' },
+  { to: '/wallet', label: 'Wallet' },
   { to: '/settings', label: 'Settings' },
 ] as const
 
@@ -38,8 +39,9 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname === '/trades') return 'Your Trades'
   if (pathname.startsWith('/trades/')) return 'Trade'
   if (pathname.startsWith('/item/')) return 'Offer details'
+  if (pathname.startsWith('/settings/logs')) return 'Logs'
   if (pathname.startsWith('/settings')) return 'Settings'
-  if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Payout'
+  if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Wallet'
   if (pathname.startsWith('/welcome')) return 'Welcome'
   return '₿Fire'
 }

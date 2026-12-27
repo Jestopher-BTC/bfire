@@ -7,7 +7,7 @@ import { formatSats } from '../lib/format'
 export function SettledBalanceBanner() {
   const { sandbox, arkStatus, trades } = useAppState()
   const location = useLocation()
-  const balanceSats = arkStatus?.balanceSats ?? 0
+  const balanceSats = arkStatus?.balanceSats
   if (
     !shouldPromptWithdrawSettledBalance({
       sandbox,
@@ -17,7 +17,7 @@ export function SettledBalanceBanner() {
   ) {
     return null
   }
-  if (location.pathname === '/payout') return null
+  if (location.pathname === '/wallet' || location.pathname === '/payout') return null
   if (location.pathname.startsWith('/trades/')) {
     const tradeId = decodeURIComponent(location.pathname.slice('/trades/'.length))
     const open = trades.find((item) => item.id === tradeId)
@@ -27,9 +27,9 @@ export function SettledBalanceBanner() {
   return (
     <div className="settled-balance-banner" role="status" data-settled-balance-banner="true">
       <p>
-        <strong>{formatSats(balanceSats)} settled.</strong> {WITHDRAW_NOW_SHORT}
+        <strong>{formatSats(balanceSats ?? 0)} settled.</strong> {WITHDRAW_NOW_SHORT}
       </p>
-      <Link className="primary tap" to="/payout">
+      <Link className="primary tap" to="/wallet">
         Withdraw now
       </Link>
     </div>

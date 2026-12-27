@@ -11,10 +11,12 @@ export function TradeLedgerStrip({
   trade,
   role,
   timer,
+  withdrawSettled,
 }: {
   trade: TradeState
   role: Role
   timer: TradeTimer | null
+  withdrawSettled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const cost = ledgerCostCopy(trade, role)
@@ -66,7 +68,7 @@ export function TradeLedgerStrip({
           </div>
           <div>
             <p className="kicker">To get your deposit back</p>
-            <p>{depositBackCopy(trade, role)}</p>
+            <p>{depositBackCopy(trade, role, withdrawSettled === undefined ? undefined : { withdrawSettled })}</p>
           </div>
         </div>
       ) : null}

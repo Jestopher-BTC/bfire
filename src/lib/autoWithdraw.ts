@@ -5,9 +5,9 @@ import { isPendingSwapOpen, type PendingSwapRecord } from '../ark/recoveryStore'
 import type { StoredTrade, TradeStage } from '../types'
 
 export const AUTO_WITHDRAW_PAUSED_NOTE =
-  'Auto-withdraw is paused while a trade is waiting for your deposit.'
+  'Auto-withdraw is paused while a trade is locking deposits.'
 
-/** Stages where a live trade can still be waiting for this user's lock deposit. */
+/** Stages before the escrow funding transaction is finalized (`locked`). */
 const PRE_LOCK_STAGES = new Set<TradeStage | 'funding' | 'expired'>([
   'offered',
   'accepted',
@@ -26,20 +26,21 @@ export function saveAutoWithdraw(enabled: boolean): void {
   saveJson(STORAGE_KEYS.autoWithdraw, enabled)
 }
 
-export function myLockedForTrade(stored: StoredTrade): boolean {
-  return stored.userRole === 'buyer' ? stored.trade.buyerBoarded : stored.trade.sellerBoarded
-}
-
 function tradeExpired(stored: StoredTrade, now?: number): boolean {
   const stage = stored.trade.stage as TradeStage | 'expired'
   if (stage === 'expired') return true
   return offerExpired(stored.trade, now) || boardingExpired(stored.trade, now)
 }
 
-function tradeAwaitsUserDeposit(stored: StoredTrade, now?: number): boolean {
+/**
+ * A live trade keeps auto-withdraw paused through every pre-lock stage, even after this
+ * user publishes `trade.fund_psbt` (which sets `buyerBoarded`/`sellerBoarded`). That flag
+ * only means a signed share was announced; the funding coin stays spendable in the wallet
+ * until `trade.fund_finalize` moves the trade to `locked`.
+ */
+function tradeAwaitsEscrowLock(stored: StoredTrade, now?: number): boolean {
   if (stored.demo || stored.trade.sandbox) return false
   if (isTradeFinished(stored.trade) || tradeExpired(stored, now)) return false
-  if (myLockedForTrade(stored)) return false
   return PRE_LOCK_STAGES.has(stored.trade.stage as TradeStage | 'funding' | 'expired')
 }
 
@@ -49,7 +50,7 @@ function hasOpenIncomingSwapIn(pendingSwapIns: PendingSwapRecord[] | undefined):
 }
 
 /**
- * Pause auto-withdraw while a live trade still needs this user's deposit, or while
+ * Pause auto-withdraw while a live trade has not finished locking its escrow, or while
  * an incoming Lightning swap-in is still funding that lock.
  */
 export function shouldPauseAutoWithdraw(
@@ -58,5 +59,5 @@ export function shouldPauseAutoWithdraw(
   now?: number,
 ): boolean {
   if (hasOpenIncomingSwapIn(pendingSwapIns)) return true
-  return trades.some((stored) => tradeAwaitsUserDeposit(stored, now))
+  return trades.some((stored) => tradeAwaitsEscrowLock(stored, now))
 }

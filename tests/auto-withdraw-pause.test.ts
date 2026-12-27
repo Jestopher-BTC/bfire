@@ -75,17 +75,50 @@ describe('shouldPauseAutoWithdraw', () => {
     expect(shouldPauseAutoWithdraw([storedTrade({ role: 'seller', stage: 'accepted' })])).toBe(true)
   })
 
-  it('does not pause once this user has already locked', () => {
+  it('keeps pausing after this user announces a funding share but before escrow finalizes', () => {
+    // `trade.fund_psbt` sets buyerBoarded/sellerBoarded while the coin is still in the wallet.
+    for (const stage of ['funding', 'boarding', 'boarded', 'proposed', 'fund_init'] as const) {
+      expect(
+        shouldPauseAutoWithdraw([
+          storedTrade({ role: 'buyer', stage, buyerBoarded: true, sellerBoarded: false }),
+        ]),
+      ).toBe(true)
+      expect(
+        shouldPauseAutoWithdraw([
+          storedTrade({ role: 'seller', stage, buyerBoarded: false, sellerBoarded: true }),
+        ]),
+      ).toBe(true)
+    }
     expect(
       shouldPauseAutoWithdraw([
-        storedTrade({ role: 'buyer', stage: 'boarding', buyerBoarded: true, sellerBoarded: false }),
+        storedTrade({ role: 'buyer', stage: 'boarded', buyerBoarded: true, sellerBoarded: true }),
       ]),
-    ).toBe(false)
+    ).toBe(true)
     expect(
       shouldPauseAutoWithdraw([
-        storedTrade({ role: 'seller', stage: 'boarding', buyerBoarded: false, sellerBoarded: true }),
+        storedTrade({ role: 'seller', stage: 'boarded', buyerBoarded: true, sellerBoarded: true }),
       ]),
-    ).toBe(false)
+    ).toBe(true)
+    expect(
+      shouldPauseAutoWithdraw([
+        storedTrade({ role: 'buyer', stage: 'accepted', buyerBoarded: true, sellerBoarded: false }),
+      ]),
+    ).toBe(true)
+  })
+
+  it('stops pausing once the escrow is locked', () => {
+    for (const stage of ['locked', 'handoff', 'rolled'] as const) {
+      expect(
+        shouldPauseAutoWithdraw([
+          storedTrade({ role: 'buyer', stage, buyerBoarded: true, sellerBoarded: true }),
+        ]),
+      ).toBe(false)
+      expect(
+        shouldPauseAutoWithdraw([
+          storedTrade({ role: 'seller', stage, buyerBoarded: true, sellerBoarded: true }),
+        ]),
+      ).toBe(false)
+    }
   })
 
   it('does not pause for finished trades', () => {

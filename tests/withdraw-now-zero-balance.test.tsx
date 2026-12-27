@@ -172,8 +172,7 @@ describe('finished trade withdraw nag', () => {
   it('shows a compact Withdraw in Wallet prompt when the wallet still has sats', async () => {
     await renderFinishedTrade(4_200)
     expect(screen.getByText(/This trade is settled. Withdraw now to your Lightning Address/)).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Withdraw now' })).toBeTruthy()
-    expect(screen.getAllByRole('link', { name: 'Withdraw in Wallet' }).length).toBeGreaterThan(0)
+    expect(screen.getAllByRole('link', { name: 'Withdraw in Wallet' })).toHaveLength(1)
     expect(screen.queryByText(/Withdraw settled funds now/)).toBeNull()
     expect(document.querySelector('[data-lightning-payout="true"]')).toBeNull()
   })

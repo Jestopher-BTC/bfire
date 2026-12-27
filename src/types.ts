@@ -227,6 +227,21 @@ export interface TradeState {
   termsHash?: string
   settleArkTxid?: string
   settlementAction?: 'close' | 'partial' | 'cancel' | 'forfeit'
+  offerMethod?: OfferMethod | null
+  offerTerms?: OfferTerms | null
+  /** When the buyer said that a shipped item arrived. */
+  receivedAt?: number | null
+}
+
+/** How the buyer wants to get the item. */
+export type OfferMethod = 'meetup' | 'pickup' | 'delivery'
+
+/** A price and deposit that the buyer proposes in place of the listing's own. */
+export interface OfferTerms {
+  itemSats: number
+  /** Extra pay for delivery. */
+  extraSats: number
+  bondRatio: number
 }
 
 export interface TradeChatMessage {

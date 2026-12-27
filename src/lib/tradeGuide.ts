@@ -1,11 +1,13 @@
-import { formatSatsWithUsd } from './btcPrice'
+import { formatAmount } from './priceUnit'
+import { isBtcListing } from './btcOffers'
+import { listingFulfillment } from './listingLocation'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 
 export const TRADE_STEPS = [
-  { n: 1, label: 'Offer & accept' },
+  { n: 1, label: 'Offer' },
   { n: 2, label: 'Lock deposits' },
-  { n: 3, label: 'Ship / hand off' },
-  { n: 4, label: 'Confirm & release' },
+  { n: 3, label: 'Get the item' },
+  { n: 4, label: 'Check and pay' },
 ] as const
 
 export type UserStep = 1 | 2 | 3 | 4
@@ -57,7 +59,7 @@ export function tradeStatusLabel(trade: TradeState): string {
     return trade.payouts.buyer || trade.payouts.seller ? 'Canceled — Full Refund Sent' : 'Canceled'
   }
   const step = currentUserStep(trade)
-  return `Step ${step} of 4 · ${TRADE_STEPS[step - 1].label}`
+  return `Step ${step} of 4: ${TRADE_STEPS[step - 1].label}`
 }
 
 export function otherRole(role: Role): Role {
@@ -70,6 +72,17 @@ export function defaultHandoffMode(listing: Pick<Listing, 'title' | 'summary' | 
   const mentionsMeetup = /\b(meetup|meet up|pickup|pick up|local pickup|in person|in-person)\b/.test(text)
   if (mentionsShip && !mentionsMeetup) return 'ship'
   return 'meetup'
+}
+
+/** How the item changes hands. A trade starts with a placeholder mode, so read it only after someone sets it. */
+export function agreedHandoffMode(trade: TradeState): HandoffMode {
+  if (trade.shipped && trade.handoffMode) return trade.handoffMode
+  if (trade.deliveryReady && trade.deliveryMode) return trade.deliveryMode
+  if (trade.offerMethod) return trade.offerMethod === 'delivery' ? 'ship' : 'meetup'
+  const kind = listingFulfillment(trade.listing)
+  if (kind === 'shipping') return 'ship'
+  if (kind === 'meetup') return 'meetup'
+  return defaultHandoffMode(trade.listing)
 }
 
 export function tradeChatStarted(trade: TradeState): boolean {
@@ -97,39 +110,54 @@ export function waitingOnRole(trade: TradeState, role: Role): Role | null {
     if (!trade.sellerBoarded) return 'seller'
     return null
   }
-  if (step === 3) {
-    // Delivery and handoff updates are optional once deposits lock. The buyer can release anytime.
-    return role === 'buyer' ? null : 'buyer'
+  if (step === 3 && !isBtcListing(trade.listing)) {
+    const digital = listingFulfillment(trade.listing) === 'digital'
+    // Both people arrange a meetup, so neither one waits.
+    if (!digital && agreedHandoffMode(trade) === 'meetup') return null
+    const next = !digital && !trade.deliveryReady ? 'buyer' : 'seller'
+    return role === next ? null : next
   }
+  if (step === 3) return role === 'buyer' ? null : 'buyer'
   if (step === 4) return role === 'buyer' ? null : 'buyer'
   return null
 }
 
+/** The headline of a trade: what happens now, in one short sentence. */
 export function whoseTurnLabel(trade: TradeState, role: Role): string {
   if (isTradeFinished(trade)) return 'This trade is finished'
+  const them = otherRole(role)
   if (trade.cancelRequest) {
-    return trade.cancelRequest.from === role ? 'Waiting on the other person' : 'Your turn: review the cancel request'
+    return trade.cancelRequest.from === role ? `Waiting for the ${them} to agree to a refund` : `The ${them} asks to cancel and refund everyone`
   }
   if (trade.splitRequest) {
-    return trade.splitRequest.from === role ? 'Waiting on the other person' : 'Your turn: review the split'
+    return trade.splitRequest.from === role ? `Waiting for the ${them} to answer your request` : `The ${them} proposes a new price`
   }
-  const waiting = waitingOnRole(trade, role)
+  const buyer = role === 'buyer'
   const step = currentUserStep(trade)
   if (step === 1) {
-    if (trade.stage === 'idle') return role === 'buyer' ? 'Your turn: send the offer' : 'Waiting on buyer'
-    if (trade.stage === 'offered') return role === 'seller' ? 'Your turn: accept or decline' : 'Waiting on seller'
+    if (trade.stage === 'idle') return buyer ? 'Make your offer' : 'Waiting for the buyer to send an offer'
+    return buyer ? 'Your offer is with the seller' : 'You have an offer'
   }
   if (step === 2) {
-    const mineLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
-    if (!mineLocked) {
-      const amount = role === 'buyer' ? trade.payoff.buyerLock : trade.payoff.sellerBond
-      return `Your turn: lock ${formatSatsWithUsd(amount)}`
+    if (!(buyer ? trade.buyerBoarded : trade.sellerBoarded)) {
+      return `Lock ${formatAmount(buyer ? trade.payoff.buyerLock : trade.payoff.sellerBond)} to start`
     }
-    return waiting === 'buyer' ? 'Waiting on buyer' : 'Waiting on seller'
+    return (buyer ? trade.sellerBoarded : trade.buyerBoarded) ? 'Confirming the escrow' : `Waiting for the ${them} to lock`
   }
-  if (step === 3) {
-    return role === 'buyer' ? 'Your turn: coordinate delivery or release payment' : 'Waiting on buyer'
+  if (isBtcListing(trade.listing)) {
+    return buyer ? 'Finish the payment in chat, then release' : 'Finish the payment in chat'
   }
-  if (step === 4) return role === 'buyer' ? 'Your turn: release payment' : 'Waiting on buyer'
-  return waiting ? `Waiting on ${waiting}` : 'Your turn'
+  const digital = listingFulfillment(trade.listing) === 'digital'
+  const ship = !digital && agreedHandoffMode(trade) === 'ship'
+  if (digital) {
+    if (buyer) return trade.shipped ? 'Check the item, then pay the seller' : 'The seller is sending your item'
+    return trade.shipped ? 'Waiting for the buyer to check it and pay' : 'Send the item to the buyer'
+  }
+  if (!trade.shipped) {
+    if (ship && !trade.deliveryReady) return buyer ? 'Tell the seller where to send it' : 'Waiting for the buyer’s address'
+    if (ship) return buyer ? 'The seller is getting your item ready' : 'Ship the item'
+    return buyer ? 'Meet the seller and check the item' : 'Meet the buyer and hand over the item'
+  }
+  if (buyer) return ship && !trade.receivedAt ? 'Your item is on its way' : 'Take your time and check it'
+  return ship && !trade.receivedAt ? 'The item is on its way to the buyer' : 'Waiting for the buyer to check it and pay'
 }

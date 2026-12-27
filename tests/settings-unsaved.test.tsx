@@ -103,7 +103,7 @@ describe('settings unsaved changes', () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings')
 
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'You' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull()
 
     await user.type(screen.getByLabelText('Name shown on this device'), 'Jesse')
@@ -121,39 +121,39 @@ describe('settings unsaved changes', () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings')
 
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'You' })).toBeTruthy()
     await user.type(screen.getByLabelText('Name shown on this device'), 'Jesse')
-    await user.click(screen.getAllByRole('link', { name: 'Listings' })[0]!)
+    await user.click(screen.getAllByRole('link', { name: 'Market' })[0]!)
 
     expect(await screen.findByRole('dialog', { name: 'Leave Settings?' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Stay and save' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Discard & leave' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'You' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Stay and save' }))
     expect((await screen.findAllByText('Settings saved ✓')).length).toBeGreaterThan(0)
     expect(screen.queryByRole('dialog', { name: 'Leave Settings?' })).toBeNull()
-    expect(screen.getByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'You' })).toBeTruthy()
   })
 
   it('discards unsaved Settings changes and leaves after confirmation', async () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings')
 
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'You' })).toBeTruthy()
     await user.type(screen.getByLabelText('Name shown on this device'), 'Jesse')
-    await user.click(screen.getAllByRole('link', { name: 'Listings' })[0]!)
+    await user.click(screen.getAllByRole('link', { name: 'Market' })[0]!)
     expect(await screen.findByRole('dialog', { name: 'Leave Settings?' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Discard & leave' }))
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
   })
 
   it('registers a beforeunload guard while Settings is dirty', async () => {
     const user = userEvent.setup()
     renderSettingsApp('/settings')
 
-    expect(await screen.findByRole('heading', { name: 'Account and vault' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'You' })).toBeTruthy()
     await user.type(screen.getByLabelText('Name shown on this device'), 'Jesse')
 
     const event = new Event('beforeunload', { cancelable: true }) as BeforeUnloadEvent

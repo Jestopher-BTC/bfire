@@ -1,30 +1,16 @@
 import { Link } from 'react-router-dom'
 import { modeCopy } from '../lib/modeCopy'
-import { networkLabelFor } from '../protocol/constants'
+import { ARKADE_NETWORK, networkLabelFor } from '../protocol/constants'
 import { useAppState } from '../state/AppState'
 
-export function ModeBanner() {
+/** Shows when sats are not real. Live mode on Mainnet is the normal state and needs no label. */
+export function ModePill() {
   const { sandbox } = useAppState()
   const copy = modeCopy(sandbox)
-
+  if (!sandbox && ARKADE_NETWORK === 'bitcoin') return null
   return (
-    <div className={`mode-banner ${copy.kind}`} role="status" aria-live="polite">
-      <p className="mode-banner-copy" title={copy.detail}>
-        <strong>{copy.label}</strong>
-        <span className="mode-banner-detail mode-banner-detail-full">
-          {copy.kind === 'practice'
-            ? 'simulated payments · no real sats'
-            : `${networkLabelFor()} · Lightning`}
-        </span>
-        <span className="mode-banner-detail mode-banner-detail-short">
-          {copy.kind === 'practice' ? 'no real sats' : networkLabelFor()}
-        </span>
-      </p>
-      <div className="mode-banner-actions">
-        <Link className="mode-banner-settings" to="/settings">
-          Settings
-        </Link>
-      </div>
-    </div>
+    <Link className="mode-pill" to="/settings#mode" title={copy.detail}>
+      {sandbox ? 'Practice' : networkLabelFor()}
+    </Link>
   )
 }

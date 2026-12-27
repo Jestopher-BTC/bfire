@@ -1,12 +1,39 @@
-export const APP_NAV = [
-  { to: '/about', label: 'About' },
-  { to: '/docs', label: 'Docs' },
-  { to: '/listings', label: 'Listings' },
-  { to: '/btc', label: 'Buy/Sell BTC' },
-  { to: '/trades', label: 'Your Trades' },
-  { to: '/wallet', label: 'Wallet' },
-  { to: '/settings', label: 'Settings' },
-] as const
+export type TabId = 'market' | 'trades' | 'wallet' | 'you'
+
+export const APP_TABS: { id: TabId; to: string; label: string }[] = [
+  { id: 'market', to: '/listings', label: 'Market' },
+  { id: 'trades', to: '/trades', label: 'Trades' },
+  { id: 'wallet', to: '/wallet', label: 'Wallet' },
+  { id: 'you', to: '/settings', label: 'You' },
+]
+
+const TAB_PATHS: [string, TabId][] = [
+  ['/listings', 'market'],
+  ['/item', 'market'],
+  ['/btc', 'market'],
+  ['/sell', 'market'],
+  ['/trades', 'trades'],
+  ['/wallet', 'wallet'],
+  ['/settings', 'you'],
+  ['/about', 'you'],
+  ['/docs', 'you'],
+]
+
+const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`)
+
+export function tabForPath(pathname: string): TabId | null {
+  return TAB_PATHS.find(([base]) => under(pathname, base))?.[1] ?? null
+}
+
+/** Pages one level below a tab get a Back link to it. */
+export function backLinkForPath(pathname: string): { to: string; label: string } | null {
+  if (pathname === '/btc/new') return { to: '/btc', label: 'Bitcoin offers' }
+  if (under(pathname, '/item') || pathname === '/sell') return { to: '/listings', label: 'Market' }
+  if (pathname.startsWith('/trades/')) return { to: '/trades', label: 'Trades' }
+  if (pathname.startsWith('/docs/')) return { to: '/docs', label: 'Docs' }
+  if (pathname === '/settings/logs' || pathname === '/about' || pathname === '/docs') return { to: '/settings', label: 'You' }
+  return null
+}
 
 export function isPublicBrowsePath(pathname: string): boolean {
   if (
@@ -31,22 +58,22 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname === '/') return 'Arrival'
   if (pathname === '/about') return 'About'
   if (pathname === '/docs' || pathname.startsWith('/docs/')) return 'Docs'
-  if (pathname === '/listings') return 'Listings'
+  if (pathname === '/listings') return 'Market'
   if (pathname === '/tutorial') return 'Tutorial'
   if (pathname.startsWith('/sell')) return 'Sell an item'
-  if (pathname === '/btc') return 'Buy/Sell BTC'
+  if (pathname === '/btc') return 'Bitcoin offers'
   if (pathname.startsWith('/btc/')) return 'Post BTC offer'
-  if (pathname === '/trades') return 'Your Trades'
+  if (pathname === '/trades') return 'Trades'
   if (pathname.startsWith('/trades/')) return 'Trade'
   if (pathname.startsWith('/item/')) return 'Offer details'
   if (pathname.startsWith('/settings/logs')) return 'Logs'
-  if (pathname.startsWith('/settings')) return 'Settings'
+  if (pathname.startsWith('/settings')) return 'You'
   if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Wallet'
   if (pathname.startsWith('/welcome')) return 'Welcome'
   return '₿Fire'
 }
 
 export function sellActionForPath(pathname: string): { to: string; label: string } {
-  if (pathname === '/btc' || pathname.startsWith('/btc/')) return { to: '/btc/new', label: '+ Offer' }
-  return { to: '/sell', label: '+ Sell' }
+  if (pathname === '/btc' || pathname.startsWith('/btc/')) return { to: '/btc/new', label: 'Post offer' }
+  return { to: '/sell', label: 'Sell' }
 }

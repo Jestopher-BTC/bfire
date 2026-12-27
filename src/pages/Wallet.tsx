@@ -2,19 +2,19 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { isLightningAddress } from '../lib/lightning'
-import { formatSats } from '../lib/format'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { InlineConfirm } from '../components/InlineConfirm'
-import { modeCopy } from '../lib/modeCopy'
-import { WithdrawNowPrompt } from '../components/WithdrawNowPrompt'
+import { PriceAmount } from '../components/PriceAmount'
+import { SettingGroup, SettingRow } from '../components/SettingRow'
+import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
+import { myLockAmount } from '../lib/tradeLedger'
+import { roleForStoredTrade } from '../protocol/tradeSync'
 import { useActionFeedback } from '../state/ActionFeedback'
-import { hasWithdrawableWalletBalance } from '../lib/withdrawNow'
+import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 
 export function WalletPage() {
   const {
-    theme,
-    setTheme,
     session,
     lud16Draft,
     setLud16Draft,
@@ -22,14 +22,23 @@ export function WalletPage() {
     sandbox,
     arkStatus,
     arkOpening,
+    trades,
   } = useAppState()
   const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
   const [phase, setPhase] = useState<'idle' | 'working' | 'saved' | 'error'>('idle')
-  const copy = modeCopy(sandbox)
+  const locked = trades
+    .filter((item) => tradeHasLockedSats(item.trade) && !isTradeFinished(item.trade))
+    .map((item) => ({ item, role: roleForStoredTrade(item, session) }))
   const walletSyncing = Boolean(!sandbox && (arkOpening || arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats
   const emptyBalance = !sandbox && balanceSats === 0
+
+  function openWithdraw() {
+    const row = document.getElementById('withdraw')
+    if (row instanceof HTMLDetailsElement) row.open = true
+    row?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   async function savePayout() {
     setPhase('working')
@@ -49,34 +58,59 @@ export function WalletPage() {
   }
 
   return (
-    <section className="stack narrow">
-      <p className="kicker">Wallet</p>
-      <h1>Your BFire wallet</h1>
+    <section className="stack wallet-page">
+      <h1>Wallet</h1>
       {sandbox ? (
-        <p>Practice mode keeps wallet payments simulated. Switch to Live mode to see a real Arkade balance.</p>
+        <article className="balance-card">
+          <p>Practice</p>
+          <strong>No real sats here</strong>
+          <p>Practice mode keeps wallet payments simulated. Switch to Live mode to see a real Arkade balance.</p>
+          <Link className="glow-button" to="/settings#mode">
+            Change mode
+          </Link>
+        </article>
       ) : (
-        <article className="panel stack" data-wallet-balance="true">
-          <p className="kicker">Live balance</p>
-          <h2>
-            {walletSyncing ? 'Syncing wallet balance…' : formatSats(balanceSats ?? 0)}
-          </h2>
+        <article className="balance-card" data-wallet-balance="true">
+          <p>{hasWithdrawableWalletBalance(balanceSats) ? 'Ready to withdraw' : 'Balance'}</p>
+          <strong>{walletSyncing ? 'Syncing wallet balance…' : <PriceAmount sats={balanceSats ?? 0} both />}</strong>
           {emptyBalance ? (
-            <p className="muted">0 sats. Nothing settled is waiting in this wallet.</p>
+            <p>0 sats. Nothing settled is waiting in this wallet.</p>
           ) : hasWithdrawableWalletBalance(balanceSats) ? (
-            <p className="muted">Settled sats are ready to withdraw to your Lightning Address or a BOLT11 invoice.</p>
+            <>
+              <button type="button" className="glow-button" onClick={openWithdraw}>
+                Withdraw now
+              </button>
+              <p>{WITHDRAW_NOW_BODY}</p>
+            </>
           ) : (
-            <p className="muted">The live Arkade balance appears here once the wallet finishes opening.</p>
+            <p>The live Arkade balance appears here once the wallet finishes opening.</p>
           )}
         </article>
       )}
-      <WithdrawNowPrompt
-        onAction={() =>
-          document.querySelector('[data-lightning-payout="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-        }
-      />
 
-      <article className="panel stack">
-        <h2>Lightning Address</h2>
+      {locked.length ? (
+        <SettingGroup title="Locked in trades">
+          {locked.map(({ item, role }) => (
+            <Link key={item.id} className="setting-link" to={`/trades/${item.id}`}>
+              <span>
+                {item.trade.listing.title}
+                <small>
+                  <PriceAmount sats={role === 'buyer' ? item.trade.payoff.happy.buyer : item.trade.payoff.happy.seller} /> comes
+                  to you when it finishes
+                </small>
+              </span>
+              <span className="setting-value">
+                <PriceAmount sats={myLockAmount(item.trade, role)} />
+              </span>
+            </Link>
+          ))}
+        </SettingGroup>
+      ) : null}
+
+      <ArkadeWalletPanel />
+
+      <SettingGroup title="Your details">
+        <SettingRow id="payout" title="Payout address" value={session?.lud16 || 'Not set'} warn={!session?.lud16}>
         <p>
           Withdraw settled Bitcoin to your Lightning Address, like <strong>you@strike.me</strong>.
         </p>
@@ -115,39 +149,11 @@ export function WalletPage() {
           />
         </div>
         {session?.lud16 ? <p className="muted">Currently saving payouts to {session.lud16}.</p> : null}
-      </article>
-
-      <ArkadeWalletPanel />
-
-      <article className="panel stack">
-        <h2>Low-timer alerts</h2>
-        <p>Get a warning on this phone when a deposit window or trade deadline is running low.</p>
-        <TimerAlertToggle />
-      </article>
-
-      <article className="panel stack">
-        <h2>Appearance</h2>
-        <p className="muted">
-          {theme === 'dark' ? 'Night Watch is on.' : 'Daylight Post is on.'} Appearance also lives in Settings.
-        </p>
-        <button type="button" className="ghost tap" onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}>
-          Switch to {theme === 'dark' ? 'Daylight Post' : 'Night Watch'}
-        </button>
-        <Link className="text-link tap" to="/about">
-          How BFire works
-        </Link>
-      </article>
-
-      <article className="panel stack">
-        <h2>Settings</h2>
-        <p>
-          {copy.label}: {copy.detail}
-        </p>
-        <Link className="primary tap" to="/settings">
-          Open Settings
-        </Link>
-        <p className="muted">Mode, signer app, relays, and backup live on the Settings page.</p>
-      </article>
+        </SettingRow>
+        <SettingRow title="Deadline alerts">
+          <TimerAlertToggle />
+        </SettingRow>
+      </SettingGroup>
     </section>
   )
 }

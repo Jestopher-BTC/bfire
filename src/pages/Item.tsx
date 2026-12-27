@@ -1,4 +1,4 @@
-import { LockSummary } from '../components/LockSummary'
+import { ItemPromises } from '../components/ItemPromises'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
@@ -153,20 +153,11 @@ export function ItemPage() {
     <section className="item-layout">
       <ListingGallery images={listingImages(listing)} alt="" />
       <div className="stack">
-        {ownListing ? (
-          <div className="item-kicker">
-            <p className="kicker">{listing.location || 'Listed item'}</p>
-            <span className="listing-pill">Your listing</span>
-          </div>
-        ) : (
-          <p className="kicker">{listing.location || 'Listed item'}</p>
-        )}
-        {listing.scenarioBadge ? <span className="scenario-badge">{listing.scenarioBadge}</span> : null}
-        {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
-        <h1>{listing.title}</h1>
-        <p className="price"><PriceAmount sats={listing.priceSats} /></p>
-        <p>{listing.description}</p>
+        <div className="item-head">
+          <h1>{listing.title}</h1>
+          <p className="price"><PriceAmount sats={listing.priceSats} /></p>
         <p className="muted">
+          {listing.location ? `${listing.location} · ` : ''}
           {isBtcListing(listing)
             ? `${paymentRailLabel(listingPaymentRail(listing))} · ${formatPremium(listing.premiumPct)} · ${Math.round(listing.bondRatio * 100)}% bond`
             : fulfillmentLabel(listing, loadDistanceUnit())}
@@ -180,6 +171,15 @@ export function ItemPage() {
             return distance ? ` · ${distance}` : ''
           })()}
         </p>
+          {ownListing || listing.scenarioBadge || isBtcListing(listing) ? (
+            <p className="tag-row">
+              {ownListing ? <span className="listing-pill">Your listing</span> : null}
+              {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
+              {listing.scenarioBadge ? <span className="listing-pill">{listing.scenarioBadge}</span> : null}
+            </p>
+          ) : null}
+        </div>
+        <p>{listing.description}</p>
         {isBtcListing(listing) && formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd) ? (
           <p className="muted">Fiat range {formatFiatRange(listing.fiatMinUsd, listing.fiatMaxUsd)}</p>
         ) : null}
@@ -240,7 +240,7 @@ export function ItemPage() {
                       <h3>{item.trade.listing.title}</h3>
                       <p>{tradeStatusLabel(item.trade)}</p>
                     </div>
-                    <strong><PriceAmount sats={item.trade.listing.priceSats} compact /></strong>
+                    <strong><PriceAmount sats={item.trade.listing.priceSats} /></strong>
                   </Link>
                 ))
               )}
@@ -256,8 +256,8 @@ export function ItemPage() {
               </p>
             ) : (
               <>
-              {isBtcListing(listing) ? null : <LockSummary listing={listing} payoff={payoff} role={viewerRole} />}
-              <div className="hero-actions">
+              {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
+              <div className="hero-actions item-actions">
                 <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
                   {busy
                     ? 'Starting…'
@@ -267,7 +267,7 @@ export function ItemPage() {
                         ? listingBtcSide(listing) === 'buy'
                           ? 'Sell BTC to this buyer'
                           : 'Buy this BTC'
-                        : 'Buy this item'}
+                        : 'Make an offer'}
                 </button>
                 <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
                   {copied ? 'Copied ✓' : 'Copy share link'}
@@ -279,7 +279,7 @@ export function ItemPage() {
           </>
         )}
         <details className="panel advanced-box" data-disclosure="escrow-bond">
-          <summary>How escrow & bond work ▾</summary>
+          <summary>How a trade works</summary>
           <ShelterCallout compact />
           <p className="kicker">You lock</p>
           <DepositLedger role={viewerRole} itemSats={listing.priceSats} bondSats={viewerBond} />
@@ -305,7 +305,7 @@ export function ItemPage() {
           </p>
         </details>
         <details className="panel advanced-box" data-disclosure="listing-protocol">
-          <summary>Listing & protocol details ▾</summary>
+          <summary>Listing details</summary>
           <ForfeitBeneficiary listing={listing} />
           {canRebroadcast ? <RebroadcastListing listing={listing} relays={relays} /> : null}
         </details>

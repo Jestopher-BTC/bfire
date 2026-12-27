@@ -1,14 +1,14 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatSatsWithUsd } from '../lib/btcPrice'
+import { formatAmount } from '../lib/priceUnit'
 import { CashAppHint } from './CashAppHint'
 import { DepositLedger, PartialRefundLedgers } from './DepositLedger'
 import {
   currentUserStep,
-  defaultHandoffMode,
+  agreedHandoffMode,
   isTradeFinished,
   otherRole,
-  roleLabel,
   tradeHasLockedSats,
   whoseTurnLabel,
 } from '../lib/tradeGuide'
@@ -20,14 +20,21 @@ import {
   partyLud16,
   payoutPreview,
   splitFromDiscount,
+  theirLockAmount,
 } from '../lib/tradeLedger'
 import { isValidPartialDelta } from '../protocol/payoff'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
-import { listingApproxPoint } from '../lib/listingLocation'
+import { listingApproxPoint, listingFulfillment } from '../lib/listingLocation'
 import { UNVERIFIED_FORFEIT_WARNING, isVerifiedForfeitAddress } from '../lib/forfeitRegistry'
 import { listingForfeitAddress } from './ForfeitBeneficiary'
 import { DeadlineNote } from './LockSummary'
+import { OfferBuilder, type OfferDraft } from './OfferBuilder'
+import { OfferReview } from './OfferReview'
+import { StepSchedule } from './StepSchedule'
+import type { TradeSchedule } from '../lib/tradeSchedule'
+import { NotifyPrompt } from './NotifyPrompt'
+import { PriceAmount } from './PriceAmount'
 import { DeliveryLinks } from './DeliveryLinks'
 import { MeetupMap } from './MeetupMap'
 import { LocationSearchInput } from './LocationSearchInput'
@@ -38,7 +45,9 @@ import { safeHandoffPhotos } from '../lib/deliveryPhoto'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
-  onSendOffer?: () => void
+  onSendOffer?: (draft: OfferDraft) => void
+  /** The buyer says that a shipped item arrived. */
+  onArrived?: () => void
   onAccept?: () => void
   onDecline?: () => void
   onWithdraw?: () => void
@@ -61,7 +70,6 @@ export interface TradeStepperActions {
 }
 
 type ConfirmKind =
-  | 'offer'
   | 'accept'
   | 'decline'
   | 'withdraw'
@@ -78,7 +86,7 @@ type ConfirmKind =
   | 'cancel-decline'
 
 function modeLabel(mode: HandoffMode): string {
-  return mode === 'ship' ? 'Ship' : 'Meetup'
+  return mode === 'ship' ? 'Delivery' : 'Meetup'
 }
 
 function composeMeetupDetails(mode: HandoffMode, place: string, details: string): string {
@@ -141,7 +149,11 @@ export function TradeStepper({
   lockReady = true,
   payingToLock = false,
   escrowUnconfirmed = false,
+  asking = null,
+  schedule = null,
+  advisedBond = 1,
   actions,
+  finishedCard,
 }: {
   trade: TradeState
   role: Role
@@ -150,20 +162,33 @@ export function TradeStepper({
   lockReady?: boolean
   payingToLock?: boolean
   escrowUnconfirmed?: boolean
+  /** The seller's own listing terms, to compare with the offer. */
+  asking?: { priceSats: number; bondRatio: number } | null
+  schedule?: TradeSchedule | null
+  advisedBond?: number
   actions: TradeStepperActions
+  /** Replaces the plain ending, for example to offer a withdrawal. */
+  finishedCard?: ReactNode
 }) {
   const step = currentUserStep(trade)
   const finished = isTradeFinished(trade)
   const total = trade.payoff.totalLocked
   const myLock = myLockAmount(trade, role)
   const myLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
-  const listingDefault = defaultHandoffMode(trade.listing)
+  const theirsLocked = role === 'buyer' ? trade.sellerBoarded : trade.buyerBoarded
+  const awaitingArrival =
+    Boolean(trade.shipped && !trade.receivedAt) &&
+    agreedHandoffMode(trade) === 'ship' &&
+    listingFulfillment(trade.listing) !== 'digital'
+  const listingDefault = agreedHandoffMode(trade)
   const submittedMode = trade.deliveryReady ? trade.deliveryMode ?? listingDefault : listingDefault
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [cancelNote, setCancelNote] = useState('')
   const [discountDraft, setDiscountDraft] = useState(String(Math.max(1, Math.min(trade.listing.priceSats - 1, 15000))))
   const [customSplit, setCustomSplit] = useState(false)
-  const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
+  // Follow the agreed mode until the buyer picks another one. This component stays mounted from the offer on.
+  const [buyerMode, setDeliveryMode] = useState<HandoffMode | null>(null)
+  const deliveryMode = buyerMode ?? submittedMode
   const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
   const [meetupPlace, setMeetupPlace] = useState('')
   const latestPin = trade.deliveryHistory?.at(-1)
@@ -199,11 +224,10 @@ export function TradeStepper({
   const depositsLocked = trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled'
   const cancelNoteText = trade.cancelRequest?.note?.trim() ?? ''
   const other = otherRole(role)
-  const myName = partyHandle(trade, role)
   const theirName = partyHandle(trade, other)
   const myLud16 = partyLud16(trade, role)
   const delta = discountDeltaFromSplit(trade)
-  const exitLabel = lockedSats ? 'Mutual cancel' : 'Exit trade'
+  const exitLabel = lockedSats ? 'Ask for a full refund' : 'Exit trade'
   const refundLedgers = (discountSats: number) => (
     <PartialRefundLedgers
       itemSats={trade.listing.priceSats}
@@ -219,7 +243,7 @@ export function TradeStepper({
     if (trade.stage === 'closed') {
       return {
         title: 'Trade complete',
-        body: `Seller gets ${formatSatsWithUsd(trade.payoff.happy.seller)}. Buyer gets ${formatSatsWithUsd(trade.payoff.happy.buyer)} back.`,
+        body: `Seller gets ${formatAmount(trade.payoff.happy.seller)}. Buyer gets ${formatAmount(trade.payoff.happy.buyer)} back.`,
         back: '/trades',
         backLabel: 'Back to Your Trades',
       }
@@ -229,7 +253,7 @@ export function TradeStepper({
       const seller = trade.payoff.partial?.seller ?? 0
       return {
         title: 'Trade complete',
-        body: `Buyer gets ${formatSatsWithUsd(buyer)}. Seller gets ${formatSatsWithUsd(seller)}.`,
+        body: `Buyer gets ${formatAmount(buyer)}. Seller gets ${formatAmount(seller)}.`,
         back: '/trades',
         backLabel: 'Back to Your Trades',
       }
@@ -255,7 +279,6 @@ export function TradeStepper({
 
   function runConfirm() {
     if (!confirm) return
-    if (confirm === 'offer') actions.onSendOffer?.()
     if (confirm === 'accept') actions.onAccept?.()
     if (confirm === 'decline') actions.onDecline?.()
     if (confirm === 'withdraw') actions.onWithdraw?.()
@@ -298,8 +321,7 @@ export function TradeStepper({
   if (endedCopy) {
     return (
       <article className="panel receipt-card" data-step="done">
-        <p className="kicker">Done</p>
-        <h2>{endedCopy.title}</h2>
+        {finishedCard ?? <h2 className="whose-turn">{endedCopy.title}</h2>}
         <p>{endedCopy.body}</p>
         {trade.deliveryReady || deliveryHistoryOf(trade).length ? (
           <div className="stack">
@@ -316,39 +338,8 @@ export function TradeStepper({
     )
   }
 
-  const theirTurnCopy = (() => {
-    if (pendingTheirsCancel) return `${theirName} asked to cancel. They are waiting on your review.`
-    if (pendingTheirsSplit) return `${theirName} proposed a split. They are waiting on your review.`
-    if (pendingMine && trade.cancelRequest) return `Waiting on ${theirName} to approve the cancel and refund everyone, or keep the trade going.`
-    if (pendingMine && trade.splitRequest) {
-      return delta
-        ? `Waiting on ${theirName} to approve the ${formatSatsWithUsd(delta)} discount and release.`
-        : `Waiting on ${theirName} to approve the split.`
-    }
-    if (step === 1 && trade.stage === 'idle') {
-      return role === 'buyer' ? `${theirName} is waiting for the offer.` : `Waiting on ${theirName} to send an offer.`
-    }
-    if (step === 1 && trade.stage === 'offered') {
-      return role === 'seller' ? `${theirName} is waiting for you to accept or decline.` : `Waiting on ${theirName} to accept or decline.`
-    }
-    if (step === 2) {
-      const theirsLocked = role === 'buyer' ? trade.sellerBoarded : trade.buyerBoarded
-      if (!myLocked && theirsLocked) return `${theirName} already locked. Waiting on you.`
-      if (!myLocked) return `${theirName} still needs to lock after you.`
-      if (!theirsLocked) return `Waiting on ${theirName} to lock ${formatSatsWithUsd(role === 'buyer' ? trade.payoff.sellerBond : trade.payoff.buyerLock)}.`
-    }
-    if (step === 3 || step === 4) {
-      return role === 'buyer'
-        ? `You can coordinate delivery or meetup with ${theirName}, or release payment once you have the item.`
-        : `Waiting on ${theirName} to release payment. Shipping or handoff notes are optional.`
-    }
-    return whoseTurnLabel(trade, other)
-  })()
-
   const confirmTitle =
-    confirm === 'offer'
-      ? 'Send this offer?'
-      : confirm === 'accept'
+    confirm === 'accept'
         ? 'Accept this offer?'
         : confirm === 'decline'
           ? 'Decline this offer?'
@@ -365,20 +356,20 @@ export function TradeStepper({
                     ? 'Mark this item shipped?'
                     : 'Mark this handoff complete?'
                   : confirm === 'release'
-                    ? 'Confirm and release payment?'
+                    ? 'Pay the seller?'
                     : confirm === 'discount'
-                      ? 'Propose this discount?'
+                      ? 'Ask for a lower price?'
                       : confirm === 'split'
                         ? 'Propose this split?'
                         : confirm === 'accept-split'
                           ? delta
-                            ? `Approve the ${formatSatsWithUsd(delta)} discount and release?`
+                            ? `Approve the ${formatAmount(delta)} discount and release?`
                             : 'Approve this split and settle?'
                           : confirm === 'decline-split'
                             ? 'Decline this split?'
                             : confirm === 'cancel'
                               ? lockedSats
-                                ? 'Ask to mutually cancel?'
+                                ? 'Ask for a full refund?'
                                 : 'Exit this trade?'
                               : confirm === 'cancel-approve'
                                 ? 'Agree and refund everyone?'
@@ -389,9 +380,7 @@ export function TradeStepper({
                                   : 'Confirm'
 
   const confirmLabel =
-    confirm === 'offer'
-      ? 'Confirm send offer'
-      : confirm === 'accept'
+    confirm === 'accept'
         ? 'Confirm accept'
         : confirm === 'decline'
           ? 'Confirm decline'
@@ -404,9 +393,9 @@ export function TradeStepper({
                 : confirm === 'handoff'
                   ? 'Confirm handoff'
                   : confirm === 'release'
-                    ? 'Confirm release'
+                    ? 'Confirm payment'
                     : confirm === 'discount'
-                      ? 'Confirm discount'
+                      ? 'Confirm request'
                       : confirm === 'split'
                         ? 'Confirm split'
                         : confirm === 'accept-split'
@@ -415,7 +404,7 @@ export function TradeStepper({
                             ? 'Confirm decline split'
                             : confirm === 'cancel'
                               ? lockedSats
-                                ? 'Confirm mutual cancel'
+                                ? 'Confirm refund request'
                                 : 'Confirm exit'
                               : confirm === 'cancel-approve'
                                 ? 'Confirm refund everyone'
@@ -434,15 +423,28 @@ export function TradeStepper({
     <div className="trade-stepper">
       <article className="panel trade-step trade-next-step active" data-step={step} data-expanded="true" data-next-step="true">
         <div className="next-step-you">
-          <p className="kicker">
-            Your next step · {roleLabel(role)} ({myName})
-          </p>
-          <p className="whose-turn">{turn}</p>
+          <h2 className="whose-turn">{turn}</h2>
+          {schedule && !pendingMine && !pendingTheirsCancel && !pendingTheirsSplit ? (
+            <StepSchedule schedule={schedule} role={role} />
+          ) : null}
 
           {step === 1 && trade.stage === 'idle' && role === 'buyer' ? (
-            <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('offer')}>
-              Send offer
-            </button>
+            <OfferBuilder
+              listing={trade.listing}
+              advisedBond={advisedBond}
+              busy={busy}
+              onSend={(draft) => actions.onSendOffer?.(draft)}
+            />
+          ) : null}
+          {step === 1 && trade.stage === 'offered' ? (
+            <>
+              {role === 'buyer' ? (
+                <p className="muted">They have 24 hours to reply. You have locked nothing, so you can keep shopping.</p>
+              ) : null}
+              {role === 'buyer' && !demo ? <NotifyPrompt waitingFor="the seller replies" /> : null}
+              <OfferReview trade={trade} asking={role === 'seller' ? asking : null} />
+              {role === 'seller' ? <DeadlineNote listing={trade.listing} /> : null}
+            </>
           ) : null}
           {step === 1 && trade.stage === 'offered' && role === 'seller' && !pendingTheirsCancel && !pendingMine ? (
             <>
@@ -460,6 +462,16 @@ export function TradeStepper({
             </button>
           ) : null}
 
+          {step === 2 ? (
+            <p className="muted">
+              {theirsLocked
+                ? `The ${other} has locked their deposit.`
+                : myLocked
+                  ? `The ${other} has ${flakeWindowPhrase()} from accepting to lock. If they do not, your sats stay with you.`
+                  : `The ${other} locks ${formatAmount(theirLockAmount(trade, role))} too.`}
+            </p>
+          ) : null}
+          {step === 2 && myLocked && !theirsLocked && !demo ? <NotifyPrompt waitingFor={`the ${other} locks`} /> : null}
           {step === 2 && !myLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
             <>
               {payingToLock ? (
@@ -477,9 +489,8 @@ export function TradeStepper({
             <div className="stack next-step-form">
               {trade.deliveryReady && !editingDelivery ? (
                 <>
-                  <p>You asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
+                  <p>The seller has your details. You can change them until the item is on its way.</p>
                   <DeliveryHistory trade={trade} />
-                  <p>Share delivery details (optional). You can update them until the seller records a handoff, or release payment once you have the item.</p>
                   <button
                     type="button"
                     className="ghost tap"
@@ -504,12 +515,16 @@ export function TradeStepper({
               ) : (
                 <>
                   {trade.deliveryReady ? <DeliveryHistory trade={trade} /> : null}
-                  <p>Share delivery details (optional). Tell the seller how you want to receive the item, or agree in chat first.</p>
+                  <p>
+                    {deliveryMode === 'ship'
+                      ? 'Only the seller can read this.'
+                      : 'Suggest a public place and a time, or agree on it in chat.'}
+                  </p>
                   <label>
-                    Ship or meetup
+                    How you get it
                     <select value={deliveryMode} onChange={(event) => setDeliveryMode(event.target.value as HandoffMode)}>
-                      <option value="ship">Ship</option>
-                      <option value="meetup">Meetup</option>
+                      <option value="ship">Delivery</option>
+                      <option value="meetup">Meetup or pickup</option>
                     </select>
                   </label>
                   {deliveryMode === 'meetup' ? (
@@ -537,7 +552,10 @@ export function TradeStepper({
                       }
                     />
                   </label>
-                  <p className="muted">Optional exact pin or what3words stays private in this trade. It is never posted on the public listing.</p>
+                  <details className="plain-details">
+                    <summary>Add an exact pin (optional)</summary>
+                    <div className="stack">
+                  <p className="muted">The pin stays private in this trade. It is never posted on the public listing.</p>
                   <MeetupMap
                     center={
                       pin ? { lat: pin.lat, lon: pin.lng } : listingApproxPoint(trade.listing) ?? { lat: 37.77, lon: -122.42 }
@@ -569,9 +587,11 @@ export function TradeStepper({
                       {parsedWords.display}
                     </a>
                   ) : null}
+                    </div>
+                  </details>
                   <button
                     type="button"
-                    className="ghost tap"
+                    className={deliveryMode === 'ship' ? 'primary tap' : 'ghost tap'}
                     disabled={busy || !composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails) || wordsInvalid}
                     onClick={() => setConfirm('delivery')}
                   >
@@ -586,17 +606,21 @@ export function TradeStepper({
             <div className="stack next-step-form">
               {trade.deliveryReady ? (
                 <>
-                  <p>Buyer asked for {modeLabel(trade.deliveryMode ?? listingDefault).toLowerCase()}.</p>
+                  <p>The buyer sent these details.</p>
                   <DeliveryHistory trade={trade} />
                 </>
               ) : (
-                <p>Add shipping or handoff update (optional). You can chat, or record what you already agreed.</p>
+                <p>
+                  {listingDefault === 'ship'
+                    ? 'You can ask for it in chat.'
+                    : 'Agree on a place and a time in chat.'}
+                </p>
               )}
               <label>
-                Ship or meetup
+                How you hand it over
                 <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
-                  <option value="ship">Ship</option>
-                  <option value="meetup">Meetup</option>
+                  <option value="ship">Delivery</option>
+                  <option value="meetup">Meetup or pickup</option>
                 </select>
               </label>
               {handoffMode === 'meetup' ? (
@@ -620,14 +644,14 @@ export function TradeStepper({
                 />
               </label>
               <DeliveryPhotoPicker photos={handoffPhotos} onChange={setHandoffPhotos} disabled={busy} />
-              <button type="button" className="ghost tap" disabled={busy} onClick={() => setConfirm('handoff')}>
+              <button type="button" className={trade.shipped ? 'ghost tap' : 'primary tap'} disabled={busy} onClick={() => setConfirm('handoff')}>
                 {trade.shipped
                   ? handoffMode === 'ship'
                     ? 'Update shipping photos or note'
                     : 'Update handoff photos or note'
                   : handoffMode === 'ship'
-                    ? 'Add shipping update (optional)'
-                    : 'Add handoff update (optional)'}
+                    ? 'I shipped it'
+                    : 'I handed it over'}
               </button>
             </div>
           ) : null}
@@ -651,14 +675,24 @@ export function TradeStepper({
           {showBuyerRelease ? (
             <>
               {escrowUnconfirmed ? (
-                <p>Confirming the locked escrow before payment can be released.</p>
+                <p>Confirming the locked escrow. You can pay the seller after that.</p>
               ) : (
                 <>
-                  <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('release')}>
-                    Release payment
+                  {awaitingArrival ? (
+                    <button type="button" className="primary tap" disabled={busy} onClick={() => actions.onArrived?.()}>
+                      It arrived
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={awaitingArrival || (!trade.shipped && listingDefault === 'ship') ? 'ghost tap' : 'primary tap'}
+                    disabled={busy}
+                    onClick={() => setConfirm('release')}
+                  >
+                    I have it, pay the seller
                   </button>
                   <p className="payout-preview">
-                    {formatSatsWithUsd(trade.payoff.happy.seller)} to {theirName} · {formatSatsWithUsd(trade.payoff.happy.buyer)} back to{' '}
+                    {formatAmount(trade.payoff.happy.seller)} to {theirName} · {formatAmount(trade.payoff.happy.buyer)} back to{' '}
                     {myLud16 || 'your Lightning Address'}
                   </p>
                 </>
@@ -683,15 +717,15 @@ export function TradeStepper({
             delta ? (
               <>
                 <p>
-                  Proposed {formatSatsWithUsd(delta)} partial refund. Both deposits still return in full if the other
+                  Proposed {formatAmount(delta)} partial refund. Both deposits still return in full if the other
                   person agrees.
                 </p>
                 {refundLedgers(delta)}
               </>
             ) : (
               <p>
-                Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
-                {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
+                Proposed split: buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
+                {formatAmount(trade.splitRequest.sellerSats)}.
               </p>
             )
           ) : null}
@@ -711,21 +745,21 @@ export function TradeStepper({
               {delta ? (
                 <>
                   <p>
-                    Proposed {formatSatsWithUsd(delta)} partial refund. Both deposits still return in full if you agree.
+                    Proposed {formatAmount(delta)} partial refund. Both deposits still return in full if you agree.
                   </p>
                   {refundLedgers(delta)}
                 </>
               ) : (
                 <>
                   <p>
-                    Proposed split: buyer gets {formatSatsWithUsd(trade.splitRequest.buyerSats)} · seller gets{' '}
-                    {formatSatsWithUsd(trade.splitRequest.sellerSats)}.
+                    Proposed split: buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
+                    {formatAmount(trade.splitRequest.sellerSats)}.
                   </p>
                   <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
                 </>
               )}
               <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
-                {delta ? `Approve ${formatSatsWithUsd(delta)} discount & release` : 'Accept'}
+                {delta ? `Approve ${formatAmount(delta)} discount & release` : 'Accept'}
               </button>
               <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
                 Decline
@@ -733,9 +767,9 @@ export function TradeStepper({
             </div>
           ) : null}
 
-          {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+          {!pendingTheirsCancel && !pendingTheirsSplit && !pendingMine && trade.stage !== 'idle' && (lockedSats || step === 2) ? (
             <details className="advanced-box trade-more" data-disclosure="trade-more-options">
-              <summary>More options ▾</summary>
+              <summary>{lockedSats ? 'Something is wrong' : 'Leave this trade'}</summary>
               <div className="next-step-links">
                 {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
                   <button
@@ -747,7 +781,7 @@ export function TradeStepper({
                       setConfirm('discount')
                     }}
                   >
-                    Request discount
+                    Ask for a lower price
                   </button>
                 ) : null}
                 <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
@@ -763,7 +797,7 @@ export function TradeStepper({
                       setConfirm('split')
                     }}
                   >
-                    Something wrong?
+                    Propose your own split
                   </button>
                 ) : null}
               </div>
@@ -771,15 +805,9 @@ export function TradeStepper({
           ) : null}
         </div>
 
-        <div className="next-step-them">
-          <p className="kicker">
-            {roleLabel(other)} ({theirName})
-          </p>
-          <p>{theirTurnCopy}</p>
-        </div>
       </article>
 
-      {demo ? <p className="muted trade-demo-note">Practice mode uses this same trade screen. Switch roles above to play the other side.</p> : null}
+      {demo ? <p className="muted trade-demo-note">Practice uses this same screen. Switch roles above to play the other side.</p> : null}
 
       {confirm ? (
         <TradeConfirmModal
@@ -791,16 +819,10 @@ export function TradeStepper({
           onCancel={closeConfirm}
           onConfirm={runConfirm}
         >
-          {confirm === 'offer' ? (
-            <>
-              <p>This sends a 24-hour offer for {trade.listing.title}. No sats move until both sides accept and lock deposits.</p>
-              <p>This step is reversible: you can withdraw before the seller accepts.</p>
-            </>
-          ) : null}
           {confirm === 'accept' ? (
             <>
               <p>Accepting starts the {flakeWindowPhrase()} lock window. Both sides must lock deposits or the trade ends and nothing moves.</p>
-              <p>No sats move until you lock {formatSatsWithUsd(trade.payoff.sellerBond)}.</p>
+              <p>No sats move until you lock {formatAmount(trade.payoff.sellerBond)}.</p>
             </>
           ) : null}
           {confirm === 'decline' || confirm === 'withdraw' ? (
@@ -853,11 +875,23 @@ export function TradeStepper({
           ) : null}
           {confirm === 'release' ? (
             <>
-              <p>
-                {formatSatsWithUsd(trade.payoff.happy.seller)} goes to {theirName}'s embedded BFire wallet. {formatSatsWithUsd(trade.payoff.happy.buyer)} returns
-                to your embedded BFire wallet. Withdraw now to {myLud16 || 'your Lightning Address'} from Wallet. BFire is for active trades, not storage.
-              </p>
-              <p>This settle is final.</p>
+              <dl className="money-lines">
+                <div>
+                  <dt>
+                    Seller gets
+                    <span className="muted">The price and their own deposit</span>
+                  </dt>
+                  <dd><PriceAmount sats={trade.payoff.happy.seller} both /></dd>
+                </div>
+                <div>
+                  <dt>
+                    You get back
+                    <span className="muted">To your BFire wallet. Withdraw it to {myLud16 || 'your Lightning Address'}.</span>
+                  </dt>
+                  <dd><PriceAmount sats={trade.payoff.happy.buyer} both /></dd>
+                </div>
+              </dl>
+              <p>This is final. Check the item first.</p>
             </>
           ) : null}
           {confirm === 'discount' ? (
@@ -882,7 +916,7 @@ export function TradeStepper({
           ) : null}
           {confirm === 'split' ? (
             <>
-              <p>Propose a free-form split. The two amounts always add up to {formatSatsWithUsd(total)}.</p>
+              <p>Propose a free-form split. The two amounts always add up to {formatAmount(total)}.</p>
               {customSplit ? (
                 <>
                   <label>
@@ -923,8 +957,8 @@ export function TradeStepper({
                 <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
               )}
               <p>
-                Buyer receives {formatSatsWithUsd(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
-                Seller receives {formatSatsWithUsd(trade.splitRequest.sellerSats)}, then should withdraw now to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
+                Buyer receives {formatAmount(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
+                Seller receives {formatAmount(trade.splitRequest.sellerSats)}, then should withdraw now to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
               </p>
               <p>This settle is final.</p>
             </>
@@ -935,8 +969,8 @@ export function TradeStepper({
               {lockedSats ? (
                 <>
                   <p>
-                    Ask {theirName} to cancel. If they agree, {formatSatsWithUsd(trade.payoff.cancel.buyer)} returns to the
-                    buyer's embedded BFire wallet and {formatSatsWithUsd(trade.payoff.cancel.seller)} returns to the seller's
+                    Ask {theirName} to cancel. If they agree, {formatAmount(trade.payoff.cancel.buyer)} returns to the
+                    buyer's embedded BFire wallet and {formatAmount(trade.payoff.cancel.seller)} returns to the seller's
                     embedded BFire wallet. Each person should withdraw now to their Lightning Address.
                   </p>
                   <label>
@@ -961,8 +995,8 @@ export function TradeStepper({
           {confirm === 'cancel-approve' ? (
             <>
               <p>
-                Refund everyone: {formatSatsWithUsd(trade.payoff.cancel.buyer)} to the buyer's embedded BFire wallet and{' '}
-                {formatSatsWithUsd(trade.payoff.cancel.seller)} to the seller's embedded BFire wallet. Each person should withdraw now to
+                Refund everyone: {formatAmount(trade.payoff.cancel.buyer)} to the buyer's embedded BFire wallet and{' '}
+                {formatAmount(trade.payoff.cancel.seller)} to the seller's embedded BFire wallet. Each person should withdraw now to
                 their Lightning Address.
               </p>
               <p>This settle is final.</p>

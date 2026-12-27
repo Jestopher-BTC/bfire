@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Navigate, Route, Routes } from 'react-router-dom'
-import { APP_NAV, viewTitleForPath } from '../src/lib/nav'
+import { APP_TABS, viewTitleForPath } from '../src/lib/nav'
 import { Shell } from '../src/components/Shell'
 import { WalletPage } from '../src/pages/Wallet'
 import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
@@ -77,7 +77,7 @@ function renderWalletApp(path: string) {
           <Route element={<Shell />}>
             <Route path="/wallet" element={<WalletPage />} />
             <Route path="/payout" element={<Navigate to="/wallet" replace />} />
-            <Route path="/listings" element={<h1>Listings</h1>} />
+            <Route path="/listings" element={<h1>Market</h1>} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -92,16 +92,7 @@ afterEach(() => {
 
 describe('wallet route and nav', () => {
   it('makes /wallet the canonical Wallet view and titles /payout as Wallet', () => {
-    expect(APP_NAV.map((item) => item.to)).toEqual([
-      '/about',
-      '/docs',
-      '/listings',
-      '/btc',
-      '/trades',
-      '/wallet',
-      '/settings',
-    ])
-    expect(APP_NAV.find((item) => item.to === '/wallet')?.label).toBe('Wallet')
+    expect(APP_TABS.map((item) => item.to)).toEqual(['/listings', '/trades', '/wallet', '/settings'])
     expect(viewTitleForPath('/wallet')).toBe('Wallet')
     expect(viewTitleForPath('/payout')).toBe('Wallet')
   })
@@ -109,39 +100,39 @@ describe('wallet route and nav', () => {
   it('renders the Wallet page at /wallet and redirects /payout there', async () => {
     mockAppState = walletState(0)
     const first = renderWalletApp('/wallet')
-    expect(await screen.findByRole('heading', { name: 'Your BFire wallet' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Wallet' })).toBeTruthy()
     expect(screen.getByText('0 sats. Nothing settled is waiting in this wallet.')).toBeTruthy()
-    expect(screen.queryByRole('heading', { name: 'Withdraw now' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Withdraw now' })).toBeNull()
     first.unmount()
 
     renderWalletApp('/payout')
-    expect(await screen.findByRole('heading', { name: 'Your BFire wallet' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Wallet' })).toBeTruthy()
   })
 
   it('shows a live Wallet nav badge only when the balance is greater than 0', async () => {
     mockAppState = walletState(1_980)
     const funded = renderWalletApp('/listings')
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     expect(screen.getAllByRole('link', { name: /Wallet/ }).length).toBeGreaterThan(0)
     expect(screen.getAllByLabelText('1,980 sats in wallet').length).toBeGreaterThan(0)
     funded.unmount()
 
     mockAppState = walletState(0)
     const empty = renderWalletApp('/listings')
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     expect(screen.queryByLabelText(/sats in wallet/)).toBeNull()
     empty.unmount()
 
     mockAppState = walletState(null)
     renderWalletApp('/listings')
-    expect(await screen.findByRole('heading', { name: 'Listings' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     expect(screen.queryByLabelText(/sats in wallet/)).toBeNull()
   })
 
   it('shows Withdraw now on Wallet only when the live balance is positive', async () => {
     mockAppState = walletState(2_500)
     renderWalletApp('/wallet')
-    expect(await screen.findByRole('heading', { name: 'Withdraw now' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Withdraw now' })).toBeTruthy()
     expect(screen.getByText(/refresh window of about 30 days/i)).toBeTruthy()
   })
 })

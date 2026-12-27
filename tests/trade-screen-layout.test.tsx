@@ -87,9 +87,8 @@ function TradeScreenHarness({ initial, startRole = 'buyer' }: { initial: StoredT
         </button>
       </div>
       <p data-stage={stored.trade.stage}>{stored.trade.stage}</p>
-      <TradeLedgerStrip trade={stored.trade} role={role} timer={timer} />
-      <TradeTimeline trade={stored.trade} variant="desktop" />
-      <TradeTimeline trade={stored.trade} variant="mobile" />
+      <TradeLedgerStrip trade={stored.trade} role={role} />
+      <TradeTimeline trade={stored.trade} />
       <TradeChat trade={stored.trade} role={role} onSend={(text) => act('trade.chat', { text, msgId: `msg_${text}` })} />
       <TradeStepper
         trade={stored.trade}
@@ -120,37 +119,22 @@ describe('trade screen layout', () => {
     const stored = lockAndShip(practice())
     render(<TradeScreenHarness initial={stored} />)
 
-    expect(screen.getByLabelText('Trade ledger')).toBeTruthy()
-    expect(screen.getByText('Trade ledger · What')).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Breakdown/ })).toBeTruthy()
-    expect(document.querySelector('[data-trade-breakdown="true"]')).toBeNull()
-    expect(screen.getByText(/Both must sign/)).toBeTruthy()
-
-    expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
-    expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Both deposits locked').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Handed off').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Release payment').length).toBeGreaterThan(0)
-    expect(screen.getByText(/Step \d of \d/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: /Timeline/ })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Take your time and check it' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
+    expect((document.querySelector('[data-disclosure="trade-more-options"]') as HTMLDetailsElement).open).toBe(false)
 
     expect(screen.getByLabelText('Private trade chat')).toBeTruthy()
     expect(screen.getByPlaceholderText('Message dan…')).toBeTruthy()
-    expect(screen.getAllByText(/Both deposits locked/).length).toBeGreaterThan(0)
-
-    expect(screen.getByText(/Your next step · Buyer/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
-    expect(screen.getByText(/Seller \(dan\)/)).toBeTruthy()
-    expect((document.querySelector('[data-disclosure="trade-more-options"]') as HTMLDetailsElement).open).toBe(false)
+    expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
+    expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Handed off').length).toBeGreaterThan(0)
   })
 
-  it('expands the ledger breakdown and more-options actions on tap', async () => {
+  it('lists every amount in the ledger and keeps the exits one tap away', async () => {
     const user = userEvent.setup()
-    const stored = lockAndShip(practice())
-    render(<TradeScreenHarness initial={stored} />)
-
-    await user.click(screen.getByRole('button', { name: /Breakdown/ }))
-    expect(screen.getByText(/Your cost \(buyer\)/)).toBeTruthy()
+    render(<TradeScreenHarness initial={lockAndShip(practice())} />)
+    expect(screen.getByLabelText('Trade ledger')).toBeTruthy()
+    expect(screen.getByText(/Both must sign/)).toBeTruthy()
     expect(screen.getByText('To get your deposit back')).toBeTruthy()
     expect(screen.getByText('Item price')).toBeTruthy()
     expect(screen.getByText('Refundable bond')).toBeTruthy()
@@ -158,29 +142,32 @@ describe('trade screen layout', () => {
     expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
     expect(screen.getByText(/Withdraw now to maya@strike.me from Wallet/)).toBeTruthy()
 
-    await user.click(screen.getByText('More options ▾'))
-    expect(screen.getByRole('button', { name: 'Request discount' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Mutual cancel' })).toBeTruthy()
+    await user.click(screen.getByText('Something is wrong'))
+    expect(screen.getByRole('button', { name: 'Ask for a lower price' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Ask for a full refund' })).toBeTruthy()
   })
 
-  it('does not advance the trade until the confirmation modal is confirmed', async () => {
+  it('does not accept or lock until the confirmation modal is confirmed', async () => {
     const user = userEvent.setup()
     render(<TradeScreenHarness initial={practice()} />)
 
+    // An offer is free and the buyer can withdraw it, so it needs no second tap.
     await user.click(screen.getByRole('button', { name: 'Send offer' }))
-    expect(screen.getByRole('dialog', { name: 'Send this offer?' })).toBeTruthy()
-    expect(screen.getByText('idle')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
-    expect(screen.getByText('idle')).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: 'Send offer' }))
-    await user.keyboard('{Escape}')
-    expect(screen.getByText('idle')).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: 'Send offer' }))
-    await user.click(screen.getByRole('button', { name: 'Confirm send offer' }))
     expect(screen.getByText('offered')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Seller' }))
+    await user.click(screen.getByRole('button', { name: 'Accept' }))
+    expect(screen.getByRole('dialog', { name: 'Accept this offer?' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
+    expect(screen.getByText('offered')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Accept' }))
+    await user.keyboard('{Escape}')
+    expect(screen.getByText('offered')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'Accept' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm accept' }))
+    expect(screen.getByText('accepted')).toBeTruthy()
   })
 
   it('keeps the discount amount inside the confirmation modal and does not propose until confirmed', async () => {
@@ -188,9 +175,9 @@ describe('trade screen layout', () => {
     const stored = lockAndShip(practice())
     render(<TradeScreenHarness initial={stored} startRole="seller" />)
 
-    await user.click(screen.getByText('More options ▾'))
-    await user.click(screen.getByRole('button', { name: 'Request discount' }))
-    expect(screen.getByRole('dialog', { name: 'Propose this discount?' })).toBeTruthy()
+    await user.click(screen.getByText('Something is wrong'))
+    await user.click(screen.getByRole('button', { name: 'Ask for a lower price' }))
+    expect(screen.getByRole('dialog', { name: 'Ask for a lower price?' })).toBeTruthy()
     expect(screen.getByLabelText('Discount (sats)')).toBeTruthy()
     expect(screen.getByText('handoff')).toBeTruthy()
     await user.clear(screen.getByLabelText('Discount (sats)'))
@@ -206,10 +193,10 @@ describe('trade screen layout', () => {
     expect(screen.getByText('90% item payment')).toBeTruthy()
     await user.clear(screen.getByLabelText('Discount (sats)'))
     await user.type(screen.getByLabelText('Discount (sats)'), '15000')
-    await user.click(screen.getByRole('button', { name: 'Confirm discount' }))
+    await user.click(screen.getByRole('button', { name: 'Confirm request' }))
     expect(screen.getByText(/Proposed .* partial refund/)).toBeTruthy()
     expect(document.querySelector('[data-partial-refund-ledgers="true"]')).toBeTruthy()
-    expect(screen.getByText(/Waiting on the other person/)).toBeTruthy()
+    expect(screen.getByText(/Waiting for the buyer to answer your request/)).toBeTruthy()
   })
 
   it('shows the stacked partial-refund ledger on the incoming review card and accept modal', async () => {
@@ -245,9 +232,9 @@ describe('trade screen layout', () => {
     expect(screen.getByText('handoff')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Seller' }))
     expect(screen.getByText('handoff')).toBeTruthy()
-    expect(screen.getByText(/Your next step · Seller/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Waiting for the buyer to check it and pay' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Buyer' }))
     expect(screen.getByText('handoff')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it, pay the seller' })).toBeTruthy()
   })
 })

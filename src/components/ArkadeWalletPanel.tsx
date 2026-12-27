@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { qrDataUrl } from '../lib/qr'
 import { formatSats } from '../lib/format'
@@ -19,6 +18,7 @@ import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn } from '../ark/r
 import { swapInQuote } from '../lib/bolt11'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
+import { SettingGroup, SettingRow } from './SettingRow'
 import { LightningPayoutPanel } from './LightningPayoutPanel'
 import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
@@ -171,22 +171,7 @@ export function ArkadeWalletPanel() {
   const parsedSwapInAmount = useMemo(() => Number.parseInt(swapInAmount, 10), [swapInAmount])
   const parsedSwapOutAmount = useMemo(() => Number.parseInt(swapOutAmount, 10), [swapOutAmount])
 
-  if (sandbox) {
-    return (
-      <article className="panel stack">
-        <h2>Arkade wallet</h2>
-        <p>
-          Practice mode keeps payments simulated. No real Arkade wallet opens here, and this page will not send sats.
-        </p>
-        <p className="muted">
-          Switch to Live mode in Settings to open a real {networkLabel} wallet, receive funds, and fund a MAD escrow.
-        </p>
-        <Link className="ghost tap" to="/settings">
-          Open Settings
-        </Link>
-      </article>
-    )
-  }
+  if (sandbox) return null
 
   async function copy(value: string, _label: string) {
     await navigator.clipboard.writeText(value)
@@ -358,32 +343,14 @@ export function ArkadeWalletPanel() {
     }
   }
 
+  const openSwaps = pendingSwaps.filter(isPendingSwapOpen).length
   return (
-    <article className="panel stack">
-      <div className="section-head">
-        <h2>BFire wallet</h2>
-        <span className="network-badge">{networkLabel}</span>
-      </div>
-      <p className="muted">
-        Add Lightning funds for an active trade, then withdraw settled sats back out. BFire is for active trades, not long-term storage.
-      </p>
+    <>
       {arkOpening ? <p>Opening the BFire wallet…</p> : null}
       {arkError ? <p className="error">{arkError}</p> : null}
-
-      <div className="section-head">
-        <p>
-          Available:{' '}
-          <strong>{arkStatus?.balanceSats != null ? formatSats(arkStatus.balanceSats) : '—'}</strong>
-        </p>
-        {arkStatus?.balanceSats === 0 ? (
-          <p className="muted">0 sats. No settled funds are waiting to withdraw.</p>
-        ) : null}
-        <button type="button" className="ghost tap" onClick={() => void refreshArkWallet()} disabled={!arkWallet}>
-          Refresh balance
-        </button>
-      </div>
-
-      <h3>Add funds over Lightning</h3>
+      {status ? <p role="status">{status}</p> : null}
+      <SettingGroup title="Move money">
+        <SettingRow id="add-funds" title="Add funds" open={Boolean(swapInvoice) || undefined}>
       <p className="muted">
         Create a swap-in invoice. Large amounts can be split because the solver currently allows 335–400,000 sats per
         swap.
@@ -418,10 +385,11 @@ export function ArkadeWalletPanel() {
           onRetry={() => void swapIn()}
         />
       ) : null}
-
-      <LightningPayoutPanel heading="Withdraw over Lightning" compact />
-
-      <h3>Withdraw to a Lightning Address or BOLT11 invoice</h3>
+        </SettingRow>
+        <SettingRow id="withdraw" title="Withdraw">
+          <LightningPayoutPanel heading="Withdraw over Lightning" compact />
+        </SettingRow>
+        <SettingRow title="Pay a Lightning invoice">
       <label>
         Swap-out amount in sats
         <input value={swapOutAmount} onChange={(e) => setSwapOutAmount(e.target.value)} inputMode="numeric" />
@@ -438,8 +406,8 @@ export function ArkadeWalletPanel() {
       <button type="button" className="ghost tap" onClick={() => void swapOut()} disabled={!adapter || swapBusy || !swapOutDest.trim()}>
         Swap out over Lightning
       </button>
-
-      <h3>Receive to this Arkade wallet</h3>
+        </SettingRow>
+        <SettingRow title="Receive from Arkade or Bitcoin">
       <p className="muted">
         Live {networkLabel} wallet on {operator}. Addresses use the {prefix} prefix. Minimum send is {minimum} sat
         {minimum === 1 ? '' : 's'}.
@@ -479,8 +447,8 @@ export function ArkadeWalletPanel() {
       ) : (
         <p className="muted">Mainnet sends need at least 330 sats. This wallet uses real bitcoin.</p>
       )}
-
-      <h3>Send</h3>
+        </SettingRow>
+        <SettingRow title="Send to an Arkade address">
         <label>
           Destination Arkade address
           <input
@@ -522,8 +490,8 @@ export function ArkadeWalletPanel() {
             </button>
           </div>
         )}
-
-        <h3>Pending swaps and recovery</h3>
+        </SettingRow>
+        <SettingRow title="Lightning swaps" value={openSwaps ? `${openSwaps} open` : undefined} warn={openSwaps > 0}>
         {pendingSwaps.filter(isPendingSwapOpen).length === 0 && liveSwaps.length === 0 ? (
           <p className="muted">No pending Lightning swaps.</p>
         ) : null}
@@ -544,9 +512,11 @@ export function ArkadeWalletPanel() {
             Solver swap {swap.id}: {swap.status}
           </p>
         ))}
-
-      <details className="panel advanced-box">
-        <summary>Advanced / Arkade wallet</summary>
+        </SettingRow>
+        <SettingRow title="Wallet recovery and escrow tools" value={networkLabel}>
+          <button type="button" className="ghost tap" onClick={() => void refreshArkWallet()} disabled={!arkWallet}>
+            Refresh balance
+          </button>
         <h3>Recovery and diagnostics</h3>
         <p className="muted">Virtual outputs: {arkStatus?.vtxoCount ?? '—'}.</p>
         <p className="muted">
@@ -601,9 +571,8 @@ export function ArkadeWalletPanel() {
             {escrowBalance != null ? <p>Escrow balance: {formatSats(escrowBalance)}</p> : null}
           </div>
         ) : null}
-      </details>
-
-      {status ? <p>{status}</p> : null}
-    </article>
+        </SettingRow>
+      </SettingGroup>
+    </>
   )
 }

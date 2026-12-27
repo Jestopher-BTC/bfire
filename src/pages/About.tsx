@@ -48,7 +48,7 @@ export function AboutPage() {
         </ol>
         <p>
           After the seller accepts, both sides have {flakeWindowPhrase()} to lock. Once both parties act, funding takes about
-          10–30 seconds after paying the Lightning invoice, locking takes about 3–10 seconds, Release takes about 3–10
+          10–30 seconds after paying the Lightning invoice, locking takes about 3–10 seconds, paying the seller takes about 3–10
           seconds, and a Lightning withdrawal takes about 5–15 seconds. If you close the browser mid-swap, reopen ₿Fire
           and pending swaps recover automatically.
         </p>

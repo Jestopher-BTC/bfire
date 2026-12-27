@@ -83,7 +83,6 @@ export function TradeConfirmModal({
         aria-labelledby={titleId}
       >
         <div className="trade-confirm-header">
-          <p className="kicker">Confirm this trade step</p>
           <h2 id={titleId}>{title}</h2>
         </div>
         <div className="trade-confirm-body">{children}</div>

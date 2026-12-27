@@ -145,8 +145,11 @@ export function ListingPhotoComposer({
           ))}
         </ul>
       ) : null}
+      <details className="plain-details">
+        <summary>Use a photo link instead</summary>
+        <div className="stack">
       <label>
-        Or paste an https:// image URL
+        Paste an https:// image URL
         <input
           value={urlDraft}
           onChange={(event) => setUrlDraft(event.target.value)}
@@ -159,6 +162,8 @@ export function ListingPhotoComposer({
       <button type="button" className="ghost tap" onClick={addUrl} disabled={busy}>
         Add photo URL
       </button>
+        </div>
+      </details>
     </div>
   )
 }

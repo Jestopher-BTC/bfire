@@ -198,10 +198,10 @@ describe('Sell reputation opt-in', () => {
       </AppStateProvider>,
     )
 
-    await user.type(screen.getByPlaceholderText('What are you selling?'), 'Film camera')
-    await user.type(screen.getByPlaceholderText('Condition, what’s included, pickup or shipping.'), 'Works well')
+    await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
+    await user.type(screen.getByPlaceholderText('Wear, what is included, anything a buyer should know'), 'Works well')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(await screen.findByText('Advanced listing options ▾'))
+    await user.click(await screen.findByText('Deposit, reputation and forfeit options'))
 
     expect(await screen.findByText('Attach my Nostr reputation to this listing')).toBeTruthy()
     expect((screen.getByLabelText('Attach my Nostr reputation to this listing') as HTMLInputElement).checked).toBe(true)
@@ -260,7 +260,7 @@ describe('Listing detail reputation', () => {
 
     expect(await screen.findByText('Reputation camera')).toBeTruthy()
     expect(await screen.findByText('New / Anonymous · 100% bond')).toBeTruthy()
-    expect(await screen.findByText(/1 unique verified trade/)).toBeTruthy()
+    expect(await screen.findByText(/1 finished trade ·/)).toBeTruthy()
     await user.click(await screen.findByRole('button', { name: 'Show recent reviews (1)' }))
     expect(screen.getByText('Verified trader')).toBeTruthy()
     expect(screen.getByText('Easy meetup.')).toBeTruthy()
@@ -299,9 +299,8 @@ describe('Trade reputation and receipts', () => {
         </MemoryRouter>
       </AppStateProvider>,
     )
-    await user.click(await screen.findByText('Trade details ▾'))
-    expect(await screen.findByText('Seller reputation')).toBeTruthy()
-    expect(screen.getByText('New / Anonymous · 100% bond')).toBeTruthy()
+    await user.click(await screen.findByText('Money, safety and history'))
+    expect(await screen.findByText('New seller')).toBeTruthy()
   })
 
   it('lets a completed live trade publish a receipt on tap and does not prompt the signer in the background', async () => {

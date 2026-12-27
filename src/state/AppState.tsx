@@ -1036,10 +1036,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {
         throw new Error('Unlock the BFire vault before starting a live trade.')
       }
-      if (!demo && userRole === 'seller') {
-        // Only a buyer can send the opening offer, so the ad's owner would never see this trade.
-        throw new Error('Live mode cannot answer a "Buy BTC" ad yet. Post your own "Sell BTC" offer instead.')
-      }
       if (!demo) assertSafeLiveTerms(listing)
       const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
       if (demo) {

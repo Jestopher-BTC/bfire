@@ -80,9 +80,13 @@ describe('live terms before sats lock', () => {
   })
 
   it('refuses deposits the network cannot pay back', () => {
-    // 1,000 sats at the 15% BTC default is a 150 sat deposit. Dust is 330 sats.
-    expect(() => assertSafeLiveTerms({ ...listing, market: 'btc', priceSats: 1_000, bondRatio: 0.15 })).toThrow(/150 sat deposit/)
-    expect(() => assertSafeLiveTerms({ ...listing, market: 'btc', priceSats: 2_200, bondRatio: 0.15 })).not.toThrow()
+    // 1,000 sats at the trusted 25% tier is a 250 sat deposit. Dust is 330 sats.
+    expect(() => assertSafeLiveTerms({ ...listing, priceSats: 1_000, bondRatio: 0.25 })).toThrow(/250 sat deposit/)
+    expect(() => assertSafeLiveTerms({ ...listing, priceSats: 1_320, bondRatio: 0.25 })).not.toThrow()
+  })
+
+  it('pauses live Bitcoin offers while their escrow roles are reversed', () => {
+    expect(() => assertSafeLiveTerms({ ...listing, market: 'btc', bondRatio: 0.15 })).toThrow(/paused/)
   })
 
   it('refuses token deposits and short deadlines', () => {

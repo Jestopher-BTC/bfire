@@ -1,6 +1,6 @@
 import { ARKADE_DUST_SATS } from '../protocol/constants'
 import { bondAmounts, computePayoff } from '../protocol/payoff'
-import { MIN_BTC_BOND_RATIO, isBtcListing } from '../lib/btcOffers'
+import { isBtcListing } from '../lib/btcOffers'
 import { TIER_TRUSTED } from '../protocol/reputation'
 import { MAX_TRADE_TIMEOUT_SEC } from '../protocol/tradeRuntime'
 import type { Listing } from '../types'
@@ -17,8 +17,12 @@ export function assertSafeLiveTerms(
   listing: Pick<Listing, 'priceSats' | 'bondRatio' | 'timeoutSec' | 'market' | 'category' | 'event'>,
 ): void {
   const { priceSats, bondRatio, timeoutSec } = listing
+  if (isBtcListing(listing)) {
+    // The escrow roles are reversed for BTC ads: the person buying Bitcoin locks it, and release pays the BTC seller.
+    throw new Error('Live Bitcoin offers are paused. Use Practice mode, or trade a physical item.')
+  }
   if (!Number.isSafeInteger(priceSats) || priceSats <= 0) throw new Error('This listing has no valid price in sats.')
-  const minBond = isBtcListing(listing) ? MIN_BTC_BOND_RATIO : TIER_TRUSTED.bondRatio
+  const minBond = TIER_TRUSTED.bondRatio
   if (!Number.isFinite(bondRatio) || bondRatio < minBond || bondRatio > 1) {
     throw new Error(`Live trades need a deposit between ${Math.round(minBond * 100)}% and 100% of the price.`)
   }

@@ -9,7 +9,8 @@ import { listingSharePath } from '../lib/lightning'
 import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
 import { isLocallySavedListing } from '../lib/listingsStore'
 import { canRebroadcastListing } from '../lib/rebroadcast'
-import { tradeStatusLabel } from '../lib/tradeGuide'
+import { isTradeFinished, tradeStatusLabel } from '../lib/tradeGuide'
+import { readHiddenTradeIds } from '../lib/storage'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
@@ -117,7 +118,11 @@ export function ItemPage() {
   const locallySaved = isLocallySavedListing(listing)
   const canRebroadcast = canRebroadcastListing(listing, session?.pubkey, locallySaved)
   const ownListing = isOwnListing(listing, session?.pubkey, sandbox && locallySaved)
-  const listingTrades = ownListing ? tradesForListing(trades, listing) : []
+  const hiddenTradeIds = new Set(readHiddenTradeIds())
+  // Hidden trades are a local Trades-list preference; only finished trades can be hidden.
+  const listingTrades = ownListing
+    ? tradesForListing(trades, listing).filter((item) => !(hiddenTradeIds.has(item.id) && isTradeFinished(item.trade)))
+    : []
   const canMarkSold = Boolean(
     session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample,
   )

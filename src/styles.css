@@ -2924,3 +2924,17 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .btc-offers a { display: grid; gap: 4px; padding: 16px 0; color: inherit; text-decoration: none; }
 .btc-offer-head { display: flex; justify-content: space-between; gap: 16px; }
 .btc-offers .muted { font-size: 14px; }
+
+/* ---------- Finished trades: hide / clear failed ---------- */
+.trade-group-header h2 { margin: 0 0 4px; }
+.trade-group-header .quiet-link { min-height: 36px; padding: 4px 0; font-size: 14px; }
+.finished-trade-row { gap: 8px; }
+.finished-trade-link { display: flex; align-items: center; gap: 14px; flex: 1; min-width: 0; align-self: stretch; color: inherit; text-decoration: none; }
+.finished-trade-link .trade-row-main { flex: 1; min-width: 0; }
+.hide-trade { flex: none; min-height: 44px; padding: 8px 6px; font-size: 14px; }
+.show-hidden-trades { justify-self: start; font-size: 14px; }
+
+/* Buyer trades cards on the listing page: keep the panel's breathing room that .trade-row strips away. */
+.listing-trades .trade-row.panel { padding: 18px; align-items: center; }
+.listing-trades .trade-row-main { display: grid; gap: 4px; min-width: 0; }
+.listing-trades .trade-row-main p, .listing-trades .trade-row-main h3 { margin: 0; line-height: 1.35; }

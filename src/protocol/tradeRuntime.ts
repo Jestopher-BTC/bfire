@@ -1,5 +1,5 @@
 import { getEventHash } from 'nostr-tools/pure'
-import { RUMOR_KIND } from './constants'
+import { LEGACY_MAX_TIMEOUT_SEC, MAX_TRADE_TIMEOUT_SEC, RUMOR_KIND } from './constants'
 import {
   computeTermsHash,
   termsFromListing,
@@ -125,8 +125,6 @@ export function peerTradeKey(stored: StoredTrade, role: Role): string {
   return stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey || ''
 }
 
-export const MAX_TRADE_TIMEOUT_SEC = 60 * 60 * 24 * 7
-
 export function currentTermsHash(stored: StoredTrade): string {
   return stored.trade.termsHash || computeTermsHash(termsFromListing(stored.trade.listing, 0))
 }
@@ -142,7 +140,11 @@ export function canonicalAcceptedAt(stored: StoredTrade): number | null {
 export function agreedTradeTimeoutAt(stored: StoredTrade): number | null {
   const acceptedAt = canonicalAcceptedAt(stored)
   if (!acceptedAt) return null
-  return acceptedAt + Math.min(stored.trade.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
+  const { timeoutSec } = stored.trade.listing
+  const legacy = acceptedAt + LEGACY_MAX_TIMEOUT_SEC
+  // An escrow that is already locked keeps the deadline in its address.
+  if (timeoutSec > LEGACY_MAX_TIMEOUT_SEC && stored.trade.timeoutAt === legacy) return legacy
+  return acceptedAt + Math.min(timeoutSec, MAX_TRADE_TIMEOUT_SEC)
 }
 
 export function makeLocalEvent(

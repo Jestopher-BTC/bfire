@@ -365,7 +365,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Listings expire after 168 hours unless you set another window. The default trade timeout is 48 hours (`DEFAULT_TIMEOUT_SEC`). Public relays usually reject events over 48,000 bytes, so photos stay compact.',
+            text: 'Listings expire after 168 hours unless you set another window. A new goods trade has a final deadline of 14 days after the seller accepts (`DEFAULT_TIMEOUT_SEC`). The app also sets a target date for each step. A missed target sends a reminder. Only the final deadline moves sats. Public relays usually reject events over 48,000 bytes, so photos stay compact.',
           },
         ],
       },
@@ -631,7 +631,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: '`timeoutAt` must be at least 48 hours before the live batch expiry. Mainnet operator is `https://arkade.computer` with `ark1` addresses and a 330 sat minimum send. Mutinynet operator is `https://mutinynet.arkade.sh` with `tark1` addresses and a 1 sat minimum send.',
+            text: '`timeoutAt` must be at least 48 hours before the live batch expiry. Both devices confirm the expiry of every funding coin with the operator before they sign, and the wallet refreshes coins that expire too soon. Mainnet operator is `https://arkade.computer` with `ark1` addresses and a 330 sat minimum send. Mutinynet operator is `https://mutinynet.arkade.sh` with `tark1` addresses and a 1 sat minimum send.',
           },
         ],
       },

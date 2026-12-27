@@ -1,5 +1,5 @@
 import { computePayoff } from './payoff'
-import { FLAKE_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
+import { FLAKE_SEC, MAX_TRADE_TIMEOUT_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
 import {
   canonicalJson,
   computeTermsHash,
@@ -196,7 +196,7 @@ function termsHashAccepted(state: ReducedTrade, envelope: TradeEnvelope): boolea
     if (envelope.termsHash === expectedTermsHash(state, state.termsTimeoutAt)) return true
   }
   if (state.acceptedAt) {
-    const agreedTimeoutAt = state.acceptedAt + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
+    const agreedTimeoutAt = state.acceptedAt + Math.min(state.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
     if (envelope.termsHash === expectedTermsHash(state, agreedTimeoutAt)) return true
   }
   const timeoutAt = bodyNumber(envelope.body, 'timeoutAt') ?? 0
@@ -510,7 +510,7 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
     case 'trade.fund_finalize': {
       const timeoutAt =
         bodyNumber(envelope.body, 'timeoutAt') ??
-        (next.acceptedAt ?? event.createdAt) + Math.min(next.listing.timeoutSec, 60 * 60 * 24 * 7)
+        (next.acceptedAt ?? event.createdAt) + Math.min(next.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
       next.timeoutAt = timeoutAt
       next.termsTimeoutAt = timeoutAt
       next.termsHash = immutableTermsHash(next)

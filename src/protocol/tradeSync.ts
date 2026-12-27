@@ -1,5 +1,5 @@
 import { naddrEncode } from 'nostr-tools/nip19'
-import { LISTING_KIND, DEFAULT_ARK_SERVER, DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from './constants'
+import { LISTING_KIND, DEFAULT_ARK_SERVER, DEFAULT_BOND_RATIO, DEFAULT_FORFEIT, UNSTATED_TIMEOUT_SEC } from './constants'
 import type { Listing, Role, StoredTrade } from '../types'
 
 export interface TradeSyncListingMeta {
@@ -104,7 +104,7 @@ export function listingFromTradeSync(meta: TradeSyncListingMeta, cached?: Listin
     status: 'active',
     arkServer: meta.arkServer || DEFAULT_ARK_SERVER,
     bondRatio: meta.bondRatio || DEFAULT_BOND_RATIO,
-    timeoutSec: meta.timeoutSec || DEFAULT_TIMEOUT_SEC,
+    timeoutSec: meta.timeoutSec || UNSTATED_TIMEOUT_SEC,
     forfeit: meta.forfeitAddress || meta.forfeit || DEFAULT_FORFEIT,
     forfeitAddress: meta.forfeitAddress || meta.forfeit || DEFAULT_FORFEIT,
     forfeitLabel: meta.forfeitLabel,

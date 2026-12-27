@@ -27,6 +27,7 @@ import {
   DEFAULT_BTC_BOND_RATIO,
   DEFAULT_FORFEIT,
   DEFAULT_TIMEOUT_SEC,
+  UNSTATED_TIMEOUT_SEC,
   LISTING_KIND,
   MAX_LISTING_EVENT_BYTES,
 } from './constants'
@@ -138,7 +139,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     tag(event, 'bond_ratio') ??
       (listingMarketFromEvent(event) === 'btc' ? DEFAULT_BTC_BOND_RATIO : DEFAULT_BOND_RATIO),
   )
-  const timeoutSec = Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC)
+  const timeoutSec = Number(tag(event, 'timeout_sec') ?? UNSTATED_TIMEOUT_SEC)
   if (!(bondRatio > 0 && bondRatio <= 1) || !Number.isSafeInteger(timeoutSec) || timeoutSec <= 0) return null
   const expiration = Number(tag(event, 'expiration') ?? 0)
   if (expiration && expiration < Math.floor(Date.now() / 1000)) return null

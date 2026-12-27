@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { RestIndexerProvider } from '@arkade-os/sdk'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
@@ -11,8 +12,10 @@ import { TradeLedgerStrip } from '../components/TradeLedgerStrip'
 import { TradeTimeline } from '../components/TradeTimeline'
 import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
+import { StepSchedule } from '../components/StepSchedule'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { liveNow, readTradeTimer } from '../lib/timers'
+import { readTradeSchedule } from '../lib/tradeSchedule'
 import { isTradeFinished, tradeHasLockedSats } from '../lib/tradeGuide'
 import {
   desiredListingStatusForTrade,
@@ -59,6 +62,7 @@ import {
   liveTradeUsesRealEscrow,
   nextFundingAttemptId,
 } from '../ark/liveEscrow'
+import { assertFundingCoinsOutliveDeadline } from '../ark/coinLife'
 import { submitFundingTx } from '../ark/funding'
 import { arkadeNetwork } from '../ark/config'
 import {
@@ -175,7 +179,8 @@ export function TradePage() {
     if (fundingAttemptIdOf(buyerShare) !== fundingAttemptIdOf(sellerShare)) {
       const attempt = currentFundingAttemptId(current)
       const mine = latestFundingShare(current, role)
-      if (mine && fundingAttemptIdOf(mine) < attempt && arkWallet && session.arkPubkey) {
+      const attemptDeadline = agreedTradeTimeoutAt(current)
+      if (mine && fundingAttemptIdOf(mine) < attempt && arkWallet && session.arkPubkey && attemptDeadline) {
         const amount = role === 'buyer' ? current.trade.payoff.buyerLock : current.trade.payoff.sellerBond
         const share = await collectLiveFundingShare({
           wallet: arkWallet,
@@ -183,6 +188,7 @@ export function TradePage() {
           amountSats: amount,
           pubkey: session.arkPubkey,
           fundingAttemptId: attempt,
+          timeoutAt: attemptDeadline,
         })
         return writeLocal(current, 'trade.fund_psbt', fundingShareBody(share))
       }
@@ -204,6 +210,12 @@ export function TradePage() {
     // Signing is automatic from here, so check the terms again before this device commits sats.
     assertSafeLiveTerms(current.trade.listing)
     assertSafeDeadline(timeoutAt)
+    await assertFundingCoinsOutliveDeadline({
+      buyerCoins: context.buyer.coins,
+      sellerCoins: context.seller.coins,
+      timeoutAt,
+      indexer: new RestIndexerProvider(operatorUrlFor(ARKADE_NETWORK)),
+    })
     const built = buildLiveFundingTx(context)
     let next = current
     const mine = latestFundingShare(next, role)
@@ -248,6 +260,7 @@ export function TradePage() {
           pubkey: session.arkPubkey,
           operator,
           fundingAttemptId: nextFundingAttemptId(next),
+          timeoutAt,
         })
         next = await writeLocal(next, 'trade.fund_psbt', fundingShareBody(share))
         setError(error instanceof Error ? error.message : 'Funding was rejected. Retrying with fresh wallet outputs.')
@@ -308,6 +321,7 @@ export function TradePage() {
   const trade = stored.trade
   const finished = isTradeFinished(trade)
   const timer = readTradeTimer(trade, now)
+  const schedule = readTradeSchedule(trade, now)
   const currentListing =
     listings.find(
       (item) => item.id === trade.listing.id || (item.d === trade.listing.d && item.pubkey === trade.listing.pubkey),
@@ -362,7 +376,9 @@ export function TradePage() {
         if (!arkWallet || !session?.arkPubkey) throw new Error('Open the live Arkade wallet before locking deposits.')
         assertLiveForfeitDestination(current.trade.listing)
         assertSafeLiveTerms(current.trade.listing)
-        assertSafeDeadline(agreedTradeTimeoutAt(current))
+        const timeoutAt = agreedTradeTimeoutAt(current)
+        assertSafeDeadline(timeoutAt)
+        if (!timeoutAt) throw new Error('This trade has no agreed deadline yet.')
         const amount = role === 'buyer' ? current.trade.payoff.buyerLock : current.trade.payoff.sellerBond
         const share = await collectLiveFundingShare({
           wallet: arkWallet,
@@ -370,6 +386,7 @@ export function TradePage() {
           amountSats: amount,
           pubkey: session.arkPubkey,
           fundingAttemptId: currentFundingAttemptId(current),
+          timeoutAt,
         })
         payload = fundingShareBody(share)
       }
@@ -566,10 +583,11 @@ export function TradePage() {
       <TradeLedgerStrip
         trade={trade}
         role={role}
-        timer={finished ? null : timer}
+        timer={finished || (schedule && !timer?.runningLow) ? null : timer}
         withdrawSettled={finished ? canWithdrawSettled : undefined}
       />
 
+      {schedule ? <StepSchedule schedule={schedule} role={role} /> : null}
       {timer && !finished ? <LowTimerBanner timer={timer} busy={busy} /> : null}
 
       {mustLock ? (

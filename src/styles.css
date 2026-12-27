@@ -3086,3 +3086,8 @@ pre {
   .landing-top .landing-menu { display: inline-flex; }
 }
 
+
+.step-schedule { display: grid; gap: 8px; }
+.step-schedule h2, .step-schedule p { margin: 0; }
+.step-schedule.late { border-color: color-mix(in srgb, var(--bad) 70%, var(--line)); }
+.step-schedule-due { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }

@@ -1,8 +1,7 @@
-import { ARKADE_DUST_SATS } from '../protocol/constants'
 import { bondAmounts, computePayoff } from '../protocol/payoff'
 import { isBtcListing } from '../lib/btcOffers'
 import { TIER_TRUSTED } from '../protocol/reputation'
-import { MAX_TRADE_TIMEOUT_SEC } from '../protocol/tradeRuntime'
+import { ARKADE_DUST_SATS, MAX_TRADE_TIMEOUT_SEC } from '../protocol/constants'
 import type { Listing } from '../types'
 
 /** Shortest escrow window this client will fund. A near deadline lets the other side run out the clock. */

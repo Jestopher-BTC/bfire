@@ -74,6 +74,12 @@ export async function showTimerNotification(title: string, body: string, tag: st
   }
 }
 
+export function stepAlertCopy(alert: 'step-soon' | 'step-late', step: string, title: string): { title: string; body: string } {
+  return alert === 'step-late'
+    ? { title: 'A trade step is late', body: `${title}: ${step}. Open the trade to send an update or agree on a refund.` }
+    : { title: 'Your trade step is due soon', body: `${title}: ${step}. Less than 12 hours left for this step.` }
+}
+
 export function alertCopy(threshold: AlertThreshold, remainingLabel: string, title: string): { title: string; body: string } {
   if (threshold === 'boarding-2m') {
     return {
@@ -83,6 +89,6 @@ export function alertCopy(threshold: AlertThreshold, remainingLabel: string, tit
   }
   return {
     title: 'Timer running low',
-    body: `Timer running low (${remainingLabel}) for ${title}—confirm delivery or extend the timer together before deposits expire.`,
+    body: `Timer running low (${remainingLabel}) for ${title}—finish the trade or agree on a refund before then.`,
   }
 }

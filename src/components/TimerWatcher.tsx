@@ -7,9 +7,11 @@ import {
   markFiredAlert,
   notificationPermission,
   showTimerNotification,
+  stepAlertCopy,
   timerAlertsEnabled,
 } from '../lib/notifications'
 import { boardingExpired, dueAlertThresholds, liveNow, lockedWindowSec, offerExpired, readTradeTimer } from '../lib/timers'
+import { dueStepAlert, readTradeSchedule } from '../lib/tradeSchedule'
 import { diagLog } from '../lib/diagLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { liveFundingCommitted } from '../ark/liveEscrow'
@@ -132,6 +134,14 @@ export function TimerWatcher() {
         }
 
         if (!timerAlertsEnabled() || notificationPermission() !== 'granted') continue
+        const url = `${window.location.origin}/trades/${stored.id}`
+        const schedule = readTradeSchedule(trade)
+        const stepAlert = schedule ? dueStepAlert(schedule, roleForStoredTrade(stored, session)) : null
+        if (schedule && stepAlert && !hasFiredAlert(stored.id, stepAlert, schedule.dueAt)) {
+          const copy = stepAlertCopy(stepAlert, schedule.title, trade.listing.title)
+          markFiredAlert(stored.id, stepAlert, schedule.dueAt)
+          await showTimerNotification(copy.title, copy.body, `${stored.id}:${stepAlert}`, url)
+        }
         const timer = readTradeTimer(trade)
         if (!timer) continue
         for (const threshold of dueAlertThresholds(timer, lockedWindowSec(trade))) {
@@ -142,7 +152,7 @@ export function TimerWatcher() {
             copy.title,
             copy.body,
             `${stored.id}:${threshold}`,
-            `${window.location.origin}/trades/${stored.id}`,
+            url,
           )
         }
       }

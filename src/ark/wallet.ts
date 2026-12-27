@@ -45,6 +45,8 @@ export interface ManagedArkWallet {
   send(input: ArkSendInput): Promise<string>
   settleBoarding(): Promise<string>
   renewExpiringVtxos(): Promise<string>
+  /** Swap coins that expire before `unixSec` for fresh ones. */
+  renewCoinsExpiringBefore(unixSec: number): Promise<string>
   recoverVtxos(): Promise<string>
   notifyIncomingFunds(callback: (funds: IncomingFunds) => void): Promise<() => void>
   refresh(): Promise<ArkWalletStatus>
@@ -189,6 +191,13 @@ export async function openArkWallet(
         const manager = await wallet.getVtxoManager()
         const txid = await manager.renewVtxos()
         diagLog('arkade', 'vtxo-renew', { txid })
+        return txid
+      },
+      async renewCoinsExpiringBefore(unixSec) {
+        const manager = await wallet.getVtxoManager()
+        const thresholdSeconds = Math.max(60, Math.ceil(unixSec - Date.now() / 1000))
+        const txid = await manager.renewVtxos(undefined, { thresholdSeconds })
+        diagLog('arkade', 'vtxo-renew', { txid, thresholdSeconds })
         return txid
       },
       async recoverVtxos() {

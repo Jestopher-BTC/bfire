@@ -23,6 +23,7 @@ import {
   serializeFundingCoin,
   type LiveFundingShare,
 } from './liveEscrow'
+import { coinOutlivesDeadline, coinsNeededUntil } from './coinLife'
 import { buildMadEscrowVtxo, exitDelayFromOperator, operatorXOnlyHex, type MadEscrowVtxo } from './madVtxo'
 import { decodePsbt, encodePsbt, mergeSignedTransactions, type SignedOffchainTx } from './offchain'
 import { buildCooperativeSettleTx, coSignSettleTx, type CooperativeSettleAction } from './settle'
@@ -50,6 +51,45 @@ function partyFromShare(share: LiveFundingShare, role: Role): FundingParty {
   }
 }
 
+const REFRESH_WAIT_MS = 2_000
+const REFRESH_TRIES = 10
+
+/** Pick coins that outlive the deadline. Refresh the wallet once when too few of them do. */
+async function selectLongLivedCoins(input: {
+  wallet: ManagedArkWallet
+  vtxos: Awaited<ReturnType<ManagedArkWallet['wallet']['getVtxos']>>
+  amountSats: number
+  timeoutAt: number
+  dust: number
+}) {
+  const pick = (vtxos: typeof input.vtxos) =>
+    selectCoveringCoins(
+      vtxos.filter((vtxo) => coinOutlivesDeadline(vtxo, input.timeoutAt)).map(fundingCoinFromVtxo),
+      input.amountSats,
+      input.dust,
+    )
+  try {
+    return pick(input.vtxos)
+  } catch {
+    try {
+      await input.wallet.renewCoinsExpiringBefore(coinsNeededUntil(input.timeoutAt))
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'unknown error'
+      throw new Error(`Your coins expire before this trade ends, and the refresh failed (${reason}). No sats moved. Try again in a few minutes.`, { cause: error })
+    }
+  }
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return pick(await input.wallet.wallet.getVtxos())
+    } catch {
+      if (attempt >= REFRESH_TRIES) {
+        throw new Error('Your coins expire before this trade ends, and the refresh did not finish. No sats moved. Try again in a few minutes.')
+      }
+      await new Promise((resolve) => setTimeout(resolve, REFRESH_WAIT_MS))
+    }
+  }
+}
+
 export async function collectLiveFundingShare(input: {
   wallet: ManagedArkWallet
   role: Role
@@ -57,17 +97,18 @@ export async function collectLiveFundingShare(input: {
   pubkey: string
   operator?: Pick<OperatorInfo, 'dust'>
   fundingAttemptId?: number
+  /** Agreed escrow deadline. The coins must outlive it. */
+  timeoutAt: number
 }): Promise<LiveFundingShare> {
   const [address, vtxos, operator] = await Promise.all([
     input.wallet.getAddress(),
     input.wallet.wallet.getVtxos(),
     input.operator ? Promise.resolve(input.operator) : input.wallet.wallet.getOperatorInfo(),
   ])
-  const coins = selectCoveringCoins(
-    vtxos.map(fundingCoinFromVtxo),
-    input.amountSats,
-    dustAmountFromOperator(operator),
-  )
+  const dust = dustAmountFromOperator(operator)
+  // Report a balance that is too small first. A refresh cannot fix that.
+  selectCoveringCoins(vtxos.map(fundingCoinFromVtxo), input.amountSats, dust)
+  const coins = await selectLongLivedCoins({ ...input, vtxos, dust })
   return {
     role: input.role,
     pubkey: input.pubkey,
@@ -107,7 +148,6 @@ export async function buildLiveEscrowContext(input: {
     buyerAddress: buyerShare!.address,
     sellerAddress: sellerShare!.address,
     network: input.network,
-    batchExpiry: input.timeoutAt + 48 * 60 * 60 + 10,
   })
   return {
     escrow,

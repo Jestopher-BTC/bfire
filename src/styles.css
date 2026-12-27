@@ -1285,6 +1285,47 @@ pre {
 }
 .settings-page .panel,
 .settings-page .advanced-box { scroll-margin-top: 88px; }
+.settings-page.has-unsaved-changes {
+  padding-bottom: 96px;
+}
+.settings-save-bar {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  width: min(720px, calc(100% - 24px));
+  margin: 0 auto;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--hearth-glow);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  background-image: var(--paper-grain);
+  box-shadow: var(--shadow), var(--inset-highlight);
+}
+@media (min-width: 860px) {
+  .settings-save-bar {
+    left: calc(var(--sidebar) + 16px);
+    right: 16px;
+    width: min(720px, calc(100% - var(--sidebar) - 32px));
+  }
+}
+.settings-save-bar p {
+  margin: 0;
+  font-weight: 600;
+}
+.settings-save-bar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-left: auto;
+}
 .diag-card { padding-top: 4px; }
 .diag-card h3 { margin: 0; }
 .diag-card .check { align-items: flex-start; }

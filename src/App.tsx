@@ -10,6 +10,7 @@ import { TradesPage } from './pages/Trades'
 import { TradePage } from './pages/Trade'
 import { WalletPage } from './pages/Wallet'
 import { SettingsPage } from './pages/Settings'
+import { LogsPage } from './pages/Logs'
 import { AboutPage } from './pages/About'
 import { WelcomePage } from './pages/Welcome'
 import { BtcMarketPage } from './pages/BtcMarket'
@@ -39,6 +40,7 @@ export default function App() {
               <Route path="/wallet" element={<WalletPage />} />
               <Route path="/payout" element={<Navigate to="/wallet" replace />} />
               <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/settings/logs" element={<LogsPage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/docs" element={<DocsPage />} />
               <Route path="/docs/:slug" element={<DocsPage />} />

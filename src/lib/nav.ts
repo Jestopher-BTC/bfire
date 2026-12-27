@@ -39,6 +39,7 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname === '/trades') return 'Your Trades'
   if (pathname.startsWith('/trades/')) return 'Trade'
   if (pathname.startsWith('/item/')) return 'Offer details'
+  if (pathname.startsWith('/settings/logs')) return 'Logs'
   if (pathname.startsWith('/settings')) return 'Settings'
   if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Wallet'
   if (pathname.startsWith('/welcome')) return 'Welcome'

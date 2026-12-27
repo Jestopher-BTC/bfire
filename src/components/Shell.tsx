@@ -17,6 +17,7 @@ import {
 import { withdrawableWalletSats } from '../lib/withdrawNow'
 import { formatSats } from '../lib/format'
 import { isBtcListing } from '../lib/btcOffers'
+import { listingShareIdFromPath } from '../lib/lightning'
 import { findListingByShareId } from '../protocol/listing'
 import { Inspector } from './Inspector'
 import { ModePill } from './ModeBanner'
@@ -94,7 +95,7 @@ export function Shell() {
   const landing = !usesAppNav(pathname, signedIn)
   const sendHomeToMarket = shouldSendHomeToMarket(pathname, signedIn)
   const brandTo = brandHomePath(pathname, signedIn)
-  const itemId = pathname.startsWith('/item/') ? decodeURIComponent(pathname.slice('/item/'.length)) : ''
+  const itemId = listingShareIdFromPath(pathname)
   const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
   const btcItem = Boolean(openListing && isBtcListing(openListing))
   const sellAction = sellActionForPath(btcItem ? '/btc' : pathname)

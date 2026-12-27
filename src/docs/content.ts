@@ -351,7 +351,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: 'Open [Sell an item](/sell). The form is three steps: Item, Payout, Share. A published goods listing is a NIP-99 event (`kind 30402`) with a `d` tag, title, summary, price in sats, location, and ₿Fire tags. Share links use `/item/:naddr`.',
+        text: 'Open [Sell an item](/sell). The form is three steps: Item, Payout, Share. A published goods listing is a NIP-99 event (`kind 30402`) with a `d` tag, title, summary, price in sats, location, and ₿Fire tags. Share links use `/l/:pubkey/:dTag`. Legacy `/item/:naddr` links still open.',
       },
     ],
     sections: [
@@ -583,7 +583,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               '**NIP-17** private direct messages: gift wrap `kind 1059`, seal `kind 13`, rumor `kind 14`. Live trade envelopes travel this way.',
               '**NIP-44** encryption for gift wraps, wallet backup, identity vault contents, and trade-key backup.',
               '**NIP-89** handler metadata, `kind 31990`, `d` = `bfire`, recommending this app for `kind 30402` listings.',
-              '**NIP-19** bech32 entities: `naddr` share links, `nsec` recovery keys, `npub` display.',
+              '**NIP-19** bech32 entities: `naddr` for legacy share links, `nsec` recovery keys, `npub` display.',
               '**NIP-07** and **NIP-46** signers, as above.',
               '**NIP-78** application-specific data, `kind 30078`, for identity and wallet backup.',
               '**Blossom** photo hosting. Upload auth uses `kind 24242`. This is the Blossom BUD spec, not a NIP.',
@@ -848,7 +848,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ol',
             items: [
               'Create a listing (`kind 30402`) with price, bond, timeout, fulfillment, and forfeit tags.',
-              'Discover and filter listings from relays, then open `/item/:naddr`.',
+              'Discover and filter listings from relays, then open `/l/:pubkey/:dTag` or legacy `/item/:naddr`.',
               'Buyer sends `trade.offer`. Seller sends `trade.accept` or `trade.decline`. Buyer may send `trade.withdraw` before lock.',
               'Each side funds the embedded wallet if needed, then publishes `trade.fund_psbt`. After both shares match, `trade.fund_finalize` locks the 2-of-2 MAD VTXO.',
               'Buyer sends `trade.delivery_info`. Seller may send `trade.fulfill`. Either side may chat, propose a discount, or request mutual cancel.',

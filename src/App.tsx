@@ -31,6 +31,7 @@ export default function App() {
               <Route path="/listings" element={<MarketPage />} />
               <Route path="/tutorial" element={<TutorialPage />} />
               <Route path="/item/:id" element={<ItemPage />} />
+              <Route path="/l/:pubkey/:dTag" element={<ItemPage />} />
               <Route path="/sell" element={<SellPage />} />
               <Route path="/btc" element={<BtcMarketPage />} />
               <Route path="/btc/new" element={<BtcOfferPage />} />

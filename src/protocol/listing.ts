@@ -1,7 +1,6 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent, type EventTemplate } from 'nostr-tools/pure'
 import { decode, naddrEncode } from 'nostr-tools/nip19'
 import { hexToBytes } from '../lib/bytes'
-import { listingSharePath } from '../lib/lightning'
 import { decodeGeohash, parseRadiusKm } from '../lib/geohash'
 import { forfeitLabelFor } from '../lib/forfeitRegistry'
 import { parseFulfillment, parseShippingRegion } from '../lib/listingLocation'
@@ -36,7 +35,9 @@ import {
 /** Canonical public origin for listing links published to Nostr. Never localhost. */
 export const BFIRE_PUBLIC_ORIGIN = 'https://bfire.org'
 export const LISTING_TRADE_FOOTER_PREFIX = 'Trade on ₿Fire: '
-const LISTING_TRADE_FOOTER_RE = /(?:\n+)?Trade on ₿Fire: https:\/\/bfire\.org\/item\/[^\s]+$/
+const LISTING_PUBKEY_HEX_RE = /^[0-9a-f]{64}$/
+const LISTING_TRADE_FOOTER_RE =
+  /(?:\n+)?Trade on ₿Fire: https:\/\/bfire\.org\/(?:item\/[^\s]+|l\/[0-9a-fA-F]{64}\/[^\s]+)$/
 
 export interface ListingDraft {
   d?: string
@@ -126,8 +127,29 @@ export function listingNaddrFor(pubkey: string, identifier: string): string {
   })
 }
 
-export function listingItemUrl(naddr: string): string {
-  return `${BFIRE_PUBLIC_ORIGIN}${listingSharePath({ d: naddr, naddr })}`
+export function normalizeListingPubkey(pubkey: string): string {
+  const normalized = pubkey.trim().toLowerCase()
+  if (!LISTING_PUBKEY_HEX_RE.test(normalized)) {
+    throw new Error('Listing URLs need a lowercase 64-character hex pubkey.')
+  }
+  return normalized
+}
+
+export function isListingPubkeyHex(pubkey: string): boolean {
+  return LISTING_PUBKEY_HEX_RE.test(pubkey.trim().toLowerCase())
+}
+
+/** In-app and public path for a listing. Contains no NIP-19 prefixes. */
+export function listingPublicPath(pubkey: string, dTag: string): string {
+  return `/l/${normalizeListingPubkey(pubkey)}/${encodeURIComponent(dTag)}`
+}
+
+export function listingItemUrl(pubkey: string, dTag: string): string {
+  return `${BFIRE_PUBLIC_ORIGIN}${listingPublicPath(pubkey, dTag)}`
+}
+
+function isBfireListingRefUrl(value: string | undefined): boolean {
+  return Boolean(value && /^https:\/\/bfire\.org\/(?:item\/|l\/)/.test(value))
 }
 
 export function listingTradeFooter(url: string): string {
@@ -149,7 +171,7 @@ export function withListingTradeFooter(description: string, url: string): string
 }
 
 export function listingReferenceTags(tags: string[][], url: string): string[][] {
-  const withoutDupes = tags.filter((item) => !(item[0] === 'r' && item[1] === url))
+  const withoutDupes = tags.filter((item) => !(item[0] === 'r' && (item[1] === url || isBfireListingRefUrl(item[1]))))
   return [...withoutDupes, ['r', url]]
 }
 
@@ -277,7 +299,7 @@ export function unsignedListingStatusEvent(
     for (const url of listingImages(listing)) tags.push(['image', url])
   }
   tags.push(['status', status])
-  const itemUrl = listingItemUrl(listing.naddr || listingNaddrFor(listing.pubkey, listing.d))
+  const itemUrl = listingItemUrl(listing.pubkey, listing.d)
   return {
     kind: LISTING_KIND,
     created_at,
@@ -292,7 +314,7 @@ export function unsignedSoldListingEvent(listing: Listing, now = Math.floor(Date
 
 export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string): EventTemplate {
   if (!/^[0-9a-f]{64}$/i.test(authorPubkey)) {
-    throw new Error('Listing events need the author pubkey so the BFire naddr link can be computed before signing.')
+    throw new Error('Listing events need the author pubkey so the BFire listing link can be computed before signing.')
   }
   const now = Math.floor(Date.now() / 1000)
   const d = draft.d ?? `bfire-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
@@ -302,7 +324,7 @@ export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string):
   const bondRatio = btc
     ? clampBtcBondRatio(draft.bondRatio || DEFAULT_BTC_BOND_RATIO)
     : draft.bondRatio || DEFAULT_BOND_RATIO
-  const itemUrl = listingItemUrl(listingNaddrFor(authorPubkey.toLowerCase(), d))
+  const itemUrl = listingItemUrl(authorPubkey, d)
   return {
     kind: LISTING_KIND,
     created_at: now,

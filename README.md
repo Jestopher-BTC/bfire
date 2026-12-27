@@ -122,7 +122,7 @@ Practice mode and the wallet's escrow inspector use a simpler script (`src/proto
 - Default network: Bitcoin mainnet (`https://arkade.computer`) with Lightning swaps. Mutinynet remains available with `VITE_ARKADE_NETWORK=mutinynet`.
 - Forfeit / donation: mainnet defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, with Live escrow using the pinned vanity address `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame` (`ark1…flame`) unless `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` overrides it. OpenSats (`opensats@npub.cash`) and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses. A custom Lightning Address remains available. Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
 - Relays: Primal, nos.lol, Ditto, bitcoiner.social, offchain.pub
-- Share links: `/item/:naddr`
+- Share links: `/l/:pubkey/:dTag` (legacy `/item/:naddr` still opens)
 
 ## License
 

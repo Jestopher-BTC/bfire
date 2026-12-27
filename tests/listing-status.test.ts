@@ -97,8 +97,13 @@ describe('listing status replacement events', () => {
     expect(unsigned.tags.find((tag) => tag[0] === 'location')?.[1]).toBe(listing.location)
     expect(unsigned.tags.find((tag) => tag[0] === 'image')?.[1]).toBe(listing.image)
     expect(unsigned.content.startsWith(listing.description)).toBe(true)
-    expect(unsigned.content).toContain(`https://bfire.org/item/${listing.naddr}`)
-    expect(unsigned.tags.filter((tag) => tag[0] === 'r' && tag[1] === `https://bfire.org/item/${listing.naddr}`)).toHaveLength(1)
+    expect(unsigned.content).toContain(`https://bfire.org/l/${listing.pubkey}/${encodeURIComponent(listing.d)}`)
+    expect(unsigned.content).not.toContain('naddr1')
+    expect(
+      unsigned.tags.filter(
+        (tag) => tag[0] === 'r' && tag[1] === `https://bfire.org/l/${listing.pubkey}/${encodeURIComponent(listing.d)}`,
+      ),
+    ).toHaveLength(1)
     expect(unsigned.created_at).toBeGreaterThan(listing.event.created_at)
     expect(unsigned.tags.filter((tag) => tag[0] === 'status')).toHaveLength(1)
   })

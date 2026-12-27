@@ -819,6 +819,32 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
   return { state: replayed, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: false }
 }
 
+function releasePreOfferGap(state: ReducedTrade): ReducedTrade | null {
+  if (state.stage !== 'idle') return null
+  const offers = state.buffered
+    .filter((event) => event.envelope.type === 'trade.offer')
+    .sort((a, b) => a.envelope.seq - b.envelope.seq)
+  for (const offer of offers) {
+    const author = offer.authorTradePubkey
+    if (state.sellerTradePubkey && author === state.sellerTradePubkey) continue
+    const seen = state.lastSeqByAuthor[author] ?? 0
+    if (offer.envelope.seq <= seen + 1) continue
+    // Only skip when no earlier non-control event from this author is buffered.
+    const earlierBuffered = state.buffered.some(
+      (event) =>
+        event.authorTradePubkey === author &&
+        event.envelope.seq > seen &&
+        event.envelope.seq < offer.envelope.seq &&
+        !CONTROL_TYPES.has(event.envelope.type),
+    )
+    if (earlierBuffered) continue
+    const next = cloneState(state)
+    next.lastSeqByAuthor[author] = offer.envelope.seq - 1
+    return next
+  }
+  return null
+}
+
 function drainBuffer(state: ReducedTrade): ReducedTrade {
   let current = catchUpControlSeq(state)
   let progressed = true
@@ -830,6 +856,17 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
       return event.envelope.seq === seen + 1
     })
     if (!ready.length) {
+      // The seller only creates a trade when the buyer's trade.offer arrives, so any earlier
+      // buyer events (typically trade.resync / trade.ack sent while the buyer's draft trade was
+      // still idle) were dropped as "unknown trade". If the offer itself is buffered behind that
+      // gap, nothing before it can ever be replayed as a state event; skip the missing prefix so
+      // the offer (and anything contiguous after it) applies instead of deadlocking.
+      const released = releasePreOfferGap(current)
+      if (released) {
+        current = released
+        progressed = true
+        continue
+      }
       const deferredControl = current.buffered.filter((event) => CONTROL_TYPES.has(event.envelope.type))
       if (!deferredControl.length) break
       const remaining = current.buffered.filter((event) => !deferredControl.includes(event))

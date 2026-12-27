@@ -70,8 +70,11 @@ export function createLiveActors(
     sellerArkSecret: sellerIsLocal ? session.arkSecretHex : '',
     buyerArkPk: buyerIsLocal ? session.arkPubkey : '',
     sellerArkPk: sellerIsLocal ? session.arkPubkey : '',
-    buyerTradePubkey: buyerIsLocal ? session.tradePubkey ?? listingTrade : listingTrade,
-    sellerTradePubkey: sellerIsLocal ? session.tradePubkey ?? listingTrade : listingTrade,
+    // The listing's trade key belongs to its publisher. Never fill the remote party's trade key
+    // with it when the remote party is not the publisher (a seller waiting for an offer does not
+    // know the buyer's trade key yet).
+    buyerTradePubkey: buyerIsLocal ? session.tradePubkey ?? listingTrade : publisherIsSeller ? '' : listingTrade,
+    sellerTradePubkey: sellerIsLocal ? session.tradePubkey ?? listingTrade : publisherIsSeller ? listingTrade : '',
     buyerTradeSecret: buyerIsLocal ? session.tradeSecretHex ?? '' : '',
     sellerTradeSecret: sellerIsLocal ? session.tradeSecretHex ?? '' : '',
   }

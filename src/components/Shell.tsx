@@ -99,8 +99,10 @@ export function Shell() {
   const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
   const btcItem = Boolean(openListing && isBtcListing(openListing))
   const sellAction = sellActionForPath(btcItem ? '/btc' : pathname)
-  const back = btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
-  const openToAll = isPublicBrowsePath(pathname) || (sandbox && isPracticePath(pathname))
+  const back = !signedIn && !sandbox && pathname.startsWith('/trades/') ? { to: '/tutorial', label: 'Practice' } : btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
+  // A practice trade is pretend and stays on this device, so it needs no account.
+  const openPractice = pathname.startsWith('/trades/') && trades?.some((item) => item.demo && pathname === `/trades/${item.id}`)
+  const openToAll = isPublicBrowsePath(pathname) || openPractice || (sandbox && isPracticePath(pathname))
   const gateToWelcome = onboardingNeeded && !onWelcome && !openToAll
   // One job per screen: no tabs while someone sets up an account or lists an item, or before they have anything in them.
   const focused = onWelcome || pathname === '/sell' || pathname === '/btc/new'

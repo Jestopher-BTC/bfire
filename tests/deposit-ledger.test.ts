@@ -7,7 +7,6 @@ import {
   partialRefundLineLabels,
   partialRefundTotalLabel,
 } from '../src/lib/depositLedger'
-import { TUTORIAL_ITEMS, tutorialBondSats, tutorialDiscountSats } from '../src/lib/tutorial'
 
 describe('deposit ledger math', () => {
   it('adds item price and refundable bond for the buyer lock total', () => {
@@ -59,15 +58,15 @@ describe('partial refund ledger math', () => {
     expect(amounts.buyerPayoutSats + amounts.sellerPayoutSats).toBe(amounts.totalLockedSats)
   })
 
-  it('holds the locked-pot invariant for every tutorial item at a 10% discount', () => {
-    for (const item of TUTORIAL_ITEMS) {
-      const bond = tutorialBondSats(item.sats)
-      const discount = tutorialDiscountSats(item.sats)
-      const amounts = partialRefundLedgerAmounts(item.sats, bond, bond, discount)
-      expect(amounts.buyerPayoutSats + amounts.sellerPayoutSats).toBe(item.sats + bond + bond)
+  it('holds the locked-pot invariant for several prices at a 10% discount', () => {
+    for (const sats of [18_000, 95_000, 8_500, 100_000]) {
+      const bond = sats
+      const discount = sats / 10
+      const amounts = partialRefundLedgerAmounts(sats, bond, bond, discount)
+      expect(amounts.buyerPayoutSats + amounts.sellerPayoutSats).toBe(sats + bond + bond)
       expect(amounts.buyerPayoutSats).toBe(bond + discount)
-      expect(amounts.sellerPayoutSats).toBe(bond + (item.sats - discount))
-      expect(cleanDiscountPercent(item.sats, discount)).toBe(10)
+      expect(amounts.sellerPayoutSats).toBe(bond + (sats - discount))
+      expect(cleanDiscountPercent(sats, discount)).toBe(10)
     }
   })
 

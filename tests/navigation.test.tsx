@@ -96,7 +96,7 @@ describe('app navigation', () => {
   it('lets a first-time visitor see Arrival at the firepit with two choices and no app tabs', async () => {
     renderShell('/')
     expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    for (const name of ['Sell something', 'Browse items', 'How it works', 'About', 'Help']) expect(screen.getByRole('link', { name })).toBeTruthy()
+    for (const name of ['Sell something', 'Browse items', 'Practice first', 'About', 'Help']) expect(screen.getByRole('link', { name })).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Practice mode' })).toBeNull()
     expect(screen.getAllByLabelText('₿Fire home').length).toBeGreaterThan(0)
     expect(screen.getByLabelText('₿Fire home').getAttribute('href')).toBe('/')

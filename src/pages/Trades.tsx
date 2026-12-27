@@ -46,18 +46,6 @@ export function TradesPage() {
       .finally(() => setBusy(false))
   }, [params, startTrade, navigate, busy])
 
-  async function startDemo() {
-    const listing = sampleListings()[0]
-    if (!listing) return
-    setBusy(true)
-    try {
-      const stored = await startTrade(listing, { demo: true, userRole: 'buyer' })
-      navigate(`/trades/${stored.id}`)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const rows = trades.map((item) => {
     const role = roleForStoredTrade(item, session)
     return { item, role, waiting: waitingOnRole(item.trade, role), done: isTradeFinished(item.trade) }
@@ -148,9 +136,9 @@ export function TradesPage() {
           <Link className="primary tap" to="/sell">
             Sell something
           </Link>
-          <button type="button" className="quiet-link tap" onClick={() => void startDemo()} disabled={busy}>
-            {busy ? 'Starting…' : 'Start a practice trade'}
-          </button>
+          <Link className="quiet-link tap" to="/tutorial">
+            Practice with Gavin
+          </Link>
         </article>
       ) : null}
 
@@ -208,9 +196,9 @@ export function TradesPage() {
       ) : null}
 
       {mine.length + theirs.length > 0 ? (
-        <button type="button" className="quiet-link tap" onClick={() => void startDemo()} disabled={busy}>
-          {busy ? 'Starting…' : 'Start a practice trade'}
-        </button>
+        <Link className="quiet-link tap" to="/tutorial">
+            Practice with Gavin
+          </Link>
       ) : null}
     </section>
   )

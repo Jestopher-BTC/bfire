@@ -35,6 +35,7 @@ import { OfferReview } from './OfferReview'
 import { StepSchedule } from './StepSchedule'
 import type { TradeSchedule } from '../lib/tradeSchedule'
 import { NotifyPrompt } from './NotifyPrompt'
+import { isGavinTrade } from '../lib/gavin'
 import { PriceAmount } from './PriceAmount'
 import { DeliveryLinks } from './DeliveryLinks'
 import { SellerDestinationCallout } from './SellerDestinationCallout'
@@ -853,7 +854,7 @@ export function TradeStepper({
 
       </article>
 
-      {demo ? <p className="muted trade-demo-note">Practice uses this same screen. Switch roles above to play the other side.</p> : null}
+      {demo && !isGavinTrade(trade) ? <p className="muted trade-demo-note">Practice uses this same screen. Switch roles above to play the other side.</p> : null}
 
       {confirm ? (
         <TradeConfirmModal

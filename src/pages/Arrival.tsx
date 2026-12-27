@@ -28,7 +28,7 @@ export function ArrivalPage() {
         </figure>
       </div>
       <footer className="arrival-foot">
-        <Link to="/tutorial">How it works</Link>
+        <Link to="/tutorial">Practice first</Link>
         <Link to="/about">About</Link>
         <Link to="/docs">Help</Link>
       </footer>

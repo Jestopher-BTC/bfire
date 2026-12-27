@@ -11,6 +11,7 @@ import { bytesToHex } from '../src/lib/bytes'
 import { npubFromPubkey } from '../src/nostr/keys'
 import { buildListingEvent, listingFromEvent } from '../src/protocol/listing'
 import { unsignedReceiptEvent, unsignedReviewEvent } from '../src/protocol/reputation'
+import { resetPublishedTradeReceiptsForTests } from '../src/lib/tradeReceiptPublish'
 import { AppStateProvider } from '../src/state/AppState'
 import { ItemPage } from '../src/pages/Item'
 import { SellPage } from '../src/pages/Sell'
@@ -111,7 +112,12 @@ function receipt(authorSecret: Uint8Array, author: string, counterparty: string,
   )
 }
 
-function liveTrade(listing: Listing, stage: StoredTrade['trade']['stage'], role: StoredTrade['userRole'] = 'buyer'): StoredTrade {
+function liveTrade(
+  listing: Listing,
+  stage: StoredTrade['trade']['stage'],
+  role: StoredTrade['userRole'] = 'buyer',
+  settleArkTxid?: string,
+): StoredTrade {
   return {
     id: 'trade_reputation',
     demo: false,
@@ -120,6 +126,7 @@ function liveTrade(listing: Listing, stage: StoredTrade['trade']['stage'], role:
       tradeId: 'trade_reputation',
       listing,
       stage,
+      settleArkTxid,
       sandbox: false,
       buyerLud16: 'buyer@wallet.com',
       sellerLud16: 'seller@strike.me',
@@ -174,6 +181,7 @@ function seed(options: { session?: Session; listing?: Listing; trade?: StoredTra
 
 beforeEach(() => {
   localStorage.clear()
+  resetPublishedTradeReceiptsForTests()
   fetchListings.mockReset()
   fetchListings.mockImplementation(async () => [])
   queryEvents.mockReset()
@@ -322,7 +330,7 @@ describe('Trade reputation and receipts', () => {
         arkPubkey: getPublicKey(generateSecretKey()),
       },
       listing,
-      trade: liveTrade(listing, 'closed', 'buyer'),
+      trade: liveTrade(listing, 'closed', 'buyer', 'ab'.repeat(32)),
     })
     const user = userEvent.setup()
     render(

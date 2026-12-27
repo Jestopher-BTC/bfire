@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { fetchReputationSnapshot } from '../nostr/reputation'
+import { reputationCacheEpoch, subscribeReputationInvalidation } from '../nostr/reputationCache'
 import { anonymousReputation, type ReputationSnapshot } from '../protocol/reputation'
 import { activeRelays } from '../nostr/relayList'
 
@@ -10,7 +11,10 @@ export function useSellerReputation(
 ): { reputation: ReputationSnapshot; loading: boolean } {
   const [reputation, setReputation] = useState<ReputationSnapshot>(() => anonymousReputation(pubkey ?? ''))
   const [loading, setLoading] = useState(Boolean(pubkey && attached))
+  const [cacheEpoch, setCacheEpoch] = useState(() => reputationCacheEpoch())
   const relayKey = activeRelays(relays).join('|')
+
+  useEffect(() => subscribeReputationInvalidation(() => setCacheEpoch(reputationCacheEpoch())), [])
 
   useEffect(() => {
     if (!pubkey || !attached) {
@@ -35,7 +39,7 @@ export function useSellerReputation(
     return () => {
       cancelled = true
     }
-  }, [attached, pubkey, relayKey])
+  }, [attached, cacheEpoch, pubkey, relayKey])
 
   return { reputation, loading }
 }

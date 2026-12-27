@@ -1,32 +1,82 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { sessionUsesLocalKey, signerDisplayName } from '../nostr/auth'
-import { publishReceipt, publishReview } from '../nostr/reputation'
-import { REVIEW_MAX_CHARS, trimReviewContent, type ReceiptOutcome, type ReviewRating, type TradeRole } from '../protocol/reputation'
-import type { Session } from '../types'
+import { publishReview } from '../nostr/reputation'
+import {
+  hasPublishedTradeReceipt,
+  maybePublishLiveTradeReceipt,
+  subscribePublishedReceipts,
+} from '../lib/tradeReceiptPublish'
+import { REVIEW_MAX_CHARS, trimReviewContent, type ReviewRating } from '../protocol/reputation'
+import type { Session, StoredTrade } from '../types'
 
 export function TradeReceiptPrompt({
   session,
+  stored,
   tradeId,
   termsHash,
   counterpartyPubkey,
-  role,
-  outcome,
   relays,
+  sandbox = false,
 }: {
   session: Session | null
+  stored: StoredTrade
   tradeId: string
   termsHash: string
   counterpartyPubkey: string
-  role: TradeRole
-  outcome: ReceiptOutcome
   relays: string[]
+  sandbox?: boolean
 }) {
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
-  const [receiptPublished, setReceiptPublished] = useState(false)
+  const [receiptPublished, setReceiptPublished] = useState(() =>
+    Boolean(session && hasPublishedTradeReceipt(stored.id, session.pubkey)),
+  )
   const [reviewPublished, setReviewPublished] = useState(false)
   const [rating, setRating] = useState<ReviewRating | null>(null)
   const [note, setNote] = useState('')
+
+  useEffect(() => {
+    if (!session) return
+    const sync = () => setReceiptPublished(hasPublishedTradeReceipt(stored.id, session.pubkey))
+    sync()
+    return subscribePublishedReceipts(sync)
+  }, [session, stored.id])
+
+  useEffect(() => {
+    if (!session || !sessionUsesLocalKey(session) || receiptPublished) return
+    let cancelled = false
+    queueMicrotask(() => {
+      if (!cancelled) {
+        setBusy(true)
+        setStatus('Publishing your trade receipt…')
+      }
+    })
+    void maybePublishLiveTradeReceipt({
+      stored,
+      session,
+      sandbox,
+      relays,
+      autoSignOnly: true,
+      onStatus: setStatus,
+    })
+      .then((result) => {
+        if (cancelled) return
+        if (result.published || result.skipped === 'already published') {
+          setReceiptPublished(true)
+          setStatus('Trade receipt published. The other person needs to publish theirs too before it counts.')
+          return
+        }
+        if (result.skipped && result.skipped !== 'already publishing') {
+          setStatus(result.skipped === 'signer approval required' ? '' : result.skipped)
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setBusy(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [receiptPublished, relays, sandbox, session, stored])
 
   if (!session) {
     return (
@@ -46,18 +96,19 @@ export function TradeReceiptPrompt({
     setBusy(true)
     setStatus(local ? 'Publishing your trade receipt…' : `Approve the receipt in ${signer}.`)
     try {
-      await publishReceipt({
+      const result = await maybePublishLiveTradeReceipt({
+        stored,
         session,
-        tradeId,
-        termsHash,
-        counterpartyPubkey,
-        role,
-        outcome,
+        sandbox,
         relays,
         onStatus: setStatus,
       })
-      setReceiptPublished(true)
-      setStatus('Trade receipt published. The other person needs to publish theirs too before it counts.')
+      if (result.published || result.skipped === 'already published') {
+        setReceiptPublished(true)
+        setStatus('Trade receipt published. The other person needs to publish theirs too before it counts.')
+        return
+      }
+      setStatus(result.skipped || 'Could not publish that receipt.')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not publish that receipt.')
     } finally {
@@ -94,11 +145,13 @@ export function TradeReceiptPrompt({
       <p className="kicker">Reputation</p>
       <h2>Publish a trade receipt</h2>
       <p className="muted">
-        Optional. A receipt only counts after both people sign matching records for this trade. Reviews stay gated to
-        that verified trade.
+        A receipt only counts after both people sign matching records for this trade. Reviews stay gated to that
+        verified trade.
       </p>
       {receiptPublished ? (
         <p className="sold-note">Your trade receipt is published.</p>
+      ) : local && busy ? (
+        <p className="muted">Publishing receipt…</p>
       ) : (
         <button type="button" className="primary tap" disabled={busy} onClick={() => void publishSignedReceipt()}>
           {busy && !receiptPublished ? (local ? 'Publishing receipt…' : `Approve in ${signer}`) : 'Publish trade receipt'}

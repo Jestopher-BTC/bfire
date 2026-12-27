@@ -100,7 +100,8 @@ export async function publishReceipt(input: {
   })
   const signed = await signEventWithSession(input.session, unsigned, input.onStatus)
   if (!parseReceiptEvent(signed)) throw new Error('Could not sign that trade receipt. Try again.')
-  await publishEvent(signed, activeRelays(input.relays ?? DEFAULT_RELAYS))
+  const published = await publishEvent(signed, activeRelays(input.relays ?? DEFAULT_RELAYS))
+  if (!published.ok.length) throw new Error('Could not publish that trade receipt. Try again.')
   return signed
 }
 

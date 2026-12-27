@@ -188,7 +188,7 @@ export function SnapToListFlow({
 
       {step === 'input' ? (
         <div className="stack">
-          <p className="muted">Structured options only. There is no freeform prompt.</p>
+          <p className="muted">Pick a demo scenario or photos, then set mode, pricing, and an optional ZIP prefix.</p>
           <div className="snap-scenarios" role="group" aria-label="Instant demo scenarios">
             {SNAP_SCENARIOS.map((item) => (
               <button
@@ -374,26 +374,24 @@ export function SnapToListFlow({
             <article key={draft.id} className={draft.keep ? 'panel snap-draft' : 'panel snap-draft snap-draft-skip'}>
               <div className="snap-draft-top">
                 <img src={draft.images[0] ?? draft.placeholder} alt="" className="snap-draft-thumb" />
-                <div className="snap-draft-title">
-                  <label>
-                    Title
-                    <input
-                      value={draft.title}
-                      onChange={(event) => setDrafts((current) => updateDraft(current, draft.id, { title: event.target.value }))}
-                    />
-                  </label>
-                  {drafts.length > 1 ? (
-                    <button
-                      type="button"
-                      className={draft.keep ? 'chip on tap' : 'chip tap'}
-                      aria-pressed={draft.keep}
-                      onClick={() => setDrafts((current) => toggleKeep(current, draft.id))}
-                    >
-                      {draft.keep ? 'Keep' : 'Skip'}
-                    </button>
-                  ) : null}
-                </div>
+                {drafts.length > 1 ? (
+                  <button
+                    type="button"
+                    className={draft.keep ? 'chip on tap snap-keep' : 'chip tap snap-keep'}
+                    aria-pressed={draft.keep}
+                    onClick={() => setDrafts((current) => toggleKeep(current, draft.id))}
+                  >
+                    {draft.keep ? 'Keep' : 'Skip'}
+                  </button>
+                ) : null}
               </div>
+              <label>
+                Title
+                <input
+                  value={draft.title}
+                  onChange={(event) => setDrafts((current) => updateDraft(current, draft.id, { title: event.target.value }))}
+                />
+              </label>
 
               <label>
                 Condition

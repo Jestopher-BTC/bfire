@@ -3189,7 +3189,7 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .snap-flow-head,
 .snap-draft-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
   min-width: 0;
@@ -3253,8 +3253,10 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 }
 .snap-draft-thumb { width: 72px; height: 72px; flex: 0 0 72px; }
 .snap-draft { display: grid; gap: 10px; }
-.snap-draft-title { flex: 1 1 auto; min-width: 0; display: grid; gap: 8px; }
-.snap-draft-skip { opacity: 0.62; }
+.snap-keep { flex: 0 0 auto; min-width: 88px; }
+.snap-draft-skip { opacity: 0.72; }
+.snap-draft-skip .snap-keep { opacity: 1; }
+.snap-comps { margin-top: 4px; }
 .snap-invoice-amount { margin: 0; font-size: 22px; font-weight: 700; }
 .snap-bolt11 {
   margin: 0;

@@ -269,6 +269,7 @@ export interface StoredTrade {
     sellerTradeSecret?: string
   }
   events?: TradeEventRecord[]
+  bufferedEvents?: TradeEventRecord[]
   buyerTradePubkey?: string
   sellerTradePubkey?: string
   lastSentSeq?: number

@@ -108,4 +108,12 @@ describe('relay list migration', () => {
     expect(migrateStoredRelays(custom)).toEqual(custom)
     expect(activeRelays(custom)).toEqual(custom)
   })
+
+  it('never connects existing profiles to retired Damus relays', () => {
+    expect(activeRelays([])).not.toContain('wss://relay.damus.io')
+    expect(activeRelays(PREVIOUS_DEFAULT_RELAYS)).not.toContain('wss://relay.damus.io')
+    expect(activeRelays(LEGACY_DEFAULT_RELAYS)).not.toContain('wss://relay.damus.io')
+    expect(activeRelays(['wss://relay.damus.io', 'wss://relay.example'])).toEqual(['wss://relay.example'])
+    expect(activeRelays(['wss://relay.damus.io'])).toEqual(DEFAULT_RELAYS)
+  })
 })

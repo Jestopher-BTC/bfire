@@ -118,6 +118,8 @@ export const DEFAULT_RELAYS = [
   'wss://nostr.bitcoiner.social',
   'wss://offchain.pub',
 ]
+/** Public relays that must never be contacted, including from cached profile lists. */
+export const RETIRED_RELAYS = ['wss://relay.damus.io', 'wss://relay.nostr.band']
 /** Defaults from the live mainnet build that still listed the Damus relay now returning HTTP 503. */
 export const PREVIOUS_DEFAULT_RELAYS = [
   'wss://relay.primal.net',

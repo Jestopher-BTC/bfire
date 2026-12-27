@@ -117,7 +117,7 @@ export async function publishBfireIdentity(
 ) {
   const parsed = parseBfireIdentityEvent(signedEvent)
   if (!parsed) throw new Error('That identity record is not a valid BFire vault event.')
-  const targets = parsed.relays.length ? parsed.relays : activeRelays(relays)
+  const targets = activeRelays(parsed.relays.length ? parsed.relays : relays)
   return client ? publishEvent(signedEvent, targets, client) : publishEvent(signedEvent, targets)
 }
 
@@ -154,7 +154,7 @@ export function parseEncryptedVaultPlaintext(plaintext: string): VaultEnvelopeV2
 }
 
 export function vaultRelaysFromIdentity(record: BfireIdentityRecord, fallback: string[] = DEFAULT_RELAYS): string[] {
-  return record.relays.length ? record.relays : activeRelays(fallback)
+  return activeRelays(record.relays.length ? record.relays : fallback)
 }
 
 export function applyVaultToSession(session: Session, secrets: VaultSecrets, lock: SessionVaultLock): Session {

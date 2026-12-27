@@ -106,10 +106,10 @@ describe('publishEvent', () => {
       publish: (relays) => relays.map(() => delayed('ok', 10, 'blocked: event too large')),
     })
 
-    const result = await publishEvent(event, ['wss://relay.damus.io'], pool)
+    const result = await publishEvent(event, ['wss://relay.example'], pool)
     expect(result.ok).toEqual([])
-    expect(result.failed).toEqual(['wss://relay.damus.io'])
-    expect(result.reasons['wss://relay.damus.io']).toBe('blocked: event too large')
+    expect(result.failed).toEqual(['wss://relay.example'])
+    expect(result.reasons['wss://relay.example']).toBe('blocked: event too large')
   })
 
   it('separates accepted and rejected relays when every publish finishes', async () => {
@@ -120,8 +120,8 @@ describe('publishEvent', () => {
         ),
     })
 
-    const result = await publishEvent(event, ['wss://relay.damus.io', 'wss://nos.lol'], pool, 200)
-    expect(result.ok).toEqual(['wss://relay.damus.io'])
+    const result = await publishEvent(event, ['wss://relay.example', 'wss://nos.lol'], pool, 200)
+    expect(result.ok).toEqual(['wss://relay.example'])
   })
 
   it('waits for a relay quorum instead of returning on the first accept', async () => {
@@ -133,12 +133,12 @@ describe('publishEvent', () => {
     const started = Date.now()
     const result = await publishEvent(
       event,
-      ['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol'],
+      ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol'],
       pool,
       400,
     )
     expect(Date.now() - started).toBeGreaterThanOrEqual(70)
-    expect(result.ok).toEqual(['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol'])
+    expect(result.ok).toEqual(['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol'])
   })
 
   it('returns after the quorum grace when extra relays hang', async () => {
@@ -152,7 +152,7 @@ describe('publishEvent', () => {
     const started = Date.now()
     const result = await publishEvent(
       event,
-      ['wss://relay.primal.net', 'wss://relay.damus.io', 'wss://nos.lol', 'wss://offchain.pub'],
+      ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol', 'wss://offchain.pub'],
       pool,
       2500,
     )
@@ -176,10 +176,10 @@ describe('publishEvent', () => {
       closed.push(...relays)
     }
 
-    const result = await publishEvent(event, ['wss://relay.damus.io'], pool, 500)
+    const result = await publishEvent(event, ['wss://relay.example'], pool, 500)
     expect(attempts).toBe(2)
-    expect(closed).toEqual(['wss://relay.damus.io'])
-    expect(result.ok).toEqual(['wss://relay.damus.io'])
+    expect(closed).toEqual(['wss://relay.example'])
+    expect(result.ok).toEqual(['wss://relay.example'])
     expect(result.failed).toEqual([])
   })
 

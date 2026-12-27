@@ -77,7 +77,7 @@ describe('rebroadcastListingEvent', () => {
 
     const result = await rebroadcastListingEvent(
       listing,
-      ['wss://relay.damus.io', 'wss://nos.lol', 'wss://relay.primal.net'],
+      ['wss://relay.example', 'wss://nos.lol', 'wss://relay.primal.net'],
       pool,
     )
 
@@ -94,16 +94,16 @@ describe('rebroadcastListingEvent', () => {
     const listing = signedListing()
     const pool = mockPool((relays) =>
       relays.map((relay) =>
-        relay.includes('damus')
+        relay.includes('example')
           ? delayed('ok', 10, 'blocked: pow required')
           : delayed('ok', 10, new Error('connection failure')),
       ),
     )
 
-    const result = await rebroadcastListingEvent(listing, ['wss://relay.damus.io', 'wss://nos.lol'], pool)
+    const result = await rebroadcastListingEvent(listing, ['wss://relay.example', 'wss://nos.lol'], pool)
     expect(result.ok).toEqual([])
     expect(result.live).toBe(false)
-    expect(result.message).toContain('relay.damus.io: blocked: pow required')
+    expect(result.message).toContain('relay.example: blocked: pow required')
     expect(result.message).toContain('nos.lol: connection failure')
     expect(result.message).not.toMatch(/listing is live/i)
   })

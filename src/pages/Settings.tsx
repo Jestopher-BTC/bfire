@@ -33,10 +33,12 @@ import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { isRecoverySaved } from '../lib/accountSaved'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 import {
+  SNAP_DEFAULT_L402_ENDPOINT,
   isPlausibleEndpointUrl,
   isPreviewMode,
   loadSnapEndpointUrl,
   loadSnapToListEnabled,
+  resetSnapEndpointUrl,
   saveSnapEndpointUrl,
   saveSnapToListEnabled,
 } from '../lib/snapToList'
@@ -416,8 +418,8 @@ export function SettingsPage() {
           value={snapToListEnabled ? 'On' : 'Off'}
         >
           <p className="muted">
-            Photo-to-listing drafts with L402 payment and research. Off by default. Leave the endpoint blank for local
-            preview. The Sell screen stays unchanged until you turn this on.
+            Photo-to-listing drafts with L402 payment and research. Off by default. Uploaded photos use the default live
+            endpoint unless you clear it for local preview. The Sell screen stays unchanged until you turn this on.
           </p>
           <div className="role-switch" role="group" aria-label="Snap to List preview">
             <button
@@ -446,19 +448,22 @@ export function SettingsPage() {
           {snapToListEnabled ? (
             <div className="stack" id="snap-l402">
               <p className="muted">
-                Snap-to-List L402 Endpoint URL. Leave blank for local preview mode. With a live URL, uploaded photos
-                request a real invoice and research.
+                Snap-to-List L402 Endpoint URL. Uploaded photos use this live service. Clear the field and save to use
+                local preview mode. Demo scenarios stay in preview.
               </p>
               <label>
                 Endpoint URL
                 <input
                   value={snapEndpoint}
                   onChange={(event) => setSnapEndpoint(event.target.value)}
-                  placeholder="https://snap.example/l402"
+                  placeholder={SNAP_DEFAULT_L402_ENDPOINT}
                   autoCapitalize="none"
                   autoCorrect="off"
                 />
               </label>
+              <p className="muted">
+                Default: {SNAP_DEFAULT_L402_ENDPOINT}. Clear the URL and save to stay in local preview.
+              </p>
               <button
                 type="button"
                 className="ghost tap"
@@ -475,8 +480,24 @@ export function SettingsPage() {
               >
                 Save endpoint
               </button>
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  const saved = resetSnapEndpointUrl()
+                  setSnapEndpoint(saved)
+                  setSnapEndpointNote('Reset to the default live endpoint.')
+                  note('Snap-to-List endpoint reset to default ✓')
+                }}
+              >
+                Reset to default
+              </button>
               {snapEndpointNote ? <p className="muted">{snapEndpointNote}</p> : null}
-              {isPreviewMode(snapEndpoint) ? null : <p className="muted">Saved endpoint: {snapEndpoint}</p>}
+              {isPreviewMode(loadSnapEndpointUrl()) ? (
+                snapEndpointNote ? null : <p className="muted">Preview mode. No live L402 endpoint is set.</p>
+              ) : (
+                <p className="muted">Using endpoint: {loadSnapEndpointUrl()}</p>
+              )}
             </div>
           ) : null}
         </SettingRow>

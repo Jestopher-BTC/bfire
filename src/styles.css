@@ -1183,6 +1183,47 @@ pre {
   background: var(--bg);
   padding: 8px;
 }
+.swap-in-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.swap-in-step {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-align: center;
+}
+.swap-in-step-current {
+  border-color: color-mix(in srgb, var(--ember) 55%, var(--line));
+  color: var(--ember);
+  background: color-mix(in srgb, var(--ember) 10%, var(--bg));
+}
+.swap-in-step-done {
+  border-color: color-mix(in srgb, var(--good) 50%, var(--line));
+  color: var(--good);
+}
+.swap-in-toast {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--ember) 45%, var(--line));
+  border-radius: var(--radius-md);
+  background: var(--bg);
+}
+.swap-in-toast p { margin: 0; }
+.swap-in-toast-ok { border-color: color-mix(in srgb, var(--good) 50%, var(--line)); }
+.swap-in-toast-error { border-color: color-mix(in srgb, var(--bad) 50%, var(--line)); }
+.swap-in-toast-working { border-color: color-mix(in srgb, var(--ember) 45%, var(--line)); }
+@media (max-width: 640px) {
+  .swap-in-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .pairing-box { justify-items: start; }
 .network-badge {
   display: inline-flex;

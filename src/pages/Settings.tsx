@@ -31,6 +31,14 @@ import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
+import {
+  isPlausibleEndpointUrl,
+  isPreviewMode,
+  loadSnapEndpointUrl,
+  loadSnapToListEnabled,
+  saveSnapEndpointUrl,
+  saveSnapToListEnabled,
+} from '../lib/snapToList'
 
 function openRow(id: string) {
   const target = document.getElementById(id)
@@ -94,6 +102,9 @@ export function SettingsPage() {
   const [showTradeKey, setShowTradeKey] = useState(false)
   const [showRecoveryKey, setShowRecoveryKey] = useState(false)
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
+  const [snapEndpoint, setSnapEndpoint] = useState(() => loadSnapEndpointUrl())
+  const [snapEndpointNote, setSnapEndpointNote] = useState('')
+  const [snapToListEnabled, setSnapToListEnabled] = useState(() => loadSnapToListEnabled())
   const recoveryKey = recoveryKeyFromSession(session)
 
   const dirty = settingsDraftDirty({
@@ -426,6 +437,79 @@ export function SettingsPage() {
         </SettingRow>
         <SettingRow id="alerts" title="Notifications">
           <TimerAlertToggle />
+        </SettingRow>
+      </SettingGroup>
+
+      <SettingGroup title="Experimental features">
+        <SettingRow
+          id="snap-to-list"
+          title="Snap to List (Preview)"
+          value={snapToListEnabled ? 'On' : 'Off'}
+        >
+          <p className="muted">
+            Photo-to-listing preview with simulated L402 payment and research. Off by default. The Sell screen stays
+            unchanged until you turn this on.
+          </p>
+          <div className="role-switch" role="group" aria-label="Snap to List preview">
+            <button
+              type="button"
+              className={!snapToListEnabled ? 'chip on tap' : 'chip tap'}
+              aria-pressed={!snapToListEnabled}
+              onClick={() => {
+                setSnapToListEnabled(saveSnapToListEnabled(false))
+                note('Snap to List is off.')
+              }}
+            >
+              Off
+            </button>
+            <button
+              type="button"
+              className={snapToListEnabled ? 'chip on tap' : 'chip tap'}
+              aria-pressed={snapToListEnabled}
+              onClick={() => {
+                setSnapToListEnabled(saveSnapToListEnabled(true))
+                note('Snap to List preview is on.')
+              }}
+            >
+              On
+            </button>
+          </div>
+          {snapToListEnabled ? (
+            <div className="stack" id="snap-l402">
+              <p className="muted">
+                Snap-to-List L402 Endpoint URL. Leave blank for local preview mode. A live service can use this URL
+                later.
+              </p>
+              <label>
+                Endpoint URL
+                <input
+                  value={snapEndpoint}
+                  onChange={(event) => setSnapEndpoint(event.target.value)}
+                  placeholder="https://snap.example/l402"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                />
+              </label>
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => {
+                  if (!isPlausibleEndpointUrl(snapEndpoint)) {
+                    setSnapEndpointNote('Enter an http(s) URL, or leave it blank for preview mode.')
+                    return
+                  }
+                  const saved = saveSnapEndpointUrl(snapEndpoint)
+                  setSnapEndpoint(saved)
+                  setSnapEndpointNote(saved ? 'Endpoint saved.' : 'Preview mode. No live L402 endpoint is set.')
+                  note(saved ? 'Snap-to-List endpoint saved ✓' : 'Snap to List stays in preview mode.')
+                }}
+              >
+                Save endpoint
+              </button>
+              {snapEndpointNote ? <p className="muted">{snapEndpointNote}</p> : null}
+              {isPreviewMode(snapEndpoint) ? null : <p className="muted">Saved endpoint: {snapEndpoint}</p>}
+            </div>
+          ) : null}
         </SettingRow>
       </SettingGroup>
 

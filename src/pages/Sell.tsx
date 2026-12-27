@@ -52,6 +52,15 @@ import { assertSafeLiveTerms } from '../ark/liveTerms'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { InlineConfirm } from '../components/InlineConfirm'
+import { SnapToListEntry, SnapToListFlow } from '../components/SnapToListFlow'
+import {
+  draftToSellFields,
+  isPreviewMode,
+  loadSnapEndpointUrl,
+  loadSnapToListEnabled,
+  type SnapDraft,
+  type SnapSellFields,
+} from '../lib/snapToList'
 
 function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
@@ -109,6 +118,11 @@ export function SellPage() {
   const [share, setShare] = useState('')
   const [busy, setBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
+  const [snapOpen, setSnapOpen] = useState(false)
+  const [snapLoaded, setSnapLoaded] = useState(false)
+  const [snapQueue, setSnapQueue] = useState<SnapDraft[]>([])
+  const snapEnabled = loadSnapToListEnabled()
+  const snapPreview = isPreviewMode(loadSnapEndpointUrl())
   const verified = verifiedBeneficiariesFor()
   const defaultBeneficiary = defaultVerifiedBeneficiary()
 
@@ -192,6 +206,43 @@ export function SellPage() {
     setBondRatio(1)
     setStatus('')
     setSavedListing(null)
+    setSnapLoaded(false)
+    setSnapQueue([])
+  }
+
+  function applySnapFields(fields: SnapSellFields) {
+    setTitle(fields.title)
+    setDescription(fields.description)
+    setPriceSats(fields.priceSats)
+    setImages(fields.images)
+    setFulfillment(fields.fulfillment)
+    setShippingRegion(fields.shippingRegion)
+    setBondRatio(fields.bondRatio)
+    setStep(1)
+    setStatus('')
+    setSnapOpen(false)
+    setSnapLoaded(true)
+  }
+
+  function loadSnapDraft(fields: SnapSellFields) {
+    setSnapQueue([])
+    applySnapFields(fields)
+  }
+
+  function publishSnapSelected(drafts: SnapDraft[]) {
+    const [first, ...rest] = drafts
+    if (!first) return
+    setSnapQueue(rest)
+    applySnapFields(draftToSellFields(first))
+  }
+
+  function loadNextSnapDraft() {
+    const [first, ...rest] = snapQueue
+    if (!first) return
+    setSnapQueue(rest)
+    applySnapFields(draftToSellFields(first))
+    setSavedListing(null)
+    setShare('')
   }
 
   async function ensureSession() {
@@ -265,6 +316,7 @@ export function SellPage() {
       setStatus(published.message)
       notify(published.live ? 'Published ✓' : published.message)
       if (published.live) clearSellDraft()
+      setSnapLoaded(false)
       setStep(3)
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Could not publish.'
@@ -315,6 +367,18 @@ export function SellPage() {
     forfeitLabel: forfeitLabelFor(forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress, forfeitLabel),
   }
 
+  if (snapEnabled && snapOpen) {
+    return (
+      <section className="stack narrow">
+        <SnapToListFlow
+          onCancel={() => setSnapOpen(false)}
+          onLoadDraft={loadSnapDraft}
+          onPublishSelected={publishSnapSelected}
+        />
+      </section>
+    )
+  }
+
   return (
     <section className="stack narrow">
       <h1>{step === 3 ? 'Share your listing' : step === 2 ? 'Where do you get paid?' : 'Sell something'}</h1>
@@ -330,6 +394,17 @@ export function SellPage() {
       </div>
 
       {step === 1 ? (
+        <>
+        {snapEnabled ? (
+          <>
+            <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
+            {snapLoaded ? (
+              <p className="muted">Loaded from Snap to List preview. Tweak anything, then continue.</p>
+            ) : (
+              <p className="muted">Or list it yourself.</p>
+            )}
+          </>
+        ) : null}
         <form className="form" onSubmit={goNext}>
           <ListingPhotoComposer
             images={images}
@@ -458,6 +533,7 @@ export function SellPage() {
             </button>
           ) : null}
         </form>
+        </>
       ) : null}
 
       {step === 2 ? (
@@ -632,6 +708,11 @@ export function SellPage() {
           <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
             View listing
           </Link>
+          {snapEnabled && snapQueue.length ? (
+            <button type="button" className="primary tap" onClick={loadNextSnapDraft}>
+              List the next selected item ({snapQueue.length} left)
+            </button>
+          ) : null}
         </div>
       ) : null}
 

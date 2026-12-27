@@ -29,6 +29,8 @@ export const STORAGE_KEYS = {
   hiddenTrades: 'hiddenTrades',
   swapRefundNotified: 'swapRefundNotified',
   pwaInstallDismissed: 'pwaInstallDismissed',
+  snapL402Endpoint: 'snapL402Endpoint',
+  snapToListEnabled: 'snapToListEnabled',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

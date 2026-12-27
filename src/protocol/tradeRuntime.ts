@@ -58,7 +58,17 @@ export function reducedFromStored(stored: StoredTrade): ReducedTrade {
   let reduced = events.length
     ? reduceTradeEvents(events, stored.trade.listing, stored.id)
     : createReducedTrade(stored.id, stored.trade.listing)
-  for (const item of stored.bufferedEvents ?? []) {
+  // Buffered events are persisted in arrival/storage order, which can be newest-first.
+  // Replay them in author sequence order so a later event (e.g. trade.chat) cannot be
+  // applied ahead of an earlier buffered state event and make it look like a duplicate.
+  const buffered = [...(stored.bufferedEvents ?? [])].sort(
+    (a, b) =>
+      a.envelope.seq - b.envelope.seq ||
+      a.envelope.lamport - b.envelope.lamport ||
+      a.createdAt - b.createdAt ||
+      a.rumorId.localeCompare(b.rumorId),
+  )
+  for (const item of buffered) {
     const verified = verifyTradeEvent({
       rumorId: item.rumorId,
       authorTradePubkey: item.authorTradePubkey,

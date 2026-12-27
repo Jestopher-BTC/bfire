@@ -849,6 +849,22 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
 }
 
 /**
+ * A buffered chat is followed by a protocol (non-chat, non-control) state event from the same
+ * author that can apply in the current stage. The chat itself does not prove the gap before it
+ * is safe to skip, but a later valid protocol event stuck behind it does.
+ */
+function chatLeadsToValidProtocolEvent(state: ReducedTrade, stateEvents: VerifiedTradeEvent[]): boolean {
+  const first = stateEvents[0]
+  if (!first) return false
+  return stateEvents.some(
+    (event) =>
+      event.envelope.seq > first.envelope.seq &&
+      event.envelope.type !== 'trade.chat' &&
+      !canApplyTransition(state, event),
+  )
+}
+
+/**
  * Older builds numbered trade.resync / trade.ack inside the author's state sequence, and resync
  * replies never resend those control events. If an author has not had any state event applied yet,
  * a missing prefix in front of its earliest buffered state event can only be such control events
@@ -866,6 +882,8 @@ function releasePreStateGap(state: ReducedTrade): ReducedTrade | null {
       .sort((a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt)
     const first = stateEvents[0]
     if (!first || first.envelope.seq <= seen + 1) continue
+    // Same rule as legacy mid-stream gaps: a chat alone must not skip missing earlier state.
+    if (first.envelope.type === 'trade.chat' && !chatLeadsToValidProtocolEvent(state, stateEvents)) continue
     if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
     if (canApplyTransition(state, first)) continue
     const next = cloneState(state)
@@ -903,6 +921,13 @@ function releaseLegacyControlGap(state: ReducedTrade): ReducedTrade | null {
       .sort((a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt)
     const first = stateEvents[0]
     if (!first || first.envelope.seq <= seen + 1) continue
+    // Chat never advances the trade. If it is the earliest buffered state event, an earlier
+    // protocol event (such as a deposit) may still be in flight; jumping the gap would mark
+    // that event as a duplicate when it arrives. Wait instead: once that protocol event is
+    // buffered it becomes the earliest event and can release the gap itself.
+    // Exception: a later buffered protocol event that is valid for the current stage sits
+    // behind this chat, so the gap in front of the chat is released to let it apply.
+    if (first.envelope.type === 'trade.chat' && !chatLeadsToValidProtocolEvent(state, stateEvents)) continue
     if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
     if (canApplyTransition(state, first)) continue
     const next = cloneState(state)

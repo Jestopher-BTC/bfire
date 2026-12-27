@@ -977,9 +977,19 @@ pre {
 .low-timer-banner { display: grid; gap: 8px; }
 .low-timer-banner .primary { width: fit-content; max-width: 100%; }
 
-.chat { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.chat li { background: var(--bg); border-radius: 6px; padding: 8px 10px; display: grid; gap: 4px; min-width: 0; }
-.chat li.mine { outline: 1px solid var(--ember); }
+.chat { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; min-width: 0; max-width: 100%; }
+.chat li {
+  background: var(--bg);
+  border-radius: 6px;
+  padding: 8px 10px;
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.chat li.mine { border: 1px solid var(--ember); }
 .chat-meta { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; margin: 0; }
 .trade-chat,
 .delivery-note,
@@ -991,9 +1001,10 @@ pre {
   margin: 0;
   overflow-wrap: anywhere;
 }
-.chat-compose { align-items: end; }
-.chat-compose-field { flex: 1 1 180px; min-width: 0; display: grid; gap: 4px; }
-.chat-compose .ghost { flex: 0 0 auto; }
+.chat-compose { align-items: end; min-width: 0; max-width: 100%; }
+.chat-compose-field { flex: 1 1 180px; min-width: 0; max-width: 100%; display: grid; gap: 4px; }
+.chat-compose .ghost,
+.chat-compose .primary { flex: 0 0 auto; max-width: 100%; }
 .advanced-box { padding: 12px; }
 .advanced-box summary { cursor: pointer; font-weight: 600; min-height: 36px; display: flex; align-items: center; justify-content: space-between; }
 .advanced-box { scroll-margin-bottom: 24px; }
@@ -1641,6 +1652,7 @@ pre {
 .trade-chat {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 320px;
   max-height: min(58dvh, 620px);
   padding: 10px 12px;
@@ -1662,21 +1674,34 @@ pre {
 .chat-stream {
   flex: 1;
   overflow: auto;
+  min-width: 0;
   min-height: 140px;
-  padding: 10px 0;
+  padding: 10px 2px;
 }
 .trade-chat .chat { gap: 8px; }
 .trade-chat .chat li {
   background: var(--bg);
-  max-width: 92%;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: min(85%, 100%);
+  min-width: 0;
+  justify-self: start;
+  border: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .trade-chat .chat li.mine {
-  margin-left: auto;
-  outline: 1px solid color-mix(in srgb, var(--ember) 45%, var(--line));
+  justify-self: end;
+  margin-left: 0;
+  border: 1px solid color-mix(in srgb, var(--ember) 45%, var(--line));
+  outline: none;
 }
 .trade-chat .chat li.chat-event {
+  width: 100%;
   max-width: 100%;
+  justify-self: stretch;
   background: transparent;
+  border: 0;
   outline: 0;
   text-align: center;
   color: var(--muted);
@@ -1686,6 +1711,8 @@ pre {
 .trade-chat .chat-compose {
   border-top: 1px solid var(--line);
   padding-top: 8px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .trade-confirm-backdrop {

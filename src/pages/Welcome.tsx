@@ -106,7 +106,7 @@ export function WelcomePage() {
 
   function landAfterUnlock() {
     const openTrades = trades.some((item) => !item.demo && item.trade.stage !== 'closed' && item.trade.stage !== 'canceled')
-    landAfterOnboarding(openTrades ? '/trades' : '/')
+    landAfterOnboarding(openTrades ? '/trades' : '/listings')
   }
 
   async function finishLocalUnlock(nextSession: typeof session, plaintext: string) {
@@ -392,7 +392,7 @@ export function WelcomePage() {
         setSecrets(currentSecrets)
       }
       applyCreateAccountDiagChoice()
-      landAfterOnboarding('/')
+      landAfterOnboarding('/listings')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save the vault passphrase.')
     } finally {
@@ -402,7 +402,7 @@ export function WelcomePage() {
 
   function landOnMarket() {
     applyCreateAccountDiagChoice()
-    landAfterOnboarding('/')
+    landAfterOnboarding('/listings')
   }
 
   async function copyRecoveryKey() {
@@ -419,7 +419,7 @@ export function WelcomePage() {
   }
 
   if (!onboardingNeeded && session?.vaultUnlocked) {
-    return <Navigate to={onboardingReturn ?? '/'} replace />
+    return <Navigate to={onboardingReturn ?? '/listings'} replace />
   }
 
   const localBackup = step === 'backup'

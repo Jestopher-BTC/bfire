@@ -157,6 +157,7 @@ function renderApp(path: string) {
           <LocationProbe />
           <Routes>
             <Route path="/" element={<p>Market home</p>} />
+            <Route path="/listings" element={<p>Listings</p>} />
             <Route path="/item/:id" element={<ItemPage />} />
             <Route path="/welcome" element={<WelcomePage />} />
             <Route path="/trades/:id" element={<TradePage />} />

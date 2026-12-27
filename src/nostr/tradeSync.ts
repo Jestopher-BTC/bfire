@@ -83,9 +83,15 @@ export function rememberSeenTradeWrapId(
   id: string,
   limit = SEEN_TRADE_WRAP_LIMIT,
 ): string[] {
-  const next = trimSeenTradeWrapIds(ids, Number.POSITIVE_INFINITY).filter((item) => item !== id)
-  next.push(id)
-  return trimSeenTradeWrapIds(next, limit)
+  const next: string[] = []
+  const seen = new Set<string>()
+  for (const item of ids) {
+    if (!item || item === id || seen.has(item)) continue
+    seen.add(item)
+    next.push(item)
+  }
+  if (id) next.push(id)
+  return next.length > limit ? next.slice(-limit) : next
 }
 
 export function oldestCreatedAt(events: Array<{ created_at: number }>): number | null {

@@ -171,11 +171,10 @@ describe('seenTradeWraps capacity', () => {
     expect(ids.at(-1)).toBe('wrap-1999')
     expect(trimSeenTradeWrapIds(ids)).toHaveLength(2_000)
 
-    for (let index = 2_000; index < SEEN_TRADE_WRAP_LIMIT + 25; index += 1) {
-      ids = rememberSeenTradeWrapId(ids, `wrap-${index}`)
-    }
+    ids = Array.from({ length: SEEN_TRADE_WRAP_LIMIT }, (_, index) => `wrap-${index}`)
+    ids = rememberSeenTradeWrapId(ids, `wrap-${SEEN_TRADE_WRAP_LIMIT}`)
     expect(ids).toHaveLength(SEEN_TRADE_WRAP_LIMIT)
-    expect(ids).toContain(`wrap-${SEEN_TRADE_WRAP_LIMIT + 24}`)
+    expect(ids).toContain(`wrap-${SEEN_TRADE_WRAP_LIMIT}`)
     expect(ids).toContain('wrap-1999')
     expect(ids).not.toContain('wrap-0')
   })

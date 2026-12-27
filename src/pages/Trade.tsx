@@ -605,7 +605,8 @@ export function TradePage() {
           onPayToLock: () => setPayingToLock(true),
           onDeliveryInfo: (mode: HandoffMode, details: string, extra) =>
             void act('trade.delivery_info', { mode, details, ...extra }),
-          onHandoff: (mode: HandoffMode, details: string) => void act('trade.fulfill', { mode, details }),
+          onHandoff: (mode: HandoffMode, details: string, photos?: string[]) =>
+            void act('trade.fulfill', { mode, details, ...(photos ? { photos } : {}) }),
           onRelease: () => void settleLive('close'),
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),
           onAcceptSplit: () => void settleLive('partial'),

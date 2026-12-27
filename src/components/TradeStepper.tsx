@@ -32,7 +32,9 @@ import { DeliveryLinks } from './DeliveryLinks'
 import { MeetupMap } from './MeetupMap'
 import { LocationSearchInput } from './LocationSearchInput'
 import { TradeConfirmModal } from './TradeConfirmModal'
+import { DeliveryPhotoGallery, DeliveryPhotoPicker } from './DeliveryPhotos'
 import { flakeWindowPhrase } from '../protocol/constants'
+import { safeHandoffPhotos } from '../lib/deliveryPhoto'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
@@ -48,7 +50,7 @@ export interface TradeStepperActions {
     details: string,
     extra?: { lat?: number; lng?: number; what3words?: string },
   ) => void
-  onHandoff?: (mode: HandoffMode, details: string) => void
+  onHandoff?: (mode: HandoffMode, details: string, photos?: string[]) => void
   onRelease?: () => void
   onProposeSplit?: (buyerSats: number, sellerSats: number) => void
   onAcceptSplit?: () => void
@@ -177,6 +179,7 @@ export function TradeStepper({
   const handoffMode = sellerMode ?? submittedMode
   const [handoffDetails, setHandoffDetails] = useState('')
   const [handoffPlace, setHandoffPlace] = useState('')
+  const [handoffPhotos, setHandoffPhotos] = useState<string[]>(() => safeHandoffPhotos(trade.handoffPhotos))
   const [editingDelivery, setEditingDelivery] = useState(false)
   const defaultMine = role === 'buyer' ? trade.payoff.happy.buyer : trade.payoff.happy.seller
   const [mySplit, setMySplit] = useState(String(defaultMine))
@@ -266,7 +269,11 @@ export function TradeStepper({
       setEditingDelivery(false)
     }
     if (confirm === 'handoff') {
-      actions.onHandoff?.(handoffMode, composeMeetupDetails(handoffMode, handoffPlace, handoffDetails) || trade.deliveryDetails || '')
+      actions.onHandoff?.(
+        handoffMode,
+        composeMeetupDetails(handoffMode, handoffPlace, handoffDetails) || trade.deliveryDetails || '',
+        handoffPhotos,
+      )
     }
     if (confirm === 'release') actions.onRelease?.()
     if (confirm === 'discount' && discountValid && parsedDiscount !== null) {
@@ -300,6 +307,8 @@ export function TradeStepper({
             <DeliveryHistory trade={trade} />
           </div>
         ) : null}
+        {trade.handoffDetails && trade.shipped ? <p className="delivery-note">{trade.handoffDetails}</p> : null}
+        <DeliveryPhotoGallery photos={trade.handoffPhotos} />
         <Link className="primary tap" to={endedCopy.back}>
           {endedCopy.backLabel}
         </Link>
@@ -417,7 +426,7 @@ export function TradeStepper({
   const showBuyerDeliveryForm =
     depositsLocked && role === 'buyer' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
   const showSellerHandoffForm =
-    depositsLocked && role === 'seller' && !trade.shipped && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+    depositsLocked && role === 'seller' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
   const showBuyerRelease =
     depositsLocked && role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
 
@@ -610,8 +619,15 @@ export function TradeStepper({
                   placeholder={handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'}
                 />
               </label>
+              <DeliveryPhotoPicker photos={handoffPhotos} onChange={setHandoffPhotos} disabled={busy} />
               <button type="button" className="ghost tap" disabled={busy} onClick={() => setConfirm('handoff')}>
-                {handoffMode === 'ship' ? 'Add shipping update (optional)' : 'Add handoff update (optional)'}
+                {trade.shipped
+                  ? handoffMode === 'ship'
+                    ? 'Update shipping photos or note'
+                    : 'Update handoff photos or note'
+                  : handoffMode === 'ship'
+                    ? 'Add shipping update (optional)'
+                    : 'Add handoff update (optional)'}
               </button>
             </div>
           ) : null}
@@ -626,6 +642,10 @@ export function TradeStepper({
                 <p className="delivery-note">{trade.handoffDetails}</p>
               ) : null}
             </details>
+          ) : null}
+
+          {trade.shipped && !(showSellerHandoffForm && role === 'seller') ? (
+            <DeliveryPhotoGallery photos={trade.handoffPhotos} />
           ) : null}
 
           {showBuyerRelease ? (

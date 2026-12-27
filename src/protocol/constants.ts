@@ -171,6 +171,12 @@ export const BLOSSOM_AUTH_KIND = 24242
 export const MAX_LISTING_PHOTOS = 6
 export const MAX_LISTING_PHOTO_FILE_BYTES = 10 * 1024 * 1024
 export const LISTING_PHOTO_MAX_EDGE = 1600
+/** Delivery proof photos stay inside the encrypted trade, never on public Blossom. */
+export const MAX_DELIVERY_PHOTOS = 3
+export const DELIVERY_PHOTO_MAX_EDGE = 800
+export const MAX_DELIVERY_PHOTO_BYTES = 30_000
+export const MAX_DELIVERY_PHOTOS_TOTAL_BYTES = 90_000
+export const MAX_DELIVERY_PHOTO_FILE_BYTES = 10 * 1024 * 1024
 /** Live-verified free public Blossom servers that accept browser uploads from https://bfire.org. */
 export const DEFAULT_BLOSSOM_SERVERS = ['https://blossom.primal.net', 'https://cdn.nostrcheck.me'] as const
 /** Previous defaults that reject fresh BFire uploads or browser CORS from https://bfire.org. */

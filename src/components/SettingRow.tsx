@@ -35,3 +35,22 @@ export function SettingGroup({ title, children }: { title: string; children: Rea
     </section>
   )
 }
+
+/** Keeps rows most people never need out of the way. */
+export function AdvancedSettings({ children, open }: { children: ReactNode; open?: boolean }) {
+  return (
+    <details className="advanced-settings" open={open}>
+      <summary>Advanced</summary>
+      <div className="stack">{children}</div>
+    </details>
+  )
+}
+
+/** Opens a row by id, along with any closed section around it. */
+export function openSettingRow(id: string): HTMLElement | null {
+  const target = document.getElementById(id)
+  for (let node: Element | null = target; node; node = node.parentElement) {
+    if (node instanceof HTMLDetailsElement) node.open = true
+  }
+  return target
+}

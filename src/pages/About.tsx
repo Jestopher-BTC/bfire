@@ -82,7 +82,7 @@ export function AboutPage() {
           Browse listings
         </Link>
         <Link className="ghost tap" to="/tutorial">
-          Replay the tutorial
+          Practice with Gavin
         </Link>
         <Link className="ghost tap" to="/docs">
           Read the docs

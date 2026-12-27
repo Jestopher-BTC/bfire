@@ -10,7 +10,7 @@ export const DIAG_BATCH_SIZE = 10
 export const DIAG_DEFAULT_ENABLED = true
 export const DIAG_DEFAULT_REMOTE_ENABLED = false
 export const DIAG_ACCOUNT_REMOTE_LABEL =
-  'Share sanitized beta debug logs to help fix issues (turn off anytime in You → Logs)'
+  'Send error reports to help us fix problems'
 
 export type DiagCategory = 'nostr' | 'trade' | 'arkade' | 'auth' | 'ui' | 'error'
 export type DiagLevel = 'info' | 'warn' | 'error'

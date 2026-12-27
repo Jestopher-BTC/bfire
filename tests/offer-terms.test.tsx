@@ -127,6 +127,25 @@ describe('custom offers between two devices', () => {
   })
 })
 
+describe('messages that arrive out of order', () => {
+  it.each(['in order', 'accept first'])('keeps a chat the seller sent before accepting, %s', (order) => {
+    const { devices, offer } = twoDevices()
+    offer(null)
+    const emit = (type: Parameters<typeof applyLocalAction>[3], body: Record<string, unknown> = {}) => {
+      const done = applyLocalAction(devices.seller, null, 'seller', type, body)
+      devices.seller = done.stored
+      return done.event
+    }
+    const sent = [emit('trade.chat', { text: 'Saturday only, is that ok?', msgId: 'm1' }), emit('trade.accept')]
+    for (const event of order === 'in order' ? sent : [...sent].reverse()) devices.buyer = applyVerifiedEvent(devices.buyer, event).stored
+    // A relay may send the same message twice.
+    const again = applyVerifiedEvent(devices.buyer, sent[0]!)
+    expect(again.applied).toBe(false)
+    expect(devices.buyer.trade.stage).toBe('accepted')
+    expect(devices.buyer.trade.chat!.map((item) => item.text)).toEqual(['Saturday only, is that ok?'])
+  })
+})
+
 describe('delivery steps', () => {
   it('follows the agreed way to hand over, not the placeholder a new trade starts with', () => {
     const shipped = twoDevices({ ...listing, fulfillment: 'shipping' })

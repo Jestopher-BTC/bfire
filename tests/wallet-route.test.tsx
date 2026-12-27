@@ -39,7 +39,7 @@ function walletState(balanceSats: number | null, sandbox = false) {
     theme: 'dark',
     setTheme: vi.fn(),
     sandbox,
-    session: { lud16: 'jesse@strike.me', arkPubkey: 'aa'.repeat(32) },
+    session: { pubkey: 'bb'.repeat(32), lud16: 'jesse@strike.me', arkPubkey: 'aa'.repeat(32) },
     lud16Draft: 'jesse@strike.me',
     setLud16Draft: vi.fn(),
     saveLightningAddress: vi.fn(),

@@ -16,7 +16,7 @@ export function modeCopy(sandbox: boolean): ModeCopy {
       label: 'Practice mode',
       short: 'Practice · simulated payments · no real sats',
       detail:
-        'Practice mode keeps trades on this phone with simulated Lightning payments. No real sats move, and the Arkade wallet stays closed. Listings still publish to real Nostr relays.',
+        'Practice mode keeps trades on this phone with simulated Lightning payments. No real sats move, and the Arkade wallet stays closed. Selling an item always uses Live.',
       switchLabel: 'Switch to Live',
     }
   }

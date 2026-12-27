@@ -97,13 +97,13 @@ afterEach(() => {
 })
 
 describe('Practice mode banner', () => {
-  it('renders a Practice mode banner with Switch to Live while Practice mode is on', async () => {
+  it('renders a Practice mode banner with a way out while Practice mode is on', async () => {
     renderShell('/listings')
     expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     const banner = screen.getByRole('status', { name: 'Practice mode' })
-    expect(banner.textContent).toMatch(/Practice mode/)
-    expect(banner.textContent).toMatch(/Simulated sats/)
-    expect(screen.getByRole('button', { name: 'Switch to Live' })).toBeTruthy()
+    expect(banner.textContent).toMatch(/Practice/)
+    expect(banner.textContent).toMatch(/Nothing here is real/)
+    expect(screen.getByRole('button', { name: 'Leave practice' })).toBeTruthy()
   })
 
   it('hides the Practice mode banner in Live mode', async () => {
@@ -111,26 +111,26 @@ describe('Practice mode banner', () => {
     renderShell('/listings')
     expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     expect(screen.queryByRole('status', { name: 'Practice mode' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Switch to Live' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Leave practice' })).toBeNull()
   })
 
   it('switches a vault-ready visitor into Live mode from the banner', async () => {
     const user = userEvent.setup()
     await signInLiveReadyUser()
     renderShell('/listings')
-    expect(await screen.findByRole('button', { name: 'Switch to Live' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Switch to Live' }))
+    expect(await screen.findByRole('button', { name: 'Leave practice' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Leave practice' }))
     await waitFor(() => expect(localStorage.getItem('bfire:sandbox')).toBe('false'))
     expect(screen.queryByRole('status', { name: 'Practice mode' })).toBeNull()
     expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
   })
 
-  it('sends a visitor without a live account to Welcome and remembers the current page', async () => {
+  it('takes a visitor with no account back to the real market, not to a sign-up', async () => {
     const user = userEvent.setup()
     renderShell('/listings')
-    await user.click(await screen.findByRole('button', { name: 'Switch to Live' }))
-    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
-    expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe('/listings')
-    expect(localStorage.getItem('bfire:sandbox')).toBe('false')
+    await user.click(await screen.findByRole('button', { name: 'Leave practice' }))
+    await waitFor(() => expect(localStorage.getItem('bfire:sandbox')).toBe('false'))
+    expect(screen.getByRole('heading', { name: 'Market' })).toBeTruthy()
+    expect(screen.queryByRole('status', { name: 'Practice mode' })).toBeNull()
   })
 })

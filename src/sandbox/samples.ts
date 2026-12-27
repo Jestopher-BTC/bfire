@@ -50,6 +50,13 @@ export const PRACTICE_SCENARIOS: PracticeScenario[] = [
     summary: 'Practice scenario: after lock, the seller proposes a 50/50 split.',
     defaultUserRole: 'buyer',
   },
+  {
+    id: 'gavin',
+    badge: 'Practice with Gavin',
+    title: 'Wagon wheel',
+    summary: 'The guided first trade. Gavin plays the other person.',
+    defaultUserRole: 'buyer',
+  },
 ]
 
 interface SampleSeed {
@@ -284,10 +291,37 @@ export function sampleBtcOffers(): Listing[] {
   })
 }
 
+const GAVIN_SEED: SampleSeed = {
+  secret: '99'.repeat(32),
+  d: 'gavin-wagon-wheel',
+  scenarioId: 'gavin',
+  scenarioBadge: 'Practice with Gavin',
+  title: 'Wagon wheel',
+  summary: 'The guided first trade. Gavin plays the other person.',
+  description: 'Solid oak. One spoke is a little loose.',
+  priceSats: 18_000,
+  geohash: '9q8yy',
+  location: 'By the fire',
+  timeoutSec: DEFAULT_TIMEOUT_SEC,
+  bondRatio: 1,
+  category: 'goods',
+  image: '/tutorial/item-wagon-wheel.webp',
+  fulfillment: 'meetup',
+  radiusKm: 15,
+}
+
+/** Used only by the tutorial. It never shows in the Market. */
+export function gavinListing(): Listing {
+  return sampleListingFrom(GAVIN_SEED)
+}
+
 export function sampleListings(): Listing[] {
+  return SEEDS.map(sampleListingFrom)
+}
+
+function sampleListingFrom(seed: SampleSeed): Listing {
   const now = Math.floor(Date.now() / 1000)
   const beneficiary = defaultVerifiedBeneficiary()
-  return SEEDS.map((seed) => {
     const event = finalizeEvent(
       {
         kind: LISTING_KIND,
@@ -324,11 +358,10 @@ export function sampleListings(): Listing[] {
     const listing = listingFromEvent(event, true)
     if (!listing) throw new Error('sample listing failed')
     return listing
-  })
 }
 
 export function sampleSecretFor(listing: Listing): string | undefined {
-  return SEEDS.find((s) => s.d === listing.d)?.secret ?? BTC_SEEDS.find((s) => s.d === listing.d)?.secret
+  return [...SEEDS, GAVIN_SEED].find((s) => s.d === listing.d)?.secret ?? BTC_SEEDS.find((s) => s.d === listing.d)?.secret
 }
 
 export function practiceScenarioFor(listing: Pick<Listing, 'd' | 'scenarioId' | 'sample'>): PracticeScenario | undefined {

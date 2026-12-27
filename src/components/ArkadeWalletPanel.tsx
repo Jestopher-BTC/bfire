@@ -20,7 +20,7 @@ import { withLightningInvoiceTimeout } from '../lib/lightningInvoiceTimeout'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { LightningBusyLabel, LightningInvoiceError, LightningInvoiceLoading } from './LightningInvoiceLoading'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
-import { SettingGroup, SettingRow } from './SettingRow'
+import { AdvancedSettings, SettingGroup, SettingRow } from './SettingRow'
 import { LightningPayoutPanel } from './LightningPayoutPanel'
 import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
@@ -443,6 +443,9 @@ export function ArkadeWalletPanel() {
         <SettingRow id="withdraw" title="Withdraw">
           <LightningPayoutPanel heading="Withdraw over Lightning" compact />
         </SettingRow>
+      </SettingGroup>
+      <AdvancedSettings>
+      <SettingGroup title="For experts">
         <SettingRow title="Pay a Lightning invoice">
       <label>
         Swap-out amount in sats
@@ -648,6 +651,7 @@ export function ArkadeWalletPanel() {
         ) : null}
         </SettingRow>
       </SettingGroup>
+      </AdvancedSettings>
     </>
   )
 }

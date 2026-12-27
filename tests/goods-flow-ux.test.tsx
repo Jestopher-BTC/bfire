@@ -156,6 +156,8 @@ describe('pay and lock', () => {
 })
 
 describe('before a trade', () => {
+  beforeEach(() => localStorage.setItem('bfire:sandbox', JSON.stringify(true)))
+
   it('leads the item page with what the buyer gets', async () => {
     await openApp(listingSharePath(sampleListings()[0]!))
     await screen.findByRole('button', { name: 'Make an offer' })

@@ -19,41 +19,29 @@ export function LiveOfferGate({
   const needsAccountSetup = !sandbox && !accountReady
   const cta = needsAccountSetup
     ? session?.pubkey
-      ? 'Finish live account setup'
-      : 'Create live account & make offer'
+      ? 'Finish your account'
+      : 'Create an account to make an offer'
     : liveOfferCtaLabel({ sandbox, session, accountReady })
+
+  if (needsAccountSetup) {
+    return (
+      <section className="panel live-offer-gate" data-live-offer-gate="true">
+        <h2>Want to buy it?</h2>
+        <p>Create an account first. It takes one tap, and you come right back here.</p>
+        <button type="button" className="primary tap" disabled={busy} onClick={onFinishAccount}>
+          {cta}
+        </button>
+      </section>
+    )
+  }
 
   return (
     <section className="panel live-offer-gate" data-live-offer-gate="true">
-      <p className="kicker">Real live listing</p>
-      <h2>This offer has to go out in Live mode</h2>
-      {sandbox ? (
-        <p>
-          This is a real live listing, and you are currently in Practice mode
-          {session?.pubkey ? '' : ' without a live account'}. A practice offer stays on this device, so the seller
-          would never receive it.
-        </p>
-      ) : (
-        <p>
-          This is a real live listing. Create or unlock a live BFire account before you send an offer the seller can
-          receive.
-        </p>
-      )}
-      <div className="hero-actions item-actions">
-        <button
-          type="button"
-          className="primary tap"
-          disabled={busy}
-          onClick={needsAccountSetup ? onFinishAccount : onSwitchToLive}
-        >
-          {busy ? 'Switching…' : cta}
-        </button>
-      </div>
-      <p className="muted">
-        {needsAccountSetup
-          ? 'Finish account setup, then you will come back to this listing ready to send a real offer.'
-          : 'You will stay on this listing, ready to send a real offer after Live mode is on.'}
-      </p>
+      <h2>This item is real</h2>
+      <p>You are in Practice, so the seller would never get your offer. Leave Practice to buy it.</p>
+      <button type="button" className="primary tap" disabled={busy} onClick={onSwitchToLive}>
+        {busy ? 'One moment…' : cta}
+      </button>
     </section>
   )
 }

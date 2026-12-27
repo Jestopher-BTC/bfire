@@ -181,7 +181,8 @@ function parseScenarioId(value: string | undefined): PracticeScenarioId | undefi
     value === 'address-changer' ||
     value === 'ghost' ||
     value === 'last-minute' ||
-    value === 'refund-50'
+    value === 'refund-50' ||
+    value === 'gavin'
   ) {
     return value
   }

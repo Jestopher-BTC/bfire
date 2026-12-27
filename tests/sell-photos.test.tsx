@@ -85,22 +85,19 @@ describe('Sell multi-photo composer', () => {
 
     const urlField = screen.getByPlaceholderText('https://…')
     await user.type(urlField, 'https://blossom.primal.net/one.jpg')
-    await user.click(screen.getByRole('button', { name: 'Add photo URL' }))
+    await user.click(screen.getByRole('button', { name: 'Add photo link' }))
     await user.type(urlField, 'https://cdn.satellite.earth/two.jpg')
-    await user.click(screen.getByRole('button', { name: 'Add photo URL' }))
+    await user.click(screen.getByRole('button', { name: 'Add photo link' }))
 
     expect(screen.getByText('Cover')).toBeTruthy()
     const photos = () => [...document.querySelectorAll('.photo-composer-item img')]
     expect(photos()[0]?.getAttribute('src')).toBe('https://blossom.primal.net/one.jpg')
     expect(photos()[1]?.getAttribute('src')).toBe('https://cdn.satellite.earth/two.jpg')
 
-    await user.click(screen.getAllByRole('button', { name: 'Make cover' })[1]!)
+    await user.click(screen.getByRole('button', { name: 'Make cover' }))
     expect(photos()[0]?.getAttribute('src')).toBe('https://cdn.satellite.earth/two.jpg')
 
-    await user.click(screen.getAllByRole('button', { name: 'Move photo right' })[0]!)
-    expect(photos()[0]?.getAttribute('src')).toBe('https://blossom.primal.net/one.jpg')
-
-    await user.click(screen.getAllByRole('button', { name: 'Remove' })[0]!)
+    await user.click(screen.getAllByRole('button', { name: 'Remove' })[1]!)
     expect(photos()).toHaveLength(1)
     expect(photos()[0]?.getAttribute('src')).toBe('https://cdn.satellite.earth/two.jpg')
   })
@@ -108,7 +105,7 @@ describe('Sell multi-photo composer', () => {
   it('uploads picked files and keeps the rest of the form after a server rejection', async () => {
     const user = userEvent.setup()
     renderSell()
-    await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
+    await user.type(screen.getByLabelText('What is it?'), 'Film camera')
 
     const file = new File([new Uint8Array([1, 2, 3])], 'camera.jpg', { type: 'image/jpeg' })
     const input = screen.getByLabelText('Choose listing photo(s)') as HTMLInputElement
@@ -121,7 +118,7 @@ describe('Sell multi-photo composer', () => {
     uploadBlobToBlossom.mockRejectedValueOnce(new Error('The photo server rejected the upload (500).'))
     await user.upload(screen.getByLabelText('Choose listing photo(s)'), new File([new Uint8Array([4, 5, 6])], 'side.jpg', { type: 'image/jpeg' }))
     expect(await screen.findByText('The photo server rejected the upload (500).')).toBeTruthy()
-    expect((screen.getByPlaceholderText('Brand and model') as HTMLInputElement).value).toBe('Film camera')
+    expect((screen.getByLabelText('What is it?') as HTMLInputElement).value).toBe('Film camera')
     expect(document.querySelector('.photo-composer-item img')?.getAttribute('src')).toBe(
       'https://blossom.primal.net/uploaded.jpg',
     )

@@ -54,15 +54,16 @@ describe('live offer gate', () => {
 
   it('picks a one-tap CTA for switching or creating a live account', () => {
     expect(liveOfferCtaLabel({ sandbox: true, session: null, accountReady: false })).toBe(
-      'Create live account & make offer',
+      'Create an account to make an offer',
     )
     expect(liveOfferCtaLabel({ sandbox: true, session: readySession, accountReady: true })).toBe(
-      'Switch to Live & make offer',
+      'Leave practice and make an offer',
     )
   })
 
   it('remembers an in-app return path after Live account setup', () => {
     expect(isSafeOnboardingReturnPath('/listings')).toBe(true)
+    expect(isSafeOnboardingReturnPath(`/l/${'a'.repeat(64)}/old-lamp`)).toBe(true)
     expect(isSafeOnboardingReturnPath('https://evil.example')).toBe(false)
     expect(isSafeOnboardingReturnPath('/welcome')).toBe(false)
     rememberOnboardingReturn('/listings')

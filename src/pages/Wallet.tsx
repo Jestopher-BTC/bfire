@@ -6,6 +6,7 @@ import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { PriceAmount } from '../components/PriceAmount'
+import { SaveAccountCard } from '../components/SaveAccountCard'
 import { SettingGroup, SettingRow } from '../components/SettingRow'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
@@ -59,6 +60,7 @@ export function WalletPage() {
   return (
     <section className="stack wallet-page">
       <h1>Wallet</h1>
+      <SaveAccountCard />
       {sandbox ? (
         <article className="balance-card">
           <p>Practice</p>

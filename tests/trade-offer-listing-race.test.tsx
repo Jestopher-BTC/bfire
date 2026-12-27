@@ -163,4 +163,55 @@ describe('trade.offer listing race', () => {
     await waitFor(() => expect(document.querySelector('[data-testid="trades"]')?.textContent).toContain('trade_listing_race'))
     expect(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])).toContain(wrap.id)
   })
+
+  it('shows the message a buyer sent with an offer, even when the message arrives first', async () => {
+    const sellerTrade = keys()
+    const buyerMain = keys()
+    const buyerTrade = keys()
+    const sellerSession = sessionFor(listing.pubkey, sellerTrade, 'seller@strike.me')
+    const buyerSession = sessionFor(buyerMain.pubkey, buyerTrade, 'buyer@strike.me')
+    const listingWithTrade = { ...listing, sample: false, tradePubkey: sellerTrade.pubkey }
+
+    localStorage.setItem('bfire:schemaVersion', JSON.stringify(PROTOCOL_VERSION))
+    localStorage.setItem('bfire:sandbox', JSON.stringify(false))
+    localStorage.setItem('bfire:session', JSON.stringify(sellerSession))
+    localStorage.setItem('bfire:trades', JSON.stringify([]))
+
+    let buyerStored: StoredTrade = createOfferTrade({
+      listing: listingWithTrade,
+      tradeId: 'trade_chat_first',
+      session: buyerSession,
+      demo: false,
+      userRole: 'buyer',
+      actors: {
+        buyerSecret: '',
+        sellerSecret: '',
+        buyerPubkey: buyerMain.pubkey,
+        sellerPubkey: listing.pubkey,
+        buyerArkSecret: buyerSession.arkSecretHex,
+        sellerArkSecret: '',
+        buyerArkPk: buyerSession.arkPubkey,
+        sellerArkPk: '',
+        buyerTradePubkey: buyerTrade.pubkey,
+        sellerTradePubkey: sellerTrade.pubkey,
+      },
+      buyerLud16: 'buyer@strike.me',
+      sellerLud16: 'seller@strike.me',
+    })
+    const offered = applyLocalAction(buyerStored, buyerSession, 'buyer', 'trade.offer', offerBodyFor(buyerStored, buyerSession))
+    buyerStored = offered.stored
+    const said = applyLocalAction(buyerStored, buyerSession, 'buyer', 'trade.chat', { text: 'Can I see it today?', msgId: 'hello' })
+    const offerWrap = await wrapTradePayload(buyerSession, sellerTrade.pubkey, offered.event.envelope)
+    const chatWrap = await wrapTradePayload(buyerSession, sellerTrade.pubkey, said.event.envelope)
+
+    await renderLiveApp()
+    const onWrap = subscribeTradeWraps.mock.calls.at(-1)?.[2] as (event: NostrEvent) => void
+    onWrap(chatWrap)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    onWrap(offerWrap)
+    await waitFor(() => {
+      const saved = loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).find((item) => item.id === 'trade_chat_first')
+      expect(saved?.trade.chat?.map((item) => item.text)).toEqual(['Can I see it today?'])
+    })
+  })
 })

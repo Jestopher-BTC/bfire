@@ -15,6 +15,7 @@ export type PracticeScenarioId =
   | 'ghost'
   | 'last-minute'
   | 'refund-50'
+  | 'gavin'
 export type TradeStage =
   | 'idle'
   | 'offered'

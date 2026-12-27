@@ -220,7 +220,7 @@ describe('Welcome', () => {
     )
     expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'false')
+    expect(screen.getByRole('button', { name: 'I already have an account' })).toHaveProperty('ariaExpanded', 'false')
     expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
     expect(nip44EncryptWithSession).not.toHaveBeenCalled()
     expect(nip44DecryptWithSession).not.toHaveBeenCalled()

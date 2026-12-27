@@ -285,8 +285,8 @@ describe('local-key seller listing lifecycle', () => {
 
     render(<AppRoutes path={`/item/${encodeURIComponent(listing.naddr)}`} />)
 
-    await screen.findByRole('button', { name: 'Mark as sold / Remove listing' })
-    await userEvent.click(screen.getByRole('button', { name: 'Mark as sold / Remove listing' }))
+    await screen.findByRole('button', { name: 'Take it off the market' })
+    await userEvent.click(screen.getByRole('button', { name: 'Take it off the market' }))
     await waitFor(() => {
       expect(publishedStatuses()).toContain('sold')
     })

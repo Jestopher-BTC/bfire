@@ -14,6 +14,8 @@ import { TradeTimeline } from '../components/TradeTimeline'
 import { randomId } from '../nostr/keys'
 import { TradeTimerCard } from '../components/TradeTimerCard'
 import { TradeHeader } from '../components/TradeHeader'
+import { GavinCoach } from '../components/GavinCoach'
+import { isGavinTrade } from '../lib/gavin'
 import type { OfferDraft } from '../components/OfferBuilder'
 import { applyOfferTerms } from '../protocol/offerTerms'
 import {
@@ -646,7 +648,9 @@ export function TradePage() {
         </p>
       ) : null}
 
-      {stored.demo ? (
+      {stored.demo && isGavinTrade(trade) ? <GavinCoach trade={trade} role={role} /> : null}
+
+      {stored.demo && !isGavinTrade(trade) ? (
         <div className="role-switch demo-roles" role="group" aria-label="Viewing as">
           <span className="muted">Viewing as</span>
           {(['buyer', 'seller'] as const).map((item) => (

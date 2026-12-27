@@ -15,7 +15,6 @@ import {
   createLocalSession,
   createSignerConnectUri,
   restoreLocalSession,
-  sessionUsesLocalKey,
   waitForNostrConnect,
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
@@ -97,7 +96,6 @@ import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { ARKADE_DUST_SATS, DEFAULT_FORFEIT } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
-import { maybePublishLiveTradeReceipt } from '../lib/tradeReceiptPublish'
 import {
   disposeArkWallet,
   ensureArkWallet,
@@ -203,15 +201,18 @@ function persistTrades(trades: StoredTrade[]): void {
   saveJson(STORAGE_KEYS.trades, slim)
 }
 
+/** Enough for a normal catch-up, and small enough that a stranger cannot fill memory. */
+const MAX_EARLY_WRAPS = 200
+
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'light'))
-  const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, true))
+  const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, false))
   const [advanced, setAdvancedState] = useState(() => loadJson(STORAGE_KEYS.advanced, false))
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [session, setSessionState] = useState<Session | null>(() => readStoredSession())
   const [localListings, setLocalListings] = useState<Listing[]>(() => loadLocalListings())
   const [listings, setListings] = useState<Listing[]>(() =>
-    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, true))),
+    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, false))),
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() =>
@@ -238,6 +239,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const seenWrapIds = useRef(new Set(trimSeenTradeWrapIds(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, []))))
   const inFlightWrapIds = useRef(new Set<string>())
   const pendingListingWraps = useRef(new Map<string, NostrEvent>())
+  /** Messages that arrived before their offer. Replayed as soon as the offer creates the trade. */
+  const earlyWraps = useRef(new Map<string, { tradeId: string; wrap: NostrEvent }>())
   const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
   const listingStatusInFlight = useRef(new Set<string>())
   const localListingsRef = useRef(localListings)
@@ -618,21 +621,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [listings, rememberListingStatusAttempt, sandbox, session, setListingStatus, trades])
 
-  useEffect(() => {
-    const currentSession = session
-    if (!currentSession || sandbox) return
-    if (!sessionUsesLocalKey(currentSession)) return
-    for (const stored of trades) {
-      void maybePublishLiveTradeReceipt({
-        stored,
-        session: currentSession,
-        sandbox,
-        relays: customRelays,
-        autoSignOnly: true,
-      })
-    }
-  }, [customRelays, sandbox, session, trades])
-
   const publishTradeEvents = useCallback(
     async (stored: StoredTrade, events: { rumorId: string; envelope: TradeEnvelope }[], created = false) => {
       const currentSession = sessionRef.current
@@ -898,9 +886,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
             : undefined)
         if (!existing && read.payload.type !== 'trade.offer') {
-          // Pre-offer buyer events (trade.resync / trade.ack) can arrive before the offer.
-          // Leave them unseen so catch-up can apply them once the offer creates the trade.
-          if (!isTradeControlType(read.payload.type)) rememberWrapId(wrap.id)
+          // Relays deliver in any order, so a chat or a control event can arrive before the offer.
+          // Leave it unseen and hold it, so it applies once the offer creates the trade.
+          if (earlyWraps.current.size < MAX_EARLY_WRAPS) earlyWraps.current.set(wrap.id, { tradeId: read.payload.tradeId, wrap })
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }
@@ -986,6 +974,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         return { next, existing, applied, localRole, incoming, finalizeEvent }
         })
         if (!locked) return
+        if (!locked.existing) {
+          for (const [wrapId, early] of earlyWraps.current) {
+            if (early.tradeId !== locked.next.id) continue
+            earlyWraps.current.delete(wrapId)
+            void ingestRef.current(early.wrap)
+          }
+        }
         let next = locked.next
         const applied = locked.applied
         const localRole = locked.localRole
@@ -1332,11 +1327,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       completeOnboarding: () => {
         if (session?.pubkey) markOnboardingComplete(session.pubkey)
         setOnboardingEpoch((value) => value + 1)
-        setSetupToast(
-          session?.method === 'local'
-            ? "You're set. Save your recovery key in a password manager or Signal Note to Self."
-            : "You're set. On another device, just connect the same account.",
-        )
+        if (session?.method !== 'local') setSetupToast("You're set. On another device, just connect the same account.")
       },
       setupToast,
       dismissSetupToast: () => setSetupToast(''),

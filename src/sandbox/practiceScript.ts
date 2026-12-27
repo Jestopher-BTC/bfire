@@ -63,12 +63,27 @@ function cooperativeBuyerStart(stored: StoredTrade, actor: Role): PracticeScript
   return null
 }
 
+/** Gavin agrees to a refund, and to up to 10% off. He turns down a lowball, as a real person would. */
+function gavinAnswer(stored: StoredTrade, actor: Role): PracticeScriptAction | null {
+  const { cancelRequest, splitRequest, payoff, listing } = stored.trade
+  if (cancelRequest && cancelRequest.from !== actor) return { kind: 'event', role: actor, type: 'trade.cancel_approve' }
+  if (splitRequest && splitRequest.from !== actor) {
+    const gavinGives = actor === 'seller' ? payoff.happy.seller - splitRequest.sellerSats : payoff.happy.buyer - splitRequest.buyerSats
+    return { kind: 'event', role: actor, type: gavinGives <= listing.priceSats / 10 ? 'trade.split_accept' : 'trade.split_decline' }
+  }
+  return null
+}
+
 export function nextPracticeAction(stored: StoredTrade, viewedRole: Role): PracticeScriptAction | null {
   if (!stored.demo) return null
   const scenario = practiceScenarioFor(stored.trade.listing)
   if (!scenario) return null
   const actor = otherRole(viewedRole)
   const trade = stored.trade
+  if (scenario.id === 'gavin') {
+    const answer = gavinAnswer(stored, actor)
+    if (answer) return answer
+  }
   if (trade.cancelRequest || trade.splitRequest) return null
 
   if (trade.stage === 'boarded' && trade.buyerBoarded && trade.sellerBoarded) {
@@ -83,7 +98,7 @@ export function nextPracticeAction(stored: StoredTrade, viewedRole: Role): Pract
 
   if (scenario.id === 'ghost') return null
 
-  if (scenario.id === 'reliable') {
+  if (scenario.id === 'reliable' || scenario.id === 'gavin') {
     if (actor === 'seller' && (trade.stage === 'locked' || trade.stage === 'rolled') && trade.deliveryReady && !trade.shipped) {
       return {
         kind: 'event',

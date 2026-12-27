@@ -280,14 +280,14 @@ export function ItemPage() {
                     .finally(() => setSoldBusy(false))
                 }}
               >
-                {soldBusy ? 'Marking as sold…' : soldDone ? 'Updated ✓' : 'Mark as sold / Remove listing'}
+                {soldBusy ? 'Marking as sold…' : soldDone ? 'Updated ✓' : 'Take it off the market'}
               </button>
             ) : null}
             {soldError ? <p className="error">{soldError}</p> : null}
             <section className="listing-trades">
-              <h2>Buyer trades</h2>
+              <h2>Offers</h2>
               {listingTrades.length === 0 ? (
-                <p className="muted">No buyer trades yet — share the link to receive offers</p>
+                <p className="muted">No offers yet. Share the link to get some.</p>
               ) : (
                 listingTrades.map((item) => (
                   <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">

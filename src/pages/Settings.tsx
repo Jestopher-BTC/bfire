@@ -26,10 +26,11 @@ import { SettingsSaveBar } from '../components/SettingsSaveBar'
 import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
 import { settingsDraftDirty } from '../lib/settingsDraft'
 import { useActionFeedback } from '../state/ActionFeedback'
-import { SettingGroup, SettingRow } from '../components/SettingRow'
+import { AdvancedSettings, SettingGroup, SettingRow, openSettingRow } from '../components/SettingRow'
 import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
+import { isRecoverySaved } from '../lib/accountSaved'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 import {
   isPlausibleEndpointUrl,
@@ -39,11 +40,6 @@ import {
   saveSnapEndpointUrl,
   saveSnapToListEnabled,
 } from '../lib/snapToList'
-
-function openRow(id: string) {
-  const target = document.getElementById(id)
-  if (target instanceof HTMLDetailsElement) target.open = true
-}
 
 export function SettingsPage() {
   const {
@@ -121,7 +117,7 @@ export function SettingsPage() {
     const id = location.hash.replace('#', '')
     if (!id) return
     const target = document.getElementById(id)
-    openRow(id)
+    openSettingRow(id)
     target?.scrollIntoView({ block: 'start' })
   }, [location.hash])
 
@@ -359,10 +355,10 @@ export function SettingsPage() {
         <SettingsSaveBar busy={saveBusy} onDiscard={discardChanges} onSave={() => void saveChanges()} />
       ) : null}
 
-      {session?.secretHex ? (
-        <a className="backup-callout" href="#recovery" onClick={() => openRow('recovery')}>
+      {session?.secretHex && !isRecoverySaved(session.pubkey) ? (
+        <a className="backup-callout" href="#recovery" onClick={() => openSettingRow('recovery')}>
           <strong>Keep a copy of your recovery key</strong>
-          <span>Save it in a password manager or Signal Note to Self. Without it, a lost phone is a lost account.</span>
+          <span>Without it, a lost phone is a lost account.</span>
         </a>
       ) : null}
 
@@ -405,33 +401,6 @@ export function SettingsPage() {
       </SettingGroup>
 
       <SettingGroup title="App">
-        <SettingRow id="mode" title="Mode" value={sandbox ? 'Practice' : 'Live'}>
-          <p>{copy.detail}</p>
-          <div className="role-switch" role="group" aria-label="Payment mode">
-            <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
-              Practice
-            </button>
-            <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
-              Live
-            </button>
-          </div>
-        </SettingRow>
-        <SettingRow id="prices" title="Show prices in" value={unit === 'usd' ? 'Dollars' : 'Sats'}>
-          <div className="role-switch" role="group" aria-label="Show prices in">
-            {(['usd', 'sats'] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                className={unit === item ? 'chip on tap' : 'chip tap'}
-                aria-pressed={unit === item}
-                onClick={() => setPriceUnit(item)}
-              >
-                {item === 'usd' ? 'Dollars' : 'Sats'}
-              </button>
-            ))}
-          </div>
-          <p className="muted">Trades settle in sats. Before you lock or pay, you always see the exact sats too.</p>
-        </SettingRow>
         <SettingRow id="appearance" title="Appearance" value={theme === 'dark' ? 'Dark' : 'Light'}>
           <ThemeSwitcher />
         </SettingRow>
@@ -549,6 +518,92 @@ export function SettingsPage() {
           </div>
           </SettingRow>
         ) : null}
+      </SettingGroup>
+
+      {session && pendingEnvelope && pendingSecrets && pendingLock ? (
+        <>
+          {!resealEncryptDone ? (
+            <SignerPreflightCard
+              session={session}
+              request={{
+                action: 'encrypt',
+                preview: `Encrypt the updated BFire vault for ${shortNpub(session.npub)}`,
+                why: 'The new trade key or passphrase wrap stays readable only by your own account.',
+                recipientPubkey: session.pubkey,
+                plaintext: vaultEnvelopeJson(pendingEnvelope),
+              }}
+              onApproved={(result) => {
+                if (typeof result !== 'string') return
+                setPendingCipher(result)
+                setResealEncryptDone(true)
+              }}
+              onSwitchAccount={signOut}
+            />
+          ) : (
+            <SignerPreflightCard
+              session={session}
+              request={{
+                action: 'sign',
+                preview: `Sign the updated BFire identity record as ${shortNpub(session.npub)}`,
+                why: 'Other devices need the new trade-key binding and lock setting.',
+                unsignedEvent: buildBfireIdentityUnsignedEvent({
+                  tradePubkey: tradePubkeyFromSecrets(pendingSecrets),
+                  lock: pendingLock,
+                  relays,
+                  encryptedVault: pendingCipher,
+                }),
+              }}
+              onApproved={(result) => {
+                if (typeof result === 'string') return
+                void finishReseal(result)
+              }}
+              onSwitchAccount={signOut}
+            />
+          )}
+        </>
+      ) : null}
+
+      <SettingGroup title="Help">
+        <Link className="setting-link" to="/tutorial">
+          Learn how to trade
+        </Link>
+        <Link className="setting-link" to="/docs">
+          Docs
+        </Link>
+        <Link className="setting-link" to="/about">
+          About BFire
+        </Link>
+      </SettingGroup>
+
+      <AdvancedSettings>
+      <SettingGroup title="For experts">
+        <SettingRow id="mode" title="Mode" value={sandbox ? 'Practice' : 'Live'}>
+          <p>{copy.detail}</p>
+          <div className="role-switch" role="group" aria-label="Payment mode">
+            <button type="button" className={sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(true)}>
+              Practice
+            </button>
+            <button type="button" className={!sandbox ? 'chip on tap' : 'chip tap'} onClick={() => setSandbox(false)}>
+              Live
+            </button>
+          </div>
+        </SettingRow>
+        <SettingRow id="prices" title="Show prices in" value={unit === 'usd' ? 'Dollars' : 'Sats'}>
+          <div className="role-switch" role="group" aria-label="Show prices in">
+            {(['usd', 'sats'] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                className={unit === item ? 'chip on tap' : 'chip tap'}
+                aria-pressed={unit === item}
+                onClick={() => setPriceUnit(item)}
+              >
+                {item === 'usd' ? 'Dollars' : 'Sats'}
+              </button>
+            ))}
+          </div>
+          <p className="muted">Trades settle in sats. Before you lock or pay, you always see the exact sats too.</p>
+        </SettingRow>
         <SettingRow id="vault" title="Vault passphrase" value={session?.vaultLock === 'passphrase' ? 'On' : 'Off'}>
         <p className="muted">
           {session?.vaultLock === 'passphrase'
@@ -668,64 +723,6 @@ export function SettingsPage() {
           Connect pasted signer
         </button>
         </SettingRow>
-      </SettingGroup>
-
-      {session && pendingEnvelope && pendingSecrets && pendingLock ? (
-        <>
-          {!resealEncryptDone ? (
-            <SignerPreflightCard
-              session={session}
-              request={{
-                action: 'encrypt',
-                preview: `Encrypt the updated BFire vault for ${shortNpub(session.npub)}`,
-                why: 'The new trade key or passphrase wrap stays readable only by your own account.',
-                recipientPubkey: session.pubkey,
-                plaintext: vaultEnvelopeJson(pendingEnvelope),
-              }}
-              onApproved={(result) => {
-                if (typeof result !== 'string') return
-                setPendingCipher(result)
-                setResealEncryptDone(true)
-              }}
-              onSwitchAccount={signOut}
-            />
-          ) : (
-            <SignerPreflightCard
-              session={session}
-              request={{
-                action: 'sign',
-                preview: `Sign the updated BFire identity record as ${shortNpub(session.npub)}`,
-                why: 'Other devices need the new trade-key binding and lock setting.',
-                unsignedEvent: buildBfireIdentityUnsignedEvent({
-                  tradePubkey: tradePubkeyFromSecrets(pendingSecrets),
-                  lock: pendingLock,
-                  relays,
-                  encryptedVault: pendingCipher,
-                }),
-              }}
-              onApproved={(result) => {
-                if (typeof result === 'string') return
-                void finishReseal(result)
-              }}
-              onSwitchAccount={signOut}
-            />
-          )}
-        </>
-      ) : null}
-
-      <SettingGroup title="Help">
-        <Link className="setting-link" to="/tutorial">
-          Learn how to trade
-        </Link>
-        <Link className="setting-link" to="/docs">
-          Docs
-        </Link>
-        <Link className="setting-link" to="/about">
-          About BFire
-        </Link>
-      </SettingGroup>
-
-      <SettingGroup title="Advanced">
         <SettingRow id="relays" title="Nostr relays">
         <label>
           One relay URL per line
@@ -831,6 +828,7 @@ export function SettingsPage() {
           ) : null}
         </SettingRow>
       </SettingGroup>
+      </AdvancedSettings>
       {status ? <InlineConfirm message={status} /> : null}
       {pendingLeaveTo ? (
         <UnsavedChangesModal

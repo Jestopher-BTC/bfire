@@ -158,8 +158,8 @@ describe('live listings in Practice mode', () => {
     expect(screen.queryByRole('button', { name: 'Make an offer' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send offer' })).toBeNull()
     expect(document.querySelector('[data-live-offer-gate="true"]')).toBeTruthy()
-    expect(screen.getByText(/currently in Practice mode/i)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Create live account & make offer' })).toBeTruthy()
+    expect(screen.getByText(/You are in Practice/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create an account to make an offer' })).toBeTruthy()
     expect(storedTrades()).toHaveLength(0)
   })
 
@@ -169,7 +169,7 @@ describe('live listings in Practice mode', () => {
     const user = userEvent.setup()
     renderItem(listing)
 
-    await user.click(await screen.findByRole('button', { name: 'Create live account & make offer' }))
+    await user.click(await screen.findByRole('button', { name: 'Create an account to make an offer' }))
 
     expect(screen.getByTestId('path').textContent).toBe('/welcome')
     expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe(listingSharePath(listing))
@@ -190,7 +190,7 @@ describe('live listings in Practice mode', () => {
     const user = userEvent.setup()
     renderItem(listing)
 
-    await user.click(await screen.findByRole('button', { name: 'Switch to Live & make offer' }))
+    await user.click(await screen.findByRole('button', { name: 'Leave practice and make an offer' }))
 
     await waitFor(() => expect(localStorage.getItem('bfire:sandbox')).toBe('false'))
     expect(screen.getByTestId('path').textContent).toBe(listingSharePath(listing))
@@ -220,7 +220,7 @@ describe('sample demo listings', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Make an offer' }))
     expect(await screen.findByRole('button', { name: 'Send offer' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Create live account & make offer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Create an account to make an offer' })).toBeNull()
     const trades = JSON.parse(localStorage.getItem('bfire:trades') || '[]') as { demo?: boolean }[]
     expect(trades).toHaveLength(1)
     expect(trades[0]?.demo).toBe(true)

@@ -5,7 +5,6 @@ import {
   getPwaInstallState,
   listenForPwaInstall,
   promptPwaInstall,
-  pwaInstallInstructions,
   subscribePwaInstall,
 } from '../lib/pwaInstall'
 
@@ -16,25 +15,21 @@ export function PwaInstallPrompt() {
     listenForPwaInstall()
   }, [])
 
-  if (state.standalone || state.dismissed) return null
+  // Only a one-tap install helps here. On an iPhone the installed app starts empty, so Welcome handles it before sign-up.
+  if (state.standalone || state.dismissed || !state.canNativeInstall) return null
 
   return (
     <aside className="pwa-install" role="region" aria-label="Install BFire">
       <div className="pwa-install-copy">
-        <p className="kicker">Install the app</p>
         <h2>Keep ₿Fire on your home screen</h2>
         <p>
-          {state.canNativeInstall
-            ? 'Install BFire for faster opens, trade alerts, and a full-screen market.'
-            : pwaInstallInstructions(state.platform)}
+          Open it like any other app and get told about offers.
         </p>
       </div>
       <div className="pwa-install-actions">
-        {state.canNativeInstall ? (
-          <button type="button" className="primary tap" onClick={() => void promptPwaInstall()}>
-            Install BFire
-          </button>
-        ) : null}
+        <button type="button" className="primary tap" onClick={() => void promptPwaInstall()}>
+          Install BFire
+        </button>
         <button type="button" className="ghost tap" onClick={dismissPwaInstall}>
           Not now
         </button>

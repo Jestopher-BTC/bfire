@@ -257,7 +257,7 @@ export async function handleCreateListing(
     radiusKm: input.radiusKm,
   }
   if (!draft.title) return fail('Title is required.')
-  const unsigned = unsignedListingEvent(draft)
+  const unsigned = unsignedListingEvent(draft, runtime.identity.pubkey)
   const signed = finalizeEvent(unsigned, hexToBytes(runtime.identity.secretHex))
   try {
     assertListingFitsRelays(signed)

@@ -164,7 +164,7 @@ describe('forfeit beneficiary transparency', () => {
       expirationHours: 24,
       image: '/listings/camera.svg',
       category: 'goods',
-    })
+    }, 'aa'.repeat(32))
     const listing = listingFromEvent({ ...event, id: 'x', pubkey: 'aa'.repeat(32), sig: 'bb'.repeat(32) })
     expect(listing).toBeTruthy()
     render(<ForfeitBeneficiary listing={listing!} />)
@@ -193,7 +193,7 @@ describe('geohash radius and delivery pin', () => {
       category: 'bikes',
       fulfillment: 'meetup',
       radiusKm: 15,
-    })
+    }, 'cc'.repeat(32))
     expect(event.tags.some((tag) => tag[0] === 'g' && tag[1] === geohash)).toBe(true)
     expect(event.tags.some((tag) => tag[0] === 'radius' && tag[1] === '15')).toBe(true)
     const listing = listingFromEvent({ ...event, id: 'y', pubkey: 'cc'.repeat(32), sig: 'dd'.repeat(32) })

@@ -1,6 +1,7 @@
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event as NostrEvent, type EventTemplate } from 'nostr-tools/pure'
 import { decode, naddrEncode } from 'nostr-tools/nip19'
 import { hexToBytes } from '../lib/bytes'
+import { listingSharePath } from '../lib/lightning'
 import { decodeGeohash, parseRadiusKm } from '../lib/geohash'
 import { forfeitLabelFor } from '../lib/forfeitRegistry'
 import { parseFulfillment, parseShippingRegion } from '../lib/listingLocation'
@@ -31,6 +32,11 @@ import {
   LISTING_KIND,
   MAX_LISTING_EVENT_BYTES,
 } from './constants'
+
+/** Canonical public origin for listing links published to Nostr. Never localhost. */
+export const BFIRE_PUBLIC_ORIGIN = 'https://bfire.org'
+export const LISTING_TRADE_FOOTER_PREFIX = 'Trade on ₿Fire: '
+const LISTING_TRADE_FOOTER_RE = /(?:\n+)?Trade on ₿Fire: https:\/\/bfire\.org\/item\/[^\s]+$/
 
 export interface ListingDraft {
   d?: string
@@ -112,6 +118,41 @@ function listingMarketFromEvent(event: NostrEvent): ListingMarket {
   return 'goods'
 }
 
+export function listingNaddrFor(pubkey: string, identifier: string): string {
+  return naddrEncode({
+    identifier,
+    pubkey,
+    kind: LISTING_KIND,
+  })
+}
+
+export function listingItemUrl(naddr: string): string {
+  return `${BFIRE_PUBLIC_ORIGIN}${listingSharePath({ d: naddr, naddr })}`
+}
+
+export function listingTradeFooter(url: string): string {
+  return `${LISTING_TRADE_FOOTER_PREFIX}${url}`
+}
+
+export function stripListingTradeFooter(content: string): string {
+  let next = content.replace(/\s+$/u, '')
+  while (LISTING_TRADE_FOOTER_RE.test(next)) {
+    next = next.replace(LISTING_TRADE_FOOTER_RE, '').replace(/\s+$/u, '')
+  }
+  return next
+}
+
+export function withListingTradeFooter(description: string, url: string): string {
+  const body = stripListingTradeFooter(description)
+  const footer = listingTradeFooter(url)
+  return body ? `${body}\n\n${footer}` : footer
+}
+
+export function listingReferenceTags(tags: string[][], url: string): string[][] {
+  const withoutDupes = tags.filter((item) => !(item[0] === 'r' && item[1] === url))
+  return [...withoutDupes, ['r', url]]
+}
+
 function parseScenarioId(value: string | undefined): PracticeScenarioId | undefined {
   if (
     value === 'reliable' ||
@@ -153,8 +194,8 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     d,
     pubkey: event.pubkey,
     title,
-    summary: tag(event, 'summary') ?? '',
-    description: event.content,
+    summary: stripListingTradeFooter(tag(event, 'summary') ?? ''),
+    description: stripListingTradeFooter(event.content),
     priceSats,
     geohash,
     location: tag(event, 'location') ?? '',
@@ -193,11 +234,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
       return /^[0-9a-f]{64}$/i.test(value) ? value.toLowerCase() : undefined
     })(),
     event,
-    naddr: naddrEncode({
-      identifier: d,
-      pubkey: event.pubkey,
-      kind: LISTING_KIND,
-    }),
+    naddr: listingNaddrFor(event.pubkey, d),
     sample,
   }
   return listing
@@ -240,11 +277,12 @@ export function unsignedListingStatusEvent(
     for (const url of listingImages(listing)) tags.push(['image', url])
   }
   tags.push(['status', status])
+  const itemUrl = listingItemUrl(listing.naddr || listingNaddrFor(listing.pubkey, listing.d))
   return {
     kind: LISTING_KIND,
     created_at,
-    content: listing.event?.content || listing.description,
-    tags,
+    content: withListingTradeFooter(listing.event?.content || listing.description, itemUrl),
+    tags: listingReferenceTags(tags, itemUrl),
   }
 }
 
@@ -252,7 +290,10 @@ export function unsignedSoldListingEvent(listing: Listing, now = Math.floor(Date
   return unsignedListingStatusEvent(listing, 'sold', now)
 }
 
-export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
+export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string): EventTemplate {
+  if (!/^[0-9a-f]{64}$/i.test(authorPubkey)) {
+    throw new Error('Listing events need the author pubkey so the BFire naddr link can be computed before signing.')
+  }
   const now = Math.floor(Date.now() / 1000)
   const d = draft.d ?? `bfire-${now.toString(36)}-${Math.random().toString(36).slice(2, 8)}`
   const expiration = now + Math.max(1, draft.expirationHours) * 3600
@@ -261,14 +302,15 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
   const bondRatio = btc
     ? clampBtcBondRatio(draft.bondRatio || DEFAULT_BTC_BOND_RATIO)
     : draft.bondRatio || DEFAULT_BOND_RATIO
+  const itemUrl = listingItemUrl(listingNaddrFor(authorPubkey.toLowerCase(), d))
   return {
     kind: LISTING_KIND,
     created_at: now,
-    content: draft.description,
+    content: withListingTradeFooter(draft.description, itemUrl),
     tags: [
       ['d', d],
       ['title', draft.title],
-      ['summary', draft.summary],
+      ['summary', stripListingTradeFooter(draft.summary)],
       ['price', String(draft.priceSats), 'sat'],
       ['g', draft.geohash],
       ['location', draft.location],
@@ -306,12 +348,14 @@ export function unsignedListingEvent(draft: ListingDraft): EventTemplate {
       ...(draft.tradePubkey && /^[0-9a-f]{64}$/i.test(draft.tradePubkey)
         ? ([['tp', draft.tradePubkey.toLowerCase(), 'v1']] as string[][])
         : []),
+      ['r', itemUrl],
     ],
   }
 }
 
 export function buildListingEvent(draft: ListingDraft, secretHex: string): NostrEvent {
-  return finalizeEvent(unsignedListingEvent(draft), hexToBytes(secretHex))
+  const secret = hexToBytes(secretHex)
+  return finalizeEvent(unsignedListingEvent(draft, getPublicKey(secret)), secret)
 }
 
 export function signListingWithKey(draft: ListingDraft, secret = generateSecretKey()): NostrEvent {

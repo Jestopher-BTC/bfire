@@ -109,7 +109,7 @@ export function BtcOfferPage() {
         fiatMinUsd: fiatMinUsd ? Number(fiatMinUsd) : undefined,
         fiatMaxUsd: fiatMaxUsd ? Number(fiatMaxUsd) : undefined,
       }
-      const unsigned = unsignedListingEvent(listingDraft)
+      const unsigned = unsignedListingEvent(listingDraft, active.pubkey)
       if (!sandbox) assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)

@@ -129,7 +129,7 @@ describe('Practice mode banner', () => {
     const user = userEvent.setup()
     renderShell('/listings')
     await user.click(await screen.findByRole('button', { name: 'Switch to Live' }))
-    expect(await screen.findByRole('heading', { name: 'Set up BFire' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
     expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe('/listings')
     expect(localStorage.getItem('bfire:sandbox')).toBe('false')
   })

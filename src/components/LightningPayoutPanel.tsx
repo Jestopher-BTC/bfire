@@ -8,7 +8,8 @@ import { isInvoiceExpiredFailure, solverExpiryErrorMessage } from '../ark/invoic
 import { isLightningAddress } from '../lib/lightning'
 import { bolt11AmountSats, isBolt11Invoice, normalizeBolt11Invoice } from '../lib/bolt11'
 import { formatSats } from '../lib/format'
-import { loadAutoWithdraw, saveAutoWithdraw } from '../lib/autoWithdraw'
+import { AUTO_WITHDRAW_PAUSED_NOTE, loadAutoWithdraw, saveAutoWithdraw, shouldPauseAutoWithdraw } from '../lib/autoWithdraw'
+import { loadPendingSwaps } from '../ark/recoveryStore'
 import { ARKADE_DUST_SATS } from '../protocol/constants'
 
 export function LightningPayoutPanel({
@@ -18,7 +19,7 @@ export function LightningPayoutPanel({
   heading?: string
   compact?: boolean
 }) {
-  const { sandbox, session, arkWallet, arkStatus, arkOpening, refreshArkWallet } = useAppState()
+  const { sandbox, session, arkWallet, arkStatus, arkOpening, refreshArkWallet, trades } = useAppState()
   const saved = session?.lud16 ?? ''
   const limits = lightningSolverLimitsFor()
   const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
@@ -32,6 +33,8 @@ export function LightningPayoutPanel({
   const [busy, setBusy] = useState(false)
   const [autoWithdraw, setAutoWithdraw] = useState(() => loadAutoWithdraw())
   const [sweep, setSweep] = useState<PayoutSweepRecord | null>(() => reconcilePayoutSweep(loadPayoutSweep()))
+  const [pendingSwaps, setPendingSwaps] = useState(() => loadPendingSwaps())
+  const autoWithdrawPaused = shouldPauseAutoWithdraw(trades ?? [], pendingSwaps)
   const parsedAmount = useMemo(() => Number.parseInt(amount, 10), [amount])
   const invoiceDestination = isBolt11Invoice(destination)
   const payoutDestinationOk = isLightningAddress(destination) || invoiceDestination
@@ -72,6 +75,7 @@ export function LightningPayoutPanel({
     const timer = window.setInterval(() => {
       const next = reconcilePayoutSweep(loadPayoutSweep())
       if (next) setSweep(next)
+      setPendingSwaps(loadPendingSwaps())
     }, 2_000)
     return () => window.clearInterval(timer)
   }, [])
@@ -313,6 +317,7 @@ export function LightningPayoutPanel({
       <p className="muted">
         Auto-withdraw runs while this app is open. Status stays pending until your Lightning wallet confirms the payment.
       </p>
+      {autoWithdraw && autoWithdrawPaused ? <p className="muted">{AUTO_WITHDRAW_PAUSED_NOTE}</p> : null}
       {sweep ? (
         <div className="stack">
           <p>

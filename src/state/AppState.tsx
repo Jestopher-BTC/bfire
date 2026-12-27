@@ -93,7 +93,8 @@ import {
 } from '../ark/wallet'
 import { setVaultPersistListener } from '../ark/vaultPersist'
 import { persistPendingSwapsToVault, rememberVaultPassphrase } from '../nostr/localAccount'
-import { loadAutoWithdraw } from '../lib/autoWithdraw'
+import { loadAutoWithdraw, shouldPauseAutoWithdraw } from '../lib/autoWithdraw'
+import { loadPendingSwaps } from '../ark/recoveryStore'
 import { createSwapAdapter } from '../ark/swap'
 import { payoutSweepInFlight, runPayoutSweep, startPayoutSweep } from '../ark/payoutSweep'
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
@@ -233,6 +234,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
   const [setupToast, setSetupToast] = useState('')
   const [onboardingEpoch, setOnboardingEpoch] = useState(0)
+  const [pendingSwapEpoch, setPendingSwapEpoch] = useState(0)
 
   useEffect(() => {
     hydrated.current = true
@@ -379,6 +381,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     setVaultPersistListener(async () => {
+      setPendingSwapEpoch((value) => value + 1)
       const current = sessionRef.current
       if (!current) return
       await persistPendingSwapsToVault(current, activeRelays(customRelaysRef.current))
@@ -389,6 +392,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const autoWithdrawBusy = useRef(false)
   useEffect(() => {
     if (sandbox || !loadAutoWithdraw() || !arkWallet || !session?.lud16 || !isLightningAddress(session.lud16)) return
+    if (shouldPauseAutoWithdraw(trades, loadPendingSwaps())) return
     const balanceSats = arkStatus?.balanceSats ?? 0
     if (balanceSats < lightningSolverLimitsFor().minSats) return
     if (autoWithdrawBusy.current) return
@@ -397,6 +401,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void createSwapAdapter({ wallet: arkWallet.wallet, network: arkWallet.network, mode: 'live' })
       .then(async (adapter) => {
         try {
+          if (shouldPauseAutoWithdraw(tradesRef.current, loadPendingSwaps())) return
           const record = await startPayoutSweep({
             destination: session.lud16,
             balanceSats,
@@ -417,7 +422,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       .finally(() => {
         autoWithdrawBusy.current = false
       })
-  }, [sandbox, arkWallet, arkStatus?.balanceSats, session?.lud16, refreshArkWallet])
+  }, [sandbox, arkWallet, arkStatus?.balanceSats, session?.lud16, refreshArkWallet, trades, pendingSwapEpoch])
 
   const signInEphemeral = useCallback(async () => {
     const next = await createEphemeralSession(lud16Draft)

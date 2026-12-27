@@ -63,6 +63,7 @@ describe('live offer gate', () => {
 
   it('remembers an in-app return path after Live account setup', () => {
     expect(isSafeOnboardingReturnPath('/listings')).toBe(true)
+    expect(isSafeOnboardingReturnPath(`/l/${'a'.repeat(64)}/old-lamp`)).toBe(true)
     expect(isSafeOnboardingReturnPath('https://evil.example')).toBe(false)
     expect(isSafeOnboardingReturnPath('/welcome')).toBe(false)
     rememberOnboardingReturn('/listings')

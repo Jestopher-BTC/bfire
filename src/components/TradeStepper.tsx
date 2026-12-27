@@ -351,11 +351,15 @@ export function TradeStepper({
             <DeliveryHistory trade={trade} />
           </div>
         ) : null}
-        {trade.handoffDetails && trade.shipped ? <p className="delivery-note">{trade.handoffDetails}</p> : null}
+        {trade.handoffDetails && trade.shipped && !deliveryHistoryOf(trade).some((entry) => entry.details === trade.handoffDetails) ? (
+          <p className="delivery-note">{trade.handoffDetails}</p>
+        ) : null}
         <DeliveryPhotoGallery photos={trade.handoffPhotos} />
-        <Link className="primary tap" to={endedCopy.back}>
-          {endedCopy.backLabel}
-        </Link>
+        {demo && isGavinTrade(trade) ? null : (
+          <Link className="primary tap" to={endedCopy.back}>
+            {endedCopy.backLabel}
+          </Link>
+        )}
       </article>
     )
   }
@@ -440,6 +444,40 @@ export function TradeStepper({
     depositsLocked && role === 'seller' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
   const showBuyerRelease =
     depositsLocked && role === 'buyer' && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine
+
+  // The buyer already said where to meet, so these are extras on a meetup and needed on a delivery.
+  const handoffFields = (
+    <>
+      <label>
+        How you hand it over
+        <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
+          <option value="ship">Delivery</option>
+          <option value="meetup">Meetup or pickup</option>
+        </select>
+      </label>
+      {handoffMode === 'meetup' ? (
+        <LocationSearchInput
+          label="Meetup place"
+          value={handoffPlace}
+          onChange={setHandoffPlace}
+          onPick={(hit) => setHandoffPlace(hit.label)}
+          placeholder="Search a cafe, plaza, or address"
+          coarsen={false}
+          detail="place"
+        />
+      ) : null}
+      <label>
+        {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
+        <textarea
+          rows={3}
+          value={handoffDetails}
+          onChange={(event) => setHandoffDetails(event.target.value)}
+          placeholder={handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'}
+        />
+      </label>
+      <DeliveryPhotoPicker photos={handoffPhotos} onChange={setHandoffPhotos} disabled={busy} />
+    </>
+  )
 
   return (
     <div className="trade-stepper">
@@ -646,34 +684,14 @@ export function TradeStepper({
                     : 'Agree on a place and a time in chat.'}
                 </p>
               )}
-              <label>
-                How you hand it over
-                <select value={handoffMode} onChange={(event) => setSellerMode(event.target.value as HandoffMode)}>
-                  <option value="ship">Delivery</option>
-                  <option value="meetup">Meetup or pickup</option>
-                </select>
-              </label>
-              {handoffMode === 'meetup' ? (
-                <LocationSearchInput
-                  label="Meetup place"
-                  value={handoffPlace}
-                  onChange={setHandoffPlace}
-                  onPick={(hit) => setHandoffPlace(hit.label)}
-                  placeholder="Search a cafe, plaza, or address"
-                  coarsen={false}
-                  detail="place"
-                />
-              ) : null}
-              <label>
-                {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
-                <textarea
-                  rows={3}
-                  value={handoffDetails}
-                  onChange={(event) => setHandoffDetails(event.target.value)}
-                  placeholder={handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Where and when you handed it off'}
-                />
-              </label>
-              <DeliveryPhotoPicker photos={handoffPhotos} onChange={setHandoffPhotos} disabled={busy} />
+              {handoffMode === 'meetup' && trade.deliveryReady ? (
+                <details className="plain-details">
+                  <summary>Add a note or photos</summary>
+                  <div className="stack">{handoffFields}</div>
+                </details>
+              ) : (
+                handoffFields
+              )}
               <button type="button" className={trade.shipped ? 'ghost tap' : 'primary tap'} disabled={busy} onClick={() => setConfirm('handoff')}>
                 {trade.shipped
                   ? handoffMode === 'ship'

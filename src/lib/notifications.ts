@@ -54,9 +54,11 @@ export async function showSwapRefundNotification(title: string, body: string, ta
 
 export async function showTimerNotification(title: string, body: string, tag: string, url?: string): Promise<void> {
   if (!notificationsSupported() || Notification.permission !== 'granted') return
-  const options: NotificationOptions = {
+  const options: NotificationOptions & { renotify: boolean } = {
     body,
     tag,
+    // One notice per trade, but each update must still make a sound.
+    renotify: true,
     icon: '/icon-192.png',
     badge: '/badge-96.png',
     data: url ? { url } : undefined,

@@ -203,6 +203,9 @@ function persistTrades(trades: StoredTrade[]): void {
   saveJson(STORAGE_KEYS.trades, slim)
 }
 
+/** Enough for a normal catch-up, and small enough that a stranger cannot fill memory. */
+const MAX_EARLY_WRAPS = 200
+
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'light'))
   const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, false))
@@ -238,6 +241,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const seenWrapIds = useRef(new Set(trimSeenTradeWrapIds(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, []))))
   const inFlightWrapIds = useRef(new Set<string>())
   const pendingListingWraps = useRef(new Map<string, NostrEvent>())
+  /** Messages that arrived before their offer. Replayed as soon as the offer creates the trade. */
+  const earlyWraps = useRef(new Map<string, { tradeId: string; wrap: NostrEvent }>())
   const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
   const listingStatusInFlight = useRef(new Set<string>())
   const localListingsRef = useRef(localListings)
@@ -898,9 +903,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
             : undefined)
         if (!existing && read.payload.type !== 'trade.offer') {
-          // Pre-offer buyer events (trade.resync / trade.ack) can arrive before the offer.
-          // Leave them unseen so catch-up can apply them once the offer creates the trade.
-          if (!isTradeControlType(read.payload.type)) rememberWrapId(wrap.id)
+          // Relays deliver in any order, so a chat or a control event can arrive before the offer.
+          // Leave it unseen and hold it, so it applies once the offer creates the trade.
+          if (earlyWraps.current.size < MAX_EARLY_WRAPS) earlyWraps.current.set(wrap.id, { tradeId: read.payload.tradeId, wrap })
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }
@@ -986,6 +991,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         return { next, existing, applied, localRole, incoming, finalizeEvent }
         })
         if (!locked) return
+        if (!locked.existing) {
+          for (const [wrapId, early] of earlyWraps.current) {
+            if (early.tradeId !== locked.next.id) continue
+            earlyWraps.current.delete(wrapId)
+            void ingestRef.current(early.wrap)
+          }
+        }
         let next = locked.next
         const applied = locked.applied
         const localRole = locked.localRole

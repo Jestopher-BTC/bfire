@@ -708,7 +708,6 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
  * author's next state seq, and they never advance the author's state sequence.
  */
 export const CONTROL_OUT_OF_BAND = 'controlOutOfBand'
-/** Set on out-of-band control events emitted before the author had any state seq. */
 
 function isControlEvent(event: VerifiedTradeEvent): boolean {
   return CONTROL_TYPES.has(event.envelope.type)
@@ -810,6 +809,19 @@ function applyControlEvent(state: ReducedTrade, event: VerifiedTradeEvent): Redu
   return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: recorded.needsResync }
 }
 
+/**
+ * A gap release can step over a chat that is only late, because relays deliver in any order. Its number is
+ * then below the author's sequence but was never used. A chat changes no terms, so it is safe to add afterwards.
+ */
+function isSkippedChat(state: ReducedTrade, event: VerifiedTradeEvent): boolean {
+  if (event.envelope.type !== 'trade.chat') return false
+  const used = state.applied.some(
+    (item) =>
+      item.authorTradePubkey === event.authorTradePubkey && item.envelope.seq === event.envelope.seq && !isOutOfBandControl(item),
+  )
+  return !used && !canApplyTransition(state, event)
+}
+
 function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult {
   if (state.appliedIds.includes(event.rumorId)) {
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
@@ -817,6 +829,10 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
   if (isControlEvent(event)) return applyControlEvent(state, event)
   const seenSeq = state.lastSeqByAuthor[event.authorTradePubkey] ?? 0
   if (event.envelope.seq <= seenSeq) {
+    if (isSkippedChat(state, event)) {
+      const recorded = recordApplied(applyTransition(state, event), event, false)
+      return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: recorded.needsResync }
+    }
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
   }
   if (event.envelope.seq > seenSeq + 1) {

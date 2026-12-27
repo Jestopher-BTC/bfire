@@ -29,10 +29,6 @@ export function extractWhat3Words(text: string): What3WordsAddress | null {
   return match ? parseWhat3Words(match[0]) : null
 }
 
-export function openStreetMapUrl(lat: number, lng: number): string {
-  return `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=18/${lat}/${lng}`
-}
-
 export function isFiniteCoordinate(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }

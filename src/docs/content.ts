@@ -410,7 +410,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can search for a public place, drop a map pin, and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an OpenStreetMap link. Those details are never posted on the public listing.',
+            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can search for a public place, drop a map pin, and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an Open in Maps link, which opens the device’s default maps app (Apple Maps, Google Maps, or another installed navigation app). Those details are never posted on the public listing.',
           },
         ],
       },

@@ -35,7 +35,7 @@ const draft = {
 
 describe('BTC offer listings', () => {
   it('publishes kind 30402 offers tagged apart from goods listings', () => {
-    const unsigned = unsignedListingEvent(draft)
+    const unsigned = unsignedListingEvent(draft, '22'.repeat(32))
     expect(unsigned.kind).toBe(LISTING_KIND)
     expect(unsigned.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')).toBe(true)
     expect(unsigned.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire-btc')).toBe(true)
@@ -51,7 +51,7 @@ describe('BTC offer listings', () => {
       pubkey: '22'.repeat(32),
       created_at: Math.floor(Date.now() / 1000),
       kind: LISTING_KIND,
-      tags: unsignedListingEvent(draft).tags,
+      tags: unsignedListingEvent(draft, '22'.repeat(32)).tags,
       content: draft.description,
       sig: '33'.repeat(32),
     })

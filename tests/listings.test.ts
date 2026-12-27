@@ -30,7 +30,7 @@ function hasProtectedTag(tags: string[][]): boolean {
 
 describe('public event tags', () => {
   it('does not mark public listings as NIP-70 protected', () => {
-    const unsigned = unsignedListingEvent(draft)
+    const unsigned = unsignedListingEvent(draft, 'aa'.repeat(32))
     expect(unsigned.kind).toBe(30402)
     expect(hasProtectedTag(unsigned.tags)).toBe(false)
     expect(unsigned.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')).toBe(true)

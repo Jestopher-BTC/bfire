@@ -1187,6 +1187,53 @@ pre {
   gap: 8px;
 }
 .photo-composer-actions .ghost { padding: 6px 10px; }
+.photo-attach {
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.photo-attach-label {
+  margin: 0;
+  font-weight: 600;
+}
+.photo-attach-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.photo-attach-actions .ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1 1 140px;
+  min-width: 0;
+  padding-inline: 12px;
+  white-space: nowrap;
+}
+.photo-attach-icon {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 auto;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.photo-attach-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+  opacity: 0;
+}
 .delivery-photos,
 .delivery-photo-picker,
 .delivery-photo-grid { min-width: 0; max-width: 100%; }

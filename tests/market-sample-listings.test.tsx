@@ -62,8 +62,8 @@ describe('Market sample listings by mode', () => {
     localStorage.setItem('bfire:sandbox', JSON.stringify(false))
     renderMarket()
 
-    expect(await screen.findByText('No listings are active yet.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Post a listing' })).toBeTruthy()
+    expect(await screen.findByText('Nothing is for sale yet. Be the first.')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Sell something' })).toBeTruthy()
     expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
   })
 
@@ -72,6 +72,6 @@ describe('Market sample listings by mode', () => {
     renderMarket()
 
     expect(await screen.findByText(SAMPLE_TITLE)).toBeTruthy()
-    expect(screen.queryByText('No listings are active yet.')).toBeNull()
+    expect(screen.queryByText('Nothing is for sale yet. Be the first.')).toBeNull()
   })
 })

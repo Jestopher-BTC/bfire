@@ -98,14 +98,10 @@ describe('default forfeit beneficiary UI', () => {
     const user = userEvent.setup()
     renderSell()
 
-    await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
-    await user.type(screen.getByPlaceholderText('Wear, what is included, anything a buyer should know'), 'Works well.')
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    expect(await screen.findByText(/Default forfeit: bfire@ambosspay\.com/)).toBeTruthy()
-    await user.click(screen.getByText('Deposit, reputation and forfeit options'))
+    await user.click(screen.getByText('More options'))
 
-    const maintainers = await screen.findByRole('radio', { name: '₿Fire Protocol Maintainers · bfire@ambosspay.com' })
-    const opensats = screen.getByRole('radio', { name: 'OpenSats · opensats@npub.cash' })
+    const maintainers = await screen.findByRole('radio', { name: /₿Fire Protocol Maintainers · bfire@ambosspay\.com/ })
+    const opensats = screen.getByRole('radio', { name: /OpenSats · opensats@npub\.cash/ })
     const custom = screen.getByRole('radio', { name: 'Custom / unverified forfeit address' })
 
     expect(maintainers).toHaveProperty('checked', true)
@@ -113,15 +109,14 @@ describe('default forfeit beneficiary UI', () => {
     expect(custom).toHaveProperty('checked', false)
     expect(screen.getAllByText(/bfire@ambosspay\.com/).length).toBeGreaterThan(0)
 
-    await user.click(opensats)
-    expect(opensats).toHaveProperty('checked', true)
-    expect(screen.getAllByText(/opensats@npub\.cash/).length).toBeGreaterThan(0)
+    expect(screen.getByText(/both people lose their deposits/)).toBeTruthy()
 
     await user.click(custom)
     await user.click(screen.getByText('Advanced: custom unverified forfeit'))
-    const customField = screen.getByLabelText('Custom forfeit Lightning Address')
+    // Every listing is real, so a custom destination must be an Arkade address that can receive the deposits.
+    const customField = screen.getByLabelText(/forfeit address \(unverified\)/)
     await user.type(customField, 'neutral@example.com')
-    expect((customField as HTMLInputElement).value).toBe('neutral@example.com')
+    expect(screen.getByText(/needs a valid ark1 forfeit address/)).toBeTruthy()
   })
 
   it('shows the maintainer default on the BTC offer form', () => {

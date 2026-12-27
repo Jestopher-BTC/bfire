@@ -28,6 +28,8 @@ import { activeRelays } from '../nostr/relayList'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { peekOnboardingReturn } from '../lib/liveOfferGate'
 import { applyAccountCreationDiagPreference, DIAG_ACCOUNT_REMOTE_LABEL } from '../lib/diagLog'
+import { getPwaInstallState } from '../lib/pwaInstall'
+import { markRecoverySaved } from '../lib/accountSaved'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 
 type Journey = 'A' | 'B'
@@ -78,7 +80,7 @@ export function WelcomePage() {
   const [unlockPlain, setUnlockPlain] = useState('')
   const [tradeReady, setTradeReady] = useState(false)
   const [walletReady, setWalletReady] = useState(false)
-  const [showRestore, setShowRestore] = useState(false)
+  const [skipInstall, setSkipInstall] = useState(false)
   const [showNostrSignIn, setShowNostrSignIn] = useState(false)
   const [recoveryInput, setRecoveryInput] = useState('')
   const [shareDebugLogs, setShareDebugLogs] = useState(true)
@@ -86,6 +88,7 @@ export function WelcomePage() {
   const [copiedNsec, setCopiedNsec] = useState(false)
   const localIntent = useRef<LocalIntent>(null)
   const localSetupPubkey = useRef<string | null>(null)
+  const vaultPublished = useRef(false)
   const statusRef = useRef<HTMLParagraphElement | null>(null)
 
   const recoveryKey = recoveryKeyFromSession(session)
@@ -157,10 +160,11 @@ export function WelcomePage() {
     setJourney('A')
     setStatus('Creating your BFire vault…')
     const sealed = await sealVaultWithLocalKey(nextSession, nextSecrets, relays)
+    vaultPublished.current = sealed.published
+    setVaultBackedUp(sealed.published)
     setSession(sealed.session)
     setEnvelope(sealed.envelope)
-    setStep('backup')
-    setVaultBackedUp(sealed.published)
+    if (!sealed.published) setStep('backup')
     setStatus('')
   }
 
@@ -172,6 +176,12 @@ export function WelcomePage() {
       return
     }
     if (isLocalAccount(session) && session.vaultUnlocked && onboardingNeeded && localIntent.current !== 'restore') {
+      if (localIntent.current === 'create' && vaultPublished.current) {
+        // The recovery key is saved from the next pages, where the person has a reason to keep it.
+        applyCreateAccountDiagChoice()
+        landAfterOnboarding('/listings')
+        return
+      }
       setJourney('A')
       setStep('backup')
       setStatus('')
@@ -231,16 +241,13 @@ export function WelcomePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.pubkey, session?.method, session?.vaultUnlocked, relays, onboardingNeeded])
 
-  function startPractice() {
-    setSandbox(true)
-    navigate('/listings')
-  }
-
   async function createAccount() {
     setBusy(true)
     setStatus('')
     localIntent.current = 'create'
     try {
+      // An account is for real items. Practice needs none.
+      setSandbox(false)
       await signInLocal()
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not create a new account.')
@@ -413,6 +420,7 @@ export function WelcomePage() {
       await navigator.clipboard.writeText(recoveryKey)
       setCopiedNsec(true)
       setStatus('Copied ✓')
+      if (session) markRecoverySaved(session.pubkey)
       notify('Copied ✓')
     } catch {
       setCopiedNsec(false)
@@ -425,6 +433,9 @@ export function WelcomePage() {
   }
 
   const localBackup = step === 'backup'
+  // Safari can erase its storage and never shares it with the Home Screen app, so install comes before the account.
+  const install = getPwaInstallState()
+  const askInstall = step === 'connect' && !session && !skipInstall && install.platform === 'ios' && !install.standalone
   const stepLabel = localBackup
     ? 'Step 2 of 2'
     : journey === 'B'
@@ -439,24 +450,41 @@ export function WelcomePage() {
 
   return (
     <section className="stack narrow welcome-page">
-      <p className="kicker">Welcome</p>
       <h1>
         {localBackup
           ? 'Save your recovery key'
           : journey === 'B'
             ? 'Unlock BFire on this device'
             : step === 'connect'
-              ? 'Create your account'
+              ? askInstall
+                ? 'Put BFire on your Home Screen'
+                : 'Create your account'
               : 'Set up BFire'}
       </h1>
       {step === 'connect' ? null : <p className="muted">{stepLabel}</p>}
       {vaultBackedUp ? null : <p className="error" role="alert">{VAULT_NOT_BACKED_UP_MESSAGE}</p>}
 
-      {step === 'connect' ? (
+      {askInstall ? (
+        <article className="panel stack" data-ios-install="true">
+          <p>Your iPhone can erase an account that lives in the browser. The Home Screen app keeps it.</p>
+          <ol className="how-list">
+            <li>Tap the Share button.</li>
+            <li>Tap Add to Home Screen.</li>
+            <li>Open BFire from your Home Screen.</li>
+          </ol>
+          <button type="button" className="quiet-link tap" onClick={() => setSkipInstall(true)}>
+            Continue in the browser
+          </button>
+        </article>
+      ) : null}
+
+      {step === 'connect' && !askInstall ? (
         <article className="panel stack">
-          <h2>Get started</h2>
-          <p>Create a BFire account on this device. It takes one tap, and you can start trading right after.</p>
-          <label className="check">
+          <p>It takes one tap. You do not need an email or a password.</p>
+          <button type="button" className="primary tap" onClick={() => void createAccount()} disabled={busy}>
+            {busy && !showNostrSignIn ? 'One moment…' : 'Create account'}
+          </button>
+          <label className="check quiet-check">
             <input
               type="checkbox"
               checked={shareDebugLogs}
@@ -464,23 +492,36 @@ export function WelcomePage() {
             />
             {DIAG_ACCOUNT_REMOTE_LABEL}
           </label>
-          <button type="button" className="primary tap" onClick={() => void createAccount()} disabled={busy}>
-            Create account
-          </button>
           <button
             type="button"
             className="quiet-link tap nostr-signin-toggle"
             aria-expanded={showNostrSignIn}
             onClick={() => setShowNostrSignIn((value) => !value)}
           >
-            Already have a Nostr account?
+            I already have an account
           </button>
           {showNostrSignIn ? (
             <div className="stack nostr-signin">
-              <p className="muted">
-                Connect the account you already use. After you connect, this device looks for a BFire trade key from
-                another phone or laptop.
-              </p>
+              <label>
+                Recovery key
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={recoveryInput}
+                  onChange={(event) => setRecoveryInput(event.target.value)}
+                  placeholder="nsec1…"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                />
+              </label>
+              {status ? <p ref={statusRef}>{status}</p> : null}
+              <button type="button" className="ghost tap" onClick={() => void restoreAccount()} disabled={busy || !recoveryInput.trim()}>
+                Sign in with recovery key
+              </button>
+              <details className="plain-details" open={Boolean(pairingUri) || undefined}>
+                <summary>Sign in with a Nostr app</summary>
+                <div className="stack">
               <button type="button" className="ghost tap" onClick={() => void openSignerApp()} disabled={busy}>
                 {busy ? 'Waiting for your signer app…' : 'Connect Primal or Amber'}
               </button>
@@ -509,34 +550,10 @@ export function WelcomePage() {
               <button type="button" className="ghost tap" onClick={() => void connectBunker()} disabled={busy || !bunker.trim()}>
                 Connect pasted signer
               </button>
-              <button type="button" className="quiet-link tap" onClick={() => setShowRestore((value) => !value)}>
-                {showRestore ? 'Hide recovery key restore' : 'Have a recovery key (nsec)?'}
-              </button>
-              {showRestore ? (
-                <div className="stack restore-box">
-                  <label>
-                    Recovery key
-                    <input
-                      value={recoveryInput}
-                      onChange={(event) => setRecoveryInput(event.target.value)}
-                      placeholder="nsec1…"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                    />
-                  </label>
-                  {status ? <p ref={statusRef}>{status}</p> : null}
-                  <button type="button" className="ghost tap" onClick={() => void restoreAccount()} disabled={busy || !recoveryInput.trim()}>
-                    Restore with recovery key
-                  </button>
                 </div>
-              ) : null}
+              </details>
             </div>
           ) : null}
-          <button type="button" className="ghost tap" onClick={startPractice} disabled={busy}>
-            Practice on this device
-          </button>
-          <p className="muted">Try pretend trades with no account and no real sats.</p>
         </article>
       ) : null}
 
@@ -699,16 +716,8 @@ export function WelcomePage() {
       {localBackup && session && recoveryKey ? (
         <article className="panel stack recovery-backup">
           <h2>Back up this key now</h2>
-          <p>This key is how you get back into your account later. Save it, and the optional passphrase if you add one, before you fund live sats.</p>
-          <p className="muted">{RECOVERY_KEY_BACKUP_TIP}</p>
-          <label className="check">
-            <input
-              type="checkbox"
-              checked={shareDebugLogs}
-              onChange={(event) => setShareDebugLogs(event.target.checked)}
-            />
-            {DIAG_ACCOUNT_REMOTE_LABEL}
-          </label>
+          <p>This key is how you get back into your account later.</p>
+          <p className="muted">{RECOVERY_KEY_BACKUP_TIP} Never give it to anyone.</p>
           <p className="mono recovery-key">{revealNsec ? recoveryKey : 'nsec1••••••••••••••••••••••••••••••••••••••••••••••••••••'}</p>
           <div className="role-switch">
             <button type="button" className="ghost tap" onClick={() => setRevealNsec((value) => !value)}>
@@ -845,7 +854,7 @@ export function WelcomePage() {
         </article>
       ) : null}
 
-      {status && !(step === 'connect' && showRestore) ? <p ref={statusRef}>{status}</p> : null}
+      {status && !(step === 'connect' && showNostrSignIn) ? <p ref={statusRef}>{status}</p> : null}
     </section>
   )
 }

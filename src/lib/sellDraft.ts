@@ -3,7 +3,8 @@ import { DEFAULT_FORFEIT } from '../protocol/constants'
 import { defaultVerifiedBeneficiary } from './forfeitRegistry'
 import type { FulfillmentKind, ShippingRegion } from '../types'
 
-export const DEFAULT_LISTING_IMAGE = '/listings/camera.svg'
+export const DEFAULT_LISTING_IMAGE = '/listings/no-photo.svg'
+const PLACEHOLDER_IMAGES = [DEFAULT_LISTING_IMAGE, '/listings/camera.svg']
 
 export interface SellDraft {
   step: number
@@ -32,9 +33,9 @@ const DEFAULT_BENEFICIARY = defaultVerifiedBeneficiary()
 export const EMPTY_SELL_DRAFT: SellDraft = {
   step: 1,
   title: '',
-  priceSats: 50000,
+  priceSats: 0,
   description: '',
-  location: 'San Francisco',
+  location: '',
   image: DEFAULT_LISTING_IMAGE,
   images: [],
   lud16: '',
@@ -53,9 +54,9 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
 
 function draftImages(draft: Partial<SellDraft> | null | undefined): string[] {
   if (Array.isArray(draft?.images)) {
-    return draft.images.filter((url) => typeof url === 'string' && url && url !== DEFAULT_LISTING_IMAGE)
+    return draft.images.filter((url) => typeof url === 'string' && url && !PLACEHOLDER_IMAGES.includes(url))
   }
-  if (typeof draft?.image === 'string' && draft.image && draft.image !== DEFAULT_LISTING_IMAGE) {
+  if (typeof draft?.image === 'string' && draft.image && !PLACEHOLDER_IMAGES.includes(draft.image)) {
     return [draft.image]
   }
   return []

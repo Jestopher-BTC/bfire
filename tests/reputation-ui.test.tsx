@@ -206,10 +206,7 @@ describe('Sell reputation opt-in', () => {
       </AppStateProvider>,
     )
 
-    await user.type(screen.getByPlaceholderText('Brand and model'), 'Film camera')
-    await user.type(screen.getByPlaceholderText('Wear, what is included, anything a buyer should know'), 'Works well')
-    await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await user.click(await screen.findByText('Deposit, reputation and forfeit options'))
+    await user.click(screen.getByText('More options'))
 
     expect(await screen.findByText('Attach my Nostr reputation to this listing')).toBeTruthy()
     expect((screen.getByLabelText('Attach my Nostr reputation to this listing') as HTMLInputElement).checked).toBe(true)

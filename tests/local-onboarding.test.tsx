@@ -13,7 +13,7 @@ import { nsecFromSecret } from '../src/nostr/keys'
 import type { Session } from '../src/types'
 
 const fetchBfireIdentity = vi.fn(async () => null)
-const publishBfireIdentity = vi.fn(async () => ({ ok: [], failed: [], reasons: {} }))
+const publishBfireIdentity = vi.fn(async () => ({ ok: ['wss://a'], failed: [], reasons: {} }))
 
 vi.mock('../src/nostr/identity', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/nostr/identity')>()
@@ -32,6 +32,8 @@ let mockAppState: Record<string, unknown> = {}
 let currentSession: Session | null = null
 let setHarnessSession: ((session: Session | null) => void) | null = null
 
+const onboardingDone = vi.fn()
+
 function WelcomeHarness() {
   const [session, setSession] = useState<Session | null>(currentSession)
   const [onboardingNeeded, setOnboardingNeeded] = useState(true)
@@ -41,7 +43,10 @@ function WelcomeHarness() {
     ...mockAppState,
     session,
     onboardingNeeded,
-    completeOnboarding: () => setOnboardingNeeded(false),
+    completeOnboarding: () => {
+      onboardingDone()
+      setOnboardingNeeded(false)
+    },
     setSession: (next: Session | null) => {
       currentSession = next
       setSession(next)
@@ -87,9 +92,11 @@ beforeEach(async () => {
   fetchBfireIdentity.mockReset()
   fetchBfireIdentity.mockResolvedValue(null)
   publishBfireIdentity.mockClear()
+  onboardingDone.mockClear()
   mockAppState = {
     session: null,
     signInEphemeral: vi.fn(),
+    setSandbox: vi.fn(),
     signInLocal: vi.fn(async () => {
       const next = await createLocalSession('')
       currentSession = next
@@ -122,7 +129,7 @@ afterEach(() => {
 })
 
 describe('local account onboarding', () => {
-  it('creates a new local account, seals the vault without signer prompts, and shows the recovery key step', async () => {
+  it('creates a new local account in one tap and seals the vault without signer prompts', async () => {
     const user = userEvent.setup()
     render(
       <MemoryRouter>
@@ -131,37 +138,34 @@ describe('local account onboarding', () => {
     )
 
     expect(screen.getByRole('heading', { name: 'Create your account' })).toBeTruthy()
-    expect(screen.queryByText('Step 1 of 3')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Practice on this device' })).toBeTruthy()
-    expect(
-      screen.getByLabelText('Share sanitized beta debug logs to help fix issues (turn off anytime in You → Logs)'),
-    ).toHaveProperty('checked', true)
+    // One job per screen: nothing here should need Nostr or Bitcoin words.
+    expect(document.body.textContent).not.toMatch(/nostr|sats|vault|passphrase|practice/i)
     expect(screen.queryByPlaceholderText('nsec1…')).toBeNull()
-    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'false')
-    expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(await screen.findByRole('heading', { level: 1, name: 'Save your recovery key' })).toBeTruthy()
-    expect(screen.getByText('Step 2 of 2')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Send to Signer' })).toBeNull()
-    expect(screen.getByText(/This key is how you get back into your account later/)).toBeTruthy()
-    expect(screen.getByText(/before you fund live sats/)).toBeTruthy()
-    expect(screen.getByText(/1Password, Bitwarden, or Apple Passwords/)).toBeTruthy()
-    expect(screen.getByText(/Signal \(Note to Self\)/)).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Continue to Market' })).toBeTruthy()
-    expect(screen.getByText(/nsec1•+/)).toBeTruthy()
+    await waitFor(() => expect(onboardingDone).toHaveBeenCalled())
+    expect(mockAppState.setSandbox).toHaveBeenCalledWith(false)
     expect(publishBfireIdentity).toHaveBeenCalled()
     expect(currentSession?.method).toBe('local')
     expect(currentSession?.vaultUnlocked).toBe(true)
     expect(currentSession?.tradeSecretHex).toHaveLength(64)
     expect(currentSession?.arkSecretHex).toHaveLength(64)
+  })
 
-    await user.click(screen.getByRole('button', { name: 'Reveal' }))
-    const nsec = nsecFromSecret(currentSession!.secretHex!)
-    expect(screen.getByText(nsec)).toBeTruthy()
+  it('stops to save the recovery key when the account could not be backed up online', async () => {
+    publishBfireIdentity.mockResolvedValueOnce({ ok: [], failed: ['wss://a'], reasons: {} } as never)
+    const user = userEvent.setup()
+    render(
+      <MemoryRouter>
+        <WelcomeHarness />
+      </MemoryRouter>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Create account' }))
+    expect(await screen.findByRole('heading', { level: 1, name: 'Save your recovery key' })).toBeTruthy()
+    expect(screen.getByRole('alert')).toBeTruthy()
+    expect(onboardingDone).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: 'Copy' }))
-    await expect(navigator.clipboard.readText()).resolves.toBe(nsec)
+    await expect(navigator.clipboard.readText()).resolves.toBe(nsecFromSecret(currentSession!.secretHex!))
   })
 
   it('restores from a valid nsec1 key and rejects an invalid one', async () => {
@@ -172,19 +176,18 @@ describe('local account onboarding', () => {
       </MemoryRouter>,
     )
 
-    await user.click(screen.getByRole('button', { name: 'Already have a Nostr account?' }))
-    await user.click(screen.getByRole('button', { name: 'Have a recovery key (nsec)?' }))
+    await user.click(screen.getByRole('button', { name: 'I already have an account' }))
     await user.type(screen.getByPlaceholderText('nsec1…'), ['ns', 'ec1', 'notavalidkey'].join(''))
-    await user.click(screen.getByRole('button', { name: 'Restore with recovery key' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in with recovery key' }))
     const restoreError = await screen.findByText('That recovery key is not valid. Paste a key that starts with nsec1.')
-    expect(restoreError.closest('.restore-box')).toBeTruthy()
+    expect(restoreError.closest('.nostr-signin')).toBeTruthy()
     expect(currentSession).toBeNull()
 
     const secret = generateSecretKey()
     const nsec = nsecEncode(secret)
     await user.clear(screen.getByPlaceholderText('nsec1…'))
     await user.type(screen.getByPlaceholderText('nsec1…'), nsec)
-    await user.click(screen.getByRole('button', { name: 'Restore with recovery key' }))
+    await user.click(screen.getByRole('button', { name: 'Sign in with recovery key' }))
     await waitFor(() => expect(currentSession?.method).toBe('local'))
     expect(await screen.findByRole('heading', { name: 'Could not find your vault on relays' })).toBeTruthy()
     expect(currentSession?.vaultUnlocked).not.toBe(true)
@@ -210,10 +213,9 @@ describe('local account onboarding', () => {
     expect(screen.queryByRole('button', { name: 'Connect Primal or Amber' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
     expect(screen.queryByPlaceholderText('bunker://…')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Have a recovery key (nsec)?' })).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Already have a Nostr account?' }))
-    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'true')
+    await user.click(screen.getByRole('button', { name: 'I already have an account' }))
+    expect(screen.getByRole('button', { name: 'I already have an account' })).toHaveProperty('ariaExpanded', 'true')
     expect(screen.getByRole('button', { name: 'Connect Primal or Amber' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Connect pasted signer' })).toBeTruthy()
     expect(screen.getByPlaceholderText('bunker://…')).toBeTruthy()
@@ -246,10 +248,9 @@ describe('settings recovery key', () => {
     )
 
     expect(screen.getByText('Recovery key')).toBeTruthy()
-    expect(screen.getByText(/Save it in a password manager or Signal Note to Self/)).toBeTruthy()
+    expect(screen.getByText(/a lost phone is a lost account/)).toBeTruthy()
     await user.click(screen.getByText('Recovery key'))
-    expect(screen.getByText(/1Password, Bitwarden, or Apple Passwords/)).toBeTruthy()
-    expect(screen.getByText(/Signal \(Note to Self\)/)).toBeTruthy()
+    expect(screen.getByText(/write it on paper/)).toBeTruthy()
     expect(screen.queryByText(nsec)).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Reveal recovery key' }))
     expect(screen.getByText(nsec)).toBeTruthy()

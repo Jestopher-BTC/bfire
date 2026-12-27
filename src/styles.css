@@ -3310,3 +3310,11 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 @media (prefers-reduced-motion: reduce) {
   .snap-research-stages li.current { font-weight: 700; }
 }
+
+/* Simple selling */
+.arrival-foot a { min-height: 44px; display: inline-flex; align-items: center; color: var(--muted); font-size: 15px; letter-spacing: 0; }
+.sell-next ol { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.sell-next h2, .save-account h2 { margin: 0; font-size: 19px; }
+.quiet-check { color: var(--muted); font-size: 14px; font-weight: 400; }
+.form > .muted { margin: 0; }
+.advanced-settings > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; cursor: pointer; }

@@ -2,12 +2,11 @@ import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { publishListingEvent } from '../lib/publishListing'
-import { RebroadcastListing } from '../components/RebroadcastListing'
 import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
-import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, addressPrefixFor } from '../protocol/constants'
+import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, MAX_LISTING_PHOTOS, addressPrefixFor } from '../protocol/constants'
 import { assertLiveForfeitDestination, isArkadeAddressForNetwork } from '../ark/liveEscrow'
 import {
   allowedBondRatios,
@@ -17,17 +16,18 @@ import {
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash } from '../lib/geohash'
-import { formatRadius, meetupRadiusOptions } from '../lib/distanceUnits'
+import { meetupRadiusOptions } from '../lib/distanceUnits'
 import { useDistanceUnit } from '../hooks/useDistanceUnit'
-import type { PlaceHit } from '../lib/placeSearch'
+import { searchPlaces, type PlaceHit } from '../lib/placeSearch'
 import { LocationSearchInput } from '../components/LocationSearchInput'
 import { loadLocationPrefs } from '../lib/userLocation'
-import { useUserLocation } from '../hooks/useUserLocation'
-import { isLightningAddress, listingSharePath } from '../lib/lightning'
-import { AmountStepper } from '../components/AmountStepper'
-import { formatSats } from '../lib/format'
-import { usePriceUnit } from '../lib/priceUnit'
-import { ListingPhotoComposer } from '../components/ListingPhotoComposer'
+import { listingSharePath } from '../lib/lightning'
+import { PriceField } from '../components/PriceField'
+import { PriceAmount } from '../components/PriceAmount'
+import { ListingPhotoComposer, PhotoLinkField } from '../components/ListingPhotoComposer'
+import { PwaInstallPrompt } from '../components/PwaInstallPrompt'
+import { SaveAccountCard } from '../components/SaveAccountCard'
+import { bondAmounts } from '../protocol/payoff'
 import {
   AWAITING_ARK_FORFEIT_WARNING,
   defaultVerifiedBeneficiary,
@@ -49,7 +49,6 @@ import {
 } from '../lib/sellDraft'
 import { signEventWithSession } from '../nostr/auth'
 import { assertSafeLiveTerms } from '../ark/liveTerms'
-import { useActionFeedback } from '../state/ActionFeedback'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { SnapToListEntry, SnapToListFlow } from '../components/SnapToListFlow'
@@ -80,18 +79,16 @@ function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
 }
 
 export function SellPage() {
-  const { session, addLocalListing, saveLightningAddress, customRelays, signInEphemeral, sandbox } = useAppState()
-  const { notify } = useActionFeedback()
+  const { session, addLocalListing, customRelays, signInEphemeral, sandbox, setSandbox } = useAppState()
   const { copied, copy } = useCopyFeedback()
   const restored = initialDraft(session?.lud16 ?? '', Boolean(session?.pubkey))
-  const [step, setStep] = useState(restored.step)
+  const [step, setStep] = useState(1)
   const [title, setTitle] = useState(restored.title)
   const [description, setDescription] = useState(restored.description)
   const [priceSats, setPriceSats] = useState(restored.priceSats)
   const [location, setLocation] = useState(restored.location)
   const [images, setImages] = useState(restored.images)
   const image = images[0] ?? DEFAULT_LISTING_IMAGE
-  const [lud16, setLud16] = useState(restored.lud16)
   const [fulfillment, setFulfillment] = useState<FulfillmentKind>(restored.fulfillment)
   const [shippingRegion, setShippingRegion] = useState<ShippingRegion>(restored.shippingRegion)
   const [customRegion, setCustomRegion] = useState(restored.customRegion)
@@ -99,10 +96,9 @@ export function SellPage() {
   const [lat, setLat] = useState(restored.lat)
   const [lon, setLon] = useState(restored.lon)
   const [placeQuery, setPlaceQuery] = useState(restored.location)
-  const [placePicked, setPlacePicked] = useState(true)
-  const { prefs } = useUserLocation()
+  // A restored draft may hold a typed town that was never matched to a real place.
+  const [placePicked, setPlacePicked] = useState(() => Boolean(restored.location) && !loadSellDraft())
   const { unit: distanceUnit } = useDistanceUnit()
-  const unit = usePriceUnit()
   const meets = fulfillment === 'meetup' || fulfillment === 'both'
   const ships = fulfillment === 'shipping' || fulfillment === 'both'
   const [forfeitMode, setForfeitMode] = useState<'verified' | 'custom'>(restored.forfeitMode)
@@ -115,6 +111,8 @@ export function SellPage() {
   const allowedBonds = attachReputation ? allowedBondRatios(reputation.tier) : [1]
   const selectedBond = attachReputation ? clampBondRatio(bondRatio, reputation.tier) : 1
   const [status, setStatus] = useState('')
+  const [failed, setFailed] = useState(false)
+  const [live, setLive] = useState(true)
   const [share, setShare] = useState('')
   const [busy, setBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
@@ -134,7 +132,7 @@ export function SellPage() {
     location,
     image,
     images,
-    lud16,
+    lud16: session?.lud16 ?? '',
     fulfillment,
     shippingRegion,
     customRegion,
@@ -152,7 +150,7 @@ export function SellPage() {
   useEffect(() => {
     if (step === 3) return
     saveSellDraft(draft)
-  }, [step, title, priceSats, description, location, image, images, lud16, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel, attachReputation, selectedBond])
+  }, [step, title, priceSats, description, location, image, images, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel, attachReputation, selectedBond])
 
   const geohash = useMemo(() => {
     if (fulfillment === 'digital') return ''
@@ -174,8 +172,7 @@ export function SellPage() {
     setPlacePicked(false)
   }
 
-  function toggleHandover(kind: 'meetup' | 'shipping' | 'digital') {
-    if (kind === 'digital') return setFulfillment('digital')
+  function toggleHandover(kind: 'meetup' | 'shipping') {
     const nextMeets = kind === 'meetup' ? !meets : meets
     const nextShips = kind === 'shipping' ? !ships : ships
     // Keep at least one way to hand over the item.
@@ -190,7 +187,6 @@ export function SellPage() {
     setPriceSats(EMPTY_SELL_DRAFT.priceSats)
     setLocation(EMPTY_SELL_DRAFT.location)
     setImages([])
-    setLud16(session?.lud16 ?? '')
     setFulfillment(EMPTY_SELL_DRAFT.fulfillment)
     setShippingRegion(EMPTY_SELL_DRAFT.shippingRegion)
     setCustomRegion('')
@@ -198,7 +194,7 @@ export function SellPage() {
     setLat(EMPTY_SELL_DRAFT.lat)
     setLon(EMPTY_SELL_DRAFT.lon)
     setPlaceQuery(EMPTY_SELL_DRAFT.location)
-    setPlacePicked(true)
+    setPlacePicked(false)
     setForfeitMode('verified')
     setForfeitAddress(DEFAULT_FORFEIT)
     setForfeitLabel(defaultBeneficiary.label)
@@ -254,10 +250,11 @@ export function SellPage() {
     setBusy(true)
     setStatus('')
     try {
-      const active = await saveLightningAddress(lud16)
-      const summary = description.trim().slice(0, 90) || title
+      const active = await ensureSession()
+      const details = description.trim() || title.trim()
+      const summary = details.slice(0, 90)
       let chosenForfeit = (forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress).trim()
-      if (!sandbox) {
+      {
         try {
           if (forfeitMode === 'custom') {
             chosenForfeit = assertLiveForfeitDestination({
@@ -268,21 +265,21 @@ export function SellPage() {
             chosenForfeit = resolveListingForfeit({ sandbox: false, chosen: chosenForfeit }).forfeit
           }
         } catch (error) {
-          setStatus(error instanceof Error ? error.message : 'Live listings need a valid Arkade forfeit address.')
+          fail(error instanceof Error ? error.message : 'Choose a valid address for the deposits.')
           return
         }
       }
       if (!chosenForfeit) {
-        setStatus('Choose a verified beneficiary or enter a custom forfeit address.')
+        fail('Choose where the deposits go if a sale times out.')
         return
       }
       const listingDraft = {
         title: title.trim(),
         summary,
-        description: description.trim(),
+        description: details,
         priceSats,
         geohash,
-        location: fulfillment === 'digital' ? 'Remote' : location,
+        location: fulfillment === 'digital' ? 'Remote' : location.trim(),
         bondRatio: selectedBond,
         reputationAttached: attachReputation,
         timeoutSec: DEFAULT_TIMEOUT_SEC,
@@ -300,65 +297,70 @@ export function SellPage() {
       }
 
       const unsigned = unsignedListingEvent(listingDraft, active.pubkey)
-      if (!sandbox) assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
+      assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)
       if (!listing) {
-        setStatus('Could not publish that listing. Check the title and price, then try again.')
+        fail('Something did not work. Check the name and the price, then try again.')
         return
       }
       assertListingFitsRelays(signed)
+      // The listing is real, so the seller must be out of Practice to receive offers on it.
+      if (sandbox) setSandbox(false)
       addLocalListing(listing)
       setSavedListing(listing)
       const published = await publishListingEvent(listing, activeRelays(customRelays))
       const link = `${window.location.origin}${listingSharePath(listing)}`
       setShare(link)
-      setStatus(published.message)
-      notify(published.live ? 'Published ✓' : published.message)
+      setLive(published.live)
+      setStatus('')
       if (published.live) clearSellDraft()
       setSnapLoaded(false)
       setStep(3)
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Could not publish.'
-      setStatus(message)
-      notify(message, 'error')
+      fail(error instanceof Error ? error.message : 'Something did not work. Try again.')
     } finally {
       setBusy(false)
     }
   }
 
-  async function goNext(event: FormEvent) {
+  async function retry() {
+    if (!savedListing) return
+    setBusy(true)
+    try {
+      const again = await publishListingEvent(savedListing, activeRelays(customRelays))
+      setLive(again.live)
+      if (again.live) clearSellDraft()
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function fail(message: string) {
+    setFailed(true)
+    setStatus(message)
+  }
+
+  async function submit(event: FormEvent) {
     event.preventDefault()
-    if (step === 1) {
-      if (!title.trim() || !description.trim() || priceSats < 1000) {
-        setStatus('Add a title, a short description, and a price of at least 1,000 sats.')
-        return
-      }
-      if (fulfillment !== 'digital') {
-        const typed = placeQuery.trim() || location.trim()
-        if (!typed) {
-          setStatus('Enter a city, area, or meetup place.')
-          return
-        }
-        setLocation(typed)
-        setPlaceQuery(typed)
-      }
-      setStatus('')
-      setLud16(session?.lud16 || lud16)
-      setStep(2)
+    setFailed(false)
+    setStatus('')
+    if (!title.trim()) return fail('Say what you are selling.')
+    if (priceSats < 1000) return fail('Enter a price of at least $1.')
+    if (forfeitMode === 'custom' && !forfeitAddress.trim()) return fail('Enter the address, or pick one from the list.')
+    if (fulfillment !== 'digital' && !placePicked) {
+      const typed = placeQuery.trim()
+      if (!typed) return fail('Enter your town or ZIP code.')
+      setBusy(true)
+      const hit = (await searchPlaces(typed, { limit: 1, coarsen: true, detail: 'city' }).catch(() => []))[0]
+      setBusy(false)
+      if (!hit) return fail('We could not find that town. Check the spelling, or try your ZIP code.')
+      // The pin on the map comes from this match, so let the person see it before the item goes up.
+      applyPlace(hit)
+      setStatus(`We found ${hit.label}. If that is right, tap the button again.`)
       return
     }
-    if (step === 2) {
-      if (!isLightningAddress(lud16)) {
-        setStatus('Enter a Lightning Address like you@strike.me')
-        return
-      }
-      if (forfeitMode === 'custom' && !forfeitAddress.trim()) {
-        setStatus('Enter a custom forfeit address, or pick a verified beneficiary.')
-        return
-      }
-      void publish()
-    }
+    await publish()
   }
 
   const previewListing = {
@@ -366,6 +368,8 @@ export function SellPage() {
     forfeitAddress: forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress,
     forfeitLabel: forfeitLabelFor(forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress, forfeitLabel),
   }
+
+  const deposit = priceSats >= 1000 ? bondAmounts(priceSats, selectedBond).sellerBond : 0
 
   if (snapEnabled && snapOpen) {
     return (
@@ -379,194 +383,179 @@ export function SellPage() {
     )
   }
 
-  return (
-    <section className="stack narrow">
-      <h1>{step === 3 ? 'Share your listing' : step === 2 ? 'Where do you get paid?' : 'Sell something'}</h1>
-      <div className="trade-progress">
-        <ol aria-hidden="true">
-          {[1, 2, 3].map((item) => (
-            <li key={item} className={item <= step ? 'on' : undefined} />
-          ))}
-        </ol>
-        <p className="muted">
-          Step {Math.min(step, 3)} of 3: {['Item', 'Payout', 'Share'][Math.min(step, 3) - 1]}
-        </p>
-      </div>
-
-      {step === 1 ? (
-        <>
-        {snapEnabled ? (
-          <>
-            <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
-            {snapLoaded ? (
-              <p className="muted">Loaded from Snap to List preview. Tweak anything, then continue.</p>
-            ) : (
-              <p className="muted">Or list it yourself.</p>
-            )}
-          </>
-        ) : null}
-        <form className="form" onSubmit={goNext}>
-          <ListingPhotoComposer
-            images={images}
-            onChange={setImages}
-            session={session}
-            ensureSession={ensureSession}
-          />
-          <label>
-            What is it?
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required placeholder="Brand and model" />
-          </label>
-          <AmountStepper label="Price" hint={unit === 'usd' ? formatSats(priceSats) : 'What the buyer pays you'} sats={priceSats} min={1000} onChange={setPriceSats} />
-          <label>
-            Condition and details
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={4}
-              required
-              placeholder="Wear, what is included, anything a buyer should know"
-            />
-          </label>
-          <fieldset className="plain-set">
-            <legend>How the buyer gets it</legend>
-            <div className="bond-picker">
-              {(
-                [
-                  ['meetup', 'Meetup or pickup', meets],
-                  ['shipping', 'Delivery', ships],
-                  ['digital', 'Digital', fulfillment === 'digital'],
-                ] as const
-              ).map(([id, label, on]) => (
-                <button key={id} type="button" className={on ? 'pick on' : 'pick'} aria-pressed={on} onClick={() => toggleHandover(id)}>
-                  {label}
-                </button>
-              ))}
-            </div>
-          </fieldset>
-          {fulfillment === 'shipping' || fulfillment === 'both' ? (
-            <label>
-              Shipping region
-              <select value={shippingRegion} onChange={(e) => setShippingRegion(e.target.value as ShippingRegion)}>
-                {SHIPPING_REGION_OPTIONS.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-          {shippingRegion === 'custom' && (fulfillment === 'shipping' || fulfillment === 'both') ? (
-            <label>
-              Custom region
-              <input value={customRegion} onChange={(e) => setCustomRegion(e.target.value)} placeholder="West Coast, Nordics…" />
-            </label>
-          ) : null}
-          {fulfillment !== 'digital' ? (
+  if (step === 3 && savedListing) {
+    return (
+      <section className="stack narrow">
+        <h1>{live ? 'Your item is for sale' : 'Not listed yet'}</h1>
+        <div className="panel stack">
+          {live ? (
             <>
-            <div className="stack">
-              <LocationSearchInput
-                label="City or area"
-                value={placeQuery}
-                onChange={updatePlaceQuery}
-                onPick={applyPlace}
-                placeholder="City, neighborhood, or ZIP"
-                coarsen
-                detail="city"
-              />
-              {prefs.locations.length ? (
-                <div className="filter-pills" role="group" aria-label="Saved locations">
-                  {prefs.locations.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className={placePicked && (location === item.label || location === item.place) ? 'chip on tap' : 'chip tap'}
-                      onClick={() =>
-                        applyPlace({
-                          label: item.place,
-                          lat: item.lat,
-                          lon: item.lon,
-                          source: 'local',
-                        })
-                      }
-                    >
-                      {item.label}
-                    </button>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-              {meets ? (
-                <details className="plain-details">
-                  <summary>Buyers see this area within {formatRadius(radiusKm, distanceUnit)}, never your address. Change</summary>
-                  <div className="stack">
-              <MeetupMap
-                center={{ lat, lon }}
-                radiusKm={radiusKm}
-                pin={{ lat, lng: lon }}
-                onPick={(nextLat, nextLng) => {
-                  setLat(nextLat)
-                  setLon(nextLng)
-                }}
-                height={200}
-              />
-              <label>
-                Meetup radius
-                <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
-                  {meetupRadiusOptions(distanceUnit).map((option) => (
-                    <option key={option.km} value={option.km}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-                  </div>
-                </details>
+              <p>
+                <strong>{savedListing.title}</strong> · <PriceAmount sats={savedListing.priceSats} />
+                {fulfillment === 'digital' ? '' : ` · ${savedListing.location}`}
+              </p>
+              <p>Send the link to friends, or post it anywhere. Offers show up under Trades.</p>
+              <button type="button" className="primary tap" onClick={() => void copy(share)}>
+                {copied ? 'Copied ✓' : 'Copy the link'}
+              </button>
+              <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
+                See your item
+              </Link>
+              {snapEnabled && snapQueue.length ? (
+                <button type="button" className="primary tap" onClick={loadNextSnapDraft}>
+                  List the next selected item ({snapQueue.length} left)
+                </button>
               ) : null}
             </>
-          ) : null}
-          <button className="primary tap" type="submit">
-            Continue
-          </button>
-          {draftPresent ? (
-            <button className="ghost tap" type="button" onClick={resetDraft}>
-              Clear draft
-            </button>
-          ) : null}
-        </form>
+          ) : (
+            <>
+              <p>We could not reach the market. Check your internet connection, then try again. Your item is saved.</p>
+              <button type="button" className="primary tap" disabled={busy} onClick={() => void retry()}>
+                {busy ? 'Trying…' : 'Try again'}
+              </button>
+            </>
+          )}
+        </div>
+        {live ? <SaveAccountCard /> : null}
+        {live ? <PwaInstallPrompt /> : null}
+      </section>
+    )
+  }
+
+  return (
+    <section className="stack narrow">
+      <h1>Sell something</h1>
+      {snapEnabled ? (
+        <>
+          <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
+          {snapLoaded ? (
+            <p className="muted">Loaded from Snap to List preview. Tweak anything, then put it up for sale.</p>
+          ) : (
+            <p className="muted">Or list it yourself.</p>
+          )}
         </>
       ) : null}
-
-      {step === 2 ? (
-        <form className="form" onSubmit={goNext}>
-          <label>
-            Your Lightning Address
-            <input
-              value={lud16}
-              onChange={(e) => setLud16(e.target.value)}
-              placeholder="you@strike.me"
-              autoCapitalize="none"
-              autoCorrect="off"
+      <form className="form" onSubmit={(event) => void submit(event)} noValidate>
+        <ListingPhotoComposer images={images} onChange={setImages} session={session} ensureSession={ensureSession} />
+        <label>
+          What is it?
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Floor lamp" />
+        </label>
+        <PriceField sats={priceSats} onChange={setPriceSats} />
+        <label>
+          Anything a buyer should know?
+          <textarea
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            rows={3}
+            placeholder="Works well. Small scratch on the base."
+          />
+        </label>
+        {fulfillment === 'digital' ? null : (
+          <>
+            <LocationSearchInput
+              label="Your town or ZIP code"
+              value={placeQuery}
+              onChange={updatePlaceQuery}
+              onPick={applyPlace}
+              placeholder="Tampa, or 33602"
+              coarsen
+              detail="city"
             />
+            <p className="muted">Buyers see the town, never your address.</p>
+            <fieldset className="plain-set">
+              <legend>How does the buyer get it?</legend>
+              <div className="bond-picker">
+                <button type="button" className={meets ? 'pick on' : 'pick'} aria-pressed={meets} onClick={() => toggleHandover('meetup')}>
+                  We meet up
+                </button>
+                <button type="button" className={ships ? 'pick on' : 'pick'} aria-pressed={ships} onClick={() => toggleHandover('shipping')}>
+                  I send it
+                </button>
+              </div>
+            </fieldset>
+          </>
+        )}
+        {fulfillment === 'shipping' || fulfillment === 'both' ? (
+          <label>
+            Shipping region
+            <select value={shippingRegion} onChange={(e) => setShippingRegion(e.target.value as ShippingRegion)}>
+              {SHIPPING_REGION_OPTIONS.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
           </label>
-          <p className="muted">
-            This is where you get paid, like you@strike.me. Strike, Primal, Wallet of Satoshi, Phoenix, and Zeus all
-            give you one.
-          </p>
-          <div className="disclosure-chips">
-            <span className="disclosure-chip">
-              Default forfeit: {forfeitMode === 'custom' ? forfeitAddress || 'custom' : (verified.find((item) => item.address === forfeitAddress)?.lightningAddress ?? defaultBeneficiary.lightningAddress)}
-            </span>
-            <span className="disclosure-chip">
-              {attachReputation ? `${Math.round(selectedBond * 100)}% bond · reputation on` : '100% bond · anonymous'}
-            </span>
-          </div>
-          <details className="panel advanced-box" data-disclosure="sell-advanced" open={forfeitMode === 'custom'}>
-            <summary>Deposit, reputation and forfeit options</summary>
+        ) : null}
+        {shippingRegion === 'custom' && (fulfillment === 'shipping' || fulfillment === 'both') ? (
+          <label>
+            Custom region
+            <input value={customRegion} onChange={(e) => setCustomRegion(e.target.value)} placeholder="West Coast, Nordics…" />
+          </label>
+        ) : null}
+        <section className="panel stack sell-next" data-sell-next="true">
+          <h2>What happens next</h2>
+          <ol>
+            <li>A buyer makes an offer. You say yes or no.</li>
+            <li>
+              You both put down a deposit in Bitcoin.{' '}
+              {deposit ? (
+                <>
+                  Yours is <PriceAmount sats={deposit} />.{' '}
+                </>
+              ) : null}
+              You can pay it in dollars with Cash App or Strike. You get it back when the sale is done.
+            </li>
+            <li>You hand over the item. The money goes to your BFire wallet, in Bitcoin.</li>
+          </ol>
+          <p className="muted">Finish each sale within 14 days. After that, both people lose their deposits.</p>
+        </section>
+        {status ? <InlineConfirm message={status} tone={failed ? 'error' : busy ? 'working' : 'ok'} /> : null}
+        <button className="primary tap" type="submit" disabled={busy}>
+          {busy ? 'One moment…' : 'Put it up for sale'}
+        </button>
+        <details className="plain-details" data-disclosure="sell-advanced" open={forfeitMode === 'custom'}>
+          <summary>More options</summary>
+          <div className="stack">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={fulfillment === 'digital'}
+                onChange={(event) => setFulfillment(event.target.checked ? 'digital' : 'meetup')}
+              />
+              This is a digital item
+            </label>
+            {images.length < MAX_LISTING_PHOTOS ? <PhotoLinkField images={images} onChange={setImages} /> : null}
+            {meets ? (
+              <>
+                <MeetupMap
+                  center={{ lat, lon }}
+                  radiusKm={radiusKm}
+                  pin={{ lat, lng: lon }}
+                  onPick={(nextLat, nextLng) => {
+                    setLat(nextLat)
+                    setLon(nextLng)
+                  }}
+                  height={200}
+                />
+                <label>
+                  How far you will go to meet
+                  <select value={radiusKm} onChange={(e) => setRadiusKm(Number(e.target.value))}>
+                    {meetupRadiusOptions(distanceUnit).map((option) => (
+                      <option key={option.km} value={option.km}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </>
+            ) : null}
             <fieldset className="choice-set">
-              <legend>If the trade times out, locked sats go to</legend>
+              <legend>If a sale times out, both deposits go to</legend>
               {verified.map((item) => {
                 const pinned = pinnedArkForBeneficiary(item)
-                const unavailable = !sandbox && !pinned
+                const unavailable = !pinned
                 return (
                   <label key={item.id} className="check">
                     <input
@@ -581,7 +570,7 @@ export function SellPage() {
                       }}
                     />
                     {item.label} · {item.lightningAddress}
-                    {unavailable ? ' · awaiting Arkade address' : sandbox ? '' : ' · Verified'}
+                    {unavailable ? ' · awaiting Arkade address' : ' · Verified'}
                   </label>
                 )
               })}
@@ -599,24 +588,12 @@ export function SellPage() {
                 Custom / unverified forfeit address
               </label>
             </fieldset>
-            {forfeitMode === 'verified' && !sandbox && !pinnedArkForBeneficiary(verified.find((item) => item.address === forfeitAddress) ?? defaultBeneficiary) ? (
+            {forfeitMode === 'verified' && !pinnedArkForBeneficiary(verified.find((item) => item.address === forfeitAddress) ?? defaultBeneficiary) ? (
               <p className="muted">{AWAITING_ARK_FORFEIT_WARNING}</p>
             ) : null}
             {forfeitMode === 'custom' ? (
               <details className="panel advanced-box" open>
                 <summary>Advanced: custom unverified forfeit</summary>
-                {sandbox ? (
-                  <label>
-                    Custom forfeit Lightning Address
-                    <input
-                      value={forfeitAddress}
-                      onChange={(e) => setForfeitAddress(e.target.value)}
-                      placeholder="name@wallet.com"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                    />
-                  </label>
-                ) : (
                   <label>
                     Custom {addressPrefixFor(ARKADE_NETWORK)} forfeit address (unverified)
                     <input
@@ -630,10 +607,9 @@ export function SellPage() {
                       autoCorrect="off"
                     />
                   </label>
-                )}
               </details>
             ) : null}
-            {!sandbox && forfeitMode === 'custom' && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
+            {forfeitMode === 'custom' && liveForfeitArk && !isArkadeAddressForNetwork(liveForfeitArk) ? (
               <p className="muted">Live funded escrow needs a valid {addressPrefixFor()} forfeit address.</p>
             ) : null}
             <ForfeitBeneficiary listing={previewListing} />
@@ -681,53 +657,14 @@ export function SellPage() {
                 <p className="muted">Anonymous listings use a 100% bond.</p>
               )}
             </fieldset>
-          </details>
-          <div className="hero-actions">
-            <button type="button" className="ghost tap" onClick={() => setStep(1)}>
-              Back
-            </button>
-            <button className="primary tap" type="submit" disabled={busy}>
-              {busy ? 'Publishing…' : 'Publish listing'}
-            </button>
+            {draftPresent ? (
+              <button className="ghost tap" type="button" onClick={resetDraft}>
+                Clear this form
+              </button>
+            ) : null}
           </div>
-        </form>
-      ) : null}
-
-      {step === 3 ? (
-        <div className="panel stack">
-          <p>{status || 'Your item is listed. Copy the link and text it or post it anywhere.'}</p>
-          <button
-            type="button"
-            className="primary tap"
-            onClick={() => {
-              void copy(share)
-            }}
-          >
-            {copied ? 'Copied ✓' : 'Copy Link to Share'}
-          </button>
-          <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
-            View listing
-          </Link>
-          {snapEnabled && snapQueue.length ? (
-            <button type="button" className="primary tap" onClick={loadNextSnapDraft}>
-              List the next selected item ({snapQueue.length} left)
-            </button>
-          ) : null}
-        </div>
-      ) : null}
-
-      {savedListing && step === 3 ? (
-        <RebroadcastListing
-          listing={savedListing}
-          relays={activeRelays(customRelays)}
-          onResult={(result) => {
-            setStatus(result.message)
-            if (result.live) clearSellDraft()
-          }}
-        />
-      ) : null}
-
-      {status && step !== 3 ? <InlineConfirm message={status} tone={busy ? 'working' : 'ok'} /> : null}
+        </details>
+      </form>
     </section>
   )
 }

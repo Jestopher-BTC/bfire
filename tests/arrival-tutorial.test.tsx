@@ -38,6 +38,8 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+vi.mock('../src/components/PracticeButton', () => ({ PracticeButton: () => null }))
+
 describe('arrival and woodcut tutorial', () => {
   it('renders the Bitcoin wordmark as ₿Fire', () => {
     render(<Wordmark />)
@@ -57,9 +59,9 @@ describe('arrival and woodcut tutorial', () => {
       </MemoryRouter>,
     )
     expect(screen.getByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    expect(screen.getByText('Zero-server peer-to-peer trading. Mutual deposits keep both sides honest.')).toBeTruthy()
-    expect(screen.getByRole('link', { name: /Learn how to trade/i }).getAttribute('href')).toBe('/tutorial')
-    expect(screen.getByRole('link', { name: 'Start trading' }).getAttribute('href')).toBe('/listings')
+    expect(screen.getByRole('link', { name: 'Sell something' }).getAttribute('href')).toBe('/sell')
+    expect(screen.getByRole('link', { name: 'Browse items' }).getAttribute('href')).toBe('/listings')
+    expect(screen.getByRole('link', { name: 'How it works' }).getAttribute('href')).toBe('/tutorial')
   })
 
   it('lets a traveler pick a practice item and see escrow math', async () => {

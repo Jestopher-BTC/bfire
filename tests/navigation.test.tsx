@@ -70,12 +70,12 @@ async function signInReturningUser() {
   markOnboardingComplete(unlocked.pubkey)
 }
 
-function expectFullAppNav(path = '') {
+function expectFullAppNav() {
   for (const place of ['Main', 'Main, bottom']) {
     const links = within(screen.getByRole('navigation', { name: place })).getAllByRole('link')
     expect(links.map((link) => link.textContent)).toEqual(['Market', 'Trades', 'Wallet', 'You'])
   }
-  if (path !== '/sell') expect(screen.getByRole('link', { name: 'Sell' })).toBeTruthy()
+  expect(screen.getByRole('link', { name: 'Sell' })).toBeTruthy()
   expect(screen.queryByRole('navigation', { name: 'Landing' })).toBeNull()
 }
 
@@ -93,22 +93,23 @@ afterEach(() => {
 })
 
 describe('app navigation', () => {
-  it('lets a first-time visitor see Arrival at the firepit with Market, Docs, and About and no app tabs', async () => {
+  it('lets a first-time visitor see Arrival at the firepit with two choices and no app tabs', async () => {
     renderShell('/')
     expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    for (const name of ['Market', 'Docs', 'About']) expect(screen.getByRole('link', { name })).toBeTruthy()
+    for (const name of ['Sell something', 'Browse items', 'How it works', 'About', 'Help']) expect(screen.getByRole('link', { name })).toBeTruthy()
+    expect(screen.queryByRole('status', { name: 'Practice mode' })).toBeNull()
     expect(screen.getAllByLabelText('₿Fire home').length).toBeGreaterThan(0)
     expect(screen.getByLabelText('₿Fire home').getAttribute('href')).toBe('/')
     expect(screen.queryByRole('navigation', { name: 'Main, bottom' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Trades' })).toBeNull()
   })
 
-  it('sends Start trading from Arrival to the Market, not a sample listing', async () => {
+  it('sends Browse items from Arrival to the Market, not a sample listing', async () => {
     const user = userEvent.setup()
     renderShell('/')
     expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    expect(screen.getByRole('link', { name: 'Start trading' }).getAttribute('href')).toBe('/listings')
-    await user.click(screen.getByRole('link', { name: 'Start trading' }))
+    expect(screen.getByRole('link', { name: 'Browse items' }).getAttribute('href')).toBe('/listings')
+    await user.click(screen.getByRole('link', { name: 'Browse items' }))
     expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
     expect(screen.queryByText(/Offer details/i)).toBeNull()
   })
@@ -145,16 +146,28 @@ describe('app navigation', () => {
     expectFullAppNav()
   })
 
-  it.each(['/listings', '/trades', '/wallet', '/settings', '/sell', '/docs', '/about', '/tutorial'] as const)(
+  it.each(['/listings', '/trades', '/wallet', '/settings', '/docs', '/about', '/tutorial'] as const)(
     'keeps the full app nav for a signed-in user on %s',
     async (path) => {
       await signInReturningUser()
       renderShell(path)
       expect(await screen.findByLabelText('₿Fire home')).toBeTruthy()
-      expectFullAppNav(path)
+      expectFullAppNav()
       expect(screen.getByLabelText('₿Fire home').getAttribute('href')).toBe('/listings')
     },
   )
+
+  it('hides the tabs on the sell page and from visitors who have nothing in them', async () => {
+    localStorage.setItem('bfire:sandbox', JSON.stringify(false))
+    renderShell('/listings')
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Main, bottom' })).toBeNull()
+    cleanup()
+    await signInReturningUser()
+    renderShell('/sell')
+    expect(await screen.findByText('Sell an item')).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Main, bottom' })).toBeNull()
+  })
 
   it('moves between goods and Bitcoin inside the Market tab', async () => {
     const user = userEvent.setup()

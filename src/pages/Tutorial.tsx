@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Link, useNavigate } from 'react-router-dom'
+import { PracticeButton } from '../components/PracticeButton'
 import { DepositLedger, PartialRefundLedgers } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
 import { TutorialGlossaryTerm, TutorialGlossaryText } from '../components/TutorialGlossary'
@@ -713,9 +714,7 @@ export function TutorialPage() {
             <Link className="primary tap" to="/listings">
               Start trading
             </Link>
-            <Link className="ghost tap" to="/btc">
-              Buy / Sell BTC
-            </Link>
+            <PracticeButton />
             <button type="button" className="ghost tap" onClick={replay}>
               Replay
             </button>

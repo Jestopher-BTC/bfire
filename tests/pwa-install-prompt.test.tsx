@@ -103,22 +103,11 @@ afterEach(() => {
 })
 
 describe('PWA install prompt', () => {
-  it('renders immediately when the visitor is not running the installed app', () => {
-    renderPrompt()
-    expect(screen.getByRole('region', { name: 'Install BFire' })).toBeTruthy()
-    expect(screen.getByRole('heading', { name: 'Keep ₿Fire on your home screen' })).toBeTruthy()
-    expect(screen.getByText('Open the browser menu, then choose Install app or Add to Home Screen.')).toBeTruthy()
-  })
-
-  it('shows the prompt on the landing page and on Market', async () => {
+  it('stays out of the way on the landing page and the Market', async () => {
     renderShell('/')
     expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Install BFire' })).toBeTruthy()
-    cleanup()
-    resetPwaInstallForTests()
-    renderShell('/listings')
-    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
-    expect(screen.getByRole('region', { name: 'Install BFire' })).toBeTruthy()
+    window.dispatchEvent(fakeInstallPrompt().event)
+    expect(screen.queryByRole('region', { name: 'Install BFire' })).toBeNull()
   })
 
   it('offers a one-tap Install BFire button when the browser fires beforeinstallprompt', async () => {
@@ -134,15 +123,21 @@ describe('PWA install prompt', () => {
     })
   })
 
-  it('shows iOS Safari Add to Home Screen steps when the native prompt is unavailable', () => {
+  it('asks an iPhone visitor to install before the account exists, because Safari can erase it', async () => {
+    const user = userEvent.setup()
     stubUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1', {
       platform: 'iPhone',
       maxTouchPoints: 5,
     })
     resetPwaInstallForTests()
     renderPrompt()
-    expect(screen.getByText('Tap Share, then Add to Home Screen.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Install BFire' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Install BFire' })).toBeNull()
+    cleanup()
+    renderShell('/welcome')
+    expect(await screen.findByRole('heading', { name: 'Put BFire on your Home Screen' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Create account' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Continue in the browser' }))
+    expect(screen.getByRole('button', { name: 'Create account' })).toBeTruthy()
   })
 
   it('hides once the app is running in standalone mode', () => {
@@ -155,7 +150,8 @@ describe('PWA install prompt', () => {
   it('hides after the visitor dismisses it and stays hidden on the next visit', async () => {
     const user = userEvent.setup()
     renderPrompt()
-    await user.click(screen.getByRole('button', { name: 'Not now' }))
+    window.dispatchEvent(fakeInstallPrompt().event)
+    await user.click(await screen.findByRole('button', { name: 'Not now' }))
     expect(screen.queryByRole('region', { name: 'Install BFire' })).toBeNull()
     expect(localStorage.getItem(`bfire:${STORAGE_KEYS.pwaInstallDismissed}`)).toBe('true')
     cleanup()
@@ -166,7 +162,8 @@ describe('PWA install prompt', () => {
 
   it('hides after the appinstalled event', async () => {
     renderPrompt()
-    expect(screen.getByRole('region', { name: 'Install BFire' })).toBeTruthy()
+    window.dispatchEvent(fakeInstallPrompt().event)
+    expect(await screen.findByRole('region', { name: 'Install BFire' })).toBeTruthy()
     window.dispatchEvent(new Event('appinstalled'))
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Install BFire' })).toBeNull()

@@ -10,14 +10,13 @@ export function ArrivalPage() {
             <br />
             to the <em>fire.</em>
           </h1>
-          <p className="arrival-lede">Zero-server peer-to-peer trading. Mutual deposits keep both sides honest.</p>
+          <p className="arrival-lede">Sell the things you no longer need. Find something good nearby.</p>
           <div className="arrival-actions">
-            <Link className="arrival-primary tap" to="/tutorial">
-              <span className="arrival-primary-main">Learn how to trade</span>
-              <span className="arrival-primary-sub">(in the Wild West of the Internet)</span>
+            <Link className="arrival-primary tap" to="/sell">
+              <span className="arrival-primary-main">Sell something</span>
             </Link>
             <Link className="arrival-secondary tap" to="/listings">
-              Start trading
+              Browse items
             </Link>
           </div>
         </div>
@@ -29,8 +28,9 @@ export function ArrivalPage() {
         </figure>
       </div>
       <footer className="arrival-foot">
-        <span>NO SERVER · NO CUSTODY · MUTUAL DEPOSITS</span>
-        <span className="arrival-foot-site">bfire.org</span>
+        <Link to="/tutorial">How it works</Link>
+        <Link to="/about">About</Link>
+        <Link to="/docs">Help</Link>
       </footer>
     </section>
   )

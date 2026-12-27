@@ -47,7 +47,7 @@ vi.mock('../src/nostr/relays', async (importOriginal) => {
 vi.mock('../src/nostr/identity', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/nostr/identity')>()),
   fetchBfireIdentity: vi.fn(async () => null),
-  publishBfireIdentity: vi.fn(async () => ({ ok: [], failed: [], reasons: {} })),
+  publishBfireIdentity: vi.fn(async () => ({ ok: ['wss://a'], failed: [], reasons: {} })),
 }))
 
 const sellerSecret = generateSecretKey()
@@ -212,9 +212,6 @@ describe('account creation debug log sharing', () => {
     expect(box).toHaveProperty('checked', true)
 
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
-    expect(screen.getByLabelText(DIAG_ACCOUNT_REMOTE_LABEL)).toHaveProperty('checked', true)
-    await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
 
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
@@ -233,9 +230,6 @@ describe('account creation debug log sharing', () => {
     expect(box).toHaveProperty('checked', false)
 
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
-    expect(screen.getByLabelText(DIAG_ACCOUNT_REMOTE_LABEL)).toHaveProperty('checked', false)
-    await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
 
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
@@ -257,7 +251,7 @@ describe('live offers require an account', () => {
     expect(screen.queryByRole('button', { name: 'Make an offer' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send offer' })).toBeNull()
     expect(document.querySelector('[data-live-offer-gate="true"]')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Create live account & make offer' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create an account to make an offer' })).toBeTruthy()
     expect(storedTrades()).toHaveLength(0)
   })
 
@@ -270,7 +264,7 @@ describe('live offers require an account', () => {
     expect(await screen.findByText('Sell BTC · 0.01 BTC · Zelle')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Buy this BTC' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send offer' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Create live account & make offer' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Create an account to make an offer' })).toBeTruthy()
     expect(storedTrades()).toHaveLength(0)
   })
 
@@ -284,7 +278,7 @@ describe('live offers require an account', () => {
 
     expect(await screen.findByText('Live privacy camera')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Make an offer' })).toBeNull()
-    expect(screen.getByRole('button', { name: 'Finish live account setup' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Finish your account' })).toBeTruthy()
     expect(storedTrades()).toHaveLength(0)
   })
 
@@ -310,14 +304,12 @@ describe('live offers require an account', () => {
     const user = userEvent.setup()
     renderApp(listingSharePath(listing))
 
-    await user.click(await screen.findByRole('button', { name: 'Create live account & make offer' }))
+    await user.click(await screen.findByRole('button', { name: 'Create an account to make an offer' }))
     expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe(listingSharePath(listing))
     expect(await screen.findByRole('heading', { name: 'Create your account' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Already have a Nostr account?' })).toHaveProperty('ariaExpanded', 'false')
+    expect(screen.getByRole('button', { name: 'I already have an account' })).toHaveProperty('ariaExpanded', 'false')
     expect(screen.queryByRole('button', { name: 'Connect browser extension' })).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Create account' }))
-    expect(await screen.findByRole('heading', { name: 'Save your recovery key' })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Continue to Market' }))
 
     await waitFor(() => expect(screen.getByTestId('path').textContent).toBe(listingSharePath(listing)))
     expect(await screen.findByRole('button', { name: 'Make an offer' })).toBeTruthy()

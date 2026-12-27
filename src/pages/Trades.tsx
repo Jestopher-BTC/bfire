@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { PriceAmount } from '../components/PriceAmount'
+import { SaveAccountCard } from '../components/SaveAccountCard'
 import { isTradeFailed, isTradeFinished, tradeStatusLabel, waitingOnRole, whoseTurnLabel } from '../lib/tradeGuide'
 import { readHiddenTradeIds, saveHiddenTradeIds } from '../lib/storage'
 import { readTradeTimer } from '../lib/timers'
@@ -96,6 +97,7 @@ export function TradesPage() {
           </button>
         ) : null}
       </div>
+      <SaveAccountCard />
       {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
 
       {mine.length ? (
@@ -141,14 +143,14 @@ export function TradesPage() {
 
       {mine.length + theirs.length === 0 ? (
         <article className="empty-state">
-          <h2>No open trades</h2>
-          <p>Try a pretend trade first. You play both sides, and no real sats move.</p>
-          <button type="button" className="primary tap" onClick={() => void startDemo()} disabled={busy}>
+          <h2>No trades yet</h2>
+          <p>When someone makes an offer on your item, it shows up here.</p>
+          <Link className="primary tap" to="/sell">
+            Sell something
+          </Link>
+          <button type="button" className="quiet-link tap" onClick={() => void startDemo()} disabled={busy}>
             {busy ? 'Starting…' : 'Start a practice trade'}
           </button>
-          <Link className="ghost tap" to="/listings">
-            Browse the market
-          </Link>
         </article>
       ) : null}
 

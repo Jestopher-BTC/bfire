@@ -47,10 +47,10 @@ export function liveOfferCtaLabel(options: {
   session: Pick<Session, 'pubkey'> | null | undefined
   accountReady: boolean
 }): string {
-  if (!options.accountReady && options.session?.pubkey) return 'Unlock live account & make offer'
-  if (!options.session?.pubkey) return 'Create live account & make offer'
-  if (options.sandbox) return 'Switch to Live & make offer'
-  return 'Create live account & make offer'
+  if (!options.accountReady && options.session?.pubkey) return 'Unlock your account to make an offer'
+  if (!options.session?.pubkey) return 'Create an account to make an offer'
+  if (options.sandbox) return 'Leave practice and make an offer'
+  return 'Create an account to make an offer'
 }
 
 /** Keep post-onboarding returns on in-app paths so Welcome cannot bounce off-site. */

@@ -225,9 +225,9 @@ export function MarketPage() {
             </div>
           ) : (
             <div className="panel empty-market stack">
-              <p>No listings are active yet.</p>
+              <p>Nothing is for sale yet. Be the first.</p>
               <Link className="primary tap" to="/sell">
-                Post a listing
+                Sell something
               </Link>
             </div>
           )

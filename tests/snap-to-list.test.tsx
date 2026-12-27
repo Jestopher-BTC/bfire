@@ -65,7 +65,7 @@ describe('Snap to List experimental gate', () => {
     const user = userEvent.setup()
     renderSell()
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
-    expect(screen.getByPlaceholderText('Brand and model')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Floor lamp')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Start Snap to List' })).toBeNull()
     expect(screen.queryByText('Snap to List')).toBeNull()
     expect(screen.queryByText('Preview')).toBeNull()
@@ -104,12 +104,12 @@ describe('Snap to List on the Sell screen', () => {
     renderSell()
 
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
-    expect(screen.getByPlaceholderText('Brand and model')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Floor lamp')).toBeTruthy()
     expect(screen.getByText('Preview')).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
     expect(screen.getByRole('heading', { name: 'Snap to List' })).toBeTruthy()
-    expect(screen.queryByPlaceholderText('Brand and model')).toBeNull()
+    expect(screen.queryByPlaceholderText('Floor lamp')).toBeNull()
     expect(screen.queryByRole('textbox', { name: /prompt|chat/i })).toBeNull()
 
     await user.click(screen.getByRole('button', { name: /One camera, several angles/ }))
@@ -125,8 +125,8 @@ describe('Snap to List on the Sell screen', () => {
 
     await user.click(screen.getByRole('button', { name: 'Load into Sell Form' }))
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
-    expect((screen.getByPlaceholderText('Brand and model') as HTMLInputElement).value).toMatch(/Canon AE-1 Program/)
-    expect((screen.getByPlaceholderText('Wear, what is included, anything a buyer should know') as HTMLTextAreaElement).value).toMatch(
+    expect((screen.getByPlaceholderText('Floor lamp') as HTMLInputElement).value).toMatch(/Canon AE-1 Program/)
+    expect((screen.getByPlaceholderText('Works well. Small scratch on the base.') as HTMLTextAreaElement).value).toMatch(
       /Condition:/,
     )
   })

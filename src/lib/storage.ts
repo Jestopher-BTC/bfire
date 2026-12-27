@@ -31,6 +31,7 @@ export const STORAGE_KEYS = {
   pwaInstallDismissed: 'pwaInstallDismissed',
   snapL402Endpoint: 'snapL402Endpoint',
   snapToListEnabled: 'snapToListEnabled',
+  recoverySaved: 'recoverySaved',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

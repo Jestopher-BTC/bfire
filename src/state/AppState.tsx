@@ -205,13 +205,13 @@ function persistTrades(trades: StoredTrade[]): void {
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'light'))
-  const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, true))
+  const [sandbox, setSandboxState] = useState(() => loadJson(STORAGE_KEYS.sandbox, false))
   const [advanced, setAdvancedState] = useState(() => loadJson(STORAGE_KEYS.advanced, false))
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [session, setSessionState] = useState<Session | null>(() => readStoredSession())
   const [localListings, setLocalListings] = useState<Listing[]>(() => loadLocalListings())
   const [listings, setListings] = useState<Listing[]>(() =>
-    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, true))),
+    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, false))),
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() =>
@@ -1332,11 +1332,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       completeOnboarding: () => {
         if (session?.pubkey) markOnboardingComplete(session.pubkey)
         setOnboardingEpoch((value) => value + 1)
-        setSetupToast(
-          session?.method === 'local'
-            ? "You're set. Save your recovery key in a password manager or Signal Note to Self."
-            : "You're set. On another device, just connect the same account.",
-        )
+        if (session?.method !== 'local') setSetupToast("You're set. On another device, just connect the same account.")
       },
       setupToast,
       dismissSetupToast: () => setSetupToast(''),

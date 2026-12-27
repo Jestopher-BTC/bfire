@@ -31,7 +31,7 @@ import { refundReadySwaps } from '../lib/swapRefundNotify'
 import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
-import { PwaInstallPrompt } from './PwaInstallPrompt'
+import { peekOnboardingReturn, rememberOnboardingReturn, takeOnboardingReturn } from '../lib/liveOfferGate'
 import { PracticeModeBanner } from './PracticeModeBanner'
 
 function BrandLink({ to }: { to: string }) {
@@ -102,6 +102,15 @@ export function Shell() {
   const back = btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
   const openToAll = isPublicBrowsePath(pathname) || (sandbox && isPracticePath(pathname))
   const gateToWelcome = onboardingNeeded && !onWelcome && !openToAll
+  // One job per screen: no tabs while someone sets up an account or lists an item, or before they have anything in them.
+  const focused = onWelcome || pathname === '/sell' || pathname === '/btc/new'
+  const showTabs = !landing && !focused && (signedIn || sandbox)
+
+  // Bring people back to the page they wanted once the account exists.
+  useEffect(() => {
+    if (gateToWelcome) rememberOnboardingReturn(pathname)
+    else if (!onboardingNeeded && peekOnboardingReturn() === pathname) takeOnboardingReturn()
+  }, [gateToWelcome, onboardingNeeded, pathname])
 
   useEffect(() => {
     window.scrollTo(0, 0)
@@ -119,30 +128,24 @@ export function Shell() {
         {landing ? (
           <header className="landing-top">
             <BrandLink to={brandTo} />
-            <nav className="landing-nav" aria-label="Landing">
-              <NavLink to="/listings">Market</NavLink>
-              <NavLink to="/docs">Docs</NavLink>
-              <NavLink to="/about">About</NavLink>
-            </nav>
           </header>
         ) : (
           <header className="topbar">
             <BrandLink to={brandTo} />
             <ModePill />
-            <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} />
-            {pathname === '/sell' || pathname === '/btc/new' ? null : (
+            {showTabs ? <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
+            {focused ? null : (
               <Link to={sellAction.to} className="topbar-sell tap">
                 {sellAction.label}
               </Link>
             )}
           </header>
         )}
-        <PracticeModeBanner />
+        {landing || onWelcome ? null : <PracticeModeBanner />}
         {landing ? null : <SettledBalanceBanner />}
       </div>
 
       <main className="page">
-        <PwaInstallPrompt />
         {sendHomeToMarket ? <Navigate to="/listings" replace /> : null}
         {gateToWelcome ? <Navigate to="/welcome" replace /> : null}
         {back ? (
@@ -165,7 +168,7 @@ export function Shell() {
         <ActionToast />
       </main>
 
-      {landing || onWelcome ? null : <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} />}
+      {showTabs ? <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
 
       <TimerWatcher />
       {inspectorOpen ? <Inspector /> : null}

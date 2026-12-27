@@ -120,7 +120,10 @@ export function BtcOfferPage() {
       assertListingFitsRelays(signed)
       addLocalListing(listing)
       setSavedListing(listing)
-      const published = await publishListingEvent(listing, activeRelays(customRelays))
+      // Live Bitcoin offers are paused, so a practice offer must not reach the public market.
+      const published = sandbox
+        ? { live: true, message: 'This is a practice offer. Only you can see it.' }
+        : await publishListingEvent(listing, activeRelays(customRelays))
       setShare(`${window.location.origin}${listingSharePath(listing)}`)
       setStatus(published.message)
       notify(published.live ? 'Published ✓' : published.message)
@@ -153,11 +156,13 @@ export function BtcOfferPage() {
             View offer
           </Link>
         </div>
-        <RebroadcastListing
-          listing={savedListing}
-          relays={activeRelays(customRelays)}
-          onResult={(result) => setStatus(result.message)}
-        />
+        {sandbox ? null : (
+          <RebroadcastListing
+            listing={savedListing}
+            relays={activeRelays(customRelays)}
+            onResult={(result) => setStatus(result.message)}
+          />
+        )}
       </section>
     )
   }

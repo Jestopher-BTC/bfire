@@ -175,7 +175,7 @@ describe('hiding finished trades on /trades', () => {
     seed([done, failed])
     localStorage.setItem('bfire:hiddenTrades', JSON.stringify(['trade_failed']))
     render(<AppRoutes path={`/item/${encodeURIComponent(signedListing().id)}`} />)
-    const section = screen.getByRole('heading', { name: 'Buyer trades' }).closest('section') as HTMLElement
+    const section = screen.getByRole('heading', { name: 'Offers' }).closest('section') as HTMLElement
     expect(within(section).getByText('Settled camera')).toBeTruthy()
     expect(within(section).queryByText('Failed lamp')).toBeNull()
   })

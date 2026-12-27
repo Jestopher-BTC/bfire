@@ -19,16 +19,6 @@ export function ListingPhotoComposer({
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
-  const [urlDraft, setUrlDraft] = useState('')
-
-  function move(index: number, delta: number) {
-    const next = [...images]
-    const target = index + delta
-    if (target < 0 || target >= next.length) return
-    const [item] = next.splice(index, 1)
-    next.splice(target, 0, item)
-    onChange(next)
-  }
 
   function makeCover(index: number) {
     if (index <= 0) return
@@ -79,6 +69,46 @@ export function ListingPhotoComposer({
     }
   }
 
+  return (
+    <div className="photo-composer stack">
+      <PhotoAttachActions
+        disabled={busy || images.length >= MAX_LISTING_PHOTOS}
+        onFiles={onFiles}
+        groupLabel="Photos"
+        cameraInputLabel="Take listing photo"
+        libraryInputLabel="Choose listing photo(s)"
+      />
+      {progress ? <p className="muted">{progress}</p> : null}
+      {error ? <p className="error">{error}</p> : null}
+      {images.length ? (
+        <ul className="photo-composer-list">
+          {images.map((url, index) => (
+            <li key={`${url}-${index}`} className="photo-composer-item">
+              <img src={url} alt="" />
+              {index === 0 ? <span className="photo-cover-badge">Cover</span> : null}
+              <div className="photo-composer-actions">
+                {index > 0 ? (
+                  <button type="button" className="ghost tap" onClick={() => makeCover(index)}>
+                    Make cover
+                  </button>
+                ) : null}
+                <button type="button" className="ghost tap" onClick={() => remove(index)}>
+                  Remove
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  )
+}
+
+/** For people who already host a photo somewhere else. */
+export function PhotoLinkField({ images, onChange }: { images: string[]; onChange: (images: string[]) => void }) {
+  const [urlDraft, setUrlDraft] = useState('')
+  const [error, setError] = useState('')
+
   function addUrl() {
     const url = urlDraft.trim()
     if (!isHttpsImageUrl(url)) {
@@ -99,52 +129,9 @@ export function ListingPhotoComposer({
   }
 
   return (
-    <div className="photo-composer stack">
-      <PhotoAttachActions
-        disabled={busy || images.length >= MAX_LISTING_PHOTOS}
-        onFiles={onFiles}
-        groupLabel={`Photos (optional, up to ${MAX_LISTING_PHOTOS})`}
-        cameraInputLabel="Take listing photo"
-        libraryInputLabel="Choose listing photo(s)"
-      />
-      <p className="muted">JPEG, PNG, or WebP. We resize large photos and strip camera location data before upload.</p>
-      {progress ? <p className="muted">{progress}</p> : null}
-      {error ? <p className="error">{error}</p> : null}
-      {images.length ? (
-        <ul className="photo-composer-list">
-          {images.map((url, index) => (
-            <li key={`${url}-${index}`} className="photo-composer-item">
-              <img src={url} alt="" />
-              {index === 0 ? <span className="photo-cover-badge">Cover</span> : null}
-              <div className="photo-composer-actions">
-                <button type="button" className="ghost tap" onClick={() => makeCover(index)} disabled={index === 0}>
-                  Make cover
-                </button>
-                <button type="button" className="ghost tap" onClick={() => move(index, -1)} disabled={index === 0} aria-label="Move photo left">
-                  Left
-                </button>
-                <button
-                  type="button"
-                  className="ghost tap"
-                  onClick={() => move(index, 1)}
-                  disabled={index === images.length - 1}
-                  aria-label="Move photo right"
-                >
-                  Right
-                </button>
-                <button type="button" className="ghost tap" onClick={() => remove(index)}>
-                  Remove
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <details className="plain-details">
-        <summary>Use a photo link instead</summary>
-        <div className="stack">
+    <div className="stack">
       <label>
-        Paste an https:// image URL
+        Add a photo by web link
         <input
           value={urlDraft}
           onChange={(event) => setUrlDraft(event.target.value)}
@@ -154,11 +141,10 @@ export function ListingPhotoComposer({
           autoCorrect="off"
         />
       </label>
-      <button type="button" className="ghost tap" onClick={addUrl} disabled={busy}>
-        Add photo URL
+      {error ? <p className="error">{error}</p> : null}
+      <button type="button" className="ghost tap" onClick={addUrl} disabled={!urlDraft.trim()}>
+        Add photo link
       </button>
-        </div>
-      </details>
     </div>
   )
 }

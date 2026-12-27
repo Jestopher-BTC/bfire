@@ -67,7 +67,7 @@ function sellerEvents(stored: StoredTrade) {
 }
 
 describe('trade sync gap recovery', () => {
-  it('recovers fulfill after missing trade.ack seqs, including a reload that already saw the later wraps', () => {
+  it('applies later state events even when trade.ack seqs in between were never delivered', () => {
     let { buyer, seller } = practicePair('trade_b3b93359fb22455b')
     buyer = applyLocalAction(buyer, null, 'buyer', 'trade.offer', offerBodyFor(buyer, null)).stored
     seller = applyVerifiedEvent(seller, verified(buyer.events!.at(-1)!)).stored
@@ -89,8 +89,9 @@ describe('trade sync gap recovery', () => {
     seller = applyLocalAction(seller, null, 'seller', 'trade.ack').stored
     const missedAcks = sellerEvents(seller).filter((event) => event.envelope.type === 'trade.ack').slice(-2)
     expect(missedAcks).toHaveLength(2)
-    expect(missedAcks[0].envelope.seq).toBe(lastAppliedSellerSeq + 1)
-    expect(missedAcks[1].envelope.seq).toBe(lastAppliedSellerSeq + 2)
+    // Acks are control events: they carry a far-ahead out-of-band seq instead of consuming state seqs.
+    expect(missedAcks[0].envelope.seq).toBe(1_000_000)
+    expect(missedAcks[1].envelope.seq).toBe(1_000_000)
 
     seller = applyLocalAction(seller, null, 'seller', 'trade.fund_psbt', {
       role: 'seller',
@@ -102,39 +103,28 @@ describe('trade sync gap recovery', () => {
     seller = applyLocalAction(seller, null, 'seller', 'trade.ack').stored
     seller = applyLocalAction(seller, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Front desk' }).stored
 
-    const later = sellerEvents(seller).filter((event) => event.envelope.seq > missedAcks[1].envelope.seq)
+    const later = sellerEvents(seller).filter(
+      (event) => event.envelope.seq > lastAppliedSellerSeq && event.envelope.type !== 'trade.ack',
+    )
     expect(later.map((event) => event.envelope.type)).toEqual(
       expect.arrayContaining(['trade.fund_finalize', 'trade.fulfill']),
     )
+    expect(later.map((event) => event.envelope.seq)).toEqual(
+      later.map((_, index) => lastAppliedSellerSeq + 1 + index),
+    )
 
-    const seenTradeWraps = new Set(later.map((event) => `wrap-${event.rumorId}`))
+    // The acks are dropped; only the later state events reach the buyer.
     for (const event of later) {
       buyer = applyVerifiedEvent(buyer, verified(event)).stored
     }
-    expect(buyer.trade.stage).toBe('locked')
-    expect(buyer.trade.shipped).toBe(false)
-    expect(buyer.bufferedEvents?.length).toBeGreaterThan(0)
+    expect(buyer.trade.stage).toBe('handoff')
+    expect(buyer.trade.shipped).toBe(true)
+    expect(buyer.bufferedEvents ?? []).toEqual([])
 
-    const reloaded: StoredTrade = {
-      ...buyer,
-      bufferedEvents: [],
-    }
-    expect(seenTradeWraps.size).toBe(later.length)
-    expect(reloaded.trade.stage).toBe('locked')
-
-    const missingFrom = resyncMissingFrom(reloaded, reloaded.actors.sellerTradePubkey!)
-    expect(missingFrom).toBe(lastAppliedSellerSeq + 1)
+    const missingFrom = resyncMissingFrom(buyer, buyer.actors.sellerTradePubkey!)
+    expect(missingFrom).toBe(later.at(-1)!.envelope.seq + 1)
     const resend = eventsForResync(seller, seller.actors.sellerTradePubkey!, missingFrom)
-    expect(resend.some((event) => event.envelope.type === 'trade.ack')).toBe(true)
-    expect(resend.some((event) => event.envelope.type === 'trade.fulfill')).toBe(true)
-
-    let recovered = reloaded
-    for (const event of resend) {
-      recovered = applyVerifiedEvent(recovered, event).stored
-    }
-    expect(recovered.trade.stage).toBe('handoff')
-    expect(recovered.trade.shipped).toBe(true)
-    expect(recovered.bufferedEvents ?? []).toEqual([])
+    expect(resend.some((event) => event.envelope.type === 'trade.fulfill')).toBe(false)
   })
 
   it('replays trade.delivery_info that arrived while the seller was still boarded', () => {

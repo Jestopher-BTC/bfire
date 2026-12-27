@@ -128,7 +128,8 @@ describe('pre-offer buyer resync deadlock (trade_9f9390f22381aff1)', () => {
     }
     const log = buildProtocolSyncLog({ stored: seller, localTradePubkey: ctx.sellerTrade.pubkey })
     expect(log.sequences.buyerSeq).not.toBe(log.sequences.sellerSeq)
-    expect(log.sequences.sellerSeq).toBe(5)
+    // Local trade.resync events are control events and do not consume the seller's state seq.
+    expect(log.sequences.sellerSeq).toBe(0)
   })
 
   it('applies the buffered offer and chat once buyer seq 1-2 arrive', () => {
@@ -177,8 +178,11 @@ describe('pre-offer buyer resync deadlock (trade_9f9390f22381aff1)', () => {
     expect(peerTradeKey(legacy, 'seller')).toBe(ctx.buyerTrade.pubkey)
     expect(peerTradeKey(legacy, 'seller')).not.toBe(ctx.sellerTrade.pubkey)
     const log = buildProtocolSyncLog({ stored: legacy, localTradePubkey: ctx.sellerTrade.pubkey })
-    expect(log.sequences.buyerSeq).toBe(4)
-    expect(log.sequences.sellerSeq).toBe(20)
+    // Buyer resyncs no longer consume seq, so the offer is buyer state seq 1 and the chat seq 2.
+    // The log re-reduces the stored events, so the buffered offer and chat heal here too.
+    expect(log.sequences.buyerSeq).toBe(2)
+    // Seller only emitted legacy trade.resync control events, which no longer count as state seq.
+    expect(log.sequences.sellerSeq).toBe(0)
 
     const healed = healStoredTrade(legacy)
     expect(healed.trade.stage).toBe('offered')

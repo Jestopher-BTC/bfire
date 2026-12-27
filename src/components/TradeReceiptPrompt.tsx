@@ -42,42 +42,6 @@ export function TradeReceiptPrompt({
     return subscribePublishedReceipts(sync)
   }, [session, stored.id])
 
-  useEffect(() => {
-    if (!session || !sessionUsesLocalKey(session) || receiptPublished) return
-    let cancelled = false
-    queueMicrotask(() => {
-      if (!cancelled) {
-        setBusy(true)
-        setStatus('Publishing your trade receipt…')
-      }
-    })
-    void maybePublishLiveTradeReceipt({
-      stored,
-      session,
-      sandbox,
-      relays,
-      autoSignOnly: true,
-      onStatus: setStatus,
-    })
-      .then((result) => {
-        if (cancelled) return
-        if (result.published || result.skipped === 'already published') {
-          setReceiptPublished(true)
-          setStatus('Trade receipt published. The other person needs to publish theirs too before it counts.')
-          return
-        }
-        if (result.skipped && result.skipped !== 'already publishing') {
-          setStatus(result.skipped === 'signer approval required' ? '' : result.skipped)
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setBusy(false)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [receiptPublished, relays, sandbox, session, stored])
-
   if (!session) {
     return (
       <article className="panel trade-receipt-card" data-trade-receipt="true">

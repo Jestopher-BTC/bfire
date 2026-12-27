@@ -350,4 +350,32 @@ describe('Trade reputation and receipts', () => {
     expect(await screen.findByRole('button', { name: 'Positive' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Negative' })).toBeTruthy()
   })
+
+  it('does not publish a local-key trade receipt until the person taps Publish', async () => {
+    const listing = signedListing()
+    seed({
+      session: buyerSession(),
+      listing,
+      trade: liveTrade(listing, 'closed', 'buyer', 'ab'.repeat(32)),
+    })
+    const user = userEvent.setup()
+    render(
+      <AppStateProvider>
+        <MemoryRouter initialEntries={['/trades/trade_reputation']}>
+          <Routes>
+            <Route path="/trades/:id" element={<TradePage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppStateProvider>,
+    )
+
+    expect(await screen.findByRole('button', { name: 'Publish trade receipt' })).toBeTruthy()
+    await waitFor(() => {
+      expect(publishEvent.mock.calls.some((call) => (call[0] as NostrEvent | undefined)?.kind === 30403)).toBe(false)
+    })
+    await user.click(screen.getByRole('button', { name: 'Publish trade receipt' }))
+    await waitFor(() => {
+      expect(publishEvent.mock.calls.some((call) => (call[0] as NostrEvent | undefined)?.kind === 30403)).toBe(true)
+    })
+  })
 })

@@ -690,6 +690,26 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
   return next
 }
 
+/**
+ * Control events emitted by this build are marked out-of-band: they carry a seq that is never the
+ * author's next state seq, and they never advance the author's state sequence.
+ */
+export const CONTROL_OUT_OF_BAND = 'controlOutOfBand'
+/** Set on out-of-band control events emitted before the author had any state seq. */
+
+function isControlEvent(event: VerifiedTradeEvent): boolean {
+  return CONTROL_TYPES.has(event.envelope.type)
+}
+
+function isOutOfBandControl(event: VerifiedTradeEvent): boolean {
+  return isControlEvent(event) && event.envelope.body?.[CONTROL_OUT_OF_BAND] === true
+}
+
+/** True once any non-control event from this author has been applied. */
+function authorHasAppliedState(state: ReducedTrade, author: string): boolean {
+  return state.applied.some((event) => event.authorTradePubkey === author && !isControlEvent(event))
+}
+
 function recordApplied(state: ReducedTrade, event: VerifiedTradeEvent, advanceSeq = true): ReducedTrade {
   const next = cloneState(state)
   next.appliedIds.push(event.rumorId)
@@ -717,7 +737,8 @@ function catchUpControlSeq(state: ReducedTrade): ReducedTrade {
         (event) =>
           event.authorTradePubkey === author &&
           event.envelope.seq === seq + 1 &&
-          CONTROL_TYPES.has(event.envelope.type),
+          CONTROL_TYPES.has(event.envelope.type) &&
+          !isOutOfBandControl(event),
       )
       if (!following) break
       seq = following.envelope.seq
@@ -763,21 +784,29 @@ function replayDeferredDelivery(state: ReducedTrade): ReducedTrade {
   return next
 }
 
+function applyControlEvent(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult {
+  // Control events (trade.resync / trade.ack) are handled out-of-band: they are never buffered
+  // behind a sequence gap and never treated as duplicates because of their seq.
+  const transitioned = applyTransition(state, event)
+  const seenSeq = state.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+  // Legacy peers numbered control events inside the author's state sequence. When such a control
+  // event is exactly the next seq, advance past it so the following legacy state event stays
+  // contiguous. Out-of-band control events from this build never advance the sequence.
+  const advance = !isOutOfBandControl(event) && event.envelope.seq === seenSeq + 1
+  const recorded = recordApplied(transitioned, event, advance)
+  return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: recorded.needsResync }
+}
+
 function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult {
   if (state.appliedIds.includes(event.rumorId)) {
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
   }
+  if (isControlEvent(event)) return applyControlEvent(state, event)
   const seenSeq = state.lastSeqByAuthor[event.authorTradePubkey] ?? 0
   if (event.envelope.seq <= seenSeq) {
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
   }
   if (event.envelope.seq > seenSeq + 1) {
-    if (CONTROL_TYPES.has(event.envelope.type)) {
-      const transitioned = applyTransition(state, event)
-      const recorded = recordApplied(transitioned, event, false)
-      recorded.needsResync = recorded.buffered.length > 0 || (recorded.lastSeqByAuthor[event.authorTradePubkey] ?? 0) + 1 < event.envelope.seq
-      return { state: recorded, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: recorded.needsResync }
-    }
     const buffered = cloneState(state)
     if (!buffered.buffered.some((item) => item.rumorId === event.rumorId)) buffered.buffered.push(event)
     buffered.needsResync = true
@@ -819,27 +848,28 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
   return { state: replayed, applied: true, duplicate: false, buffered: false, ignored: false, needsResync: false }
 }
 
-function releasePreOfferGap(state: ReducedTrade): ReducedTrade | null {
-  if (state.stage !== 'idle') return null
-  const offers = state.buffered
-    .filter((event) => event.envelope.type === 'trade.offer')
-    .sort((a, b) => a.envelope.seq - b.envelope.seq)
-  for (const offer of offers) {
-    const author = offer.authorTradePubkey
-    if (state.sellerTradePubkey && author === state.sellerTradePubkey) continue
+/**
+ * Older builds numbered trade.resync / trade.ack inside the author's state sequence, and resync
+ * replies never resend those control events. If an author has not had any state event applied yet,
+ * a missing prefix in front of its earliest buffered state event can only be such control events
+ * (or events the peer never stored), so it can never be filled. Skip it when that earliest state
+ * event is valid for the current stage, e.g. the buyer's trade.offer while idle or the seller's
+ * trade.accept / trade.decline / trade.chat while offered.
+ */
+function releasePreStateGap(state: ReducedTrade): ReducedTrade | null {
+  const authors = new Set(state.buffered.map((event) => event.authorTradePubkey))
+  for (const author of authors) {
+    if (authorHasAppliedState(state, author)) continue
     const seen = state.lastSeqByAuthor[author] ?? 0
-    if (offer.envelope.seq <= seen + 1) continue
-    // Only skip when no earlier non-control event from this author is buffered.
-    const earlierBuffered = state.buffered.some(
-      (event) =>
-        event.authorTradePubkey === author &&
-        event.envelope.seq > seen &&
-        event.envelope.seq < offer.envelope.seq &&
-        !CONTROL_TYPES.has(event.envelope.type),
-    )
-    if (earlierBuffered) continue
+    const stateEvents = state.buffered
+      .filter((event) => event.authorTradePubkey === author && !isControlEvent(event))
+      .sort((a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt)
+    const first = stateEvents[0]
+    if (!first || first.envelope.seq <= seen + 1) continue
+    if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
+    if (canApplyTransition(state, first)) continue
     const next = cloneState(state)
-    next.lastSeqByAuthor[author] = offer.envelope.seq - 1
+    next.lastSeqByAuthor[author] = first.envelope.seq - 1
     return next
   }
   return null
@@ -861,7 +891,7 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
       // still idle) were dropped as "unknown trade". If the offer itself is buffered behind that
       // gap, nothing before it can ever be replayed as a state event; skip the missing prefix so
       // the offer (and anything contiguous after it) applies instead of deadlocking.
-      const released = releasePreOfferGap(current)
+      const released = releasePreStateGap(current)
       if (released) {
         current = released
         progressed = true
@@ -892,6 +922,9 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
   current = replayDeferredDelivery(catchUpControlSeq(current))
   const gap = current.applied.some((event) => {
     const seen = current.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+    // Out-of-band control events carry a far-ahead seq that says nothing about missing state.
+    if (isOutOfBandControl(event)) return false
+    if (isControlEvent(event)) return event.envelope.seq > seen
     return event.envelope.seq > seen
   })
   current.needsResync = current.buffered.length > 0 || gap
@@ -1089,6 +1122,22 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
 
 export function nextAuthorSeq(state: ReducedTrade | null, authorTradePubkey: string): number {
   return (state?.lastSeqByAuthor[authorTradePubkey] ?? 0) + 1
+}
+
+/**
+ * Seq for a control event (trade.resync / trade.ack). Control events must not consume state seq
+ * numbers, so state events stay contiguous 1, 2, 3, ...
+ *
+ * The value sits far above any realistic state seq. Peers on older builds numbered control events
+ * inside the state sequence and advance past contiguous applied control events, so any small
+ * control seq would eventually equal seen + 1 on an older peer and make it skip the state event
+ * with that seq. A far-ahead control seq is applied out of order by older peers without advancing,
+ * and is still a valid seq >= 1.
+ */
+export const CONTROL_SEQ_BASE = 1_000_000
+
+export function controlEventSeq(): number {
+  return CONTROL_SEQ_BASE
 }
 
 export function nextLamport(state: ReducedTrade | null): number {

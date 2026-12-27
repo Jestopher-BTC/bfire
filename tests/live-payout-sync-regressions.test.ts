@@ -240,11 +240,20 @@ describe('serialized local trade-event writes and committed Release shares', () 
         return stored.events!.at(-1)!.envelope.seq
       }),
     ])
+    // Control events (trade.ack) no longer consume state seq numbers, so only state events
+    // must carry unique seqs.
     const buyerSeqs = stored.events!
-      .filter((event) => event.authorTradePubkey === stored.actors.buyerTradePubkey)
+      .filter(
+        (event) =>
+          event.authorTradePubkey === stored.actors.buyerTradePubkey &&
+          event.envelope.type !== 'trade.ack' &&
+          event.envelope.type !== 'trade.resync',
+      )
       .map((event) => event.envelope.seq)
     expect(new Set(buyerSeqs).size).toBe(buyerSeqs.length)
-    expect(new Set(writes).size).toBe(2)
+    expect(writes).toHaveLength(2)
+    const fund = stored.events!.find((event) => event.envelope.type === 'trade.fund_psbt')!
+    expect(fund.envelope.seq).toBe(2)
   })
 
   it('lets Release use committed fund_finalize shares after a later divergent fund_psbt', () => {

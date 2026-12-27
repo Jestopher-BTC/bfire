@@ -10,7 +10,9 @@ import {
   buildEnvelope,
   contiguousPeerSeq,
   createReducedTrade,
+  controlEventSeq,
   nextAuthorSeq,
+  CONTROL_OUT_OF_BAND,
   nextLamport,
   offerBody,
   previousRumorId,
@@ -211,14 +213,19 @@ export function makeLocalEvent(
   const reduced = reducedFromStored(stored)
   const author = authorTradeKey(stored, session, role)
   const peer = peerTradeKey(stored, role)
+  const control = isTradeControlType(type)
   const payload =
     type === 'trade.accept' && (typeof body.acceptedAt !== 'number' || !Number.isInteger(body.acceptedAt) || body.acceptedAt <= 0)
       ? { ...body, acceptedAt: createdAt }
-      : body
+      : control
+        ? { ...body, [CONTROL_OUT_OF_BAND]: true }
+        : body
   const envelope = buildEnvelope({
     type,
     tradeId: stored.id,
-    seq: nextAuthorSeq(reduced, author),
+    // Control events do not consume state seq numbers, so a dropped resync/ack can never leave
+    // an unfillable gap in front of the author's later state events.
+    seq: control ? controlEventSeq() : nextAuthorSeq(reduced, author),
     lamport: nextLamport(reduced),
     prev: previousRumorId(reduced, author),
     ackSeq: contiguousPeerSeq(reduced, peer),
@@ -399,8 +406,10 @@ export function hashStoredTrade(stored: StoredTrade): string {
 }
 
 /**
- * Re-reduce a stored trade on load so trades stuck behind a pre-offer sequence gap
- * (or carrying a self-aliased buyer trade key) heal without waiting for new events.
+ * Re-reduce a stored trade on load so trades stuck behind a sequence gap left by legacy
+ * control events (trade.resync / trade.ack), such as a pre-offer gap or a seller's
+ * trade.accept buffered behind its earlier resyncs, or carrying a self-aliased buyer
+ * trade key, heal without waiting for new events.
  */
 export function healStoredTrade(stored: StoredTrade): StoredTrade {
   if (stored.demo || stored.trade?.sandbox) return stored

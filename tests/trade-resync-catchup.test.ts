@@ -110,7 +110,9 @@ describe('trade.resync catch-up for missed post-lock events', () => {
     const resync = verified(buyer.events!.at(-1)!)
 
     const applied = applyVerifiedEvent(seller, resync)
-    expect(applied.needsResync).toBe(true)
+    // Out-of-band resync seqs no longer reveal a gap by themselves; the seller still answers the resync.
+    expect(applied.needsResync).toBe(false)
+    expect(applied.stored.bufferedEvents ?? []).toEqual([])
     expect(applied.stored.events!.some((event) => event.rumorId === missedChat.rumorId)).toBe(false)
 
     const policy = createTradeSyncPolicy()
@@ -125,7 +127,7 @@ describe('trade.resync catch-up for missed post-lock events', () => {
       policy,
     })
     expect(decision.respondToResync).toBe(true)
-    expect(decision.resync).toBe(true)
+    expect(decision.resync).toBe(false)
 
     const missingFrom = resync.envelope.body.missingFrom
     const resend = eventsForResync(

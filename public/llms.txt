@@ -14,7 +14,7 @@ This file is the agent-readable index for ₿Fire documentation. Prefer the in-a
 - [Proofs & Verification](https://bfire.org/docs/proofs): shipping/tracking, meetup/what3words, Open in Maps (`geo:` / Apple Maps / Google Maps), Blossom and private delivery photos, `verifyLive`, NIP-17/NIP-44 envelopes
 - [Nostr Keys, Trade Keys & NIPs](https://bfire.org/docs/nostr): NIP-07, NIP-46, local keys, ephemeral trade keys, NIPs applied in this repo
 - [Arkade Escrow, Settlement & Limitations](https://bfire.org/docs/arkade): 3-leaf MAD VTXO (`settle` / `forfeit` / `unilateral`), atomic `trade.fund_psbt` funding, Lightning wrapping, `solverLimits`, `coinLife`, `recoveryStore`, `verifyLive`, `health`
-- [Agentic Trading & MCP Specification](https://bfire.org/docs/mcp): MCP tools, envelope types (`trade.fund_psbt`, `trade.fund_finalize`, offer/accept/shipping/discount/release/cancel/forfeit), confirmation gates, and key isolation
+- [Agentic Trading & MCP Specification](https://bfire.org/docs/mcp): MCP tools, envelope types (`trade.fund_psbt`, `trade.fund_finalize`, offer/accept/shipping/discount/release/cancel/forfeit), confirmation gates, and key isolation. v1 Node reference server: `packages/bfire-mcp`
 - [FAQs](https://bfire.org/docs/faq): Bond, withdraw-now, Strike payout invoices, trail fund (`bfire@ambosspay.com` default), ghosting, Cash App, privacy, keys
 
 ## Repository docs

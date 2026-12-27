@@ -1,0 +1,215 @@
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js'
+import {
+  handleCreateListing,
+  handleGetListing,
+  handleGetPolicy,
+  handleGetTrade,
+  handleListTrades,
+  handlePlanEscrow,
+  handlePlanSettlement,
+  handleSearchListings,
+  handleSendMessage,
+  handleStartTrade,
+  type ToolResult,
+} from './handlers'
+import type { Runtime } from './runtime'
+import {
+  createListingSchema,
+  getListingSchema,
+  getTradeSchema,
+  planEscrowSchema,
+  planSettlementSchema,
+  searchListingsSchema,
+  sendChatSchema,
+  sendMessageSchema,
+  startTradeSchema,
+  updateDeliverySchema,
+} from './schemas'
+
+export const TOOL_NAMES = [
+  'bfire_search_listings',
+  'bfire_list_listings',
+  'bfire_get_listing',
+  'bfire_list_trades',
+  'bfire_get_trade',
+  'bfire_get_policy',
+  'bfire_create_listing',
+  'bfire_start_trade',
+  'bfire_send_message',
+  'bfire_send_chat',
+  'bfire_update_delivery',
+  'bfire_plan_escrow',
+  'bfire_fund_escrow',
+  'bfire_lock_escrow',
+  'bfire_plan_settlement',
+  'bfire_negotiate_discount',
+  'bfire_confirm_release',
+  'bfire_mutual_cancel',
+] as const
+
+function asContent(result: ToolResult) {
+  return {
+    content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }],
+    structuredContent: result,
+    isError: result.ok === false,
+  }
+}
+
+export function createBfireMcpServer(runtime: Runtime): McpServer {
+  const server = new McpServer({
+    name: 'bfire-mcp',
+    version: '0.1.0',
+  })
+
+  const search = async (args: Parameters<typeof handleSearchListings>[1]) => asContent(await handleSearchListings(runtime, args))
+  server.registerTool(
+    'bfire_search_listings',
+    {
+      description: 'Query live Nostr relays for kind 30402 NIP-99 BFire listings.',
+      inputSchema: searchListingsSchema,
+    },
+    search,
+  )
+  server.registerTool(
+    'bfire_list_listings',
+    {
+      description: 'Alias of bfire_search_listings. Read-only relay query of kind 30402 listings.',
+      inputSchema: searchListingsSchema,
+    },
+    search,
+  )
+  server.registerTool(
+    'bfire_get_listing',
+    {
+      description: 'Fetch one listing by naddr, d-tag, or share id.',
+      inputSchema: getListingSchema,
+    },
+    async (args) => asContent(await handleGetListing(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_list_trades',
+    { description: 'Inspect locally tracked trades, stages, timers, payoff math, and messages.' },
+    async () => asContent(await handleListTrades(runtime)),
+  )
+  server.registerTool(
+    'bfire_get_trade',
+    {
+      description: 'Inspect one local trade, including countdown timers and vertical deposit/payout math.',
+      inputSchema: getTradeSchema,
+    },
+    async (args) => asContent(await handleGetTrade(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_get_policy',
+    { description: 'Inspect agent spend caps, approval thresholds, default forfeit address, and payout Lightning Address.' },
+    async () => asContent(await handleGetPolicy(runtime)),
+  )
+  server.registerTool(
+    'bfire_create_listing',
+    {
+      description:
+        'Build and validate a kind 30402 BFire listing. dry_run defaults to true and returns the signed event preview.',
+      inputSchema: createListingSchema,
+    },
+    async (args) => asContent(await handleCreateListing(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_start_trade',
+    {
+      description:
+        'Validate a listing against policy, generate an ephemeral trade keypair, and plan a trade.offer. dry_run defaults to true.',
+      inputSchema: startTradeSchema,
+    },
+    async (args) => asContent(await handleStartTrade(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_send_message',
+    {
+      description:
+        'Preview or send trade chat, shipping tracking, meetup, what3words, or proof messages. dry_run defaults to true.',
+      inputSchema: sendMessageSchema,
+    },
+    async (args) => asContent(await handleSendMessage(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_send_chat',
+    {
+      description: 'Alias of bfire_send_message for trade.chat. Text max 2000 characters.',
+      inputSchema: sendChatSchema,
+    },
+    async (args) => asContent(await handleSendMessage(runtime, { ...args, kind: 'chat' })),
+  )
+  server.registerTool(
+    'bfire_update_delivery',
+    {
+      description: 'Alias of bfire_send_message for trade.delivery_info. Buyer only after lock in the live app.',
+      inputSchema: updateDeliverySchema,
+    },
+    async (args) => asContent(await handleSendMessage(runtime, { ...args, kind: 'delivery' })),
+  )
+
+  const planEscrow = async (args: Parameters<typeof handlePlanEscrow>[1]) => asContent(await handlePlanEscrow(runtime, args))
+  server.registerTool(
+    'bfire_plan_escrow',
+    {
+      description:
+        'Compute 2-of-2 MAD VTXO deposit math, solver limits, coin-life checks, forfeit beneficiary, and policy approval. dry_run defaults to true.',
+      inputSchema: planEscrowSchema,
+    },
+    planEscrow,
+  )
+  server.registerTool(
+    'bfire_fund_escrow',
+    {
+      description: 'Alias of bfire_plan_escrow. v1 never moves sats; dry_run defaults to true.',
+      inputSchema: planEscrowSchema,
+    },
+    planEscrow,
+  )
+  server.registerTool(
+    'bfire_lock_escrow',
+    {
+      description: 'Docs alias for escrow planning. Live trade.fund_psbt / trade.fund_finalize stays in the BFire app for v1.',
+      inputSchema: planEscrowSchema,
+    },
+    planEscrow,
+  )
+
+  const planSettlement = async (args: Parameters<typeof handlePlanSettlement>[1]) =>
+    asContent(await handlePlanSettlement(runtime, args))
+  server.registerTool(
+    'bfire_plan_settlement',
+    {
+      description:
+        'Compute cooperative release, two-way partial refund, or mutual cancel splits with src/protocol/payoff.ts. dry_run defaults to true.',
+      inputSchema: planSettlementSchema,
+    },
+    planSettlement,
+  )
+  server.registerTool(
+    'bfire_negotiate_discount',
+    {
+      description: 'Plan a two-way partial refund. Checks max_auto_discount_pct.',
+      inputSchema: planSettlementSchema,
+    },
+    async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: args.action ?? 'discount' })),
+  )
+  server.registerTool(
+    'bfire_confirm_release',
+    {
+      description: 'Plan a cooperative happy-path release. Does not co-sign in v1.',
+      inputSchema: planSettlementSchema,
+    },
+    async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: 'release' })),
+  )
+  server.registerTool(
+    'bfire_mutual_cancel',
+    {
+      description: 'Plan a mutual cancel refund. Does not co-sign in v1.',
+      inputSchema: planSettlementSchema,
+    },
+    async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: 'cancel' })),
+  )
+
+  return server
+}

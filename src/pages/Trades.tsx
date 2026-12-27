@@ -3,7 +3,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { PriceAmount } from '../components/PriceAmount'
-import { isTradeFinished, tradeStatusLabel, waitingOnRole, whoseTurnLabel } from '../lib/tradeGuide'
+import { isTradeFailed, isTradeFinished, tradeStatusLabel, waitingOnRole, whoseTurnLabel } from '../lib/tradeGuide'
+import { readHiddenTradeIds, saveHiddenTradeIds } from '../lib/storage'
 import { readTradeTimer } from '../lib/timers'
 import { readTradeSchedule, scheduleLabel } from '../lib/tradeSchedule'
 import { useNow } from '../hooks/useNow'
@@ -16,7 +17,19 @@ export function TradesPage() {
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
+  const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set(readHiddenTradeIds()))
   const now = useNow()
+
+  function updateHidden(next: Set<string>) {
+    setHiddenIds(new Set(saveHiddenTradeIds(next)))
+  }
+
+  function hideTrades(ids: string[]) {
+    if (!ids.length) return
+    const next = new Set(hiddenIds)
+    for (const id of ids) next.add(id)
+    updateHidden(next)
+  }
 
   useEffect(() => {
     markTradesRead()
@@ -50,7 +63,11 @@ export function TradesPage() {
   })
   const mine = rows.filter((row) => !row.done && row.waiting === null)
   const theirs = rows.filter((row) => !row.done && row.waiting !== null)
-  const past = rows.filter((row) => row.done)
+  // Hiding only ever applies to finished trades, so an open trade always stays visible.
+  const finishedRows = rows.filter((row) => row.done)
+  const past = finishedRows.filter((row) => !hiddenIds.has(row.item.id))
+  const hiddenCount = finishedRows.length - past.length
+  const failedVisible = past.filter((row) => isTradeFailed(row.item.trade))
 
   function dueLabel(item: StoredTrade): { text: string; tone: string } | null {
     const timer = readTradeTimer(item.trade, now)
@@ -137,20 +154,55 @@ export function TradesPage() {
 
       {past.length ? (
         <section className="trade-group">
-          <h2>Finished</h2>
+          <div className="title-row trade-group-header">
+            <h2>Finished</h2>
+            {failedVisible.length ? (
+              <button
+                type="button"
+                className="quiet-link tap"
+                onClick={() => hideTrades(failedVisible.map((row) => row.item.id))}
+              >
+                Clear failed
+              </button>
+            ) : null}
+          </div>
           {past.map(({ item }) => (
-            <Link key={item.id} to={`/trades/${item.id}`} className="trade-row">
-              {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
-              <div className="trade-row-main">
-                <h3>{item.trade.listing.title}</h3>
-                <p className="muted">{tradeStatusLabel(item.trade)}</p>
-              </div>
-              <span className="muted">
-                <PriceAmount sats={item.trade.listing.priceSats} />
-              </span>
-            </Link>
+            <div key={item.id} className="trade-row finished-trade-row">
+              <Link to={`/trades/${item.id}`} className="finished-trade-link">
+                {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
+                <div className="trade-row-main">
+                  <h3>{item.trade.listing.title}</h3>
+                  <p className="muted">{tradeStatusLabel(item.trade)}</p>
+                </div>
+                <span className="muted">
+                  <PriceAmount sats={item.trade.listing.priceSats} />
+                </span>
+              </Link>
+              <button
+                type="button"
+                className="quiet-link tap hide-trade"
+                aria-label={`Hide ${item.trade.listing.title}`}
+                onClick={() => hideTrades([item.id])}
+              >
+                Hide
+              </button>
+            </div>
           ))}
         </section>
+      ) : null}
+
+      {hiddenCount > 0 ? (
+        <button
+          type="button"
+          className="quiet-link tap show-hidden-trades"
+          onClick={() => {
+            const next = new Set(hiddenIds)
+            for (const row of finishedRows) next.delete(row.item.id)
+            updateHidden(next)
+          }}
+        >
+          Show hidden ({hiddenCount})
+        </button>
       ) : null}
 
       {mine.length + theirs.length > 0 ? (

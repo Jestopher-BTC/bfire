@@ -213,6 +213,8 @@ export interface TradeState {
   clockAt?: number
   detailsReady?: boolean
   shipped?: boolean
+  /** Private drop-off photos stored as data:image/(jpeg|png|webp) URLs. Never uploaded to Blossom. */
+  handoffPhotos?: string[]
   chat?: TradeChatMessage[]
   cancelRequest?: CancelRequest | null
   partialRequest?: PartialRefundRequest | null

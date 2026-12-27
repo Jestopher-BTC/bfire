@@ -13,6 +13,7 @@ import {
 } from './tradeEnvelope'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
 import { parseCoordinatePair, parseWhat3Words } from '../lib/what3words'
+import { parseDeliveryPhotos } from '../lib/deliveryPhoto'
 import type {
   DeliveryHistoryEntry,
   Listing,
@@ -62,6 +63,7 @@ export interface ReducedTrade {
   deliveryHistory: DeliveryHistoryEntry[]
   shipped: boolean
   detailsReady: boolean
+  handoffPhotos: string[]
   chat: TradeChatMessage[]
   splitRequest: SplitRequest | null
   cancelRequest: TradeState['cancelRequest']
@@ -122,6 +124,7 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     deliveryHistory: [],
     shipped: false,
     detailsReady: false,
+    handoffPhotos: [],
     chat: [],
     splitRequest: null,
     cancelRequest: null,
@@ -174,6 +177,7 @@ function cloneState(state: ReducedTrade): ReducedTrade {
     cancelRequest: state.cancelRequest ? { ...state.cancelRequest } : null,
     chat: state.chat.map((item) => ({ ...item })),
     deliveryHistory: (state.deliveryHistory ?? []).map((item) => ({ ...item })),
+    handoffPhotos: [...(state.handoffPhotos ?? [])],
   }
 }
 
@@ -361,9 +365,15 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       return null
     }
     case 'trade.fulfill':
-      if (state.stage !== 'locked' && state.stage !== 'rolled') return 'Handoff requires locked deposits'
+      if (state.stage !== 'locked' && state.stage !== 'rolled' && state.stage !== 'handoff') {
+        return 'Handoff requires locked deposits'
+      }
       if (role !== 'seller') return 'Only the seller can mark handoff'
       if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
+      if (envelope.body.photos !== undefined) {
+        const photos = parseDeliveryPhotos(envelope.body.photos)
+        if (photos.error) return photos.error
+      }
       return null
     case 'trade.release':
       if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled' || state.shipped)) {
@@ -553,7 +563,8 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       }
       break
     }
-    case 'trade.fulfill':
+    case 'trade.fulfill': {
+      const updating = next.shipped
       next.stage = 'handoff'
       next.shipped = true
       next.detailsReady = true
@@ -565,8 +576,18 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
             : 'meetup'
       next.handoffDetails =
         bodyString(envelope.body, 'details').trim() || next.deliveryDetails || next.handoffDetails
-      next.log.push(next.handoffMode === 'ship' ? 'Seller marked the item as shipped.' : 'Seller marked the item as handed off.')
+      if (envelope.body.photos !== undefined) {
+        next.handoffPhotos = parseDeliveryPhotos(envelope.body.photos).photos
+      }
+      next.log.push(
+        updating
+          ? 'Seller updated the shipping or handoff note.'
+          : next.handoffMode === 'ship'
+            ? 'Seller marked the item as shipped.'
+            : 'Seller marked the item as handed off.',
+      )
       break
+    }
     case 'trade.release':
       if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
         next.log.push('Waiting for the other device to countersign and broadcast the Arkade settlement.')
@@ -908,6 +929,7 @@ export function tradeStateHash(state: ReducedTrade): string {
       shipped: state.shipped,
       handoffMode: state.handoffMode,
       handoffDetails: state.handoffDetails,
+      handoffPhotos: [...(state.handoffPhotos ?? [])],
       deliveryMode: state.deliveryMode,
       deliveryDetails: state.deliveryDetails,
       deliveryReady: state.deliveryReady,
@@ -991,6 +1013,7 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     clockAt: previous?.clockAt ?? now,
     detailsReady: reduced.detailsReady,
     shipped: reduced.shipped,
+    handoffPhotos: [...(reduced.handoffPhotos ?? [])],
     chat: reduced.chat,
     cancelRequest: reduced.cancelRequest ?? null,
     partialRequest: null,

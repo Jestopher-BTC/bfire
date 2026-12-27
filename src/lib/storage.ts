@@ -25,6 +25,7 @@ export const STORAGE_KEYS = {
   tradeArkBackups: 'tradeArkBackups',
   payoutSweep: 'payoutSweep',
   autoWithdraw: 'autoWithdraw',
+  publishedReceipts: 'publishedReceipts',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

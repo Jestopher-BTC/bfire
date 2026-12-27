@@ -31,6 +31,7 @@ import { TradeReceiptPrompt } from '../components/TradeReceiptPrompt'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { currentUserStep } from '../lib/tradeGuide'
 import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
+import { confirmedSettlementTxid } from '../lib/tradeReceiptPublish'
 import { activeRelays } from '../nostr/relayList'
 import { ARRIVED_KIND, trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
@@ -501,14 +502,17 @@ export function TradePage() {
           ? `This trade finished with a split both sides accepted. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
           : 'This trade finished with a split both sides accepted.'
         : null
-  const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
   const receiptTermsHash =
-    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, 0))
+    trade.termsHash || computeTermsHash(termsFromListing(trade.listing, trade.timeoutAt ?? 0))
   const receiptCounterparty = role === 'buyer' ? trade.listing.pubkey : stored.actors.buyerPubkey
   const showReceiptPrompt =
     !stored.demo &&
+    !stored.trade.sandbox &&
+    !sandbox &&
+    trade.listing.reputationAttached !== false &&
+    !trade.listing.sample &&
     (trade.stage === 'closed' || trade.stage === 'partial') &&
-    Boolean(receiptCounterparty && receiptTermsHash)
+    Boolean(receiptCounterparty && receiptTermsHash && confirmedSettlementTxid(stored))
 
   return (
     <section className="trade-screen">
@@ -668,12 +672,12 @@ export function TradePage() {
       {showReceiptPrompt ? (
         <TradeReceiptPrompt
           session={session}
+          stored={stored}
           tradeId={trade.tradeId}
           termsHash={receiptTermsHash}
           counterpartyPubkey={receiptCounterparty}
-          role={role}
-          outcome={receiptOutcome}
           relays={activeRelays(customRelays)}
+          sandbox={sandbox}
         />
       ) : null}
 

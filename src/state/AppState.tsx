@@ -15,6 +15,7 @@ import {
   createLocalSession,
   createSignerConnectUri,
   restoreLocalSession,
+  sessionUsesLocalKey,
   waitForNostrConnect,
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
@@ -84,6 +85,7 @@ import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { ARKADE_DUST_SATS, DEFAULT_FORFEIT } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
+import { maybePublishLiveTradeReceipt } from '../lib/tradeReceiptPublish'
 import {
   disposeArkWallet,
   ensureArkWallet,
@@ -586,6 +588,21 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
     }
   }, [listings, rememberListingStatusAttempt, sandbox, session, setListingStatus, trades])
+
+  useEffect(() => {
+    const currentSession = session
+    if (!currentSession || sandbox) return
+    if (!sessionUsesLocalKey(currentSession)) return
+    for (const stored of trades) {
+      void maybePublishLiveTradeReceipt({
+        stored,
+        session: currentSession,
+        sandbox,
+        relays: customRelays,
+        autoSignOnly: true,
+      })
+    }
+  }, [customRelays, sandbox, session, trades])
 
   const publishTradeEvents = useCallback(
     async (stored: StoredTrade, events: { rumorId: string; envelope: TradeEnvelope }[], created = false) => {

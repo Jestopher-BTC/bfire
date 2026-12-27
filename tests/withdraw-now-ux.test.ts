@@ -6,9 +6,9 @@ import { applyLocalAction, createOfferTrade, offerBodyFor } from '../src/protoco
 import {
   hasWithdrawableWalletBalance,
   shouldPromptWithdrawSettledBalance,
-  tradeNeedsUnlockedFunding,
   WITHDRAW_NOW_BODY,
 } from '../src/lib/withdrawNow'
+import { tradeAwaitingEscrowLock } from '../src/lib/walletBalance'
 import type { StoredTrade } from '../src/types'
 
 const listing = sampleListings()[0]
@@ -69,7 +69,7 @@ describe('withdraw-now settled balance prompts', () => {
     let stored = liveTrade('trade_lock_step')
     stored = applyLocalAction(stored, null, 'buyer', 'trade.offer', offerBodyFor(stored, null)).stored
     stored = applyLocalAction(stored, null, 'seller', 'trade.accept', { sellerArkPk: stored.actors.sellerArkPk }).stored
-    expect(tradeNeedsUnlockedFunding(stored)).toBe(true)
+    expect(tradeAwaitingEscrowLock(stored)).toBe(true)
     expect(
       shouldPromptWithdrawSettledBalance({
         sandbox: false,

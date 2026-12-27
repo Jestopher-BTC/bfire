@@ -1,6 +1,6 @@
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
-import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY, WITHDRAW_NOW_TITLE } from '../lib/withdrawNow'
+import { withdrawableWalletSats, WITHDRAW_NOW_BODY, WITHDRAW_NOW_TITLE } from '../lib/withdrawNow'
 
 export function WithdrawNowPrompt({
   compact = false,
@@ -13,8 +13,8 @@ export function WithdrawNowPrompt({
   actionLabel?: string
   onAction?: () => void
 }) {
-  const { sandbox, arkStatus } = useAppState()
-  if (sandbox || !hasWithdrawableWalletBalance(arkStatus?.balanceSats)) return null
+  const { sandbox, arkStatus, trades, session } = useAppState()
+  if (sandbox || withdrawableWalletSats({ balanceSats: arkStatus?.balanceSats, trades: trades ?? [], session }) <= 0) return null
 
   return (
     <article className={`panel withdraw-now-prompt${compact ? ' compact' : ''}`} data-withdraw-now="true">

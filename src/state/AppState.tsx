@@ -83,7 +83,12 @@ import {
 import { assessSettlementWrap, offerTargetsSession } from '../protocol/settlementPolicy'
 import { verifyLiveSettlement } from '../ark/verifyLive'
 import { assertSafeLiveTerms } from '../ark/liveTerms'
-import { LIVE_LISTING_DEMO_OFFER_MESSAGE, isLiveListing } from '../lib/liveOfferGate'
+import {
+  isLiveListing,
+  LIVE_LISTING_DEMO_OFFER_MESSAGE,
+  LIVE_OFFER_ACCOUNT_MESSAGE,
+  liveOfferAccountReady,
+} from '../lib/liveOfferGate'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { isTradeFinished } from '../lib/tradeGuide'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
@@ -1161,11 +1166,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (isLiveListing(listing) && (sandbox || demo)) {
         throw new Error(LIVE_LISTING_DEMO_OFFER_MESSAGE)
       }
-      if (!demo && !session) throw new Error('Sign in before starting a live trade.')
-      if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
-      if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {
-        throw new Error('Unlock the BFire vault before starting a live trade.')
+      if (!demo && !liveOfferAccountReady(session)) {
+        throw new Error(LIVE_OFFER_ACCOUNT_MESSAGE)
       }
+      if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
       if (!demo) assertSafeLiveTerms(listing)
       const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
       if (demo) {

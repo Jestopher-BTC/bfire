@@ -162,7 +162,7 @@ describe('live listings in Practice mode', () => {
     expect(storedTrades()).toHaveLength(0)
   })
 
-  it('switches to Live mode and starts a local account while staying on the listing', async () => {
+  it('sends a visitor without an account to Welcome and remembers the listing', async () => {
     const listing = liveListing()
     seedRemoteListing(listing)
     const user = userEvent.setup()
@@ -170,11 +170,10 @@ describe('live listings in Practice mode', () => {
 
     await user.click(await screen.findByRole('button', { name: 'Create live account & make offer' }))
 
-    await waitFor(() => expect(localStorage.getItem('bfire:sandbox')).toBe('false'))
-    expect(screen.getByTestId('path').textContent).toBe(listingSharePath(listing))
-    expect(localStorage.getItem('bfire:session')).toBeTruthy()
+    expect(screen.getByTestId('path').textContent).toBe('/welcome')
+    expect(sessionStorage.getItem('bfire:onboardingReturn')).toBe(listingSharePath(listing))
+    expect(localStorage.getItem('bfire:session')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Send offer' })).toBeNull()
-    expect(await screen.findByRole('button', { name: 'Finish live account setup' })).toBeTruthy()
     expect(storedTrades()).toHaveLength(0)
   })
 

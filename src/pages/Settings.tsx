@@ -729,7 +729,7 @@ export function SettingsPage() {
         </SettingRow>
         <SettingRow id="diagnostics" title="Logs and diagnostics">
           <p className="muted">
-            Protocol, handshake, and diagnostic logs live on their own page so Settings stays short. Debug logging is on by default during beta testing and can be turned off anytime.
+            Protocol, handshake, and diagnostic logs live on their own page so Settings stays short. Local debug logging is on by default; remote sharing starts at account creation and can be turned off anytime.
           </p>
           <Link className="text-link tap" to="/settings/logs">
             Protocol & sync logs

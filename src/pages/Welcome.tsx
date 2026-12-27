@@ -26,7 +26,8 @@ import { shortNpub } from '../lib/format'
 import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
 import { useActionFeedback } from '../state/ActionFeedback'
-import { peekOnboardingReturn, takeOnboardingReturn } from '../lib/liveOfferGate'
+import { peekOnboardingReturn } from '../lib/liveOfferGate'
+import { applyAccountCreationDiagPreference, DIAG_ACCOUNT_REMOTE_LABEL } from '../lib/diagLog'
 
 type Journey = 'A' | 'B'
 type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup' | 'vault-miss'
@@ -78,6 +79,7 @@ export function WelcomePage() {
   const [walletReady, setWalletReady] = useState(false)
   const [showRestore, setShowRestore] = useState(false)
   const [recoveryInput, setRecoveryInput] = useState('')
+  const [shareDebugLogs, setShareDebugLogs] = useState(true)
   const [revealNsec, setRevealNsec] = useState(false)
   const [copiedNsec, setCopiedNsec] = useState(false)
   const localIntent = useRef<LocalIntent>(null)
@@ -92,13 +94,14 @@ export function WelcomePage() {
     statusRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [status])
 
-  useEffect(() => {
-    if (!onboardingNeeded && session?.vaultUnlocked && onboardingReturn) takeOnboardingReturn()
-  }, [onboardingNeeded, onboardingReturn, session?.vaultUnlocked])
+  function applyCreateAccountDiagChoice() {
+    applyAccountCreationDiagPreference(shareDebugLogs)
+  }
 
   function landAfterOnboarding(fallback: string) {
+    const next = peekOnboardingReturn() ?? fallback
     completeOnboarding()
-    navigate(takeOnboardingReturn() ?? fallback)
+    navigate(next)
   }
 
   function landAfterUnlock() {
@@ -388,6 +391,7 @@ export function WelcomePage() {
         setEnvelope(sealed.envelope)
         setSecrets(currentSecrets)
       }
+      applyCreateAccountDiagChoice()
       landAfterOnboarding('/listings')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save the vault passphrase.')
@@ -397,6 +401,7 @@ export function WelcomePage() {
   }
 
   function landOnMarket() {
+    applyCreateAccountDiagChoice()
     landAfterOnboarding('/listings')
   }
 
@@ -473,6 +478,14 @@ export function WelcomePage() {
           <button type="button" className="ghost tap" onClick={() => void connectBunker()} disabled={busy || !bunker.trim()}>
             Connect pasted signer
           </button>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareDebugLogs}
+              onChange={(event) => setShareDebugLogs(event.target.checked)}
+            />
+            {DIAG_ACCOUNT_REMOTE_LABEL}
+          </label>
           <button type="button" className="ghost tap" onClick={() => void createAccount()} disabled={busy}>
             Create a new account
           </button>
@@ -514,6 +527,14 @@ export function WelcomePage() {
               first to encrypt the vault, then to publish the identity record.
             </p>
             <p className="muted">What happens next: optional extras, then the Market.</p>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={shareDebugLogs}
+                onChange={(event) => setShareDebugLogs(event.target.checked)}
+              />
+              {DIAG_ACCOUNT_REMOTE_LABEL}
+            </label>
             <ol className="how-list">
               <li>{encryptDone ? 'Encrypt vault ✓' : 'Encrypt the vault for your own npub'}</li>
               <li>{signDone ? 'Publish identity ✓' : 'Sign the BFire identity record'}</li>
@@ -574,6 +595,14 @@ export function WelcomePage() {
           <p>You can add a vault passphrase now, or skip and go to the Market.</p>
           <p className="muted">What happens next: Market.</p>
           <p className="muted">Recovery tip: To open this account on another device later, connect the same Nostr signer (and enter your vault password if you set one).</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareDebugLogs}
+              onChange={(event) => setShareDebugLogs(event.target.checked)}
+            />
+            {DIAG_ACCOUNT_REMOTE_LABEL}
+          </label>
           <label className="check">
             <input type="checkbox" checked={wantPassphrase} onChange={(event) => setWantPassphrase(event.target.checked)} />
             Add a vault passphrase
@@ -649,6 +678,14 @@ export function WelcomePage() {
         <article className="panel stack recovery-backup">
           <h2>Back up this key now</h2>
           <p>This key is how you recover your account or move it to Primal or Amber later. Save it, and the optional passphrase if you add one, before you fund live sats.</p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={shareDebugLogs}
+              onChange={(event) => setShareDebugLogs(event.target.checked)}
+            />
+            {DIAG_ACCOUNT_REMOTE_LABEL}
+          </label>
           <p className="mono recovery-key">{revealNsec ? recoveryKey : 'nsec1••••••••••••••••••••••••••••••••••••••••••••••••••••'}</p>
           <div className="role-switch">
             <button type="button" className="ghost tap" onClick={() => setRevealNsec((value) => !value)}>

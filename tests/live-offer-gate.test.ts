@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest'
+/**
+ * @vitest-environment jsdom
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
   isLiveListing,
   liveListingNeedsLiveOffer,
+  liveOfferAccountReady,
   liveOfferCtaLabel,
   liveTradeSessionReady,
 } from '../src/lib/liveOfferGate'
+import { markOnboardingComplete } from '../src/lib/onboarding'
 import { sampleListings } from '../src/sandbox/samples'
 import type { Session } from '../src/types'
 
@@ -17,6 +22,10 @@ const readySession = {
   tradePubkey: 'bb'.repeat(32),
   tradeSecretHex: 'cc'.repeat(32),
 } as Session
+
+beforeEach(() => {
+  localStorage.clear()
+})
 
 describe('live offer gate', () => {
   it('treats sample listings as practice listings and everything else as live', () => {
@@ -31,7 +40,11 @@ describe('live offer gate', () => {
 
   it('blocks a live listing in Live mode until a vault-ready session exists', () => {
     expect(liveTradeSessionReady(null)).toBe(false)
+    expect(liveOfferAccountReady(null)).toBe(false)
     expect(liveListingNeedsLiveOffer(liveListing, false, null)).toBe(true)
+    expect(liveListingNeedsLiveOffer(liveListing, false, readySession)).toBe(true)
+    markOnboardingComplete(readySession.pubkey)
+    expect(liveOfferAccountReady(readySession)).toBe(true)
     expect(liveListingNeedsLiveOffer(liveListing, false, readySession)).toBe(false)
   })
 

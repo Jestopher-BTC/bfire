@@ -8,9 +8,11 @@ import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import {
   LIVE_LISTING_DEMO_OFFER_MESSAGE,
+  LIVE_OFFER_ACCOUNT_MESSAGE,
   liveListingNeedsLiveOffer,
-  liveTradeSessionReady,
+  liveOfferAccountReady,
   rememberOnboardingReturn,
+  takeOnboardingReturn,
 } from '../lib/liveOfferGate'
 import { LiveOfferGate } from '../components/LiveOfferGate'
 import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
@@ -50,8 +52,7 @@ import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox, signInLocal } =
-    useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox } = useAppState()
   const navigate = useNavigate()
   const { copied, copy } = useCopyFeedback()
   const { notify } = useActionFeedback()
@@ -72,6 +73,10 @@ export function ItemPage() {
     customRelays,
     reputationAttached,
   )
+
+  useEffect(() => {
+    takeOnboardingReturn()
+  }, [id])
 
   useEffect(() => {
     setFetched(null)
@@ -135,7 +140,7 @@ export function ItemPage() {
     session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample,
   )
   const listingUnavailable = listing.status !== 'active'
-  const accountReady = liveTradeSessionReady(session)
+  const accountReady = liveOfferAccountReady(session)
   const liveOfferBlocked = liveListingNeedsLiveOffer(listing, sandbox, session)
   const publisherRole = listingPublisherRole(listing)
   const takerRole = listing.sample ? defaultPracticeRole(listing) : takerRoleForListing(listing)
@@ -147,7 +152,7 @@ export function ItemPage() {
   async function buy() {
     if (ownListing) return
     if (liveListingNeedsLiveOffer(current, sandbox, session)) {
-      setBuyError(LIVE_LISTING_DEMO_OFFER_MESSAGE)
+      setBuyError(sandbox ? LIVE_LISTING_DEMO_OFFER_MESSAGE : LIVE_OFFER_ACCOUNT_MESSAGE)
       return
     }
     setBusy(true)
@@ -165,11 +170,14 @@ export function ItemPage() {
   }
 
   async function switchToLiveForOffer() {
+    if (!liveOfferAccountReady(session)) {
+      finishLiveAccountSetup()
+      return
+    }
     setBusy(true)
     setBuyError('')
     try {
       setSandbox(false)
-      if (!session) await signInLocal()
     } catch (error) {
       setBuyError(error instanceof Error ? error.message : 'Could not switch to Live mode.')
     } finally {

@@ -1,3 +1,4 @@
+import { needsOnboarding } from './onboarding'
 import type { Listing, Session } from '../types'
 
 export const LIVE_LISTING_DEMO_OFFER_MESSAGE =
@@ -20,6 +21,16 @@ export function liveTradeSessionReady(
   return Boolean(session?.pubkey && session.vaultUnlocked && session.tradePubkey && session.tradeSecretHex)
 }
 
+/** Live offers need a finished account: vault unlocked and onboarding completed. */
+export function liveOfferAccountReady(
+  session: Pick<Session, 'pubkey' | 'vaultUnlocked' | 'tradePubkey' | 'tradeSecretHex'> | null | undefined,
+): boolean {
+  return liveTradeSessionReady(session) && !needsOnboarding(session ?? null)
+}
+
+export const LIVE_OFFER_ACCOUNT_MESSAGE =
+  'Create or connect a BFire account before starting a live offer. You will come back to this listing when the account is ready.'
+
 /** Real live listings cannot take a practice/demo offer, even if the visitor has no account yet. */
 export function liveListingNeedsLiveOffer(
   listing: Pick<Listing, 'sample'> | null | undefined,
@@ -28,7 +39,7 @@ export function liveListingNeedsLiveOffer(
 ): boolean {
   if (!isLiveListing(listing)) return false
   if (sandbox) return true
-  return !liveTradeSessionReady(session)
+  return !liveOfferAccountReady(session)
 }
 
 export function liveOfferCtaLabel(options: {

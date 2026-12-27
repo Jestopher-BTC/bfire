@@ -19,8 +19,10 @@ import {
   type LightningSolverLimits,
 } from './solverLimits'
 import { solverExpiryErrorMessage } from './invoiceExpiry'
-import { isPendingSwapOpen, loadPendingSwaps } from './recoveryStore'
+import { loadPendingSwaps } from './recoveryStore'
 import type { SwapAdapter } from './swap'
+import { diagLog } from '../lib/diagLog'
+import { sanitizeSwapLogText } from './swapLog'
 
 export interface PayoutSweepRecord {
   id: string
@@ -57,6 +59,25 @@ export function savePayoutSweep(record: PayoutSweepRecord | null): void {
   saveJson(STORAGE_KEYS.payoutSweep, record)
 }
 
+const PAID_SWAP_STATUSES = new Set(['paid', 'settled', 'claimed', 'completed', 'success'])
+const UNPAID_TERMINAL_SWAP_STATUSES = new Set([
+  'refunded',
+  'failed',
+  'lapsed',
+  'expired',
+  'canceled',
+  'cancelled',
+])
+
+/**
+ * A chunk that was submitted moments ago may still be spending the balance the UI is
+ * showing, so a second click must not plan a new sweep from that same balance. After this
+ * guard the submitted funds have left the wallet and any balance still there is separate.
+ */
+export const SUBMITTED_SWEEP_GUARD_SEC = 120
+
+let payoutSweepRuns = 0
+
 export function reconcilePayoutSweep(record: PayoutSweepRecord | null = loadPayoutSweep()): PayoutSweepRecord | null {
   if (!record) return null
   const pending = loadPendingSwaps()
@@ -64,10 +85,27 @@ export function reconcilePayoutSweep(record: PayoutSweepRecord | null = loadPayo
   const chunks = record.chunks.map((chunk) => {
     if ((chunk.status !== 'submitted' && chunk.status !== 'settled') || !chunk.swapId) return chunk
     const swap = pending.find((item) => item.id === chunk.swapId)
-    if (swap && !isPendingSwapOpen(swap) && (swap.status === 'paid' || swap.status === 'settled' || swap.status === 'claimed')) {
+    if (!swap) return chunk
+    const status = String(swap.status ?? '').toLowerCase()
+    if (PAID_SWAP_STATUSES.has(status)) {
       if (chunk.status !== 'settled') {
         changed = true
         return { ...chunk, status: 'settled' as const, error: undefined }
+      }
+      return chunk
+    }
+    if (chunk.status === 'submitted' && UNPAID_TERMINAL_SWAP_STATUSES.has(status)) {
+      changed = true
+      diagLog(
+        'arkade',
+        'payout-sweep-reconcile',
+        { sweepId: record.id, chunkId: chunk.id, swapId: chunk.swapId, status, amountSats: chunk.receiveSats },
+        'warn',
+      )
+      return {
+        ...chunk,
+        status: 'failed' as const,
+        error: `Lightning swap ended as ${status} before the payment completed. Any refunded sats are back in the wallet.`,
       }
     }
     return chunk
@@ -78,9 +116,58 @@ export function reconcilePayoutSweep(record: PayoutSweepRecord | null = loadPayo
   return next
 }
 
-export function payoutSweepInFlight(record: PayoutSweepRecord | null = loadPayoutSweep()): boolean {
+/** Pull the latest solver swap statuses into local storage, then reconcile the sweep. */
+export async function refreshPayoutSweepFromSwaps(
+  adapter: Pick<SwapAdapter, 'listSwaps'> | undefined,
+  record: PayoutSweepRecord | null = loadPayoutSweep(),
+): Promise<PayoutSweepRecord | null> {
+  if (adapter && record?.chunks.some((chunk) => chunk.status === 'submitted' && chunk.swapId)) {
+    try {
+      await adapter.listSwaps()
+    } catch (error) {
+      diagLog(
+        'arkade',
+        'payout-sweep-refresh',
+        { sweepId: record.id, error: sanitizeSwapLogText(error instanceof Error ? error.message : 'listSwaps failed') },
+        'warn',
+      )
+    }
+  }
+  return reconcilePayoutSweep(loadPayoutSweep() ?? record)
+}
+
+function chunkSubmittedAt(chunk: PayoutChunk, record: PayoutSweepRecord): number {
+  const stamped = chunk.submittedAt
+  return typeof stamped === 'number' ? stamped : record.updatedAt
+}
+
+/**
+ * True while a sweep still owns wallet funds that have not left yet: a chunk waiting to be
+ * paid, a chunk that failed before it was ever submitted, a chunk submitted within the
+ * double-click guard, or a sweep run executing right now.
+ *
+ * A chunk that was submitted (its VTXOs already went into the swap) and is older than the
+ * guard does not block: whatever balance the wallet shows now is separate money. A chunk
+ * whose submitted swap later ended unpaid (refunded, failed, lapsed, ...) is marked failed
+ * but keeps its swapId, and likewise does not block a new withdrawal.
+ */
+export function payoutSweepBlocksNewWithdrawal(
+  record: PayoutSweepRecord | null = loadPayoutSweep(),
+  now: number = nowSec(),
+): boolean {
+  if (payoutSweepRuns > 0) return true
   const current = reconcilePayoutSweep(record)
-  return Boolean(current?.chunks.some((chunk) => chunk.status === 'pending' || chunk.status === 'failed' || chunk.status === 'submitted'))
+  if (!current) return false
+  return current.chunks.some((chunk) => {
+    if (chunk.status === 'pending') return true
+    if (chunk.status === 'failed') return !chunk.swapId
+    if (chunk.status === 'submitted') return now - chunkSubmittedAt(chunk, current) < SUBMITTED_SWEEP_GUARD_SEC
+    return false
+  })
+}
+
+export function payoutSweepInFlight(record: PayoutSweepRecord | null = loadPayoutSweep()): boolean {
+  return payoutSweepBlocksNewWithdrawal(record)
 }
 
 function quoteFnFromAdapter(adapter: SwapAdapter | undefined, destination: string): LivePayQuoteFn | undefined {
@@ -105,12 +192,14 @@ export async function startPayoutSweep(input: {
   adapter?: SwapAdapter
   retryFailed?: boolean
 }): Promise<PayoutSweepRecord> {
-  const existing = reconcilePayoutSweep(loadPayoutSweep())
-  if (
-    existing &&
-    existing.destination === input.destination &&
-    existing.chunks.some((chunk) => chunk.status === 'pending' || chunk.status === 'failed' || chunk.status === 'submitted')
-  ) {
+  const existing = await refreshPayoutSweepFromSwaps(input.adapter)
+  const sameDestination = Boolean(existing && existing.destination === input.destination)
+  const unfinished = Boolean(
+    existing?.chunks.some((chunk) => chunk.status === 'pending' || chunk.status === 'failed' || chunk.status === 'submitted'),
+  )
+  const retryable = Boolean(existing?.chunks.some((chunk) => chunk.status === 'pending' || chunk.status === 'failed'))
+  const blocks = existing ? payoutSweepBlocksNewWithdrawal(existing) : false
+  if (existing && sameDestination && unfinished && (blocks || (input.retryFailed && retryable))) {
     if (!input.retryFailed) return existing
     const limits = input.limits ?? DEFAULT_LIGHTNING_SOLVER_LIMITS
     const quote = quoteFnFromAdapter(input.adapter, input.destination)
@@ -158,7 +247,21 @@ export async function startPayoutSweep(input: {
     savePayoutSweep(retried)
     return retried
   }
-  const id = `sweep-${nowSec()}`
+  const limitsForNew = input.limits ?? DEFAULT_LIGHTNING_SOLVER_LIMITS
+  if (existing && !blocks && input.balanceSats < limitsForNew.minSats) {
+    // Nothing new can be withdrawn; keep the previous sweep visible instead of replacing it.
+    return existing
+  }
+  if (existing && payoutSweepRuns > 0) return existing
+  if (existing && !blocks && unfinished) {
+    diagLog('arkade', 'payout-sweep-replaced', {
+      sweepId: existing.id,
+      chunks: existing.chunks.map((chunk) => ({ chunkId: chunk.id, status: chunk.status, swapId: chunk.swapId })),
+      balanceSats: input.balanceSats,
+    })
+  }
+  let id = `sweep-${nowSec()}`
+  if (existing?.id === id) id = `${id}-next`
   const quote = quoteFnFromAdapter(input.adapter, input.destination)
   const plan: PayoutPlan = quote
     ? await planPartialPayoutFromQuotes({
@@ -196,6 +299,20 @@ export async function runPayoutSweep(input: {
   limits?: LightningSolverLimits
   balanceSats?: number
 }): Promise<PayoutSweepRecord> {
+  payoutSweepRuns += 1
+  try {
+    return await runPayoutSweepInner(input)
+  } finally {
+    payoutSweepRuns -= 1
+  }
+}
+
+async function runPayoutSweepInner(input: {
+  adapter: SwapAdapter
+  record?: PayoutSweepRecord | null
+  limits?: LightningSolverLimits
+  balanceSats?: number
+}): Promise<PayoutSweepRecord> {
   let record = input.record ?? loadPayoutSweep()
   if (!record) throw new Error('No payout sweep is in progress.')
   const limits = input.limits ?? DEFAULT_LIGHTNING_SOLVER_LIMITS
@@ -212,6 +329,7 @@ export async function runPayoutSweep(input: {
         chunks: markChunk(record.chunks, next.id, {
           status: 'submitted',
           swapId,
+          submittedAt: nowSec(),
           error: undefined,
         }),
         updatedAt: nowSec(),
@@ -223,8 +341,27 @@ export async function runPayoutSweep(input: {
         // Settlement confirmation is best-effort; the submitted chunk will not be paid twice.
       }
       record = reconcilePayoutSweep(record) ?? record
+      diagLog('arkade', 'payout-sweep-chunk', {
+        sweepId: record.id,
+        chunkId: next.id,
+        swapId,
+        status: record.chunks.find((chunk) => chunk.id === next.id)?.status ?? 'submitted',
+        amountSats: next.receiveSats,
+      })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Lightning payout failed'
+      diagLog(
+        'arkade',
+        'payout-sweep-chunk',
+        {
+          sweepId: record.id,
+          chunkId: next.id,
+          status: 'failed',
+          amountSats: next.receiveSats,
+          error: sanitizeSwapLogText(message),
+        },
+        'error',
+      )
       if (isInvoiceExpiredFailure(error) || /expires too quickly/i.test(message)) {
         const friendly = solverExpiryErrorMessage(error instanceof Error ? error : new Error(message))
         record = {

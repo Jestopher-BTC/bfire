@@ -22,7 +22,26 @@ describe('owner policy', () => {
     expect(policy.payout_lightning_address).toBe('owner@example.com')
   })
 
-  it('rejects trades over the cap, unknown forfeit addresses, and large live locks without approval', () => {
+  it('uses defaults when policy.json does not exist yet', () => {
+    const env = tempEnv()
+    delete env.BFIRE_MCP_PAYOUT_LUD16
+    const policy = loadPolicy(env)
+    expect(policy.max_trade_sats).toBe(DEFAULT_POLICY.max_trade_sats)
+  })
+
+  it('fails closed on malformed policy.json instead of restoring the default cap', () => {
+    const env = tempEnv()
+    writeFileSync(join(env.BFIRE_MCP_STATE_DIR!, 'policy.json'), '{ "max_trade_sats": 5000, }\n')
+    expect(() => loadPolicy(env)).toThrow(/Malformed JSON/)
+  })
+
+  it('fails closed when policy.json fails schema validation', () => {
+    const env = tempEnv()
+    writeFileSync(join(env.BFIRE_MCP_STATE_DIR!, 'policy.json'), JSON.stringify({ max_trade_sats: -5 }))
+    expect(() => loadPolicy(env)).toThrow(/max_trade_sats/)
+  })
+
+  it('rejects trades over the cap, unknown forfeit addresses, and large live locks', () => {
     const policy = mergePolicy(DEFAULT_POLICY, { payout_lightning_address: 'agent@example.com' })
     expect(
       evaluateSpendPolicy({
@@ -51,15 +70,7 @@ describe('owner policy', () => {
     })
     expect(live.requiresHumanApproval).toBe(true)
     expect(live.ok).toBe(false)
-    expect(
-      evaluateSpendPolicy({
-        policy,
-        itemSats: 20_000,
-        lockSats: 40_000,
-        forfeit: 'bfire@ambosspay.com',
-        live: true,
-        humanApproved: true,
-      }).ok,
-    ).toBe(true)
+    expect(live.reasons.join(' ')).toMatch(/Out-of-band owner approval/)
+    expect(live.reasons.join(' ')).not.toMatch(/human_approved/)
   })
 })

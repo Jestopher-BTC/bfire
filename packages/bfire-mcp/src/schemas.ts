@@ -1,6 +1,6 @@
 import { z } from 'zod'
 
-export const dryRunSchema = z.boolean().optional().describe('Defaults to true. Live publish or persist only when false.')
+export const dryRunSchema = z.boolean().optional().describe('Defaults to true. Live trade, message, escrow, and settlement execution is disabled in v1.')
 
 export const searchListingsSchema = {
   query: z.string().optional().describe('Case-insensitive text filter over title, summary, description, and location.'),
@@ -34,12 +34,11 @@ export const createListingSchema = {
   location: z.string().optional(),
   lat: z.number().optional(),
   lng: z.number().optional(),
-  images: z.array(z.string()).optional().describe('HTTPS Blossom image URLs.'),
+  images: z.array(z.string()).max(20).optional().describe('HTTPS Blossom image URLs.'),
   shippingRegion: z.enum(['worldwide', 'us', 'eu', 'custom']).optional(),
   radiusKm: z.number().positive().optional(),
   expirationHours: z.number().int().positive().optional(),
   dry_run: dryRunSchema,
-  human_approved: z.boolean().optional(),
 }
 
 export const startTradeSchema = {
@@ -47,7 +46,6 @@ export const startTradeSchema = {
   method: z.enum(['meetup', 'pickup', 'delivery']).optional(),
   lud16: z.string().optional(),
   dry_run: dryRunSchema,
-  human_approved: z.boolean().optional(),
 }
 
 export const sendMessageSchema = {
@@ -86,7 +84,6 @@ export const planEscrowSchema = {
   coinExpiresAt: z.number().int().positive().optional(),
   dry_run: dryRunSchema,
   confirmSpend: z.boolean().optional(),
-  human_approved: z.boolean().optional(),
 }
 
 export const planSettlementSchema = {
@@ -99,5 +96,4 @@ export const planSettlementSchema = {
   sellerSats: z.number().int().nonnegative().optional(),
   dry_run: dryRunSchema,
   confirmSpend: z.boolean().optional(),
-  human_approved: z.boolean().optional(),
 }

@@ -1,12 +1,17 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import type { Listing, Role, TradeStage } from '../../../src/types'
 import { stateDir, stateFilePath } from './config'
+import { readJsonFile, requireJsonObject } from './jsonFile'
+
+const HEX_32 = /^[0-9a-f]{64}$/i
 
 export interface StoredIdentity {
   secretHex: string
   pubkey: string
   createdAt: number
+  tradeSecretHex?: string
+  tradePubkey?: string
 }
 
 export interface TradeMessage {
@@ -72,20 +77,55 @@ function ensureDir(path: string): void {
   }
 }
 
+function requireHex32(value: unknown, field: string, path: string): string {
+  if (typeof value !== 'string' || !HEX_32.test(value)) {
+    throw new Error(`${path} field ${field} must be 32-byte hex.`)
+  }
+  return value.toLowerCase()
+}
+
+function parseIdentity(value: unknown, path: string): StoredIdentity | null {
+  if (value == null) return null
+  const identity = requireJsonObject(value, `${path} identity`)
+  if (typeof identity.createdAt !== 'number' || !Number.isFinite(identity.createdAt)) {
+    throw new Error(`${path} field identity.createdAt must be a finite number.`)
+  }
+  const parsed: StoredIdentity = {
+    secretHex: requireHex32(identity.secretHex, 'identity.secretHex', path),
+    pubkey: requireHex32(identity.pubkey, 'identity.pubkey', path),
+    createdAt: identity.createdAt,
+  }
+  if ('tradeSecretHex' in identity || 'tradePubkey' in identity) {
+    parsed.tradeSecretHex = requireHex32(identity.tradeSecretHex, 'identity.tradeSecretHex', path)
+    parsed.tradePubkey = requireHex32(identity.tradePubkey, 'identity.tradePubkey', path)
+  }
+  return parsed
+}
+
+export function parseStateFile(value: unknown, path: string): McpState {
+  const parsed = requireJsonObject(value, path)
+  if (parsed.version !== 1) {
+    throw new Error(`${path} field version must be 1.`)
+  }
+  if (!Array.isArray(parsed.trades)) {
+    throw new Error(`${path} field trades must be an array.`)
+  }
+  if (!Array.isArray(parsed.recovery)) {
+    throw new Error(`${path} field recovery must be an array.`)
+  }
+  return {
+    version: 1,
+    identity: parseIdentity(parsed.identity, path),
+    trades: parsed.trades as LocalTrade[],
+    recovery: parsed.recovery as RecoveryCheckpoint[],
+  }
+}
+
 export function loadState(env: NodeJS.ProcessEnv = process.env): McpState {
   const path = stateFilePath(env)
-  if (!existsSync(path)) return emptyState()
-  try {
-    const parsed = JSON.parse(readFileSync(path, 'utf8')) as Partial<McpState>
-    return {
-      version: 1,
-      identity: parsed.identity ?? null,
-      trades: Array.isArray(parsed.trades) ? parsed.trades : [],
-      recovery: Array.isArray(parsed.recovery) ? parsed.recovery : [],
-    }
-  } catch {
-    return emptyState()
-  }
+  const file = readJsonFile(path)
+  if (file.missing) return emptyState()
+  return parseStateFile(file.value, path)
 }
 
 export function saveState(state: McpState, env: NodeJS.ProcessEnv = process.env): void {

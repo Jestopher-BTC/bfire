@@ -36,7 +36,7 @@ export function buildDeadlineIcs(input: CalendarReminderInput, now = Math.floor(
   const end = formatIcsUtc(input.deadline + 15 * 60)
   const summary = escapeIcsText(`BFire deadline: ${input.title}`)
   const description = escapeIcsText(
-    `Confirm delivery or extend the timer together before deposits expire.\n${input.url}`,
+    `Finish the trade or agree on a refund before this time. After it, both people lose what they locked.\n${input.url}`,
   )
   const lines = [
     'BEGIN:VCALENDAR',

@@ -2,7 +2,7 @@ import { finalizeEvent } from 'nostr-tools/pure'
 import { hexToBytes } from '../lib/bytes'
 import { listingFromEvent } from '../protocol/listing'
 import type { BtcSide, FulfillmentKind, Listing, PaymentRail, PracticeScenarioId, ShippingRegion } from '../types'
-import { DEFAULT_ARK_SERVER, DEFAULT_BTC_BOND_RATIO, DEFAULT_FORFEIT, LISTING_KIND } from '../protocol/constants'
+import { DEFAULT_ARK_SERVER, DEFAULT_BTC_BOND_RATIO, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, LISTING_KIND } from '../protocol/constants'
 import { defaultVerifiedBeneficiary } from '../lib/forfeitRegistry'
 import { BTC_MARKET_TAG, btcOfferTitle } from '../lib/btcOffers'
 
@@ -84,7 +84,7 @@ const SEEDS: SampleSeed[] = [
     priceSats: 1850000,
     geohash: '9q8yy',
     location: 'San Francisco',
-    timeoutSec: 172800,
+    timeoutSec: DEFAULT_TIMEOUT_SEC,
     bondRatio: 1,
     category: 'cameras',
     image: '/listings/camera.svg',

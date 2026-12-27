@@ -1,3 +1,4 @@
+import { MAX_TRADE_TIMEOUT_SEC } from '../protocol/constants'
 import { applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { jumpClockToRemaining, liveNow, remainingSeconds } from '../lib/timers'
 import { otherRole } from '../lib/tradeGuide'
@@ -72,7 +73,7 @@ export function nextPracticeAction(stored: StoredTrade, viewedRole: Role): Pract
 
   if (trade.stage === 'boarded' && trade.buyerBoarded && trade.sellerBoarded) {
     const timeoutAt =
-      (trade.acceptedAt ?? 0) + Math.min(trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+      (trade.acceptedAt ?? 0) + Math.min(trade.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
     if (!trade.acceptedAt) return null
     return { kind: 'event', role: actor, type: 'trade.fund_finalize', body: { timeoutAt } }
   }
@@ -215,7 +216,7 @@ export function applyPracticeAction(stored: StoredTrade, action: PracticeScriptA
   let next = applyLocalAction(stored, null, action.role, action.type, action.body ?? {}).stored
   if (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') {
     const timeoutAt =
-      (next.trade.acceptedAt ?? 0) + Math.min(next.trade.listing.timeoutSec, 60 * 60 * 24 * 7)
+      (next.trade.acceptedAt ?? 0) + Math.min(next.trade.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
     if (next.trade.acceptedAt) {
       next = applyLocalAction(next, null, action.role, 'trade.fund_finalize', { timeoutAt }).stored
     }

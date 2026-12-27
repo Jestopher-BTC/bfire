@@ -3,7 +3,7 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import type { HandshakePayload } from '../protocol/handshake'
 import { wrapHandshake } from '../nostr/messages'
 import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
-import { FLAKE_SEC, PROTOCOL_VERSION, flakeWindowAdjective, flakeWindowPhrase } from '../protocol/constants'
+import { FLAKE_SEC, MAX_TRADE_TIMEOUT_SEC, PROTOCOL_VERSION, flakeWindowAdjective, flakeWindowPhrase } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 import { liveNow as readLiveNow, wallNow } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
@@ -299,7 +299,7 @@ export async function proposeTrade(state: TradeState, actors: SandboxActors): Pr
 }
 
 export async function fundInit(state: TradeState, actors: SandboxActors): Promise<TradeState> {
-  const timeoutAt = liveNow(state) + Math.min(state.listing.timeoutSec, 60 * 60 * 24 * 7)
+  const timeoutAt = liveNow(state) + Math.min(state.listing.timeoutSec, MAX_TRADE_TIMEOUT_SEC)
   const escrow = await deriveMadEscrow({
     buyerPubkey: state.buyerArkPk,
     sellerPubkey: state.sellerArkPk,

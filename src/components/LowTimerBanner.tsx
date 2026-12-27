@@ -35,7 +35,7 @@ export function LowTimerBanner({
     <article className={`panel low-timer-banner ${timer.urgency}`} role="status">
       <p className="kicker">{timer.urgency === 'urgent' ? 'Urgent' : 'Timer running low'}</p>
       <h2>Timer running low ({timer.label})</h2>
-      <p>Timer running low ({timer.label})—confirm delivery or extend the timer together before deposits expire.</p>
+      <p>Timer running low ({timer.label})—finish the trade or agree on a refund before then. After it, both people lose what they locked.</p>
       {onExtend ? (
         <button type="button" className="primary tap" disabled={busy} onClick={onExtend}>
           Extend Timer

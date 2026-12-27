@@ -1,3 +1,4 @@
+import { MAX_TRADE_TIMEOUT_SEC } from '../protocol/constants'
 import { currentUserStep, isTradeFinished } from './tradeGuide'
 import type { TradeState } from '../types'
 
@@ -8,7 +9,7 @@ export const LOCKED_SOON_SEC = 6 * 60 * 60
 
 export type TimerKind = 'offer' | 'boarding' | 'locked'
 export type TimerUrgency = 'ok' | 'warn' | 'urgent' | 'expired'
-export type AlertThreshold = 'boarding-2m' | 'locked-48h' | 'locked-24h' | 'locked-6h'
+export type AlertThreshold = 'step-soon' | 'step-late' | 'boarding-2m' | 'locked-48h' | 'locked-24h' | 'locked-6h'
 
 export interface TradeTimer {
   kind: TimerKind
@@ -86,7 +87,7 @@ export function timerUrgency(kind: TimerKind, remaining: number): TimerUrgency {
 }
 
 export function lockedWindowSec(trade: Pick<TradeState, 'listing'>): number {
-  return Math.min(trade.listing.timeoutSec || LOCKED_AMBER_SEC, 7 * 24 * 60 * 60)
+  return Math.min(trade.listing.timeoutSec || LOCKED_AMBER_SEC, MAX_TRADE_TIMEOUT_SEC)
 }
 
 export function lockedBannerThreshold(windowSec: number): number {

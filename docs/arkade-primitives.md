@@ -27,7 +27,7 @@ These modules let BFire construct, verify, fund, and settle real Arkade virtual 
 2. `forfeit`: CLTV `timeoutAt` + operator. The client refuses any forfeit whose first output is not the pinned destination.
 3. `unilateral`: CSV exit delay + buyer + seller
 
-`timeoutAt` must be at least 48 hours before the live batch expiry.
+`timeoutAt` must be at least 48 hours before the live batch expiry. The escrow inherits the earliest expiry of the coins that fund it. Before either device signs, it reads the expiry of every funding coin from the operator and refuses coins that expire too soon.
 
 ## Live vs constructed
 

@@ -5,6 +5,7 @@ import { roleForStoredTrade } from '../protocol/tradeSync'
 import { PriceAmount } from '../components/PriceAmount'
 import { tradeStatusLabel } from '../lib/tradeGuide'
 import { readTradeTimer } from '../lib/timers'
+import { readTradeSchedule, scheduleLabel } from '../lib/tradeSchedule'
 import { useNow } from '../hooks/useNow'
 import { sampleListings } from '../sandbox/samples'
 
@@ -91,14 +92,21 @@ export function TradesPage() {
         ) : (
           active.map((item) => {
             const timer = readTradeTimer(item.trade, now)
+            const schedule = readTradeSchedule(item.trade, now)
             const role = roleForStoredTrade(item, session)
             return (
               <Link key={item.id} to={`/trades/${item.id}`} className="panel trade-row">
                 <div className="trade-row-main">
                   <p className="kicker">{item.demo ? 'Demo' : role === 'buyer' ? 'Buying' : 'Selling'}</p>
                   <h3>{item.trade.listing.title}</h3>
-                  <p>{tradeStatusLabel(item.trade)}</p>
-                  {timer ? (
+                  <p>{schedule ? schedule.title : tradeStatusLabel(item.trade)}</p>
+                  {schedule && !timer?.runningLow ? (
+                    <p className="trade-timer-row">
+                      <span className={`timer-pill ${schedule.status === 'late' ? 'urgent' : schedule.status === 'soon' ? 'warn' : 'ok'}`}>
+                        {scheduleLabel(schedule)}
+                      </span>
+                    </p>
+                  ) : timer ? (
                     <p className="trade-timer-row">
                       <span className={`timer-pill ${timer.urgency}`}>{timer.label}</span>
                       {timer.runningLow ? <span className="running-low">Running low</span> : null}

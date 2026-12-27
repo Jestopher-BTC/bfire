@@ -5,7 +5,7 @@ import { publishListingEvent } from '../lib/publishListing'
 import { RebroadcastListing } from '../components/RebroadcastListing'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
-import { DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC } from '../protocol/constants'
+import { DEFAULT_FORFEIT, BTC_TIMEOUT_SEC } from '../protocol/constants'
 import { activeRelays } from '../nostr/relayList'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
 import { PriceAmount } from '../components/PriceAmount'
@@ -93,7 +93,7 @@ export function BtcOfferPage() {
             : (PAYMENT_RAILS.find((item) => item.id === rail)?.label ?? 'Zelle'),
         bondRatio: selectedBond,
         reputationAttached: false,
-        timeoutSec: DEFAULT_TIMEOUT_SEC,
+        timeoutSec: BTC_TIMEOUT_SEC,
         forfeit: resolvedForfeit.forfeit,
         forfeitLabel: resolvedForfeit.forfeitLabel || forfeitLabelFor(resolvedForfeit.forfeit, defaultBeneficiary.label),
         expirationHours: 168,

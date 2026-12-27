@@ -12,9 +12,18 @@ export const GIFT_WRAP_KIND = 1059
 export const SEAL_KIND = 13
 export const RUMOR_KIND = 14
 export const DEFAULT_BOND_RATIO = 1
+/** Bitcoin offers settle by bank or payment app, so they keep a short window. */
+export const BTC_TIMEOUT_SEC = 48 * 60 * 60
 export const DEFAULT_BTC_BOND_RATIO = 0.15
 export const BTC_MARKET_TAG = 'bfire-btc'
-export const DEFAULT_TIMEOUT_SEC = 60 * 60 * 48
+/** Final escrow deadline for new listings. The app guides each step on a shorter schedule. */
+export const DEFAULT_TIMEOUT_SEC = 14 * 24 * 60 * 60
+/** Longest escrow window. Both people's apps must use the same value, or they build different escrows. */
+export const MAX_TRADE_TIMEOUT_SEC = 14 * 24 * 60 * 60
+/** The longest window before this app allowed 14 days. Trades already locked with it keep it. */
+export const LEGACY_MAX_TIMEOUT_SEC = 7 * 24 * 60 * 60
+/** For listings and saved trades that carry no window. Older apps read these as 48 hours too. */
+export const UNSTATED_TIMEOUT_SEC = 48 * 60 * 60
 export const FLAKE_SEC = 12 * 60 * 60
 
 /** Human-readable lock/flake window, derived from `FLAKE_SEC` so copy cannot drift. */

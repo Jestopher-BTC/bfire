@@ -2,7 +2,7 @@ import { sanitizeDiagValue } from './diagLog'
 import { loadPendingSwaps } from '../ark/recoveryStore'
 import { loadPayoutSweep } from '../ark/payoutSweep'
 import { fundingTxidFromTrade } from '../ark/settlement'
-import { reducedFromStored } from '../protocol/tradeRuntime'
+import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tradeRuntime'
 import { currentRelayPool } from '../nostr/relays'
 import { activeRelays } from '../nostr/relayList'
 import type { StoredTrade } from '../types'
@@ -81,8 +81,8 @@ export function buildProtocolSyncLog(input: {
   localTradePubkey?: string
 }): ProtocolSyncLog {
   const reduced = reducedFromStored(input.stored)
-  const buyer = input.stored.buyerTradePubkey || input.stored.actors.buyerTradePubkey || ''
-  const seller = input.stored.sellerTradePubkey || input.stored.actors.sellerTradePubkey || ''
+  const seller = sellerTradeKey(input.stored)
+  const buyer = buyerTradeKey(input.stored)
   const local = input.localTradePubkey || ''
   const peer = local && local === buyer ? seller : buyer
   const sweep = loadPayoutSweep()

@@ -33,6 +33,7 @@ import {
   createOfferTrade,
   eventsForResync,
   missingFromResyncBody,
+  healStoredTrade,
   peerTradeKey,
   pendingResend,
   resyncMissingFrom,
@@ -204,7 +205,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, true))),
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
-  const [trades, setTrades] = useState<StoredTrade[]>(() => loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []))
+  const [trades, setTrades] = useState<StoredTrade[]>(() =>
+    loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).map((stored) => healStoredTrade(stored)),
+  )
   const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
   const [customRelays, setCustomRelaysState] = useState<string[]>(() =>
     migrateStoredRelays(loadJson<string[]>(STORAGE_KEYS.relays, [])),
@@ -865,7 +868,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             ? listingFromTradeSync(listingFromBody as TradeSyncListingMeta)
             : undefined)
         if (!existing && read.payload.type !== 'trade.offer') {
-          rememberWrapId(wrap.id)
+          // Pre-offer buyer events (trade.resync / trade.ack) can arrive before the offer.
+          // Leave them unseen so catch-up can apply them once the offer creates the trade.
+          if (!isTradeControlType(read.payload.type)) rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }

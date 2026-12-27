@@ -13,7 +13,7 @@ import {
 } from './relays'
 import { unwrapSettlementPayload, unwrapTradePayload, wrapSettlementPayload, wrapTradePayload } from './messages'
 import { isSettlementWrapPayload, type SettlementWrapPayload } from '../ark/settlement'
-import { pendingResend } from '../protocol/tradeRuntime'
+import { peerTradeKey, pendingResend } from '../protocol/tradeRuntime'
 import { isTradeControlType } from '../protocol/tradeSyncPolicy'
 import type { Listing, Session, StoredTrade } from '../types'
 import { diagLog } from '../lib/diagLog'
@@ -119,10 +119,9 @@ export async function publishLiveTrade(
         .filter((event) => !isTradeControlType(event.envelope.type))
         .map((event) => event.envelope)
   if (!envelopes.length) return { wraps: [], results: [], live: true, message: '' }
-  const counterparty =
-    stored.userRole === 'buyer'
-      ? stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey
-      : stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey
+  // Resolve the peer trade key without ever aliasing it to this device's own key, so a seller
+  // resync sent before the buyer's offer is applied still reaches the buyer.
+  const counterparty = peerTradeKey(stored, stored.userRole === 'buyer' ? 'buyer' : 'seller')
   const recipients = [...new Set([counterparty, selfTrade].filter((value): value is string => Boolean(value)))]
   let last: TradeSyncPublishResult = { wraps: [], results: [], live: true, message: '' }
   for (const envelope of envelopes) {
@@ -145,10 +144,9 @@ export async function publishSettlementWrap(
   client?: RelayClient,
 ): Promise<TradeSyncPublishResult> {
   const selfTrade = sessionTradePubkey(session)
-  const counterparty =
-    stored.userRole === 'buyer'
-      ? stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey
-      : stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey
+  // Resolve the peer trade key without ever aliasing it to this device's own key, so a seller
+  // resync sent before the buyer's offer is applied still reaches the buyer.
+  const counterparty = peerTradeKey(stored, stored.userRole === 'buyer' ? 'buyer' : 'seller')
   const recipients = [...new Set([counterparty, selfTrade].filter((value): value is string => Boolean(value)))]
   const wraps: NostrEvent[] = []
   for (const recipient of recipients) {

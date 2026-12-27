@@ -24,6 +24,7 @@ import {
   type VerifiedTradeEvent,
 } from './tradeReducer'
 import { isTradeFinished } from '../lib/tradeGuide'
+import { listingPublisherRole } from '../lib/btcOffers'
 import { roleForStoredTrade } from './tradeSync'
 import { isTradeControlType } from './tradeSyncPolicy'
 import type { Listing, OfferMethod, OfferTerms, Role, Session, StoredTrade } from '../types'
@@ -102,7 +103,7 @@ export function storedFromReduced(
     lamport: reduced.lamport,
     actors: {
       ...stored.actors,
-      buyerTradePubkey: reduced.buyerTradePubkey || stored.actors.buyerTradePubkey,
+      buyerTradePubkey: reduced.buyerTradePubkey || distinctBuyerTradeKey(stored),
       sellerTradePubkey: reduced.sellerTradePubkey || stored.actors.sellerTradePubkey,
       buyerPubkey: reduced.buyerPubkey || stored.actors.buyerPubkey,
       sellerPubkey: reduced.sellerPubkey || stored.actors.sellerPubkey,
@@ -120,9 +121,61 @@ export function authorTradeKey(stored: StoredTrade, session: Session | null, rol
   return stored.actors.sellerTradePubkey || stored.sellerTradePubkey || stored.trade.sellerTradePubkey || ''
 }
 
+type StoredTradeEvent = NonNullable<StoredTrade['events']>[number]
+
+function storedTradeEvents(stored: StoredTrade): StoredTradeEvent[] {
+  return [...(stored.events ?? []), ...(stored.bufferedEvents ?? [])]
+}
+
+/** Seller trade key, which is always known (the listing publisher's trade key on sell listings). */
+export function sellerTradeKey(stored: StoredTrade): string {
+  return (
+    stored.sellerTradePubkey ||
+    stored.actors.sellerTradePubkey ||
+    stored.trade.sellerTradePubkey ||
+    (stored.trade.listing && listingPublisherRole(stored.trade.listing) === 'seller'
+      ? stored.trade.listing.tradePubkey
+      : '') ||
+    ''
+  )
+}
+
+/**
+ * Buyer trade key. Before the buyer's trade.offer is applied the reduced trade does not know it,
+ * and older builds filled actors.buyerTradePubkey with the seller's own trade key. Never return
+ * the seller's key: fall back to the buffered/stored offer (its author or body) or any event
+ * authored by someone other than the seller.
+ */
+export function buyerTradeKey(stored: StoredTrade): string {
+  const seller = sellerTradeKey(stored)
+  const candidates = [stored.buyerTradePubkey, stored.actors.buyerTradePubkey, stored.trade.buyerTradePubkey]
+  for (const candidate of candidates) {
+    if (candidate && candidate !== seller) return candidate
+  }
+  const events = storedTradeEvents(stored)
+  const offer = events.find((event) => event.envelope.type === 'trade.offer')
+  if (offer) {
+    const bodyKey = offer.envelope.body?.buyerTradePubkey
+    if (typeof bodyKey === 'string' && bodyKey && bodyKey.toLowerCase() !== seller) return bodyKey.toLowerCase()
+    if (offer.authorTradePubkey && offer.authorTradePubkey !== seller) return offer.authorTradePubkey
+  }
+  const other = events.find((event) => event.authorTradePubkey && event.authorTradePubkey !== seller)
+  return other?.authorTradePubkey ?? ''
+}
+
+function distinctBuyerTradeKey(stored: StoredTrade): string {
+  const seller = sellerTradeKey(stored)
+  const candidate = stored.actors.buyerTradePubkey || ''
+  return candidate && candidate !== seller ? candidate : ''
+}
+
 export function peerTradeKey(stored: StoredTrade, role: Role): string {
-  if (role === 'buyer') return stored.sellerTradePubkey || stored.actors.sellerTradePubkey || stored.trade.sellerTradePubkey || ''
-  return stored.buyerTradePubkey || stored.actors.buyerTradePubkey || stored.trade.buyerTradePubkey || ''
+  if (role === 'buyer') {
+    const seller = sellerTradeKey(stored)
+    const buyer = buyerTradeKey(stored)
+    return seller && seller !== buyer ? seller : ''
+  }
+  return buyerTradeKey(stored)
 }
 
 export function currentTermsHash(stored: StoredTrade): string {
@@ -234,7 +287,10 @@ export function createOfferTrade(options: {
   sellerLud16: string
 }): StoredTrade {
   const now = Math.floor(Date.now() / 1000)
-  const buyerTrade = options.actors.buyerTradePubkey || options.session?.tradePubkey || ''
+  // Only the buyer may fall back to the local session trade key; a seller bootstrapping a trade
+  // from an incoming offer must leave the buyer key unknown rather than alias its own key.
+  const buyerTrade =
+    options.actors.buyerTradePubkey || (options.userRole === 'buyer' ? options.session?.tradePubkey || '' : '')
   const sellerTrade = options.actors.sellerTradePubkey || options.listing.tradePubkey || ''
   const stored: StoredTrade = {
     id: options.tradeId,
@@ -340,4 +396,27 @@ export function missingFromResyncBody(body: Record<string, unknown> | undefined)
 
 export function hashStoredTrade(stored: StoredTrade): string {
   return tradeStateHash(reducedFromStored(stored))
+}
+
+/**
+ * Re-reduce a stored trade on load so trades stuck behind a pre-offer sequence gap
+ * (or carrying a self-aliased buyer trade key) heal without waiting for new events.
+ */
+export function healStoredTrade(stored: StoredTrade): StoredTrade {
+  if (stored.demo || stored.trade?.sandbox) return stored
+  // Only touch trades that are actually stuck behind buffered events or carry a self-aliased buyer key.
+  const seller = sellerTradeKey(stored)
+  const aliased = Boolean(seller) && [stored.buyerTradePubkey, stored.actors?.buyerTradePubkey, stored.trade?.buyerTradePubkey].some((key) => key === seller)
+  if (!(stored.bufferedEvents?.length ?? 0) && !aliased) return stored
+  try {
+    const reduced = reducedFromStored(stored)
+    const next = storedFromReduced(stored, reduced)
+    const seller = sellerTradeKey(next)
+    if (next.actors.buyerTradePubkey && next.actors.buyerTradePubkey === seller && !reduced.buyerTradePubkey) {
+      next.actors = { ...next.actors, buyerTradePubkey: buyerTradeKey(next) }
+    }
+    return next
+  } catch {
+    return stored
+  }
 }

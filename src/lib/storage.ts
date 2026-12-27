@@ -28,6 +28,7 @@ export const STORAGE_KEYS = {
   publishedReceipts: 'publishedReceipts',
   hiddenTrades: 'hiddenTrades',
   swapRefundNotified: 'swapRefundNotified',
+  pwaInstallDismissed: 'pwaInstallDismissed',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

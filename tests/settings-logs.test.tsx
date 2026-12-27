@@ -11,7 +11,7 @@ import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
 import { SettingsPage } from '../src/pages/Settings'
 import { LogsPage } from '../src/pages/Logs'
 import { viewTitleForPath } from '../src/lib/nav'
-import { diagLog, resetDiagLogForTests, setDiagEnabled } from '../src/lib/diagLog'
+import { DIAG_SETTINGS_KEY, diagLog, resetDiagLogForTests, setDiagEnabled } from '../src/lib/diagLog'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 const onRelayReconnect = vi.fn(() => () => {})
@@ -81,6 +81,7 @@ describe('settings logs page', () => {
     expect(screen.queryByRole('heading', { name: 'Handshake log' })).toBeNull()
     expect(screen.queryByRole('heading', { name: 'Trade log' })).toBeNull()
     expect(document.querySelector('pre')).toBeNull()
+    expect(screen.getByText(/Debug logging is on by default during beta testing/)).toBeTruthy()
   })
 
   it('renders the full log viewer with copy and clear controls on /settings/logs', async () => {
@@ -95,5 +96,32 @@ describe('settings logs page', () => {
     expect(screen.getByRole('button', { name: 'Clear log' })).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Handshake and trade log' })).toBeTruthy()
     expect(document.querySelector('[data-log-viewer="diagnostic"]')?.textContent).toMatch(/settings-logs-test/)
+  })
+
+  it('turns diagnostic logging on by default and persists an explicit opt-out', async () => {
+    const user = userEvent.setup()
+    renderSettingsApp('/settings/logs')
+
+    const localToggle = await screen.findByLabelText('Enable local diagnostic logging')
+    const remoteToggle = screen.getByLabelText('Stream logs to bfire.org collector (/api/debug-log)')
+    expect(localToggle).toHaveProperty('checked', true)
+    expect(remoteToggle).toHaveProperty('checked', true)
+    expect(screen.getByText(/On by default during beta testing/)).toBeTruthy()
+    expect(screen.getByText(/Turn either toggle off anytime/)).toBeTruthy()
+
+    await user.click(remoteToggle)
+    expect(remoteToggle).toHaveProperty('checked', false)
+    expect(JSON.parse(localStorage.getItem(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: true,
+      remoteEnabled: false,
+    })
+
+    await user.click(localToggle)
+    expect(localToggle).toHaveProperty('checked', false)
+    expect(remoteToggle).toHaveProperty('checked', false)
+    expect(JSON.parse(localStorage.getItem(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: false,
+      remoteEnabled: false,
+    })
   })
 })

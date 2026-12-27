@@ -7,6 +7,7 @@ import {
   diagLog,
   exportDiagnosticLog,
   flushDiagnosticLog,
+  getDiagSettings,
   getDiagnosticLogCount,
   resetDiagLogForTests,
   sanitizeDiagData,
@@ -71,7 +72,24 @@ describe('diagLog privacy and buffering', () => {
     vi.useRealTimers()
   })
 
+  it('enables local and remote debug logging by default for fresh sessions', async () => {
+    const settings = getDiagSettings()
+    expect(settings.enabled).toBe(true)
+    expect(settings.remoteEnabled).toBe(true)
+    expect(JSON.parse(store.get(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: true,
+      remoteEnabled: true,
+    })
+
+    diagLog('trade', 'publish', { tradeId: 'fresh-1' })
+    await flushDiagnosticLog()
+    expect(getDiagnosticLogCount()).toBe(1)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('/api/debug-log')
+  })
+
   it('is a complete no-op when logging is disabled', async () => {
+    setDiagEnabled(false)
     const setItem = vi.spyOn(localStorage, 'setItem')
     diagLog('nostr', 'publishEvent', { kind: 1, nsec: FAKE_NSEC })
     await flushDiagnosticLog()
@@ -122,9 +140,14 @@ describe('diagLog privacy and buffering', () => {
 
   it('streams remotely only when both local and remote logging are enabled', async () => {
     setDiagEnabled(true)
+    setDiagRemoteEnabled(false)
     diagLog('trade', 'publish', { tradeId: 't1' })
     await flushDiagnosticLog()
     expect(fetchMock).not.toHaveBeenCalled()
+    expect(JSON.parse(store.get(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: true,
+      remoteEnabled: false,
+    })
 
     setDiagRemoteEnabled(true)
     diagLog('trade', 'publish', { tradeId: 't2' })
@@ -135,6 +158,34 @@ describe('diagLog privacy and buffering', () => {
       method: 'POST',
       keepalive: true,
     })
+    expect(JSON.parse(store.get(DIAG_SETTINGS_KEY) ?? '{}')).toMatchObject({
+      enabled: true,
+      remoteEnabled: true,
+    })
+  })
+
+  it('keeps an explicit opt-out across reloads and string flag values', async () => {
+    setDiagEnabled(false)
+    resetDiagLogForTests()
+    expect(getDiagSettings()).toMatchObject({ enabled: false, remoteEnabled: false })
+
+    store.set(
+      DIAG_SETTINGS_KEY,
+      JSON.stringify({ enabled: '0', remoteEnabled: 'false', deviceId: 'dev-abc123' }),
+    )
+    resetDiagLogForTests()
+    expect(getDiagSettings()).toMatchObject({
+      enabled: false,
+      remoteEnabled: false,
+      deviceId: 'dev-abc123',
+    })
+
+    store.set(
+      DIAG_SETTINGS_KEY,
+      JSON.stringify({ enabled: '1', remoteEnabled: 'true', deviceId: 'dev-abc123' }),
+    )
+    resetDiagLogForTests()
+    expect(getDiagSettings()).toMatchObject({ enabled: true, remoteEnabled: true })
   })
 
   it('ignores collector fetch rejections', async () => {
@@ -145,10 +196,11 @@ describe('diagLog privacy and buffering', () => {
     await expect(flushDiagnosticLog()).resolves.toBeUndefined()
   })
 
-  it('does not persist settings as a side effect of a disabled log call', () => {
-    expect(store.has(DIAG_SETTINGS_KEY)).toBe(false)
+  it('does not write log entries as a side effect of a disabled log call', () => {
+    setDiagEnabled(false)
     diagLog('auth', 'signer-connect', { method: 'nip07' })
-    expect(store.has(DIAG_SETTINGS_KEY)).toBe(false)
+    expect(store.has(DIAG_LOG_KEY)).toBe(false)
+    expect(getDiagnosticLogCount()).toBe(0)
   })
 
   it('clears stored entries without throwing', () => {

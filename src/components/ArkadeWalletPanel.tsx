@@ -25,6 +25,7 @@ import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { useSwapRefundClock } from '../hooks/useSwapRefundClock'
+import { reservedForTradesNote, summarizeWalletBalances } from '../lib/walletBalance'
 import { isSwapRefundReady, refundReadySwaps } from '../lib/swapRefundNotify'
 
 /** Refund locktimes are Unix seconds (or ms); show them as a local date and time. */
@@ -58,7 +59,8 @@ function AddressBlock({
 }
 
 export function ArkadeWalletPanel() {
-  const { sandbox, session, arkWallet, arkStatus, arkError, arkOpening, refreshArkWallet } = useAppState()
+  const { sandbox, session, arkWallet, arkStatus, arkError, arkOpening, refreshArkWallet, trades } = useAppState()
+  const reservedSummary = summarizeWalletBalances(arkStatus?.balanceSats, trades ?? [], session)
   const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
   const [addressQr, setAddressQr] = useState('')
@@ -192,6 +194,11 @@ export function ArkadeWalletPanel() {
   }
 
   async function reviewSend() {
+    if (reservedSummary.reservedSats > 0) {
+      setConfirmSend(false)
+      setStatus(`${reservedForTradesNote(reservedSummary.reservedSats, reservedSummary.reservedTrades.length)} Sends from this wallet resume once it locks or the trade ends.`)
+      return
+    }
     try {
       validateArkadeSend({ address: sendAddress, amount: parsedAmount })
       setConfirmSend(true)
@@ -204,6 +211,11 @@ export function ArkadeWalletPanel() {
 
   async function submitSend() {
     if (!arkWallet) return
+    if (reservedSummary.reservedSats > 0) {
+      setConfirmSend(false)
+      setStatus(`${reservedForTradesNote(reservedSummary.reservedSats, reservedSummary.reservedTrades.length)} Sends from this wallet resume once it locks or the trade ends.`)
+      return
+    }
     setSendBusy(true)
     try {
       const txid = await arkWallet.send({ address: sendAddress, amount: parsedAmount })
@@ -281,6 +293,10 @@ export function ArkadeWalletPanel() {
 
   async function swapOut() {
     if (!adapter) return
+    if (reservedSummary.reservedSats > 0) {
+      setStatus(`${reservedForTradesNote(reservedSummary.reservedSats, reservedSummary.reservedTrades.length)} Lightning payments from this wallet resume once it locks or the trade ends.`)
+      return
+    }
     setSwapBusy(true)
     try {
       const result = await adapter.payLightning(swapOutDest.trim(), parsedSwapOutAmount)
@@ -415,7 +431,7 @@ export function ArkadeWalletPanel() {
           autoCapitalize="none"
         />
       </label>
-      <button type="button" className="ghost tap" onClick={() => void swapOut()} disabled={!adapter || swapBusy || !swapOutDest.trim()}>
+      <button type="button" className="ghost tap" onClick={() => void swapOut()} disabled={!adapter || swapBusy || !swapOutDest.trim() || reservedSummary.reservedSats > 0}>
         Swap out over Lightning
       </button>
         </SettingRow>

@@ -78,7 +78,7 @@ import {
 import { publishSettlementWrap } from '../nostr/tradeSync'
 import { LightningFundingPanel } from '../components/LightningFundingPanel'
 import { WithdrawNowPrompt } from '../components/WithdrawNowPrompt'
-import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
+import { withdrawableWalletSats, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 import { myLockAmount } from '../lib/tradeLedger'
 import { canLockWithBalance } from '../ark/partialFill'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
@@ -553,7 +553,7 @@ export function TradePage() {
     }
   }
 
-  const canWithdrawSettled = hasWithdrawableWalletBalance(arkStatus?.balanceSats)
+  const canWithdrawSettled = withdrawableWalletSats({ balanceSats: arkStatus?.balanceSats, trades, session }) > 0
   const completeCopy =
     trade.stage === 'closed'
       ? canWithdrawSettled

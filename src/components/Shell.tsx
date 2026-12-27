@@ -10,7 +10,7 @@ import {
   tabForPath,
   viewTitleForPath,
 } from '../lib/nav'
-import { hasWithdrawableWalletBalance } from '../lib/withdrawNow'
+import { withdrawableWalletSats } from '../lib/withdrawNow'
 import { formatSats } from '../lib/format'
 import { isBtcListing } from '../lib/btcOffers'
 import { findListingByShareId } from '../protocol/listing'
@@ -64,9 +64,22 @@ function Tabs({ place, unreadTradeCount, balanceSats, refundReadyCount }: { plac
 }
 
 export function Shell() {
-  const { inspectorOpen, theme, unreadTradeCount, onboardingNeeded, setupToast, dismissSetupToast, listings, sandbox, arkStatus } =
-    useAppState()
-  const balanceSats = !sandbox && hasWithdrawableWalletBalance(arkStatus?.balanceSats) ? (arkStatus?.balanceSats ?? null) : null
+  const {
+    inspectorOpen,
+    theme,
+    unreadTradeCount,
+    onboardingNeeded,
+    setupToast,
+    dismissSetupToast,
+    listings,
+    sandbox,
+    arkStatus,
+    trades,
+    session,
+  } = useAppState()
+  // Only sats that are free to withdraw light the Wallet tab dot; deposits reserved for a trade awaiting lock do not.
+  const freeSats = withdrawableWalletSats({ balanceSats: arkStatus?.balanceSats, trades: trades ?? [], session })
+  const balanceSats = !sandbox && freeSats > 0 ? freeSats : null
   useSwapRefundClock()
   const refundReadyCount = refundReadySwaps().length
   const { pathname } = useLocation()

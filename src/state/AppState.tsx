@@ -227,6 +227,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const ackTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
   const wrapRetries = useRef(new Map<string, number>())
   const ingestRef = useRef<(wrap: NostrEvent) => Promise<void>>(async () => undefined)
+  const catchUpRef = useRef<() => Promise<void>>(async () => undefined)
   const ingestChain = useRef(Promise.resolve())
   const [relayEpoch, setRelayEpoch] = useState(0)
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
@@ -922,7 +923,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             tradeSyncPolicy.current.markResync(next.id)
             await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: resync.event.envelope })
             tradeSyncPolicy.current.markPublished(resync.event.rumorId)
-          } else if (decision.respondToResync) {
+          }
+          if (decision.respondToResync) {
             tradeSyncPolicy.current.markResyncResponse(next.id)
             const missingFrom = missingFromResyncBody(verified.envelope.body)
             const missing = eventsForResync(next, currentSession.tradePubkey, missingFrom)
@@ -930,6 +932,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
               await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
               tradeSyncPolicy.current.markPublished(event.rumorId)
             }
+          }
+          if (decision.resync || decision.respondToResync || verified.envelope.type === 'trade.resync') {
+            void catchUpRef.current()
           } else if (decision.ack) {
             tradeSyncPolicy.current.noteAckNeeded(next.id, verified.envelope.seq)
             if (!ackTimers.current.has(next.id)) {
@@ -962,6 +967,27 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     ingestRef.current = ingestTradeWrap
   }, [ingestTradeWrap])
 
+  const catchUpInFlight = useRef(false)
+  const catchUpTradeWraps = useCallback(async () => {
+    const currentSession = sessionRef.current
+    if (!currentSession || sandboxRef.current) return
+    if (!currentSession.tradePubkey || !currentSession.tradeSecretHex) return
+    if (catchUpInFlight.current) return
+    catchUpInFlight.current = true
+    try {
+      const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current)
+      for (const wrap of wraps) {
+        await ingestTradeWrap(wrap)
+      }
+    } finally {
+      catchUpInFlight.current = false
+    }
+  }, [ingestTradeWrap])
+
+  useEffect(() => {
+    catchUpRef.current = catchUpTradeWraps
+  }, [catchUpTradeWraps])
+
   // Trade wrap sync uses the local Trade Key only. Never query, subscribe to,
   // or decrypt kind:1059 gift wraps with the user's NIP-46 / session.pubkey.
   const refreshTradeSync = useCallback(async () => {
@@ -970,10 +996,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!currentSession.tradePubkey || !currentSession.tradeSecretHex) return
     setTradeSyncStatus('Checking relays for trade updates…')
     try {
-      const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current)
-      for (const wrap of wraps) {
-        await ingestTradeWrap(wrap)
-      }
+      await catchUpTradeWraps()
       if (currentSession.tradePubkey) {
         for (const stored of tradesRef.current) {
           if (stored.demo || stored.trade.sandbox) continue
@@ -999,12 +1022,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           })
           tradeSyncPolicy.current.markPublished(resync.event.rumorId)
         }
+        await catchUpTradeWraps()
       }
       setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))
     } catch (error) {
       setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
     }
-  }, [ingestTradeWrap, publishTradeEvents])
+  }, [catchUpTradeWraps, publishTradeEvents])
 
   useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return

@@ -152,6 +152,18 @@ export function decideIncomingTradeSync(options: {
   if (options.duplicate || !incoming) {
     return { incoming, duplicate: options.duplicate, ack: false, resync: false, respondToResync: false }
   }
+  if (options.envelope.type === 'trade.resync') {
+    // A resync request must still replay this device's missing events, even if this
+    // device also has a sequence gap. Otherwise both sides only ping-pong resyncs
+    // and post-lock events such as trade.fulfill never get re-wrapped.
+    return {
+      incoming,
+      duplicate: false,
+      ack: false,
+      resync: options.needsResync && options.policy.shouldEmitResync(options.stored.id),
+      respondToResync: options.policy.shouldRespondToResync(options.stored.id),
+    }
+  }
   if (options.needsResync) {
     return {
       incoming,
@@ -159,15 +171,6 @@ export function decideIncomingTradeSync(options: {
       ack: false,
       resync: options.policy.shouldEmitResync(options.stored.id),
       respondToResync: false,
-    }
-  }
-  if (options.envelope.type === 'trade.resync') {
-    return {
-      incoming,
-      duplicate: false,
-      ack: false,
-      resync: false,
-      respondToResync: options.policy.shouldRespondToResync(options.stored.id),
     }
   }
   if (options.envelope.type === 'trade.ack' || !options.applied) {

@@ -366,7 +366,9 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
       return null
     case 'trade.release':
-      if (state.stage !== 'handoff' && !state.shipped) return 'Release requires handoff'
+      if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled' || state.shipped)) {
+        return 'Release requires locked deposits'
+      }
       if (role !== 'buyer') return 'Only the buyer can release payment'
       if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
       return null

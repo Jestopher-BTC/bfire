@@ -42,7 +42,7 @@ describe('trade wrap relay filters', () => {
     ]
     expect(filters.length).toBeGreaterThan(0)
     for (const filter of filters) {
-      expect(filter).toEqual({ kinds: [1059], '#p': [session.tradePubkey], limit: 200 })
+      expect(filter).toEqual({ kinds: [1059], '#p': [session.tradePubkey], limit: 500 })
       expect(filter['#p']).not.toContain(session.pubkey)
     }
   })

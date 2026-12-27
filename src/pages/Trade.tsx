@@ -350,7 +350,10 @@ export function TradePage() {
     try {
       const current = getStoredTrade(stored!.id) ?? stored!
       let payload = body
-      if ((type === 'trade.fulfill' || type === 'trade.delivery_info') && escrowNeedsCheck(current)) {
+      if (
+        (type === 'trade.fulfill' || type === 'trade.delivery_info' || type === 'trade.release') &&
+        escrowNeedsCheck(current)
+      ) {
         throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
       }
       if (type === 'trade.split_propose' && liveSettlementRequired(current)) {
@@ -421,6 +424,10 @@ export function TradePage() {
         return
       }
       if (!session) throw new Error('Unlock this device before settling the escrow.')
+      const current = getStoredTrade(stored.id) ?? stored
+      if (action !== 'forfeit' && escrowNeedsCheck(current)) {
+        throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
+      }
       if (action === 'forfeit') {
         const finished = await executeLiveTimeoutForfeit({
           stored,
@@ -435,7 +442,7 @@ export function TradePage() {
         return
       }
       const started = await beginLiveSettlement({
-        stored: getStoredTrade(stored.id) ?? stored,
+        stored: current,
         session,
         role,
         action,
@@ -584,6 +591,7 @@ export function TradePage() {
         demo={stored.demo}
         lockReady={!mustLock || (lockReady && walletCoversLock)}
         payingToLock={payingToLock}
+        escrowUnconfirmed={escrowUnconfirmed}
         actions={{
           onSendOffer: () => void act('trade.offer', offerBodyFor(stored, session)),
           onAccept: () =>

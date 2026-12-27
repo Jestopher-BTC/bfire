@@ -119,14 +119,15 @@ function ingest(
     policy.markPublished(resync.event.rumorId)
     published.push('trade.resync')
     party.publishes.push('trade.resync')
-  } else if (decision.respondToResync) {
+  }
+  if (decision.respondToResync) {
     policy.markResyncResponse(next.id)
     for (const pending of policy.selectSends(pendingResend(party.stored, party.session.tradePubkey!))) {
       published.push(pending.envelope.type)
       party.publishes.push(pending.envelope.type)
       policy.markPublished(pending.rumorId)
     }
-  } else if (decision.ack) {
+  } else if (!decision.resync && decision.ack) {
     policy.noteAckNeeded(next.id, verified.envelope.seq)
   }
   return { duplicate: false, decision, published }

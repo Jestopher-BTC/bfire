@@ -197,12 +197,14 @@ describe('TradeStepper', () => {
     expect(expandedSteps(deliveryBuyer.container)[0].getAttribute('data-step')).toBe('3')
     expect(stepperPrimaryButtons(deliveryBuyer.container)).toHaveLength(1)
     expect(screen.getByRole('button', { name: 'Send delivery details' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
     cleanup()
 
     const handoffSeller = renderStep(stored.trade, 'seller')
     expect(expandedSteps(handoffSeller.container)[0].getAttribute('data-step')).toBe('3')
-    expect(stepperPrimaryButtons(handoffSeller.container)).toHaveLength(1)
-    expect(screen.getByText("Waiting for the buyer's delivery details. You can chat, or record what you already agreed.")).toBeTruthy()
+    expect(stepperPrimaryButtons(handoffSeller.container)).toHaveLength(0)
+    expect(screen.getByText('Add shipping or handoff update (optional). You can chat, or record what you already agreed.')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add handoff update (optional)' })).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'buyer', 'trade.delivery_info', {
@@ -210,14 +212,15 @@ describe('TradeStepper', () => {
       details: 'Saturday noon at the cafe',
     }).stored
     const waitingBuyer = renderStep(stored.trade, 'buyer')
-    expect(stepperPrimaryButtons(waitingBuyer.container)).toHaveLength(0)
+    expect(stepperPrimaryButtons(waitingBuyer.container)).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
     expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
     cleanup()
 
     const sellerSeesDetails = renderStep(stored.trade, 'seller')
-    expect(stepperPrimaryButtons(sellerSeesDetails.container)).toHaveLength(1)
+    expect(stepperPrimaryButtons(sellerSeesDetails.container)).toHaveLength(0)
     expect(screen.getByText('Saturday noon at the cafe')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Confirm & mark handed off' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add handoff update (optional)' })).toBeTruthy()
     cleanup()
 
     stored = applyLocalAction(stored, null, 'seller', 'trade.fulfill', { mode: 'meetup', details: 'Cafe' }).stored
@@ -321,8 +324,7 @@ describe('TradeStepper', () => {
     expect(screen.getByText("Reason: Can't ship to that address")).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Decline' }))
     await confirmAction(user, 'Confirm')
-    expect(screen.queryByRole('button', { name: 'Release payment' })).toBeNull()
-    expect(screen.getByText('Waiting on seller')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Release payment' })).toBeTruthy()
 
     await user.click(screen.getByRole('button', { name: 'Seller' }))
     await user.click(screen.getByText('More options ▾'))
@@ -331,7 +333,7 @@ describe('TradeStepper', () => {
     await user.click(screen.getByRole('button', { name: 'Confirm mutual cancel' }))
     await user.click(screen.getByRole('button', { name: 'Withdraw request' }))
     await confirmAction(user, 'Confirm')
-    expect(screen.getByRole('button', { name: 'Confirm & mark shipped' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add shipping update (optional)' })).toBeTruthy()
 
     await user.click(screen.getByText('More options ▾'))
     await user.click(screen.getByRole('button', { name: 'Mutual cancel' }))

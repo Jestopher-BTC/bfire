@@ -158,12 +158,9 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
     return `Your deposit is in. If the ${other} does not lock within ${flakeWindowPhrase()}, this trade ends. Locked sats stay recoverable from escrow; they do not automatically hop to ${lud16}.`
   }
   if (role === 'buyer') {
-    if (trade.shipped || trade.stage === 'handoff') {
-      return `Tap Confirm & release once you inspect the item — ${bond} returns. Withdraw now to ${lud16} from Payout.`
-    }
-    return `After you inspect the item and confirm, ${bond} returns. Withdraw now to ${lud16} from Payout.`
+    return `Coordinate delivery or meetup in chat, then release payment once you have the item — ${bond} returns. Withdraw now to ${lud16} from Payout.`
   }
-  return `When the buyer confirms and releases, your ${bond} deposit and the item payment are ready. Withdraw now to ${lud16} from Payout.`
+  return `The buyer can release payment once they have the item. Optional shipping or handoff notes help, and they are not required. Withdraw now to ${lud16} from Payout.`
 }
 
 function handshakeAt(trade: TradeState, type: string): number | null {

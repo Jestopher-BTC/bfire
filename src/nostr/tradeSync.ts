@@ -47,8 +47,13 @@ export function shouldRememberTradeWrap(read: TradeWrapReadResult): boolean {
   return read.retryable !== true
 }
 
+export const TRADE_WRAP_HISTORY_LIMIT = 500
+export const TRADE_WRAP_CATCH_UP_MS = 8_000
+
 export function tradeWrapFilter(tradePubkey: string): Filter {
-  return { kinds: [GIFT_WRAP_KIND], '#p': [tradePubkey], limit: 200 }
+  // Gift-wrap timestamps are randomized, so catch-up always re-reads recent history
+  // for this trade key rather than filtering by trade start time.
+  return { kinds: [GIFT_WRAP_KIND], '#p': [tradePubkey], limit: TRADE_WRAP_HISTORY_LIMIT }
 }
 
 export function sessionTradePubkey(session: Session): string {
@@ -197,7 +202,7 @@ export async function readTradeWrap(session: Session, wrap: NostrEvent): Promise
 export async function fetchTradeWraps(
   session: Session,
   relays: string[],
-  timeoutMs = 4000,
+  timeoutMs = TRADE_WRAP_CATCH_UP_MS,
   client?: RelayClient,
 ): Promise<NostrEvent[]> {
   const filter = tradeWrapFilter(sessionTradePubkey(session))

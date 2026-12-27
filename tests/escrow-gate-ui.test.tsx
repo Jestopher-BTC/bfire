@@ -61,7 +61,7 @@ async function openAsSeller(trade: LockedLiveTrade) {
 }
 
 function markShipped() {
-  fireEvent.click(screen.getByRole('button', { name: /mark (shipped|handed off)/i }))
+  fireEvent.click(screen.getByRole('button', { name: /Add (shipping|handoff) update \(optional\)/i }))
   fireEvent.click(screen.getByRole('button', { name: 'Confirm handoff' }))
 }
 

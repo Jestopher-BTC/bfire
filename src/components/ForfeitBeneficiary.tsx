@@ -14,12 +14,13 @@ export function ForfeitBeneficiary({
   listing,
   compact = false,
 }: {
-  listing: Pick<Listing, 'forfeit' | 'forfeitAddress' | 'forfeitLabel'>
+  listing: Pick<Listing, 'forfeit' | 'forfeitAddress'>
   compact?: boolean
 }) {
   const address = listingForfeitAddress(listing)
   const verified = isVerifiedForfeitAddress(address)
-  const label = listing.forfeitLabel || forfeitLabelFor(address)
+  // The listing's own label tag is seller-written, so a fake "OpenSats" label must never reach this screen.
+  const label = forfeitLabelFor(address)
   const shown = displayForfeitAddress(address)
 
   return (

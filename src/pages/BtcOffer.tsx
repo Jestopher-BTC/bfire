@@ -12,6 +12,7 @@ import { PriceAmount } from '../components/PriceAmount'
 import { satsFromUsd } from '../lib/btcPrice'
 import { useBtcPrice } from '../state/BtcPrice'
 import { signEventWithSession } from '../nostr/auth'
+import { assertSafeLiveTerms } from '../ark/liveTerms'
 import {
   BTC_BOND_PRESETS,
   DEFAULT_BTC_BOND_RATIO,
@@ -109,6 +110,7 @@ export function BtcOfferPage() {
         fiatMaxUsd: fiatMaxUsd ? Number(fiatMaxUsd) : undefined,
       }
       const unsigned = unsignedListingEvent(listingDraft)
+      if (!sandbox) assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)
       if (!listing) {
@@ -283,7 +285,6 @@ export function BtcOfferPage() {
           listing={{
             forfeit: defaultBeneficiary.lightningAddress,
             forfeitAddress: defaultBeneficiary.lightningAddress,
-            forfeitLabel: defaultBeneficiary.label,
           }}
         />
         {!sandbox && !pinnedArkForBeneficiary(defaultBeneficiary) ? (

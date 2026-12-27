@@ -25,6 +25,8 @@ import { isValidPartialDelta } from '../protocol/payoff'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint } from '../lib/listingLocation'
+import { UNVERIFIED_FORFEIT_WARNING, isVerifiedForfeitAddress } from '../lib/forfeitRegistry'
+import { listingForfeitAddress } from './ForfeitBeneficiary'
 import { DeliveryLinks } from './DeliveryLinks'
 import { MeetupMap } from './MeetupMap'
 import { TradeConfirmModal } from './TradeConfirmModal'
@@ -751,6 +753,11 @@ export function TradeStepper({
                 Lightning Address. After both deposits lock, a refund needs the other person's agreement or the timeout path.
                 When the trade settles, withdraw now to {myLud16 || 'your Lightning Address'} from Payout.
               </p>
+              {demo || isVerifiedForfeitAddress(listingForfeitAddress(trade.listing)) ? null : (
+                <p className="forfeit-warning" role="alert">
+                  {UNVERIFIED_FORFEIT_WARNING}
+                </p>
+              )}
               <CashAppHint />
             </>
           ) : null}

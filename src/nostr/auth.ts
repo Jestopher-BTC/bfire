@@ -95,13 +95,21 @@ function isLostPairingError(error: unknown): boolean {
   )
 }
 
+/** The remote signer picks this URL. Only follow https so it cannot run script in the app's origin. */
+export function openSignerAuthUrl(url: string): void {
+  if (typeof window === 'undefined') return
+  try {
+    if (new URL(url).protocol === 'https:') window.open(url, '_blank', 'noopener,noreferrer')
+  } catch {
+    // Ignore a malformed approval link.
+  }
+}
+
 function nip46SignerParams(pool: SimplePool) {
   return {
     pool,
     timeout: NIP46_SIGN_TIMEOUT_MS,
-    onauth: (url: string) => {
-      if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer')
-    },
+    onauth: openSignerAuthUrl,
   }
 }
 
@@ -365,9 +373,7 @@ export async function waitForNostrConnect(
   const bunker = await BunkerSigner.fromURI(hexToBytes(nip46ClientSecretHex), uri, {
     pool,
     timeout: NIP46_SIGN_TIMEOUT_MS,
-    onauth: (url: string) => {
-      if (typeof window !== 'undefined' && url) window.open(url, '_blank', 'noopener,noreferrer')
-    },
+    onauth: openSignerAuthUrl,
   }, maxWaitMs)
   const pubkey = await bunker.getPublicKey()
   const bunkerUri = toBunkerURL({

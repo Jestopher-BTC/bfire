@@ -17,6 +17,8 @@ import { arkadeNetwork } from '../ark/config'
 import { executeLiveTimeoutForfeit, liveSettlementRequired } from '../protocol/liveSettlement'
 import { publishSettlementWrap } from '../nostr/tradeSync'
 
+const FORFEIT_RETRY_MS = 30_000
+
 export function TimerWatcher() {
   const { trades, upsertTrade, session, customRelays } = useAppState()
   const tradesRef = useRef(trades)
@@ -27,8 +29,21 @@ export function TimerWatcher() {
 
   useEffect(() => {
     let cancelled = false
+    let ticking = false
+    const forfeitRetryAt = new Map<string, number>()
 
     async function tick() {
+      // A tick can wait on the operator for longer than the interval. Never submit the same forfeit twice.
+      if (ticking) return
+      ticking = true
+      try {
+        await checkTrades()
+      } finally {
+        ticking = false
+      }
+    }
+
+    async function checkTrades() {
       const current = tradesRef.current
       for (const stored of current) {
         if (cancelled) return
@@ -53,6 +68,7 @@ export function TimerWatcher() {
           if (!stored.demo && !trade.sandbox && liveFundingCommitted(stored)) {
             if (stored.trade.settleArkTxid || !session) continue
             if (!liveSettlementRequired(stored)) continue
+            if (Date.now() < (forfeitRetryAt.get(stored.id) ?? 0)) continue
             try {
               const role = roleForStoredTrade(stored, session)
               const finished = await executeLiveTimeoutForfeit({
@@ -65,6 +81,7 @@ export function TimerWatcher() {
               upsertTrade(finished.stored)
               await publishSettlementWrap(session, finished.stored, finished.complete, customRelays)
             } catch (error) {
+              forfeitRetryAt.set(stored.id, Date.now() + FORFEIT_RETRY_MS)
               diagLog(
                 'arkade',
                 'forfeit',
@@ -139,7 +156,7 @@ export function TimerWatcher() {
       cancelled = true
       window.clearInterval(id)
     }
-  }, [upsertTrade])
+  }, [upsertTrade, session, customRelays])
 
   return null
 }

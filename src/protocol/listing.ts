@@ -130,6 +130,16 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
   const title = tag(event, 'title')
   const price = event.tags.find((t) => t[0] === 'price')
   if (!d || !title || !price?.[1]) return null
+  // Any client can publish kind 30402. A "50 USD" price must never read as 50 sats.
+  const priceSats = Number(price[1])
+  if (!Number.isSafeInteger(priceSats) || priceSats <= 0) return null
+  if (price[2] && !/^sats?$/i.test(price[2])) return null
+  const bondRatio = Number(
+    tag(event, 'bond_ratio') ??
+      (listingMarketFromEvent(event) === 'btc' ? DEFAULT_BTC_BOND_RATIO : DEFAULT_BOND_RATIO),
+  )
+  const timeoutSec = Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC)
+  if (!(bondRatio > 0 && bondRatio <= 1) || !Number.isSafeInteger(timeoutSec) || timeoutSec <= 0) return null
   const expiration = Number(tag(event, 'expiration') ?? 0)
   if (expiration && expiration < Math.floor(Date.now() / 1000)) return null
   const geohash = tag(event, 'g') ?? ''
@@ -144,16 +154,13 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     title,
     summary: tag(event, 'summary') ?? '',
     description: event.content,
-    priceSats: Number(price[1]),
+    priceSats,
     geohash,
     location: tag(event, 'location') ?? '',
     status: listingStatusFromEvent(event),
     arkServer: tag(event, 'ark_server') ?? DEFAULT_ARK_SERVER,
-    bondRatio: Number(
-      tag(event, 'bond_ratio') ??
-        (listingMarketFromEvent(event) === 'btc' ? DEFAULT_BTC_BOND_RATIO : DEFAULT_BOND_RATIO),
-    ),
-    timeoutSec: Number(tag(event, 'timeout_sec') ?? DEFAULT_TIMEOUT_SEC),
+    bondRatio,
+    timeoutSec,
     forfeit,
     forfeitAddress: forfeit,
     forfeitLabel: forfeitLabelFor(forfeit, tag(event, 'forfeit_label') ?? ''),

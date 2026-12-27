@@ -47,6 +47,7 @@ import {
   type SellDraft,
 } from '../lib/sellDraft'
 import { signEventWithSession } from '../nostr/auth'
+import { assertSafeLiveTerms } from '../ark/liveTerms'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { InlineConfirm } from '../components/InlineConfirm'
@@ -245,6 +246,7 @@ export function SellPage() {
       }
 
       const unsigned = unsignedListingEvent(listingDraft)
+      if (!sandbox) assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)
       if (!listing) {

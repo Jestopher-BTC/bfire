@@ -20,6 +20,18 @@ export function bolt11AmountSats(invoice: string): number | null {
   return Math.round(sats)
 }
 
+const MSATS_PER_BTC = 100_000_000_000n
+const DIVISOR: Record<string, bigint> = { '': 1n, m: 1_000n, u: 1_000_000n, n: 1_000_000_000n, p: 1_000_000_000_000n }
+
+/** Exact invoice amount in millisats, for payment checks. Returns null for amountless or sub-millisat invoices. */
+export function bolt11AmountMsats(invoice: string): bigint | null {
+  const match = HRP_AMOUNT.exec(invoice.trim())
+  const divisor = DIVISOR[match?.[3]?.toLowerCase() ?? '']
+  if (!match || !divisor) return null
+  const scaled = BigInt(match[2]) * MSATS_PER_BTC
+  return scaled % divisor === 0n ? scaled / divisor : null
+}
+
 export function swapInQuote(netSats: number, invoice: string): {
   netSats: number
   invoiceSats: number

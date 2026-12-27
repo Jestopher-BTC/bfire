@@ -15,6 +15,13 @@ export function canRenderLeaflet(): boolean {
   }
 }
 
+/** Leaflet renders string popups as HTML. Listing titles come from public relays, so pass a text node instead. */
+export function popupText(value: string): HTMLElement {
+  const node = document.createElement('span')
+  node.textContent = value
+  return node
+}
+
 export function MeetupMap({
   listings,
   center,
@@ -74,7 +81,7 @@ export function MeetupMap({
             fillOpacity: 0.18,
           })
             .addTo(instance)
-            .bindPopup(listing.title)
+            .bindPopup(popupText(listing.title))
           L.circleMarker([point.lat, point.lon], {
             radius: 7,
             color: '#f0a03a',
@@ -83,7 +90,7 @@ export function MeetupMap({
             weight: 1,
           })
             .addTo(instance)
-            .bindPopup(`${listing.title} · ${formatRadius(listingRadiusKm(listing) ?? 15)}`)
+            .bindPopup(popupText(`${listing.title} · ${formatRadius(listingRadiusKm(listing) ?? 15)}`))
           bounds.push([point.lat, point.lon])
         }
         if (bounds.length === 1) {

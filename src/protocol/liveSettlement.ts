@@ -10,6 +10,7 @@ import {
 } from '../ark/settlement'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from './constants'
 import type { Role, Session, StoredTrade } from '../types'
+import { countersignRefusal } from './settlementPolicy'
 
 export type { SettlementAction }
 
@@ -200,6 +201,8 @@ export async function finishLiveSettlement(input: {
       complete,
     }
   }
+  const refusal = countersignRefusal(input.stored, input.role, input.proposal)
+  if (refusal) throw new Error(refusal)
   const network = input.network ?? ARKADE_NETWORK
   const ctx = await settlementContextFromTrade({
     stored: input.stored,

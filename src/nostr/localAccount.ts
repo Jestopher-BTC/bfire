@@ -9,7 +9,12 @@ import {
 } from './identity'
 import { nsecFromSecret } from './keys'
 import { lockVaultSecrets, unlockVaultSecrets, vaultEnvelopeJson, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
+import type { Event as NostrEvent } from 'nostr-tools'
 import type { Session } from '../types'
+
+/** The recovery key opens the vault, but only the vault holds the wallet seed. */
+export const VAULT_NOT_BACKED_UP_MESSAGE =
+  'No relay saved your encrypted vault. Your recovery key cannot restore this wallet yet. Go to Settings and save the vault again before you add sats.'
 
 export function recoveryKeyFromSession(session: Session | null | undefined): string | null {
   if (!session?.secretHex) return null
@@ -23,12 +28,21 @@ function requireLocalSession(session: Session): Session {
   return session
 }
 
+/** Keep the local vault when relays are down, but report it: until one relay has it, the wallet seed has no backup. */
+export async function publishVault(signed: NostrEvent, relays: string[]): Promise<boolean> {
+  try {
+    return (await publishBfireIdentity(signed, relays)).ok.length > 0
+  } catch {
+    return false
+  }
+}
+
 export async function sealVaultWithLocalKey(
   session: Session,
   secrets: VaultSecrets,
   relays: string[],
   passphrase?: string,
-): Promise<{ session: Session; envelope: VaultEnvelopeV2 }> {
+): Promise<{ session: Session; envelope: VaultEnvelopeV2; published: boolean }> {
   const local = requireLocalSession(session)
   const { currentVaultRecovery } = await import('../ark/recoveryStore')
   const recovery = currentVaultRecovery()
@@ -44,14 +58,11 @@ export async function sealVaultWithLocalKey(
     encryptedVault,
   })
   const signed = await signEventWithSession(local, unsigned)
-  try {
-    await publishBfireIdentity(signed, relays)
-  } catch {
-    // Keep the local vault even if a relay is down during first setup.
-  }
+  const published = await publishVault(signed, relays)
   return {
     session: applyVaultToSession(local, secrets, envelope.lock),
     envelope,
+    published,
   }
 }
 

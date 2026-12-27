@@ -29,6 +29,10 @@ import { computeTermsHash, termsFromListing } from '../protocol/tradeEnvelope'
 import { activeRelays } from '../nostr/relayList'
 import { trimCancelNote } from '../protocol/tradeReducer'
 import { useNow } from '../hooks/useNow'
+import { useEscrowCheck } from '../hooks/useEscrowCheck'
+import { EscrowCheckBanner, ESCROW_UNCONFIRMED_MESSAGE } from '../components/EscrowCheckBanner'
+import { escrowNeedsCheck } from '../ark/verifyLive'
+import { assertSafeDeadline, assertSafeLiveTerms, assertSettleableSplit } from '../ark/liveTerms'
 import { applyPracticeAction, nextPracticeAction } from '../sandbox/practiceScript'
 import { practiceScenarioFor } from '../sandbox/samples'
 import { isBtcListing, listingPaymentRail, paymentRailLabel } from '../lib/btcOffers'
@@ -113,16 +117,7 @@ export function TradePage() {
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
   const now = useNow()
-  useEffect(() => {
-    if (!stored || stored.demo || stored.trade.sandbox) return
-    if (!liveSettlementRequired(stored)) return
-    if (!stored.trade.timeoutAt || liveNow(stored.trade, now) < stored.trade.timeoutAt) return
-    if (stored.trade.stage !== 'locked' && stored.trade.stage !== 'handoff' && stored.trade.stage !== 'rolled') return
-    if (stored.trade.settleArkTxid) return
-    void settleLive('forfeit')
-    // Timeout forfeit is initiated once per expiry; settleLive records the proposal on the trade.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stored?.id, stored?.trade.timeoutAt, stored?.trade.stage, stored?.settlement?.status, now])
+  const escrowUnconfirmed = useEscrowCheck(stored, getStoredTrade, upsertTrade)
   const tradeStep = stored ? currentUserStep(stored.trade) : 1
   const reputationAttached = Boolean(
     stored && stored.trade.listing.reputationAttached !== false && !stored.trade.listing.sample && !stored.demo,
@@ -206,6 +201,9 @@ export function TradePage() {
     if (recoveredTxid) {
       return writeLocal(current, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid }))
     }
+    // Signing is automatic from here, so check the terms again before this device commits sats.
+    assertSafeLiveTerms(current.trade.listing)
+    assertSafeDeadline(timeoutAt)
     const built = buildLiveFundingTx(context)
     let next = current
     const mine = latestFundingShare(next, role)
@@ -326,9 +324,17 @@ export function TradePage() {
     try {
       const current = getStoredTrade(stored!.id) ?? stored!
       let payload = body
+      if ((type === 'trade.fulfill' || type === 'trade.delivery_info') && escrowNeedsCheck(current)) {
+        throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
+      }
+      if (type === 'trade.split_propose' && liveSettlementRequired(current)) {
+        assertSettleableSplit(current.trade.listing, Number(body.buyerSats))
+      }
       if (!current.demo && type === 'trade.fund_psbt') {
         if (!arkWallet || !session?.arkPubkey) throw new Error('Open the live Arkade wallet before locking deposits.')
         assertLiveForfeitDestination(current.trade.listing)
+        assertSafeLiveTerms(current.trade.listing)
+        assertSafeDeadline(agreedTradeTimeoutAt(current))
         const amount = role === 'buyer' ? current.trade.payoff.buyerLock : current.trade.payoff.sellerBond
         const share = await collectLiveFundingShare({
           wallet: arkWallet,
@@ -525,6 +531,14 @@ export function TradePage() {
 
       {!sandbox && !stored.demo && currentUserStep(trade) === 2 && !(role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded) ? (
         <LightningFundingPanel lockSats={myLockAmount(trade, role)} onReadyChange={setLockReady} />
+      ) : null}
+
+      {escrowUnconfirmed ? <EscrowCheckBanner check={stored.escrowCheck} /> : null}
+      {stored.termsFromPeer && trade.stage === 'offered' && role === 'seller' ? (
+        <p className="error" role="alert">
+          This device has not seen the listing in this offer. The buyer supplied the title, price, and forfeit address.
+          Compare them with your own listing before you accept.
+        </p>
       ) : null}
 
       <TradeStepper

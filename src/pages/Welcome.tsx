@@ -9,15 +9,16 @@ import {
   createVaultSecrets,
   fetchBfireIdentity,
   parseEncryptedVaultPlaintext,
-  publishBfireIdentity,
   tradePubkeyFromSecrets,
   type BfireIdentityRecord,
 } from '../nostr/identity'
 import {
   decryptLocalVaultPlaintext,
+  publishVault,
   recoveryKeyFromSession,
   rememberVaultPassphrase,
   sealVaultWithLocalKey,
+  VAULT_NOT_BACKED_UP_MESSAGE,
 } from '../nostr/localAccount'
 import { lockVaultSecrets, unlockVaultSecrets, vaultEnvelopeJson, WrongPassphraseError, type VaultEnvelopeV2, type VaultSecrets } from '../lib/vaultCrypto'
 import { qrDataUrl } from '../lib/qr'
@@ -55,6 +56,7 @@ export function WelcomePage() {
   const navigate = useNavigate()
   const relays = useMemo(() => activeRelays(customRelays), [customRelays])
   const [status, setStatus] = useState('')
+  const [vaultBackedUp, setVaultBackedUp] = useState(true)
   const [bunker, setBunker] = useState('')
   const [pairingUri, setPairingUri] = useState('')
   const [pairingQr, setPairingQr] = useState('')
@@ -143,6 +145,7 @@ export function WelcomePage() {
     setSession(sealed.session)
     setEnvelope(sealed.envelope)
     setStep('backup')
+    setVaultBackedUp(sealed.published)
     setStatus('')
   }
 
@@ -302,11 +305,7 @@ export function WelcomePage() {
 
   async function finishCreate(signed: NostrEvent, nextEnvelope: VaultEnvelopeV2, nextSecrets: VaultSecrets) {
     if (!session) return
-    try {
-      await publishBfireIdentity(signed, relays)
-    } catch {
-      // Local unlock still proceeds if relays are unreachable during first setup.
-    }
+    setVaultBackedUp(await publishVault(signed, relays))
     setSession(applyVaultToSession(session, nextSecrets, nextEnvelope.lock))
     setEnvelope(nextEnvelope)
     setStep('extras')
@@ -382,6 +381,7 @@ export function WelcomePage() {
           return
         }
         const sealed = await sealVaultWithLocalKey(session, currentSecrets, relays, passphrase)
+        setVaultBackedUp(sealed.published)
         setSession(sealed.session)
         setEnvelope(sealed.envelope)
         setSecrets(currentSecrets)
@@ -435,6 +435,7 @@ export function WelcomePage() {
       <p className="kicker">Welcome</p>
       <h1>{localBackup ? 'Save your recovery key' : journey === 'B' ? 'Unlock BFire on this device' : 'Set up BFire'}</h1>
       <p className="muted">{stepLabel}</p>
+      {vaultBackedUp ? null : <p className="error" role="alert">{VAULT_NOT_BACKED_UP_MESSAGE}</p>}
 
       {step === 'connect' ? (
         <article className="panel stack">

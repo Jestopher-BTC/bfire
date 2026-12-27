@@ -875,6 +875,43 @@ function releasePreStateGap(state: ReducedTrade): ReducedTrade | null {
   return null
 }
 
+/**
+ * Trades started before control events became out-of-band numbered trade.resync / trade.ack inside
+ * the author's state sequence. Such a legacy control event only advances the author's sequence when
+ * it is contiguous, and resync replies never resend control events, so a legacy control event that
+ * was lost mid-stream leaves a gap that can never be filled. Later state events from that author
+ * then sit in the buffer forever, even after the author has already applied state events.
+ *
+ * When the buffer holds state events from an author that is known to have used legacy sequenced
+ * control events, and the earliest of them is valid for the current stage, skip the unfillable
+ * legacy control gap in front of it so it (and anything contiguous after it) can apply.
+ */
+function isLegacySequencedControl(event: VerifiedTradeEvent): boolean {
+  return isControlEvent(event) && !isOutOfBandControl(event) && event.envelope.seq < CONTROL_SEQ_BASE
+}
+
+function releaseLegacyControlGap(state: ReducedTrade): ReducedTrade | null {
+  const authors = new Set(state.buffered.map((event) => event.authorTradePubkey))
+  for (const author of authors) {
+    const legacyControl = [...state.applied, ...state.buffered].some(
+      (event) => event.authorTradePubkey === author && isLegacySequencedControl(event),
+    )
+    if (!legacyControl) continue
+    const seen = state.lastSeqByAuthor[author] ?? 0
+    const stateEvents = state.buffered
+      .filter((event) => event.authorTradePubkey === author && !isControlEvent(event))
+      .sort((a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt)
+    const first = stateEvents[0]
+    if (!first || first.envelope.seq <= seen + 1) continue
+    if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
+    if (canApplyTransition(state, first)) continue
+    const next = cloneState(state)
+    next.lastSeqByAuthor[author] = first.envelope.seq - 1
+    return next
+  }
+  return null
+}
+
 function drainBuffer(state: ReducedTrade): ReducedTrade {
   let current = catchUpControlSeq(state)
   let progressed = true
@@ -894,6 +931,14 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
       const released = releasePreStateGap(current)
       if (released) {
         current = released
+        progressed = true
+        continue
+      }
+      // Legacy trades can also lose legacy sequenced control events mid-stream, after the
+      // author already applied state events; skip that unfillable gap the same way.
+      const releasedLegacy = releaseLegacyControlGap(current)
+      if (releasedLegacy) {
+        current = releasedLegacy
         progressed = true
         continue
       }

@@ -119,15 +119,15 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
 
   if (trade.stage === 'closed') {
     return role === 'buyer'
-      ? `Settled. Your ${bond} deposit is in your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
-      : `Settled. Your ${bond} deposit and the item payment are in your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+      ? `Settled. Your ${bond} deposit is ready. Withdraw now to ${lud16} from Payout.`
+      : `Settled. Your ${bond} deposit and the item payment are ready. Withdraw now to ${lud16} from Payout.`
   }
   if (trade.stage === 'partial') {
     const mine = role === 'buyer' ? trade.payoff.partial?.buyer : trade.payoff.partial?.seller
-    return `Settled with a split. ${formatSatsWithUsd(mine ?? 0)} is in your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+    return `Settled with a split. ${formatSatsWithUsd(mine ?? 0)} is ready. Withdraw now to ${lud16} from Payout.`
   }
   if (trade.stage === 'canceled' && tradeHasLockedSats(trade)) {
-    return `Canceled. Locked sats returned to your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+    return `Canceled. Locked sats returned. Withdraw now to ${lud16} from Payout.`
   }
   if (isTradeFinished(trade)) {
     return 'This trade ended before deposits locked. Nothing moved.'
@@ -135,14 +135,14 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
   if (trade.splitRequest) {
     const delta = discountDeltaFromSplit(trade)
     if (delta) {
-      return `A ${formatSatsWithUsd(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. Your deposit still returns to your embedded BFire wallet; withdraw to ${lud16} from Payout.`
+      return `A ${formatSatsWithUsd(delta)} discount is waiting. Approve it to settle, or decline to keep the original price. After settlement, withdraw now to ${lud16} from Payout.`
     }
-    return `A split is waiting. Approve it to settle, or decline to keep going. Your deposit still returns to your embedded BFire wallet; withdraw to ${lud16} from Payout.`
+    return `A split is waiting. Approve it to settle, or decline to keep going. After settlement, withdraw now to ${lud16} from Payout.`
   }
   if (trade.cancelRequest) {
     return trade.cancelRequest.from === role
-      ? `You asked to cancel. If the ${other} agrees, every locked sat returns to each person's embedded BFire wallet, including your deposit. Withdraw to ${lud16} from Payout.`
-      : `The ${other} asked to cancel. Agree and every locked sat returns to each person's embedded BFire wallet, including your deposit. Withdraw to ${lud16} from Payout.`
+      ? `You asked to cancel. If the ${other} agrees, every locked sat returns, including your deposit. Withdraw now to ${lud16} from Payout.`
+      : `The ${other} asked to cancel. Agree and every locked sat returns, including your deposit. Withdraw now to ${lud16} from Payout.`
   }
 
   const step = currentUserStep(trade)
@@ -152,17 +152,17 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
   if (step === 2) {
     const mineLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
     if (!mineLocked) {
-      return `Lock within 10 minutes of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns to your embedded BFire wallet when the trade settles or both sides cancel. Withdraw to ${lud16} from Payout.`
+      return `Lock within 10 minutes of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns when the trade settles or both sides cancel. Withdraw now to ${lud16} from Payout.`
     }
     return `Your deposit is in. If the ${other} does not lock within 10 minutes, this trade ends. Locked sats stay recoverable from escrow; they do not automatically hop to ${lud16}.`
   }
   if (role === 'buyer') {
     if (trade.shipped || trade.stage === 'handoff') {
-      return `Tap Confirm & release once you inspect the item — ${bond} returns to your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+      return `Tap Confirm & release once you inspect the item — ${bond} returns. Withdraw now to ${lud16} from Payout.`
     }
-    return `After you inspect the item and confirm, ${bond} returns to your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+    return `After you inspect the item and confirm, ${bond} returns. Withdraw now to ${lud16} from Payout.`
   }
-  return `When the buyer confirms and releases, your ${bond} deposit and the item payment land in your embedded BFire wallet. Withdraw to ${lud16} from Payout.`
+  return `When the buyer confirms and releases, your ${bond} deposit and the item payment are ready. Withdraw now to ${lud16} from Payout.`
 }
 
 function handshakeAt(trade: TradeState, type: string): number | null {

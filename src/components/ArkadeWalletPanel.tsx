@@ -351,7 +351,7 @@ export function ArkadeWalletPanel() {
         <span className="network-badge">{networkLabel}</span>
       </div>
       <p className="muted">
-        Fund and withdraw with Lightning. The embedded Arkade wallet holds custody and escrow underneath.
+        Add Lightning funds for an active trade, then withdraw settled sats back out. BFire is for active trades, not long-term storage.
       </p>
       {arkOpening ? <p>Opening the BFire wallet…</p> : null}
       {arkError ? <p className="error">{arkError}</p> : null}

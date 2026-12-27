@@ -17,7 +17,9 @@ import {
   assertLiveForfeitDestination,
   deserializeFundingCoin,
   fundingAttemptIdOf,
+  committedFundingShare,
   latestFundingShare,
+  liveFundingCommitted,
   serializeFundingCoin,
   type LiveFundingShare,
 } from './liveEscrow'
@@ -82,10 +84,11 @@ export async function buildLiveEscrowContext(input: {
   network: ArkadeNetworkName
   operator: OperatorInfo
 }): Promise<LiveEscrowContext> {
-  const buyerShare = latestFundingShare(input.stored, 'buyer')
-  const sellerShare = latestFundingShare(input.stored, 'seller')
+  const committed = liveFundingCommitted(input.stored)
+  const buyerShare = committed ? committedFundingShare(input.stored, 'buyer') : latestFundingShare(input.stored, 'buyer')
+  const sellerShare = committed ? committedFundingShare(input.stored, 'seller') : latestFundingShare(input.stored, 'seller')
   assertAtomicFundingReady(buyerShare, sellerShare)
-  if (fundingAttemptIdOf(buyerShare) !== fundingAttemptIdOf(sellerShare)) {
+  if (!committed && fundingAttemptIdOf(buyerShare) !== fundingAttemptIdOf(sellerShare)) {
     throw new Error('Atomic escrow funding needs matching buyer and seller funding attempts.')
   }
   const forfeitAddress = assertLiveForfeitDestination(input.stored.trade.listing, input.network)

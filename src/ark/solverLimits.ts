@@ -42,9 +42,24 @@ export function clampSwapAmount(
   return Math.min(limits.maxSats, Math.max(limits.minSats, amountSats))
 }
 
-export function isLiquidityFailure(error: unknown): boolean {
+export function isInvoiceExpiredFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '')
-  return /liquidit|rout(e|ing)|no.?path|insufficient|timeout|unavailable|solver|max.?fee|amount.*(max|limit)|too large/i.test(
-    message,
+  return /invoice[_ ]expired|invoice expired|expires too quickly/i.test(message)
+}
+
+export function isBudgetFailure(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  const name = error instanceof Error ? error.name : ''
+  return (
+    name === 'InsufficientFunds' ||
+    /insufficient[- ]?(balance|funds)|not enough|over[- ]budget|dust change|330-sat|change rule|wallet (pays|cost)|exceeds (the )?balance/i.test(
+      message,
+    )
   )
+}
+
+export function isLiquidityFailure(error: unknown): boolean {
+  if (isInvoiceExpiredFailure(error) || isBudgetFailure(error)) return false
+  const message = error instanceof Error ? error.message : String(error ?? '')
+  return /liquidit|rout(e|ing)|no.?path|timeout|unavailable|max.?fee|amount.*(max|limit)|too large/i.test(message)
 }

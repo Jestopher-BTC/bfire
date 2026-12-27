@@ -191,6 +191,40 @@ export function latestFundingShare(stored: StoredTrade, role: Role): LiveFunding
   return best
 }
 
+function fundingSharesBeforeFinalize(stored: StoredTrade, role: Role): LiveFundingShare[] {
+  const events = stored.events ?? []
+  const finalizeAt = events.findIndex(
+    (event) => event.envelope.type === 'trade.fund_finalize' && typeof event.envelope.body.fundingTxid === 'string',
+  )
+  const slice = finalizeAt >= 0 ? events.slice(0, finalizeAt) : events
+  const shares: LiveFundingShare[] = []
+  for (const event of slice) {
+    if (event.envelope.type !== 'trade.fund_psbt') continue
+    const eventRole = event.envelope.body.role === 'seller' ? 'seller' : event.envelope.body.role === 'buyer' ? 'buyer' : null
+    if (eventRole !== role) continue
+    const share = fundingShareFromBody(event.envelope.body, role)
+    if (share) shares.push(share)
+  }
+  return shares
+}
+
+/** After escrow is committed, Release spends the shares that produced `fund_finalize`, not a later forked retry. */
+export function committedFundingShare(stored: StoredTrade, role: Role): LiveFundingShare | null {
+  if (!liveFundingCommitted(stored)) return latestFundingShare(stored, role)
+  const buyerShares = fundingSharesBeforeFinalize(stored, 'buyer')
+  const sellerShares = fundingSharesBeforeFinalize(stored, 'seller')
+  const roleShares = role === 'buyer' ? buyerShares : sellerShares
+  const peerShares = role === 'buyer' ? sellerShares : buyerShares
+  for (let index = roleShares.length - 1; index >= 0; index -= 1) {
+    const share = roleShares[index]!
+    if (!share.coins.length) continue
+    if (peerShares.some((peer) => peer.coins.length && fundingAttemptIdOf(peer) === fundingAttemptIdOf(share))) {
+      return share
+    }
+  }
+  return roleShares.filter((share) => share.coins.length).at(-1) ?? latestFundingShare(stored, role)
+}
+
 export function liveTradeUsesRealEscrow(stored: StoredTrade): boolean {
   if (stored.demo || stored.trade.sandbox) return false
   return Boolean(latestFundingShare(stored, 'buyer')?.coins.length || latestFundingShare(stored, 'seller')?.coins.length)

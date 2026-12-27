@@ -75,6 +75,7 @@ import {
 } from '../protocol/liveSettlement'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { isTradeFinished } from '../lib/tradeGuide'
+import { withTradeWriteLock } from '../protocol/tradeWriteLock'
 import type { Listing, ListingStatus, Role, Session, StoredTrade, Theme, TradeState, TradeToast } from '../types'
 import type { TradeEnvelope } from '../protocol/tradeEnvelope'
 import type { Event as NostrEvent } from 'nostr-tools'
@@ -114,6 +115,7 @@ interface AppStateValue {
   setTrade: (trade: TradeState | null) => void
   trades: StoredTrade[]
   upsertTrade: (stored: StoredTrade) => void
+  getStoredTrade: (tradeId: string) => StoredTrade | undefined
   startTrade: (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => Promise<StoredTrade>
   unreadTradeCount: number
   unreadTradeIds: string[]
@@ -385,14 +387,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     void createSwapAdapter({ wallet: arkWallet.wallet, network: arkWallet.network, mode: 'live' })
       .then(async (adapter) => {
         try {
-          const record = startPayoutSweep({
+          const record = await startPayoutSweep({
             destination: session.lud16,
             balanceSats,
             drain: true,
             limits: lightningSolverLimitsFor(),
             dustSats: ARKADE_DUST_SATS,
+            adapter,
           })
-          if (record.chunks.length) await runPayoutSweep({ adapter, record, limits: lightningSolverLimitsFor() })
+          if (record.chunks.length) await runPayoutSweep({ adapter, record, limits: lightningSolverLimitsFor(), balanceSats })
           await refreshArkWallet()
         } finally {
           await adapter.dispose()
@@ -618,12 +621,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       tradesRef.current = next
       setTrades(next)
       setTrade(stamped.trade)
+      if (isTradeFinished(stamped.trade)) {
+        setTradeToast((current) => (current?.tradeId === stamped.id ? null : current))
+      }
       if (options?.publish !== false) {
         void publishStoredTrade(stamped, options?.created)
       }
     },
     [publishStoredTrade],
   )
+
+  const getStoredTrade = useCallback((tradeId: string) => tradesRef.current.find((item) => item.id === tradeId), [])
 
   const markTradesRead = useCallback((tradeId?: string) => {
     setUnreadTradeIds((prev) => (tradeId ? prev.filter((id) => id !== tradeId) : []))
@@ -632,6 +640,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const dismissTradeToast = useCallback(() => setTradeToast(null), [])
 
   const notifyIncomingTrade = useCallback((stored: StoredTrade, created: boolean) => {
+    if (!created && isTradeFinished(stored.trade)) {
+      setTradeToast((current) => (current?.tradeId === stored.id ? null : current))
+      return
+    }
     setUnreadTradeIds((prev) => (prev.includes(stored.id) ? prev : [stored.id, ...prev]))
     const title = created ? 'New trade' : 'Trade update'
     const body = created
@@ -645,13 +657,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   const flushTradeAck = useCallback(async (tradeId: string) => {
     const currentSession = sessionRef.current
-    const stored = tradesRef.current.find((item) => item.id === tradeId)
-    if (!currentSession?.tradePubkey || !stored || stored.demo || stored.trade.sandbox || sandboxRef.current) return
-    const peerSeq = tradeSyncPolicy.current.takeAckSeq(tradeId)
-    if (peerSeq == null) return
-    const localRole = roleForStoredTrade(stored, currentSession)
-    const ack = applyLocalAction(stored, currentSession, localRole, 'trade.ack')
-    upsertTrade(ack.stored, { publish: false })
+    if (!currentSession?.tradePubkey || sandboxRef.current) return
+    const ack = await withTradeWriteLock(tradeId, () => {
+      const stored = tradesRef.current.find((item) => item.id === tradeId)
+      if (!stored || stored.demo || stored.trade.sandbox) return null
+      const peerSeq = tradeSyncPolicy.current.takeAckSeq(tradeId)
+      if (peerSeq == null) return null
+      const localRole = roleForStoredTrade(stored, currentSession)
+      const next = applyLocalAction(stored, currentSession, localRole, 'trade.ack')
+      upsertTrade(next.stored, { publish: false })
+      return next
+    })
+    if (!ack) return
     try {
       await publishLiveTrade(ack.stored, currentSession, customRelaysRef.current, { envelope: ack.event.envelope })
       tradeSyncPolicy.current.markPublished(ack.event.rumorId)
@@ -678,6 +695,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           const localRole = roleForStoredTrade(existing, currentSession)
           if (settlementRead.payload.type === 'complete') {
             upsertTrade(applyRemoteSettlementComplete(existing, settlementRead.payload), { publish: false })
+            void refreshArkWallet()
             return
           }
           if (existing.trade.settleArkTxid) return
@@ -704,6 +722,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
               network: arkadeNetwork(),
             })
             upsertTrade(finished.stored, { publish: false })
+            void refreshArkWallet()
             await publishSettlementWrap(currentSession, finished.stored, finished.complete, customRelaysRef.current)
           } catch (error) {
             const message = error instanceof Error ? error.message : 'Settlement broadcast failed. Escrow stays locked.'
@@ -729,6 +748,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'invalid envelope' })
           return
         }
+        const locked = await withTradeWriteLock(read.payload.tradeId, () => {
         const existing = tradesRef.current.find((item) => item.id === read.payload.tradeId)
         const listingFromBody = read.payload.body.listing
         const listingD =
@@ -748,7 +768,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!existing && read.payload.type !== 'trade.offer') {
           rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
-          return
+          return null
         }
         const base =
           existing ??
@@ -765,13 +785,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!cachedListing && !existing) {
           rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
-          return
+          return null
         }
         const applied = applyVerifiedEvent(base, verified, currentSession)
         if (!applied.buffered) rememberWrapId(wrap.id)
         if (!applied.applied && applied.duplicate) {
           diagLog('trade', 'merge-duplicate', { tradeId: read.payload.tradeId })
-          return
+          return null
         }
         let next = applied.stored
         const localRole = roleForStoredTrade(next, currentSession)
@@ -813,6 +833,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         }
         upsertTrade(next, { publish: false })
         if (incoming) notifyIncomingTrade(next, !existing)
+        return { next, existing, applied, localRole, incoming, finalizeEvent }
+        })
+        if (!locked) return
+        let next = locked.next
+        const applied = locked.applied
+        const localRole = locked.localRole
+        const finalizeEvent = locked.finalizeEvent
 
         if (!next.demo && currentSession.tradePubkey) {
           if (finalizeEvent) {
@@ -830,12 +857,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           })
           if (decision.resync) {
             diagLog('trade', 'needs-resync', { tradeId: next.id }, 'warn')
-            const peer = peerTradeKey(next, localRole)
-            const resync = applyLocalAction(next, currentSession, localRole, 'trade.resync', {
-              missingFrom: resyncMissingFrom(next, peer),
+            const resync = await withTradeWriteLock(next.id, () => {
+              const latest = tradesRef.current.find((item) => item.id === next.id) ?? next
+              const peer = peerTradeKey(latest, localRole)
+              const emitted = applyLocalAction(latest, currentSession, localRole, 'trade.resync', {
+                missingFrom: resyncMissingFrom(latest, peer),
+              })
+              upsertTrade(emitted.stored, { publish: false })
+              return emitted
             })
             next = resync.stored
-            upsertTrade(next, { publish: false })
             tradeSyncPolicy.current.markResync(next.id)
             await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: resync.event.envelope })
             tradeSyncPolicy.current.markPublished(resync.event.rumorId)
@@ -897,10 +928,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           const localRole = roleForStoredTrade(stored, currentSession)
           const peer = peerTradeKey(stored, localRole)
           if (!peer) continue
-          const resync = applyLocalAction(stored, currentSession, localRole, 'trade.resync', {
-            missingFrom: resyncMissingFrom(stored, peer),
+          const resync = await withTradeWriteLock(stored.id, () => {
+            const latest = tradesRef.current.find((item) => item.id === stored.id) ?? stored
+            const latestPeer = peerTradeKey(latest, localRole) || peer
+            const emitted = applyLocalAction(latest, currentSession, localRole, 'trade.resync', {
+              missingFrom: resyncMissingFrom(latest, latestPeer),
+            })
+            upsertTrade(emitted.stored, { publish: false })
+            return emitted
           })
-          upsertTrade(resync.stored, { publish: false })
           tradeSyncPolicy.current.markResync(stored.id)
           await publishLiveTrade(resync.stored, currentSession, customRelaysRef.current, {
             envelope: resync.event.envelope,
@@ -1065,6 +1101,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       setTrade,
       trades,
       upsertTrade,
+      getStoredTrade,
       startTrade,
       unreadTradeCount: unreadTradeIds.length,
       unreadTradeIds,
@@ -1126,6 +1163,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       trade,
       trades,
       upsertTrade,
+      getStoredTrade,
       startTrade,
       unreadTradeIds,
       markTradesRead,

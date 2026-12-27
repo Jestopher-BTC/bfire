@@ -1,0 +1,89 @@
+import { useMemo, useState } from 'react'
+import { useAppState } from '../state/AppState'
+import { buildProtocolSyncLog, exportProtocolSyncLog } from '../lib/protocolSyncLog'
+import type { StoredTrade } from '../types'
+
+export function ProtocolSyncLog({ stored }: { stored: StoredTrade }) {
+  const { customRelays, session } = useAppState()
+  const [copied, setCopied] = useState(false)
+  const log = useMemo(
+    () =>
+      buildProtocolSyncLog({
+        stored,
+        customRelays,
+        localTradePubkey: session?.tradePubkey,
+      }),
+    [stored, customRelays, session?.tradePubkey],
+  )
+
+  return (
+    <details className="panel advanced-box trade-more" data-disclosure="protocol-sync-log">
+      <summary>Protocol & Sync Log ▾</summary>
+      <p className="muted">Power-user relay, sequence, Arkade, and Lightning swap status. Secrets stay off this panel.</p>
+      <section>
+        <h3>Nostr relays</h3>
+        {log.relays.map((relay) => (
+          <p key={relay.url} className="muted">
+            {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : 'idle / disconnected'}
+          </p>
+        ))}
+      </section>
+      <section>
+        <h3>Sequence & resync</h3>
+        <p className="muted">
+          Buyer seq {log.sequences.buyerSeq} · seller seq {log.sequences.sellerSeq} · local {log.sequences.localSeq} · peer{' '}
+          {log.sequences.peerSeq}
+        </p>
+        <p className="muted">
+          Resync {log.sequences.needsResync ? 'needed' : 'caught up'}
+          {log.sequences.buffered ? ` · ${log.sequences.buffered} buffered` : ''}
+        </p>
+      </section>
+      <section>
+        <h3>Arkade transactions</h3>
+        <p className="muted">Funding: {log.arkade.fundingTxid ?? '—'}</p>
+        <p className="muted">Settlement: {log.arkade.settlementTxid ?? '—'}</p>
+        <p className="muted">Forfeit: {log.arkade.forfeitTxid ?? '—'}</p>
+      </section>
+      <section>
+        <h3>Lightning swaps</h3>
+        {log.lightning.length ? (
+          log.lightning.map((swap) => (
+            <p key={swap.id} className="muted">
+              {swap.id}: {swap.status} · {swap.amountSats} sats
+              {typeof swap.feeSats === 'number' ? ` · fee ${swap.feeSats}` : ''}
+            </p>
+          ))
+        ) : (
+          <p className="muted">No Lightning swaps recorded on this device.</p>
+        )}
+        {log.payoutChunks.map((chunk) => (
+          <p key={chunk.id} className="muted">
+            Payout {chunk.id}: {chunk.receiveSats} sats · {chunk.status}
+            {chunk.swapId ? ` · ${chunk.swapId}` : ''}
+          </p>
+        ))}
+      </section>
+      <button
+        type="button"
+        className="ghost tap"
+        onClick={() => {
+          const text = exportProtocolSyncLog({
+            stored,
+            customRelays,
+            localTradePubkey: session?.tradePubkey,
+          })
+          void navigator.clipboard?.writeText(text).then(
+            () => {
+              setCopied(true)
+              window.setTimeout(() => setCopied(false), 1500)
+            },
+            () => setCopied(false),
+          )
+        }}
+      >
+        {copied ? 'Copied debug log ✓' : 'Copy debug log'}
+      </button>
+    </details>
+  )
+}

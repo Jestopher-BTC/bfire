@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type LightningPayQuote, type SwapAdapter } from '../ark/swap'
-import { planPartialPayout, sizeExactDrain, sizePartialPayout } from '../ark/partialPayout'
-import { loadPayoutSweep, runPayoutSweep, startPayoutSweep, sweepProgress, type PayoutSweepRecord } from '../ark/payoutSweep'
+import { payoutChunkUiStatus, planPartialPayout, sizeExactDrain, sizeExactDrainFromQuotes, sizePartialPayoutFromQuotes } from '../ark/partialPayout'
+import { loadPayoutSweep, reconcilePayoutSweep, runPayoutSweep, startPayoutSweep, sweepProgress, type PayoutSweepRecord } from '../ark/payoutSweep'
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
+import { isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from '../ark/invoiceExpiry'
 import { isLightningAddress } from '../lib/lightning'
 import { formatSats } from '../lib/format'
 import { loadAutoWithdraw, saveAutoWithdraw } from '../lib/autoWithdraw'
@@ -24,13 +25,15 @@ export function LightningPayoutPanel({
   const [destination, setDestination] = useState(saved)
   const [amount, setAmount] = useState('')
   const [quote, setQuote] = useState<LightningPayQuote | null>(null)
+  const [drainQuote, setDrainQuote] = useState<{ receiveSats: number; walletCostSats: number; leftoverSats: number } | null>(null)
   const [adapter, setAdapter] = useState<SwapAdapter | null>(null)
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [autoWithdraw, setAutoWithdraw] = useState(() => loadAutoWithdraw())
-  const [sweep, setSweep] = useState<PayoutSweepRecord | null>(() => loadPayoutSweep())
+  const [sweep, setSweep] = useState<PayoutSweepRecord | null>(() => reconcilePayoutSweep(loadPayoutSweep()))
   const parsedAmount = useMemo(() => Number.parseInt(amount, 10), [amount])
-  const drain = sizeExactDrain({ balanceSats, limits, dustSats: ARKADE_DUST_SATS })
+  const estimatedDrain = sizeExactDrain({ balanceSats, limits, dustSats: ARKADE_DUST_SATS })
+  const drain = drainQuote ?? estimatedDrain
   const progress = sweepProgress(sweep)
 
   useEffect(() => {
@@ -63,6 +66,14 @@ export function LightningPayoutPanel({
   }, [adapter])
 
   useEffect(() => {
+    const timer = window.setInterval(() => {
+      const next = reconcilePayoutSweep(loadPayoutSweep())
+      if (next) setSweep(next)
+    }, 2_000)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  useEffect(() => {
     if (!adapter?.quotePayLightning || !isLightningAddress(destination) || !parsedAmount) {
       setQuote(null)
       return
@@ -73,13 +84,42 @@ export function LightningPayoutPanel({
       .then((next) => {
         if (!cancelled) setQuote(next)
       })
-      .catch(() => {
-        if (!cancelled) setQuote(null)
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setQuote(null)
+          if (isInvoiceExpiredFailure(error)) setStatus(SHORT_EXPIRY_INVOICE_MESSAGE)
+        }
       })
     return () => {
       cancelled = true
     }
   }, [adapter, destination, parsedAmount])
+
+  useEffect(() => {
+    if (!adapter?.quotePayLightning || !isLightningAddress(destination) || balanceSats < limits.minSats) {
+      setDrainQuote(null)
+      return
+    }
+    let cancelled = false
+    void sizeExactDrainFromQuotes({
+      balanceSats,
+      limits,
+      dustSats: ARKADE_DUST_SATS,
+      quote: async (receiveSats) => {
+        const live = await adapter.quotePayLightning!(destination, receiveSats)
+        return { receiveSats: live.receiveSats, feeSats: live.feeSats, walletCostSats: live.walletCostSats }
+      },
+    })
+      .then((sized) => {
+        if (!cancelled) setDrainQuote(sized)
+      })
+      .catch(() => {
+        if (!cancelled) setDrainQuote(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [adapter, destination, balanceSats, limits.minSats, limits.maxSats, limits.feeBps])
 
   if (sandbox) {
     return (
@@ -90,7 +130,7 @@ export function LightningPayoutPanel({
     )
   }
 
-  async function runSweep(drainAll: boolean, requested?: number) {
+  async function runSweep(drainAll: boolean, requested?: number, retryFailed = false) {
     if (!adapter) return
     if (!isLightningAddress(destination)) {
       setStatus('Enter a Lightning Address like you@strike.me')
@@ -99,48 +139,64 @@ export function LightningPayoutPanel({
     setBusy(true)
     setStatus(drainAll ? 'Withdrawing available balance…' : 'Sending Lightning payout…')
     try {
-      const record = startPayoutSweep({
+      const record = await startPayoutSweep({
         destination,
         balanceSats,
         requestedReceiveSats: requested,
         drain: drainAll,
         limits,
         dustSats: ARKADE_DUST_SATS,
+        adapter,
+        retryFailed,
       })
       setSweep(record)
       if (!record.chunks.length) {
         setStatus('Nothing to withdraw after solver limits, fees, and the 330-sat dust floor.')
         return
       }
-      const finished = await runPayoutSweep({ adapter, record, limits })
-      setSweep(finished)
+      const finished = await runPayoutSweep({ adapter, record, limits, balanceSats })
+      const reconciled = reconcilePayoutSweep(finished) ?? finished
+      setSweep(reconciled)
       await refreshArkWallet()
-      const next = sweepProgress(finished)
+      const next = sweepProgress(reconciled)
       setStatus(
         next.remainingSats
           ? `Sent ${formatSats(next.sentSats)} of ${formatSats(next.totalSats)}. Remaining payout ${formatSats(next.remainingSats)}.`
           : `Sent ${formatSats(next.sentSats)} to ${destination}. Confirm the payment in your Lightning wallet.`,
       )
     } catch (error) {
-      setSweep(loadPayoutSweep())
+      setSweep(reconcilePayoutSweep(loadPayoutSweep()))
+      const message = error instanceof Error ? error.message : 'Lightning payout failed.'
       setStatus(
-        error instanceof Error
-          ? `${error.message} You can retry with a smaller chunk; already submitted chunks will not be paid twice.`
-          : 'Lightning payout failed.',
+        isInvoiceExpiredFailure(error) || /expires too quickly/i.test(message)
+          ? message
+          : `${message} You can retry with a smaller amount; already submitted chunks will not be paid twice.`,
       )
     } finally {
       setBusy(false)
     }
   }
 
+  const livePartialOk =
+    Boolean(quote) &&
+    quote!.walletCostSats <= balanceSats &&
+    (balanceSats - quote!.walletCostSats === 0 || balanceSats - quote!.walletCostSats >= ARKADE_DUST_SATS)
   const partialPlan =
     Number.isInteger(parsedAmount) && parsedAmount > 0
-      ? planPartialPayout({
-          balanceSats,
-          requestedReceiveSats: parsedAmount,
-          limits,
-          dustSats: ARKADE_DUST_SATS,
-        })
+      ? livePartialOk
+        ? {
+            chunks: [{ id: 'partial-live', receiveSats: parsedAmount, walletCostSats: quote!.walletCostSats, status: 'pending' as const }],
+            receiveSats: parsedAmount,
+            walletCostSats: quote!.walletCostSats,
+            leftoverSats: balanceSats - quote!.walletCostSats,
+            drain: false,
+          }
+        : planPartialPayout({
+            balanceSats,
+            requestedReceiveSats: parsedAmount,
+            limits,
+            dustSats: ARKADE_DUST_SATS,
+          })
       : null
 
   return (
@@ -148,8 +204,8 @@ export function LightningPayoutPanel({
       <h2>{heading}</h2>
       {!compact ? (
         <p>
-          Settled trade funds land in your embedded BFire wallet. Withdraw them to your Lightning Address when you are
-          ready.
+          Withdraw settled sats to your Lightning Address now. BFire is for active trades, not long-term storage, because
+          Arkade funds have a refresh window.
         </p>
       ) : null}
       <p>
@@ -178,6 +234,11 @@ export function LightningPayoutPanel({
         <p className="muted">
           Estimated solver fee {formatSats(Math.ceil((parsedAmount * limits.feeBps) / 10_000))} at {limits.feeBps} bps.
         </p>
+      ) : drain.receiveSats > 0 ? (
+        <p className="muted">
+          Full-balance withdraw sends {formatSats(drain.receiveSats)} and leaves {formatSats(drain.leftoverSats)} after the
+          live solver fee.
+        </p>
       ) : null}
       {partialPlan?.chunks.length ? (
         <p className="muted">
@@ -205,13 +266,23 @@ export function LightningPayoutPanel({
         className="ghost tap"
         disabled={!adapter || busy || !parsedAmount}
         onClick={() => {
-          const sized = sizePartialPayout({
-            balanceSats,
-            requestedReceiveSats: parsedAmount,
-            limits,
-            dustSats: ARKADE_DUST_SATS,
-          })
-          void runSweep(false, sized.receiveSats || parsedAmount)
+          void (async () => {
+            if (!adapter?.quotePayLightning) {
+              void runSweep(false, parsedAmount)
+              return
+            }
+            const sized = await sizePartialPayoutFromQuotes({
+              balanceSats,
+              requestedReceiveSats: parsedAmount,
+              limits,
+              dustSats: ARKADE_DUST_SATS,
+              quote: async (receiveSats) => {
+                const live = await adapter.quotePayLightning!(destination, receiveSats)
+                return { receiveSats: live.receiveSats, feeSats: live.feeSats, walletCostSats: live.walletCostSats }
+              },
+            })
+            void runSweep(false, sized.receiveSats || parsedAmount)
+          })()
         }}
       >
         Send partial payout
@@ -239,12 +310,17 @@ export function LightningPayoutPanel({
           </p>
           {sweep.chunks.map((chunk) => (
             <p key={chunk.id} className="muted">
-              Chunk {chunk.id}: {formatSats(chunk.receiveSats)} · {chunk.status}
+              Chunk {chunk.id}: {formatSats(chunk.receiveSats)} · {payoutChunkUiStatus(chunk.status)}
               {chunk.error ? ` · ${chunk.error}` : ''}
             </p>
           ))}
           {progress.remainingSats > 0 ? (
-            <button type="button" className="ghost tap" disabled={!adapter || busy} onClick={() => void runSweep(sweep.drain)}>
+            <button
+              type="button"
+              className="ghost tap"
+              disabled={!adapter || busy}
+              onClick={() => void runSweep(sweep.drain, undefined, true)}
+            >
               Retry remaining chunks
             </button>
           ) : null}

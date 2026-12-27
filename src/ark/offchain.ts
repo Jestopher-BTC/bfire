@@ -154,9 +154,58 @@ export function combineSignedOffchainTx(
   }
 }
 
+const ARK_TXID = /^[0-9a-f]{64}$/i
+const DUPLICATED_OFFCHAIN_TX = /duplicated\s+offchain\s+tx\s+([0-9a-f]{64})(?![0-9a-f])/i
+
+function errorMessages(error: unknown, depth = 0): string[] {
+  if (depth > 4 || error == null) return []
+  if (typeof error === 'string') return [error]
+  if (error instanceof Error) {
+    const parts = [error.message]
+    if (error.name && error.name !== 'Error') parts.push(`${error.name}: ${error.message}`)
+    return [...parts, ...errorMessages(error.cause, depth + 1)]
+  }
+  if (typeof error === 'object' && 'message' in error && typeof error.message === 'string') {
+    return [error.message]
+  }
+  return [String(error)]
+}
+
 function isAlreadyFinalizedError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error)
-  return /already\s+finali[sz]ed/i.test(message)
+  return errorMessages(error).some((message) => /already\s+finali[sz]ed/i.test(message))
+}
+
+/**
+ * Arkade rejects a retry of an already-accepted offchain tx with
+ * `INVALID_ARK_PSBT (1): duplicated offchain tx <txid>`. The SDK may also
+ * surface the inner ArkError message alone. Return the 64-hex txid when present.
+ */
+export function extractDuplicatedOffchainTxid(error: unknown): string | null {
+  for (const message of errorMessages(error)) {
+    const match = message.match(DUPLICATED_OFFCHAIN_TX)
+    const txid = match?.[1]
+    if (txid && ARK_TXID.test(txid)) return txid.toLowerCase()
+  }
+  return null
+}
+
+function signedArkTxid(signed: SignedOffchainTx): string | null {
+  const candidates = [signed.arkTx?.id]
+  try {
+    candidates.push(decodePsbt(signed.arkTxPsbt).id)
+  } catch {
+    // The in-memory arkTx is the primary source; PSBT decode is a fallback.
+  }
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && ARK_TXID.test(candidate)) return candidate.toLowerCase()
+  }
+  return null
+}
+
+function isIdempotentFinalizeError(error: unknown, arkTxid: string): boolean {
+  if (isAlreadyFinalizedError(error)) return true
+  const duplicated = extractDuplicatedOffchainTxid(error)
+  return Boolean(duplicated && duplicated === arkTxid.toLowerCase())
 }
 
 function bytesEqual(left: Uint8Array, right: Uint8Array): boolean {
@@ -208,28 +257,54 @@ function checkpointPsbtForFinalize(serverPsbt: string, local: Transaction | unde
   return encodePsbt(copyMissingCheckpointSignatures(decodePsbt(serverPsbt), local))
 }
 
+async function finalizeAcceptedOffchainTx(input: {
+  provider: Pick<OperatorProvider, 'finalizeTx'>
+  signed: SignedOffchainTx
+  arkTxid: string
+  checkpointPsbts: string[]
+}): Promise<void> {
+  if (input.checkpointPsbts.length === 0) return
+  const finalized = input.checkpointPsbts.map((serverPsbt, index) =>
+    checkpointPsbtForFinalize(serverPsbt, input.signed.checkpoints[index]),
+  )
+  try {
+    await input.provider.finalizeTx(input.arkTxid, finalized)
+  } catch (error) {
+    // Cooperative one-shot spends can already be finalized when submitTx returns.
+    // A retry after a dropped HTTP response can also see duplicated/already-finalized.
+    if (!isIdempotentFinalizeError(error, input.arkTxid)) throw error
+  }
+}
+
 export async function submitSignedOffchainTx(input: {
   provider: Pick<OperatorProvider, 'submitTx' | 'finalizeTx'>
   signed: SignedOffchainTx
 }): Promise<string> {
-  const response = await input.provider.submitTx(input.signed.arkTxPsbt, input.signed.checkpointPsbts)
-  // Live arkd always returns finalArkTx from submitTx. That only means the operator
-  // accepted and co-signed the Ark tx. Unsigned arkadeOnlyLeaf checkpoints still
-  // need finalizeTx with the operator-signed checkpoints.
-  const signedCheckpointTxs = response.signedCheckpointTxs ?? []
-  if (signedCheckpointTxs.length === 0) {
-    return response.arkTxid
-  }
-  const finalized = signedCheckpointTxs.map((serverPsbt, index) =>
-    checkpointPsbtForFinalize(serverPsbt, input.signed.checkpoints[index]),
-  )
+  let arkTxid: string
+  let signedCheckpointTxs: string[]
   try {
-    await input.provider.finalizeTx(response.arkTxid, finalized)
+    const response = await input.provider.submitTx(input.signed.arkTxPsbt, input.signed.checkpointPsbts)
+    // Live arkd always returns finalArkTx from submitTx. That only means the operator
+    // accepted and co-signed the Ark tx. Unsigned arkadeOnlyLeaf checkpoints still
+    // need finalizeTx with the operator-signed checkpoints.
+    arkTxid = response.arkTxid
+    signedCheckpointTxs = response.signedCheckpointTxs ?? []
   } catch (error) {
-    // Cooperative one-shot spends can already be finalized when submitTx returns.
-    if (!isAlreadyFinalizedError(error)) throw error
+    const duplicatedTxid = extractDuplicatedOffchainTxid(error)
+    const expectedTxid = signedArkTxid(input.signed)
+    // A dropped submitTx response leaves the operator holding this exact tx.
+    // Treat a matching duplicate as success so settlement can record the txid.
+    if (!duplicatedTxid || !expectedTxid || duplicatedTxid !== expectedTxid) throw error
+    arkTxid = duplicatedTxid
+    signedCheckpointTxs = input.signed.checkpointPsbts
   }
-  return response.arkTxid
+  await finalizeAcceptedOffchainTx({
+    provider: input.provider,
+    signed: input.signed,
+    arkTxid,
+    checkpointPsbts: signedCheckpointTxs,
+  })
+  return arkTxid
 }
 
 export function operatorProviderFor(operatorUrl: string): RestOperatorProvider {

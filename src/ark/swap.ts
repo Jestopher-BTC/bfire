@@ -1,10 +1,11 @@
 import type { IWallet } from '@arkade-os/sdk'
-import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
+import { isLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
-import { bolt11AmountMsats, swapInQuote } from '../lib/bolt11'
-import { assertInvoiceExpiryLongEnough, isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from './invoiceExpiry'
+import { swapInQuote } from '../lib/bolt11'
+import { invoiceFromLightningAddress } from './lnurlPay'
+import { isInvoiceExpiredFailure, solverExpiryErrorMessage } from './invoiceExpiry'
 import {
   swapInProgressFromUpdate,
   type SwapInProgress,
@@ -120,30 +121,7 @@ export function swapDiscoveryFor(network: ArkadeNetworkName) {
   return undefined
 }
 
-export async function invoiceFromLightningAddress(lud16: string, amountSats: number): Promise<string> {
-  const address = normalizeLightningAddress(lud16)
-  if (!isLightningAddress(address)) throw new Error('Not a Lightning Address')
-  const [name, domain] = address.split('@')
-  const metaResponse = await fetch(`https://${domain}/.well-known/lnurlp/${name}`)
-  if (!metaResponse.ok) throw new Error(`Lightning Address lookup failed (${metaResponse.status})`)
-  const meta = (await metaResponse.json()) as { callback?: string; minSendable?: number; maxSendable?: number }
-  if (!meta.callback) throw new Error('Lightning Address did not return a callback')
-  const msats = amountSats * 1000
-  if (meta.minSendable && msats < meta.minSendable) throw new Error('Amount is below the Lightning Address minimum')
-  if (meta.maxSendable && msats > meta.maxSendable) throw new Error('Amount is above the Lightning Address maximum')
-  const callback = new URL(meta.callback)
-  if (callback.protocol !== 'https:') throw new Error('Lightning Address callback must use https')
-  callback.searchParams.set('amount', String(msats))
-  const invoiceResponse = await fetch(callback)
-  if (!invoiceResponse.ok) throw new Error(`Lightning Address invoice request failed (${invoiceResponse.status})`)
-  const invoice = (await invoiceResponse.json()) as { pr?: string }
-  if (!invoice.pr) throw new Error('Lightning Address did not return a BOLT11 invoice')
-  // LUD-06: the payer must check the amount, or the server can bill any sum up to the wallet balance.
-  if (bolt11AmountMsats(invoice.pr) !== BigInt(msats)) {
-    throw new Error('The Lightning Address returned an invoice for a different amount. No sats were sent.')
-  }
-  return invoice.pr
-}
+export { invoiceFromLightningAddress }
 
 function persistSwap(record: PendingSwapRecord): void {
   upsertPendingSwap(record)
@@ -268,9 +246,12 @@ function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
 }
 
 function solverError(error: unknown): Error {
-  if (isInvoiceExpiredFailure(error)) return new Error(SHORT_EXPIRY_INVOICE_MESSAGE)
+  if (isInvoiceExpiredFailure(error)) return new Error(solverExpiryErrorMessage(error))
   const message = error instanceof Error ? error.message : 'Lightning solver unreachable'
-  if (/invoice[_ ]expired|invoice expired/i.test(message)) return new Error(SHORT_EXPIRY_INVOICE_MESSAGE)
+  if (/invoice[_ ]expired|invoice expired/i.test(message)) return new Error(solverExpiryErrorMessage(error))
+  if (/Lightning Address|BOLT11 invoice/i.test(message)) {
+    return error instanceof Error ? error : new Error(message)
+  }
   if (/solver|unreachable|network|fetch|timeout|ECONN/i.test(message)) {
     return new Error(`Lightning solver unreachable: ${message}`)
   }
@@ -335,7 +316,6 @@ async function liveAdapter(input: {
         const destination = isLightningAddress(invoiceOrLud16)
           ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
           : invoiceOrLud16
-        await assertInvoiceExpiryLongEnough(destination)
         const swapSdk = await import('@arkade-os/swap')
         const result = await client.pay(destination, {
           maxFee: { amount: 500n, asset: swapSdk.btcOn('arkade', input.network) },
@@ -364,7 +344,6 @@ async function liveAdapter(input: {
         const destination = isLightningAddress(invoiceOrLud16)
           ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
           : invoiceOrLud16
-        await assertInvoiceExpiryLongEnough(destination)
         const quote = await client.quote({ to: destination })
         const feeSats = Number(quote.fee?.amount ?? 0n)
         const receiveSats = Number(quote.take?.amount ?? BigInt(amountSats ?? 0))

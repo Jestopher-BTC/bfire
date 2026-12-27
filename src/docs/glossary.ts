@@ -5,7 +5,7 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
   {
     term: 'Lightning Address',
     aliases: ['lud16', 'lightning address'],
-    definition: 'An email-shaped payout name such as cashtag@cash.app. Payouts need LNURL-pay invoices that last about 10 minutes or longer.',
+    definition: 'An email-shaped payout name such as cashtag@cash.app or you@strike.me. BFire attempts any valid Lightning Address and shows the solver error if a payout invoice is rejected.',
     path: '/docs/lightning',
     sectionId: 'get-lightning-address',
   },

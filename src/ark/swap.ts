@@ -3,6 +3,8 @@ import { isLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
+import { diagLog } from '../lib/diagLog'
+import { sanitizeSwapLogText } from './swapLog'
 import { swapInQuote } from '../lib/bolt11'
 import { invoiceFromLightningAddress } from './lnurlPay'
 import { isInvoiceExpiredFailure, solverExpiryErrorMessage } from './invoiceExpiry'
@@ -124,7 +126,22 @@ export function swapDiscoveryFor(network: ArkadeNetworkName) {
 export { invoiceFromLightningAddress }
 
 function persistSwap(record: PendingSwapRecord): void {
+  const previous = loadPendingSwaps().find((item) => item.id === record.id)
   upsertPendingSwap(record)
+  if (!previous || previous.status !== record.status) {
+    diagLog('arkade', 'swap-status', {
+      swapId: record.id,
+      direction: record.direction,
+      status: record.status,
+      previousStatus: previous?.status,
+      amountSats: record.amountSats,
+    })
+  }
+}
+
+function logSwapFailure(event: string, error: unknown, data: Record<string, unknown> = {}): void {
+  const message = error instanceof Error ? error.message : String(error ?? 'Lightning swap failed')
+  diagLog('arkade', event, { ...data, error: sanitizeSwapLogText(message) }, 'error')
 }
 
 function nowSec(): number {
@@ -281,8 +298,9 @@ async function liveAdapter(input: {
   for (const pending of loadPendingSwaps().filter(isPendingSwapOpen)) {
     try {
       await client.recover(pending.id)
-    } catch {
+    } catch (error) {
       // Resume is best-effort; the trade and payout screens can retry recovery.
+      logSwapFailure('swap-recover', error, { swapId: pending.id, status: pending.status, amountSats: pending.amountSats })
     }
   }
 
@@ -308,6 +326,7 @@ async function liveAdapter(input: {
         })
         return { invoice, amountSats, ...quote, mode: 'live', swapId }
       } catch (error) {
+        logSwapFailure('swap-in-create', error, { amountSats })
         throw solverError(error)
       }
     },
@@ -336,6 +355,7 @@ async function liveAdapter(input: {
           swapId,
         }
       } catch (error) {
+        logSwapFailure('swap-pay', error, { amountSats: amountSats ?? 0 })
         throw solverError(error)
       }
     },
@@ -382,6 +402,7 @@ async function liveAdapter(input: {
         }
         return views
       } catch (error) {
+        logSwapFailure('swap-list', error)
         throw solverError(error)
       }
     },
@@ -403,8 +424,15 @@ async function liveAdapter(input: {
           createdAt: previous?.createdAt ?? nowSec(),
           updatedAt: nowSec(),
         })
-        return found ?? { id, status: 'recovering' }
+        const outcome = found ?? { id, status: 'recovering' }
+        diagLog('arkade', 'swap-recover', {
+          swapId: id,
+          status: outcome.status,
+          amountSats: outcome.amountSats ?? previous?.amountSats ?? 0,
+        })
+        return outcome
       } catch (error) {
+        logSwapFailure('swap-recover', error, { swapId: id, status: loadPendingSwaps().find((item) => item.id === id)?.status })
         throw solverError(error)
       }
     },

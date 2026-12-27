@@ -15,6 +15,8 @@ export interface PayoutChunk {
   status: PayoutChunkStatus
   swapId?: string
   error?: string
+  /** Unix seconds when this chunk was submitted to the solver. */
+  submittedAt?: number
 }
 
 export interface PayoutPlan {

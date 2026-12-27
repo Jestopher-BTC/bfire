@@ -14,7 +14,7 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import { fundMadEscrow, getEscrowBalance } from '../ark/escrow'
 import { validateArkadeSend } from '../ark/wallet'
 import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
-import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn } from '../ark/recoveryStore'
+import { isPendingSwapOpen, isSwapResumable, loadPendingSwaps, openPendingSwapIn } from '../ark/recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
@@ -24,6 +24,13 @@ import { ONE_SIDED_ESCROW_REFUSED } from '../ark/liveEscrow'
 import type { MadEscrowContract } from '../types'
 import { randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
 import { useActionFeedback } from '../state/ActionFeedback'
+
+/** Refund locktimes are Unix seconds (or ms); show them as a local date and time. */
+function formatRefundLocktime(locktime: number): string {
+  const ms = locktime > 1e12 ? locktime : locktime * 1000
+  const date = new Date(ms)
+  return Number.isNaN(date.getTime()) ? String(locktime) : date.toLocaleString()
+}
 
 function AddressBlock({
   label,
@@ -501,10 +508,19 @@ export function ArkadeWalletPanel() {
               {swap.direction === 'in' ? 'Swap in' : 'Swap out'} {formatSats(swap.amountSats)} · {swap.status}
             </p>
             {swap.invoice ? <p className="mono break">{swap.invoice}</p> : null}
-            {swap.refundLocktime ? <p className="muted">Refund locktime {swap.refundLocktime}</p> : null}
-            <button type="button" className="ghost tap" onClick={() => void resumeSwap(swap.id)} disabled={!adapter || swapBusy}>
-              Resume / refund
-            </button>
+            {swap.refundLocktime ? (
+              <p className="muted">Refund locktime {formatRefundLocktime(swap.refundLocktime)}</p>
+            ) : null}
+            {isSwapResumable(swap) ? (
+              <button
+                type="button"
+                className="ghost tap"
+                onClick={() => void resumeSwap(swap.id)}
+                disabled={!adapter || swapBusy}
+              >
+                Resume / refund
+              </button>
+            ) : null}
           </div>
         ))}
         {liveSwaps.map((swap) => (

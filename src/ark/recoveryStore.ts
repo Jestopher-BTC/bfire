@@ -11,6 +11,17 @@ export function isPendingSwapOpen(record: PendingSwapRecord): boolean {
   return !TERMINAL_SWAP.has(record.status)
 }
 
+const FINISHED_SWAP_UI = new Set([...TERMINAL_SWAP, 'expired', 'canceled', 'completed', 'success'])
+
+/**
+ * Whether the Wallet should offer "Resume / refund" for a swap. Finished swaps (claimed,
+ * paid, settled, refunded, failed, lapsed, expired, canceled) have nothing left to resume;
+ * open ones (pending, funded, recovering, refundable, ...) still do.
+ */
+export function isSwapResumable(record: Pick<PendingSwapRecord, 'status'>): boolean {
+  return !FINISHED_SWAP_UI.has(String(record.status ?? '').toLowerCase())
+}
+
 export function openPendingSwapIn(): PendingSwapRecord | null {
   return (
     loadPendingSwaps().find(

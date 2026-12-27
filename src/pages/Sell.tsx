@@ -19,7 +19,8 @@ import { activeRelays } from '../nostr/relayList'
 import { encodeGeohash } from '../lib/geohash'
 import { meetupRadiusOptions } from '../lib/distanceUnits'
 import { useDistanceUnit } from '../hooks/useDistanceUnit'
-import { searchBuiltInPlaces, searchPlaces, type PlaceHit } from '../lib/placeSearch'
+import type { PlaceHit } from '../lib/placeSearch'
+import { LocationSearchInput } from '../components/LocationSearchInput'
 import { loadLocationPrefs } from '../lib/userLocation'
 import { useUserLocation } from '../hooks/useUserLocation'
 import { isLightningAddress, listingSharePath } from '../lib/lightning'
@@ -91,7 +92,6 @@ export function SellPage() {
   const [lat, setLat] = useState(restored.lat)
   const [lon, setLon] = useState(restored.lon)
   const [placeQuery, setPlaceQuery] = useState(restored.location)
-  const [placeHits, setPlaceHits] = useState<PlaceHit[]>([])
   const [placePicked, setPlacePicked] = useState(true)
   const { prefs } = useUserLocation()
   const { unit } = useDistanceUnit()
@@ -150,18 +150,13 @@ export function SellPage() {
     setPlaceQuery(hit.label)
     setLat(hit.lat)
     setLon(hit.lon)
-    setPlaceHits([])
     setPlacePicked(true)
   }
 
-  async function lookupPlace(query: string) {
+  function updatePlaceQuery(query: string) {
     setPlaceQuery(query)
+    setLocation(query)
     setPlacePicked(false)
-    const local = searchBuiltInPlaces(query)
-    setPlaceHits(local)
-    if (query.trim().length < 2) return
-    const hits = await searchPlaces(query)
-    setPlaceHits(hits)
   }
 
   function resetDraft() {
@@ -180,7 +175,6 @@ export function SellPage() {
     setLat(EMPTY_SELL_DRAFT.lat)
     setLon(EMPTY_SELL_DRAFT.lon)
     setPlaceQuery(EMPTY_SELL_DRAFT.location)
-    setPlaceHits([])
     setPlacePicked(true)
     setForfeitMode('verified')
     setForfeitAddress(DEFAULT_FORFEIT)
@@ -279,13 +273,14 @@ export function SellPage() {
         setStatus('Add a title, a short description, and a price of at least 1,000 sats.')
         return
       }
-      if (fulfillment !== 'digital' && !placePicked) {
-        const hits = placeHits.length ? placeHits : await searchPlaces(placeQuery)
-        if (hits[0]) applyPlace(hits[0])
-        else {
-          setStatus('Choose a city from the suggestions, or pick a saved location.')
+      if (fulfillment !== 'digital') {
+        const typed = placeQuery.trim() || location.trim()
+        if (!typed) {
+          setStatus('Enter a city, area, or meetup place.')
           return
         }
+        setLocation(typed)
+        setPlaceQuery(typed)
       }
       setStatus('')
       setLud16(session?.lud16 || lud16)
@@ -407,15 +402,15 @@ export function SellPage() {
           ) : null}
           {fulfillment !== 'digital' ? (
             <div className="stack">
-              <label>
-                City or area
-                <input
-                  value={placeQuery}
-                  onChange={(event) => void lookupPlace(event.target.value)}
-                  placeholder="City, State or ZIP"
-                  autoComplete="off"
-                />
-              </label>
+              <LocationSearchInput
+                label="City or area"
+                value={placeQuery}
+                onChange={updatePlaceQuery}
+                onPick={applyPlace}
+                placeholder="City, neighborhood, or ZIP"
+                coarsen
+                detail="city"
+              />
               {prefs.locations.length ? (
                 <div className="filter-pills" role="group" aria-label="Saved locations">
                   {prefs.locations.map((item) => (
@@ -436,17 +431,6 @@ export function SellPage() {
                     </button>
                   ))}
                 </div>
-              ) : null}
-              {placeHits.length > 0 && !placePicked ? (
-                <ul className="city-suggestions" role="listbox">
-                  {placeHits.map((hit) => (
-                    <li key={`${hit.label}-${hit.lat}`}>
-                      <button type="button" onClick={() => applyPlace(hit)}>
-                        {hit.label}
-                      </button>
-                    </li>
-                  ))}
-                </ul>
               ) : null}
             </div>
           ) : (

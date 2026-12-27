@@ -56,19 +56,24 @@ export function formatMmSs(seconds: number): string {
   return `${pad2(minutes)}:${pad2(rest)}`
 }
 
-export function formatCountdownLabel(remaining: number, kind: TimerKind): string {
-  const safe = Math.max(0, Math.floor(remaining))
-  if (kind === 'offer') return `${formatCountdownLabel(safe, 'locked').replace(/ left$/, '')} left on this offer`
-  if (kind === 'boarding') return `${formatMmSs(safe)} left to lock deposits`
-  if (safe < 3600) return `${formatMmSs(safe)} left`
+function formatRemainingClock(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds))
+  if (safe < 3600) return formatMmSs(safe)
   if (safe < 86400) {
     const hours = Math.floor(safe / 3600)
     const minutes = Math.floor((safe % 3600) / 60)
-    return `${hours}h ${minutes}m left`
+    return `${hours}h ${minutes}m`
   }
   const days = Math.floor(safe / 86400)
   const hours = Math.floor((safe % 86400) / 3600)
-  return `${days}d ${hours}h left`
+  return `${days}d ${hours}h`
+}
+
+export function formatCountdownLabel(remaining: number, kind: TimerKind): string {
+  const safe = Math.max(0, Math.floor(remaining))
+  if (kind === 'offer') return `${formatCountdownLabel(safe, 'locked').replace(/ left$/, '')} left on this offer`
+  if (kind === 'boarding') return `${formatRemainingClock(safe)} left to lock deposits`
+  return `${formatRemainingClock(safe)} left`
 }
 
 export function timerUrgency(kind: TimerKind, remaining: number): TimerUrgency {

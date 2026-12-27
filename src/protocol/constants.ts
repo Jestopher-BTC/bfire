@@ -15,7 +15,32 @@ export const DEFAULT_BOND_RATIO = 1
 export const DEFAULT_BTC_BOND_RATIO = 0.15
 export const BTC_MARKET_TAG = 'bfire-btc'
 export const DEFAULT_TIMEOUT_SEC = 60 * 60 * 48
-export const FLAKE_SEC = 10 * 60
+export const FLAKE_SEC = 12 * 60 * 60
+
+/** Human-readable lock/flake window, derived from `FLAKE_SEC` so copy cannot drift. */
+export function flakeWindowPhrase(seconds: number = FLAKE_SEC): string {
+  if (seconds > 0 && seconds % 3600 === 0) {
+    const hours = seconds / 3600
+    return hours === 1 ? '1 hour' : `${hours} hours`
+  }
+  if (seconds > 0 && seconds % 60 === 0) {
+    const minutes = seconds / 60
+    return minutes === 1 ? '1 minute' : `${minutes} minutes`
+  }
+  return `${Math.max(0, Math.floor(seconds))} seconds`
+}
+
+export function flakeWindowAdjective(seconds: number = FLAKE_SEC): string {
+  if (seconds > 0 && seconds % 3600 === 0) {
+    const hours = seconds / 3600
+    return hours === 1 ? '1-hour' : `${hours}-hour`
+  }
+  if (seconds > 0 && seconds % 60 === 0) {
+    const minutes = seconds / 60
+    return minutes === 1 ? '1-minute' : `${minutes}-minute`
+  }
+  return `${Math.max(0, Math.floor(seconds))}-second`
+}
 export const OFFER_EXPIRE_SEC = 24 * 60 * 60
 export const BATCH_SAFETY_SEC = 48 * 60 * 60
 

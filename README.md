@@ -18,7 +18,7 @@ Goods listings use a 3× MAD bond. The minimum listing price is **1,000 sats**.
 - Seller locks **1×** the item price (deposit).
 - Example: a 1,000 sat listing locks 2,000 sats from the buyer and 1,000 sats from the seller.
 
-After the seller accepts, both sides need to lock within the **10-minute lock window**. Once both parties act:
+After the seller accepts, both sides need to lock within the **12-hour lock window**. Once both parties act:
 
 - Funding takes about **10–30 seconds** after paying the BOLT11 invoice.
 - Locking the 2-of-2 escrow takes about **3–10 seconds**.

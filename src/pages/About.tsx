@@ -4,6 +4,7 @@ import { useAppState } from '../state/AppState'
 import { sampleListings } from '../sandbox/samples'
 import { BrandMark } from '../components/BrandMark'
 import { Wordmark } from '../components/Wordmark'
+import { flakeWindowPhrase } from '../protocol/constants'
 
 export function AboutPage() {
   const { startTrade } = useAppState()
@@ -46,7 +47,7 @@ export function AboutPage() {
           <li>The buyer confirms. Settled funds land in each embedded wallet, and both deposits come back.</li>
         </ol>
         <p>
-          After the seller accepts, both sides have 10 minutes to lock. Once both parties act, funding takes about
+          After the seller accepts, both sides have {flakeWindowPhrase()} to lock. Once both parties act, funding takes about
           10–30 seconds after paying the Lightning invoice, locking takes about 3–10 seconds, Release takes about 3–10
           seconds, and a Lightning withdrawal takes about 5–15 seconds. If you close the browser mid-swap, reopen ₿Fire
           and pending swaps recover automatically.

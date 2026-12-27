@@ -677,7 +677,7 @@ button:active:not(:disabled), .tap:active, .quiet-link:active, .menu-button:acti
   }
 }
 .next-cta { width: 100%; font-size: 16px; }
-.search, .form input, .form textarea, .form select, label input, label textarea, label select, .share-box input, .chat-compose input {
+.search, .form input, .form textarea, .form select, label input, label textarea, label select, .share-box input, .chat-compose input, .location-search input, .next-step-form input, .next-step-form textarea, .next-step-form select {
   width: 100%;
   background: var(--bg);
   border: 1px solid var(--line);
@@ -769,18 +769,34 @@ button:active:not(:disabled), .tap:active, .quiet-link:active, .menu-button:acti
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
-.city-search { position: relative; min-width: 0; }
-.city-suggestions {
+.city-search, .location-search { position: relative; min-width: 0; }
+.location-search-label { display: grid; gap: 6px; }
+.location-search-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.location-search-field input {
+  width: 100%;
+  min-height: 40px;
+}
+.location-search-clear {
+  min-height: 40px;
+  padding: 6px 10px;
+}
+.location-search-status { margin: 4px 0 0; }
+.city-suggestions, .location-search-list {
   list-style: none;
   margin: 4px 0 0;
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
   background: var(--surface);
-  max-height: 220px;
+  max-height: min(220px, 40dvh);
   overflow: auto;
 }
-.city-suggestions button {
+.city-suggestions button, .location-search-list button {
   width: 100%;
   text-align: left;
   border: 0;
@@ -788,10 +804,15 @@ button:active:not(:disabled), .tap:active, .quiet-link:active, .menu-button:acti
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  min-height: 36px;
+  min-height: 40px;
   padding: 8px 10px;
+  color: var(--ink);
 }
-.city-suggestions li:last-child button { border-bottom: 0; }
+.city-suggestions button.on, .location-search-list button.on,
+.city-suggestions button:hover, .location-search-list button:hover {
+  background: var(--accent-soft);
+}
+.city-suggestions li:last-child button, .location-search-list li:last-child button { border-bottom: 0; }
 .saved-location {
   display: flex;
   gap: 8px;

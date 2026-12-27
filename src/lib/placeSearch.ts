@@ -257,32 +257,70 @@ function nominatimLabel(row: {
   return display || 'Saved place'
 }
 
-async function fetchNominatim(url: string): Promise<unknown> {
+async function fetchNominatim(url: string, signal?: AbortSignal): Promise<unknown> {
   const response = await fetch(url, {
     headers: { Accept: 'application/json' },
+    signal,
   })
   if (!response.ok) throw new Error(`Place lookup failed (${response.status})`)
   return response.json()
 }
 
-export async function searchPlaces(
+export type PlaceSearchDetail = 'city' | 'place'
+
+export interface PlaceSearchOptions {
+  allowNetwork?: boolean
+  signal?: AbortSignal
+  limit?: number
+  coarsen?: boolean
+  detail?: PlaceSearchDetail
+}
+
+function pointForHit(lat: number, lon: number, coarsen: boolean): { lat: number; lon: number } {
+  if (coarsen) return coarsenPoint(lat, lon)
+  return { lat: Math.round(lat * 1e5) / 1e5, lon: Math.round(lon * 1e5) / 1e5 }
+}
+
+export function nominatimPlaceLabel(
+  row: {
+    display_name?: string
+    name?: string
+    address?: { city?: string; town?: string; village?: string; municipality?: string; state?: string; country?: string }
+  },
+  detail: PlaceSearchDetail = 'city',
+): string {
+  if (detail === 'city') return nominatimLabel(row)
+  const name = row.name?.trim()
+  const display = row.display_name?.split(',').map((part) => part.trim()).filter(Boolean) ?? []
+  if (name && display.length) {
+    const rest = display.filter((part) => part.toLowerCase() !== name.toLowerCase()).slice(0, 2)
+    return rest.length ? `${name}, ${rest.join(', ')}` : name
+  }
+  if (display.length) return display.slice(0, 3).join(', ')
+  return nominatimLabel(row)
+}
+
+export async function searchPlacesDetailed(
   query: string,
-  options?: { allowNetwork?: boolean },
-): Promise<PlaceHit[]> {
+  options?: PlaceSearchOptions,
+): Promise<{ hits: PlaceHit[]; offline: boolean }> {
   const local = searchBuiltInPlaces(query)
   const needle = query.trim()
-  if (!needle || options?.allowNetwork === false) return local
-  const key = cacheKey('search', needle)
+  if (!needle || options?.allowNetwork === false) return { hits: local, offline: false }
+  const limit = Math.max(1, Math.min(8, options?.limit ?? 5))
+  const coarsen = options?.coarsen !== false
+  const detail = options?.detail ?? 'city'
+  const key = cacheKey(`search:${detail}:${coarsen ? 'coarse' : 'fine'}:${limit}`, needle)
   const cached = PLACE_CACHE.get(key)
-  if (cached) return cached
+  if (cached) return { hits: cached, offline: false }
   try {
     const params = new URLSearchParams({
       q: needle,
-      format: 'jsonv2',
+      format: 'json',
       addressdetails: '1',
-      limit: '6',
+      limit: String(limit),
     })
-    const rows = (await fetchNominatim(`${NOMINATIM_SEARCH}?${params}`)) as Array<{
+    const rows = (await fetchNominatim(`${NOMINATIM_SEARCH}?${params}`, options?.signal)) as Array<{
       lat?: string
       lon?: string
       display_name?: string
@@ -294,9 +332,9 @@ export async function searchPlaces(
       const lat = Number(row.lat)
       const lon = Number(row.lon)
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue
-      const point = coarsenPoint(lat, lon)
+      const point = pointForHit(lat, lon, coarsen)
       remote.push({
-        label: nominatimLabel(row),
+        label: nominatimPlaceLabel(row, detail),
         lat: point.lat,
         lon: point.lon,
         source: 'nominatim',
@@ -306,10 +344,16 @@ export async function searchPlaces(
     for (const hit of local) {
       if (!merged.some((item) => item.label === hit.label)) merged.push(hit)
     }
-    return remember(key, merged.length ? merged : local)
-  } catch {
-    return local
+    return { hits: remember(key, merged.length ? merged.slice(0, Math.max(limit, local.length)) : local), offline: false }
+  } catch (error) {
+    if (options?.signal?.aborted) throw error
+    return { hits: local, offline: true }
   }
+}
+
+export async function searchPlaces(query: string, options?: PlaceSearchOptions): Promise<PlaceHit[]> {
+  const result = await searchPlacesDetailed(query, options)
+  return result.hits
 }
 
 export async function reversePlace(lat: number, lon: number): Promise<PlaceHit> {

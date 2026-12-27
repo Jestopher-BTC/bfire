@@ -6,6 +6,9 @@ export const DIAG_LOG_KEY = 'bfire.diag.log.v1'
 export const DIAG_MAX_ENTRIES = 300
 export const DIAG_FLUSH_MS = 1500
 export const DIAG_BATCH_SIZE = 10
+/** Beta/testing default: capture and stream sanitized debug logs unless the user opts out. */
+export const DIAG_DEFAULT_ENABLED = true
+export const DIAG_DEFAULT_REMOTE_ENABLED = true
 
 export type DiagCategory = 'nostr' | 'trade' | 'arkade' | 'auth' | 'ui' | 'error'
 export type DiagLevel = 'info' | 'warn' | 'error'
@@ -145,14 +148,28 @@ function isDeviceId(value: unknown): value is string {
   return typeof value === 'string' && /^dev-[0-9a-f]{6}$/i.test(value)
 }
 
+function parseDiagFlag(value: unknown, fallback: boolean): boolean {
+  if (value === true || value === 'true' || value === '1' || value === 1) return true
+  if (value === false || value === 'false' || value === '0' || value === 0) return false
+  return fallback
+}
+
+function defaultDiagSettings(deviceId = randomDeviceId()): DiagSettings {
+  return {
+    enabled: DIAG_DEFAULT_ENABLED,
+    remoteEnabled: DIAG_DEFAULT_REMOTE_ENABLED,
+    deviceId,
+  }
+}
+
 function parseSettings(raw: string | null): DiagSettings | null {
   if (!raw) return null
   try {
     const parsed = JSON.parse(raw) as Partial<DiagSettings>
     if (!parsed || typeof parsed !== 'object') return null
     return {
-      enabled: parsed.enabled === true,
-      remoteEnabled: parsed.remoteEnabled === true,
+      enabled: parseDiagFlag(parsed.enabled, DIAG_DEFAULT_ENABLED),
+      remoteEnabled: parseDiagFlag(parsed.remoteEnabled, DIAG_DEFAULT_REMOTE_ENABLED),
       deviceId: isDeviceId(parsed.deviceId) ? parsed.deviceId : randomDeviceId(),
     }
   } catch {
@@ -279,27 +296,18 @@ export function getDiagSettings(): DiagSettings {
     if (!raw || !raw.includes(stored.deviceId)) persistSettings(stored)
     return stored
   }
-  const created: DiagSettings = {
-    enabled: false,
-    remoteEnabled: false,
-    deviceId: randomDeviceId(),
-  }
+  const created = defaultDiagSettings()
   persistSettings(created)
   return created
 }
 
 export function peekDiagSettings(): DiagSettings {
-  return (
-    parseSettings(readRaw(DIAG_SETTINGS_KEY)) ?? {
-      enabled: false,
-      remoteEnabled: false,
-      deviceId: 'dev-000000',
-    }
-  )
+  return parseSettings(readRaw(DIAG_SETTINGS_KEY)) ?? defaultDiagSettings('dev-000000')
 }
 
 function currentSettings(): DiagSettings {
-  return parseSettings(readRaw(DIAG_SETTINGS_KEY)) ?? peekDiagSettings()
+  // Persist a real device id on first use so default-on sessions do not log as dev-000000.
+  return getDiagSettings()
 }
 
 export function setDiagEnabled(enabled: boolean): DiagSettings {

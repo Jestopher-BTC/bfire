@@ -79,7 +79,9 @@ function DiagnosticLogViewer() {
         {' · '}
         {count} stored event{count === 1 ? '' : 's'}
       </p>
-      <p className="muted">Off by default. Captures relay, trade-sync, and Arkade flow events without private keys or secrets.</p>
+      <p className="muted">
+        On by default during beta testing. Captures relay, trade-sync, and Arkade flow events without private keys or secrets, and can stream them to the collector. Turn either toggle off anytime.
+      </p>
       <div className="role-switch">
         <button type="button" className="ghost tap" onClick={() => void copyJson()}>
           Copy JSON

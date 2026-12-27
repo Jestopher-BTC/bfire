@@ -1,14 +1,26 @@
+import { useEffect } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { isTradeFinished } from '../lib/tradeGuide'
 import { shouldPromptWithdrawSettledBalance, withdrawableWalletSats, WITHDRAW_NOW_SHORT } from '../lib/withdrawNow'
 import { formatSats } from '../lib/format'
 
+function tradeBalanceEpoch(trades: { id: string; trade: { stage: string; buyerBoarded: boolean; sellerBoarded: boolean; settleArkTxid?: string } }[]): string {
+  return trades
+    .map((item) => `${item.id}:${item.trade.stage}:${Number(item.trade.buyerBoarded)}${Number(item.trade.sellerBoarded)}:${item.trade.settleArkTxid ?? ''}`)
+    .join('|')
+}
+
 export function SettledBalanceBanner() {
-  const { sandbox, arkStatus, trades, session } = useAppState()
+  const { sandbox, arkStatus, trades, session, refreshArkWallet } = useAppState()
   const location = useLocation()
   const balanceSats = arkStatus?.balanceSats
   const readySats = withdrawableWalletSats({ balanceSats, trades, session })
+  const balanceEpoch = tradeBalanceEpoch(trades)
+  useEffect(() => {
+    if (sandbox || typeof refreshArkWallet !== 'function') return
+    void refreshArkWallet()
+  }, [balanceEpoch, sandbox, refreshArkWallet])
   if (
     !shouldPromptWithdrawSettledBalance({
       sandbox,

@@ -30,6 +30,12 @@ import type {
 export const TRADE_CHAT_MAX_LEN = 2000
 export const TRADE_DELIVERY_MAX_LEN = 2000
 export const TRADE_CANCEL_NOTE_MAX_LEN = 140
+export const TRADE_DISPLAY_NAME_MAX_LEN = 80
+
+export function trimDisplayName(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return value.trim().slice(0, TRADE_DISPLAY_NAME_MAX_LEN)
+}
 
 export interface VerifiedTradeEvent {
   rumorId: string
@@ -50,6 +56,8 @@ export interface ReducedTrade {
   sellerArkPk: string
   buyerLud16: string
   sellerLud16: string
+  buyerDisplayName: string
+  sellerDisplayName: string
   buyerBoarded: boolean
   sellerBoarded: boolean
   fundingAttemptId: number
@@ -117,6 +125,8 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     sellerArkPk: '',
     buyerLud16: '',
     sellerLud16: '',
+    buyerDisplayName: '',
+    sellerDisplayName: '',
     buyerBoarded: false,
     sellerBoarded: false,
     fundingAttemptId: 0,
@@ -479,6 +489,8 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.buyerArkPk = bodyString(envelope.body, 'buyerArkPk')
       next.buyerLud16 = bodyString(envelope.body, 'buyerLud16')
       next.sellerLud16 = bodyString(envelope.body, 'sellerLud16')
+      next.buyerDisplayName = trimDisplayName(envelope.body.buyerDisplayName) || next.buyerDisplayName
+      next.sellerDisplayName = trimDisplayName(envelope.body.sellerDisplayName) || next.sellerDisplayName
       next.stage = 'offered'
       next.offerAt = event.createdAt
       next.offerExpiresAt = event.createdAt + OFFER_EXPIRE_SEC
@@ -493,6 +505,7 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.lockDeadline = next.acceptedAt + FLAKE_SEC
       next.sellerArkPk = bodyString(envelope.body, 'sellerArkPk') || next.sellerArkPk
       next.sellerLud16 = bodyString(envelope.body, 'sellerLud16') || next.sellerLud16
+      next.sellerDisplayName = trimDisplayName(envelope.body.sellerDisplayName) || next.sellerDisplayName
       next.log.push('Seller accepted the offer.')
       break
     case 'trade.decline':
@@ -1124,6 +1137,8 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     sandbox,
     buyerLud16: reduced.buyerLud16,
     sellerLud16: reduced.sellerLud16,
+    buyerDisplayName: reduced.buyerDisplayName || previous?.buyerDisplayName || '',
+    sellerDisplayName: reduced.sellerDisplayName || previous?.sellerDisplayName || '',
     buyerArkPk: reduced.buyerArkPk,
     sellerArkPk: reduced.sellerArkPk,
     buyerBoarded: reduced.buyerBoarded,
@@ -1187,6 +1202,7 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     termsHash: reduced.termsHash,
     settleArkTxid: previous?.settleArkTxid,
     settlementAction: previous?.settlementAction,
+    settledAt: previous?.settledAt ?? null,
   }
 }
 
@@ -1254,6 +1270,8 @@ export function offerBody(input: {
   buyerArkPk: string
   buyerLud16: string
   sellerLud16?: string
+  buyerDisplayName?: string
+  sellerDisplayName?: string
   terms?: OfferTerms | null
   method?: OfferMethod | null
 }): Record<string, unknown> {
@@ -1269,6 +1287,8 @@ export function offerBody(input: {
     buyerArkPk: input.buyerArkPk,
     buyerLud16: input.buyerLud16,
     sellerLud16: input.sellerLud16 ?? '',
+    buyerDisplayName: trimDisplayName(input.buyerDisplayName),
+    sellerDisplayName: trimDisplayName(input.sellerDisplayName),
   }
 }
 

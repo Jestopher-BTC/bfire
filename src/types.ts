@@ -190,6 +190,9 @@ export interface TradeState {
   sandbox: boolean
   buyerLud16: string
   sellerLud16: string
+  /** Optional profile display names shared in offer/accept. Chat prefers these over Lightning handles. */
+  buyerDisplayName?: string
+  sellerDisplayName?: string
   buyerArkPk: string
   sellerArkPk: string
   buyerBoarded: boolean
@@ -227,6 +230,8 @@ export interface TradeState {
   termsHash?: string
   settleArkTxid?: string
   settlementAction?: 'close' | 'partial' | 'cancel' | 'forfeit'
+  /** Unix seconds when this device recorded the operator-accepted settlement. */
+  settledAt?: number | null
   offerMethod?: OfferMethod | null
   offerTerms?: OfferTerms | null
   /** When the buyer said that a shipped item arrived. */

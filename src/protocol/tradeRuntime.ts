@@ -302,6 +302,8 @@ export function createOfferTrade(options: {
   actors: StoredTrade['actors']
   buyerLud16: string
   sellerLud16: string
+  buyerDisplayName?: string
+  sellerDisplayName?: string
 }): StoredTrade {
   const now = Math.floor(Date.now() / 1000)
   // Only the buyer may fall back to the local session trade key; a seller bootstrapping a trade
@@ -329,6 +331,8 @@ export function createOfferTrade(options: {
       sandbox: options.demo,
       buyerLud16: options.buyerLud16,
       sellerLud16: options.sellerLud16,
+      buyerDisplayName: options.buyerDisplayName?.trim() || '',
+      sellerDisplayName: options.sellerDisplayName?.trim() || '',
       buyerArkPk: options.actors.buyerArkPk,
       sellerArkPk: options.actors.sellerArkPk,
       buyerBoarded: false,
@@ -367,7 +371,12 @@ export function createOfferTrade(options: {
 export function offerBodyFor(
   stored: StoredTrade,
   session: Session | null,
-  offer: { terms?: OfferTerms | null; method?: OfferMethod | null } = {},
+  offer: {
+    terms?: OfferTerms | null
+    method?: OfferMethod | null
+    buyerDisplayName?: string
+    sellerDisplayName?: string
+  } = {},
 ): Record<string, unknown> {
   return offerBody({
     ...offer,
@@ -379,6 +388,8 @@ export function offerBodyFor(
     buyerArkPk: stored.actors.buyerArkPk || session?.arkPubkey || '',
     buyerLud16: stored.trade.buyerLud16,
     sellerLud16: stored.trade.sellerLud16,
+    buyerDisplayName: offer.buyerDisplayName ?? stored.trade.buyerDisplayName,
+    sellerDisplayName: offer.sellerDisplayName ?? stored.trade.sellerDisplayName,
   })
 }
 

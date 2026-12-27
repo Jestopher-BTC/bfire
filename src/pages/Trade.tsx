@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { RestIndexerProvider } from '@arkade-os/sdk'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
+import { runLiveEscrowExclusively } from '../ark/liveEscrowRun'
 import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
@@ -108,6 +109,12 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
   return null
 }
 
+const FUNDING_RECOVERY_RETRY_MS = [750, 1500, 3000]
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 export function TradePage() {
   const { id = '' } = useParams()
   const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet } =
@@ -120,6 +127,13 @@ export function TradePage() {
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
   const role = stored?.demo ? demoRole : resolvedRole
   const [error, setErrorState] = useState('')
+  const fundingCommitted = stored ? liveFundingCommitted(stored) : false
+  const wasFundingCommitted = useRef(fundingCommitted)
+  useEffect(() => {
+    // A funding error raised while the lock was still in progress is stale once the escrow is committed.
+    if (fundingCommitted && !wasFundingCommitted.current) setError('')
+    wasFundingCommitted.current = fundingCommitted
+  }, [fundingCommitted])
   // Whether the trade was already finished when the current error was raised. Errors raised
   // before a trade ends (e.g. funding failures) are stale once it ends and must not linger.
   const [errorRaisedAfterEnd, setErrorRaisedAfterEnd] = useState(false)
@@ -258,7 +272,19 @@ export function TradePage() {
         const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
         next = await writeLocal(next, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid }))
       } catch (error) {
-        const recoveredTxid = await recoverLiveFundingFromIndexer({ context })
+        // The other device submits the same funding transaction. When it wins the race, this
+        // submit fails (inputs already spent) while the escrow is being indexed. Look again for
+        // a short while, and stop if the lock was recorded meanwhile, before treating it as a failure.
+        let recoveredTxid = await recoverLiveFundingFromIndexer({ context })
+        for (const wait of FUNDING_RECOVERY_RETRY_MS) {
+          if (recoveredTxid) break
+          const latest = getStoredTrade(current.id)
+          if (latest && liveFundingCommitted(latest)) return latest
+          await delay(wait)
+          recoveredTxid = await recoverLiveFundingFromIndexer({ context })
+        }
+        const latestAfterSubmit = getStoredTrade(current.id)
+        if (latestAfterSubmit && liveFundingCommitted(latestAfterSubmit)) return latestAfterSubmit
         if (recoveredTxid) {
           return writeLocal(next, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid }))
         }
@@ -282,11 +308,19 @@ export function TradePage() {
 
   useEffect(() => {
     if (!stored || stored.demo || liveFundingCommitted(stored) || !liveTradeUsesRealEscrow(stored)) return
-    void continueLiveEscrow(stored)
+    const tradeId = stored.id
+    void runLiveEscrowExclusively(
+      tradeId,
+      () => continueLiveEscrow(getStoredTrade(tradeId) ?? stored),
+      () => getStoredTrade(tradeId) ?? stored,
+    )
       .then((next) => {
         if (next !== stored) upsertTrade(next)
       })
       .catch((err: unknown) => {
+        // Another pass (or the other device) may have finished the lock meanwhile.
+        const latest = getStoredTrade(tradeId)
+        if (latest && liveFundingCommitted(latest)) return
         setError(err instanceof Error ? err.message : 'Could not continue escrow funding.')
       })
     // continueLiveEscrow closes over the current trade snapshot.
@@ -426,7 +460,12 @@ export function TradePage() {
           if (timeoutAt) next = await writeLocal(next, 'trade.fund_finalize', { timeoutAt })
         }
       } else {
-        next = await continueLiveEscrow(next)
+        const beforeEscrow = next
+        next = await runLiveEscrowExclusively(
+          beforeEscrow.id,
+          () => continueLiveEscrow(getStoredTrade(beforeEscrow.id) ?? beforeEscrow),
+          () => getStoredTrade(beforeEscrow.id) ?? beforeEscrow,
+        )
         await commit(next)
       }
       if (type !== 'trade.chat') notify('Updated ✓')

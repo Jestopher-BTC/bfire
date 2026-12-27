@@ -41,6 +41,7 @@ import {
   TRADE_ACK_DEBOUNCE_MS,
   createTradeSyncPolicy,
   decideIncomingTradeSync,
+  isTradeControlType,
   shouldSynthesizeFundFinalize,
 } from '../protocol/tradeSyncPolicy'
 import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tradeSync'
@@ -614,13 +615,17 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       try {
         for (const event of events) {
           if (event.envelope.type === 'trade.ack' || event.envelope.type === 'trade.resync') continue
-          if (!policy.shouldSend(event.rumorId)) continue
-          const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
-            created,
-            envelope: event.envelope,
-          })
-          policy.markPublished(event.rumorId)
-          if (result.message) setTradeSyncStatus(result.message)
+          if (!policy.beginSend(event.rumorId)) continue
+          try {
+            const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
+              created,
+              envelope: event.envelope,
+            })
+            policy.markPublished(event.rumorId)
+            if (result.message) setTradeSyncStatus(result.message)
+          } finally {
+            policy.endSend(event.rumorId)
+          }
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Could not send this trade update.'
@@ -961,8 +966,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             needsResync: applied.needsResync,
             policy: tradeSyncPolicy.current,
           })
-          if (decision.resync) {
+          if (decision.resync && tradeSyncPolicy.current.shouldEmitResync(next.id)) {
             diagLog('trade', 'needs-resync', { tradeId: next.id }, 'warn')
+            // Claim the cooldown before awaiting the write lock, so a concurrent refresh cannot emit a second resync.
+            tradeSyncPolicy.current.markResync(next.id)
             const resync = await withTradeWriteLock(next.id, () => {
               const latest = tradesRef.current.find((item) => item.id === next.id) ?? next
               const peer = peerTradeKey(latest, localRole)
@@ -973,7 +980,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
               return emitted
             })
             next = resync.stored
-            tradeSyncPolicy.current.markResync(next.id)
             await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: resync.event.envelope })
             tradeSyncPolicy.current.markPublished(resync.event.rumorId)
           }
@@ -982,8 +988,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             const missingFrom = missingFromResyncBody(verified.envelope.body)
             const missing = eventsForResync(next, currentSession.tradePubkey, missingFrom)
             for (const event of missing) {
-              await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
-              tradeSyncPolicy.current.markPublished(event.rumorId)
+              const policy = tradeSyncPolicy.current
+              if (isTradeControlType(event.envelope.type)) continue
+              if (!policy.beginReplay(event.rumorId)) continue
+              try {
+                await publishLiveTrade(next, currentSession, customRelaysRef.current, { envelope: event.envelope })
+                policy.markPublished(event.rumorId)
+              } finally {
+                policy.endSend(event.rumorId)
+              }
             }
           }
           if (decision.resync || decision.respondToResync || verified.envelope.type === 'trade.resync') {
@@ -1057,6 +1070,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           await publishTradeEvents(stored, unacked)
           if (isTradeFinished(stored.trade)) continue
           if (!tradeSyncPolicy.current.shouldEmitResync(stored.id)) continue
+          // Claim before awaiting the write lock so a concurrent ingest cannot emit a second resync.
+          tradeSyncPolicy.current.markResync(stored.id)
           const localRole = roleForStoredTrade(stored, currentSession)
           const peer = peerTradeKey(stored, localRole)
           if (!peer) continue
@@ -1069,7 +1084,6 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             upsertTrade(emitted.stored, { publish: false })
             return emitted
           })
-          tradeSyncPolicy.current.markResync(stored.id)
           await publishLiveTrade(resync.stored, currentSession, customRelaysRef.current, {
             envelope: resync.event.envelope,
           })

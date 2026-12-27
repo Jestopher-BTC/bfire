@@ -45,6 +45,8 @@ export function LightningPayoutPanel({
   const lightningAddressOk = isLightningAddress(trimmedDestination)
   const invoiceSats = invoiceDestination ? bolt11AmountSats(trimmedDestination) : null
   const invoiceHasAmount = invoiceSats != null && invoiceSats > 0
+  const invoicePaySats = invoiceHasAmount ? invoiceSats : Number.isInteger(parsedAmount) && parsedAmount > 0 ? parsedAmount : 0
+  const invoiceAffordable = invoicePaySats > 0 && invoicePaySats <= balanceSats
   const partialAmountOk = Number.isInteger(parsedAmount) && parsedAmount > 0
   const estimatedDrain = sizeExactDrain({ balanceSats, limits, dustSats: ARKADE_DUST_SATS })
   const drain = drainQuote ?? estimatedDrain
@@ -303,7 +305,7 @@ export function LightningPayoutPanel({
         <button
           type="button"
           className="primary tap"
-          disabled={!adapter || busy || reservedSats > 0 || !(invoiceHasAmount || partialAmountOk)}
+          disabled={!adapter || busy || reservedSats > 0 || !invoiceAffordable}
           onClick={() => {
             void runSweep(false, invoiceHasAmount ? (invoiceSats ?? undefined) : parsedAmount, false, trimmedDestination)
           }}

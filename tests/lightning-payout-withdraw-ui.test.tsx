@@ -167,6 +167,20 @@ describe('Lightning payout withdraw UI', () => {
     })
   })
 
+  it('keeps Pay invoice disabled when the wallet cannot cover the invoice amount', async () => {
+    const user = userEvent.setup()
+    mockAppState = payoutState({ lud16: '', balanceSats: 0 })
+    render(<LightningPayoutPanel />)
+    await waitForAdapterReady()
+
+    await user.click(destinationInput())
+    await user.paste(INVOICE_WITH_AMOUNT)
+
+    const pay = await screen.findByRole('button', { name: 'Pay 1,000 sats invoice' })
+    expect((pay as HTMLButtonElement).disabled).toBe(true)
+    expect(payLightning).not.toHaveBeenCalled()
+  })
+
   it('keeps withdraw disabled and explains what to enter when the destination is empty or invalid', async () => {
     const user = userEvent.setup()
     mockAppState = payoutState({ lud16: '' })

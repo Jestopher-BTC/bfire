@@ -16,7 +16,7 @@ Goods listings use a 3× MAD bond. The minimum listing price is **1,000 sats**.
 
 Both deposits come back when the trade finishes cleanly. The buyer’s extra lock is the item price plus the same deposit the seller posts.
 
-After the seller accepts, both people have a **10-minute lock window**. Each side pays a Lightning invoice (or uses sats already in the embedded wallet), then the 2-of-2 escrow locks.
+After the seller accepts, both people have a **12-hour lock window**. Each side pays a Lightning invoice (or uses sats already in the embedded wallet), then the 2-of-2 escrow locks.
 
 Realistic timing once both parties act:
 

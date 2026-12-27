@@ -9,6 +9,7 @@ import {
   roleLabel,
   tradeHasLockedSats,
 } from './tradeGuide'
+import { flakeWindowPhrase } from '../protocol/constants'
 import type { HandoffMode, Role, TradeState } from '../types'
 
 export interface LedgerMilestone {
@@ -152,9 +153,9 @@ export function depositBackCopy(trade: TradeState, role: Role): string {
   if (step === 2) {
     const mineLocked = role === 'buyer' ? trade.buyerBoarded : trade.sellerBoarded
     if (!mineLocked) {
-      return `Lock within 10 minutes of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns when the trade settles or both sides cancel. Withdraw now to ${lud16} from Payout.`
+      return `Lock within ${flakeWindowPhrase()} of accepting, or this trade ends and nothing moves. After lock, your ${bond} deposit returns when the trade settles or both sides cancel. Withdraw now to ${lud16} from Payout.`
     }
-    return `Your deposit is in. If the ${other} does not lock within 10 minutes, this trade ends. Locked sats stay recoverable from escrow; they do not automatically hop to ${lud16}.`
+    return `Your deposit is in. If the ${other} does not lock within ${flakeWindowPhrase()}, this trade ends. Locked sats stay recoverable from escrow; they do not automatically hop to ${lud16}.`
   }
   if (role === 'buyer') {
     if (trade.shipped || trade.stage === 'handoff') {

@@ -1,5 +1,6 @@
 import { downloadDeadlineIcs } from '../lib/calendar'
 import type { TradeTimer } from '../lib/timers'
+import { flakeWindowPhrase } from '../protocol/constants'
 import { TimerAlertToggle } from './TimerAlertToggle'
 
 export function TradeTimerCard({
@@ -17,7 +18,7 @@ export function TradeTimerCard({
     timer.kind === 'offer'
       ? 'The offer expires in 24 hours. If nobody accepts, this trade ends and nothing moves.'
       : timer.kind === 'boarding'
-        ? 'Both must lock within 10 minutes of accepting, or the trade ends and nothing moves.'
+        ? `Both must lock within ${flakeWindowPhrase()} of accepting, or the trade ends and nothing moves.`
         : 'Finish the trade before this deadline.'
 
   return (

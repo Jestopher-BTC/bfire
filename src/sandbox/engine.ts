@@ -3,7 +3,7 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import type { HandshakePayload } from '../protocol/handshake'
 import { wrapHandshake } from '../nostr/messages'
 import { randomId, randomSecretHex, pubkeyFromSecret } from '../nostr/keys'
-import { FLAKE_SEC, PROTOCOL_VERSION } from '../protocol/constants'
+import { FLAKE_SEC, PROTOCOL_VERSION, flakeWindowAdjective, flakeWindowPhrase } from '../protocol/constants'
 import type { HandoffMode, Listing, Role, TradeState } from '../types'
 import { liveNow as readLiveNow, wallNow } from '../lib/timers'
 import { diagLog } from '../lib/diagLog'
@@ -243,7 +243,7 @@ export async function flakeSweep(state: TradeState): Promise<TradeState> {
     throw new Error('Both parties boarded; flake sweep does not apply')
   }
   if (state.flakeDeadline && liveNow(state) < state.flakeDeadline) {
-    throw new Error('The 10-minute window is still open')
+    throw new Error(`The ${flakeWindowPhrase()} window is still open`)
   }
   return pushLog(
     {
@@ -256,7 +256,7 @@ export async function flakeSweep(state: TradeState): Promise<TradeState> {
         seller: state.sellerBoarded ? state.sellerLud16 : undefined,
       },
     },
-    '10-minute flake window elapsed. Boarded funds auto-swept back to the funded party’s lud16.',
+    `${flakeWindowAdjective()} flake window elapsed. Boarded funds auto-swept back to the funded party’s lud16.`,
   )
 }
 

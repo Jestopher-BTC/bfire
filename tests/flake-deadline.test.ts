@@ -17,7 +17,7 @@ async function boardingTrade() {
 }
 
 describe('boarding flake deadline', () => {
-  it('grants a full 10-minute flakeDeadline from first payment so a freshly paid trade is not swept', async () => {
+  it('grants a full 12-hour flakeDeadline from first payment so a freshly paid trade is not swept', async () => {
     const { trade } = await boardingTrade()
     const now = wallNow()
     const stale = {

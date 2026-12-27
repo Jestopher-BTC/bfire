@@ -1,3 +1,4 @@
+import { flakeWindowAdjective, flakeWindowPhrase } from '../protocol/constants'
 import type { DocPageContent } from './types'
 
 export const DOC_PAGES_CONTENT: DocPageContent[] = [
@@ -133,7 +134,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'After the seller accepts, both people have a **10-minute lock window**. Each side pays a Lightning invoice, or uses sats already in the embedded wallet, then the 2-of-2 escrow locks.',
+            text: `After the seller accepts, both people have a **${flakeWindowAdjective()} lock window**. Each side pays a Lightning invoice, or uses sats already in the embedded wallet, then the 2-of-2 escrow locks.`,
           },
           {
             type: 'p',
@@ -292,7 +293,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Payout. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.',
+            text: `If a trade never locks, a ${flakeWindowPhrase()} flake window (\`FLAKE_SEC\`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Payout. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.`,
           },
         ],
       },
@@ -409,7 +410,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can drop a map pin and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an OpenStreetMap link. Those details are never posted on the public listing.',
+            text: 'Exact meetup or drop-off pins stay inside the private trade. The buyer can search for a public place, drop a map pin, and optionally add a what3words address such as `///filled.count.soap`. ₿Fire accepts three words, with or without the `///` prefix, and links them to `https://w3w.co/…`. Map pins also get an OpenStreetMap link. Those details are never posted on the public listing.',
           },
         ],
       },
@@ -433,7 +434,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: 'Open a listing and start the trade. The buyer sends `trade.offer`. The seller accepts. Both sides then lock deposits. Offers expire after 24 hours. After accept, both people have 10 minutes to lock. See [Live mainnet trades](/docs/live) for realistic timing.',
+        text: `Open a listing and start the trade. The buyer sends \`trade.offer\`. The seller accepts. Both sides then lock deposits. Offers expire after 24 hours. After accept, both people have ${flakeWindowPhrase()} to lock. See [Live mainnet trades](/docs/live) for realistic timing.`,
       },
     ],
     sections: [
@@ -787,7 +788,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Both sides need to lock within the 10-minute window after the seller accepts. If a trade never locks, funds that never entered escrow stay in the embedded BFire wallet; withdraw them from Payout. If both deposits are locked and the other person stops responding, wait for the trade timeout (48 hours by default). After `timeoutAt`, the forfeit path can donate the locked sats. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.',
+            text: `Both sides need to lock within the ${flakeWindowPhrase()} window after the seller accepts. If a trade never locks, funds that never entered escrow stay in the embedded BFire wallet; withdraw them from Payout. If both deposits are locked and the other person stops responding, wait for the trade timeout (48 hours by default). After \`timeoutAt\`, the forfeit path can donate the locked sats. Chat, delivery updates, a discount, or a mutual cancel are the cooperative ways out before that deadline. If one side closes the browser mid-swap, reopen ₿Fire and pending swaps recover automatically.`,
           },
         ],
       },
@@ -847,7 +848,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Funding takes about 10–30 seconds after you pay the BOLT11 invoice. Locking the 2-of-2 escrow takes about 3–10 seconds. Cooperative Release takes about 3–10 seconds while both parties are online, or once both reopen. Lightning withdrawal takes about 5–15 seconds. Both sides still need to lock within the 10-minute window after the seller accepts.',
+            text: `Funding takes about 10–30 seconds after you pay the BOLT11 invoice. Locking the 2-of-2 escrow takes about 3–10 seconds. Cooperative Release takes about 3–10 seconds while both parties are online, or once both reopen. Lightning withdrawal takes about 5–15 seconds. Both sides still need to lock within the ${flakeWindowPhrase()} window after the seller accepts.`,
           },
         ],
       },

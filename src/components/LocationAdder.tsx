@@ -1,6 +1,7 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useState } from 'react'
 import { MeetupMap } from './MeetupMap'
-import { lookupZip, reversePlace, searchBuiltInPlaces, searchPlaces, type PlaceHit } from '../lib/placeSearch'
+import { lookupZip, reversePlace, searchPlaces, type PlaceHit } from '../lib/placeSearch'
+import { LocationSearchInput } from './LocationSearchInput'
 import { coarsenPoint } from '../lib/userLocation'
 import type { LocationKind } from '../lib/userLocation'
 import { useActionFeedback } from '../state/ActionFeedback'
@@ -34,9 +35,7 @@ export function LocationAdder({
   const [zip, setZip] = useState('')
   const [label, setLabel] = useState('')
   const [cityQuery, setCityQuery] = useState('')
-  const [places, setPlaces] = useState<PlaceHit[]>([])
   const [selectedPlace, setSelectedPlace] = useState<PlaceHit | null>(null)
-  const [searching, setSearching] = useState(false)
   const [picking, setPicking] = useState(false)
   const [picked, setPicked] = useState<PickedSpot | null>(null)
   const [pinLabel, setPinLabel] = useState('')
@@ -44,31 +43,6 @@ export function LocationAdder({
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
   const { notify } = useActionFeedback()
-  const listId = useId()
-  const seq = useRef(0)
-
-  useEffect(() => {
-    if (mode !== 'city') return
-    const q = cityQuery.trim()
-    if (selectedPlace && q === selectedPlace.label) return
-    if (q.length < 2) {
-      setPlaces([])
-      return
-    }
-    const mine = ++seq.current
-    setPlaces(searchBuiltInPlaces(q))
-    setSearching(true)
-    const timer = window.setTimeout(() => {
-      void searchPlaces(q)
-        .then((hits) => {
-          if (mine === seq.current) setPlaces(hits)
-        })
-        .finally(() => {
-          if (mine === seq.current) setSearching(false)
-        })
-    }, 180)
-    return () => window.clearTimeout(timer)
-  }, [cityQuery, mode, selectedPlace])
 
   async function finish(draft: LocationDraft): Promise<boolean> {
     setSaving(true)
@@ -79,7 +53,6 @@ export function LocationAdder({
         setZip('')
         setLabel('')
         setCityQuery('')
-        setPlaces([])
         setSelectedPlace(null)
         setPicked(null)
         setPinLabel('')
@@ -117,13 +90,13 @@ export function LocationAdder({
 
   async function submitCity(place?: PlaceHit | null) {
     setLocalError('')
-    let chosen = place ?? selectedPlace ?? (places.length === 1 ? places[0] : null)
+    let chosen = place ?? selectedPlace
     if (!chosen && cityQuery.trim().length >= 2) {
-      const hits = await searchPlaces(cityQuery.trim())
+      const hits = await searchPlaces(cityQuery.trim(), { limit: 5, detail: 'city' })
       chosen = hits[0] ?? null
     }
     if (!chosen) {
-      setLocalError(places.length > 1 ? 'Choose a city from the suggestions.' : 'Enter a city and state, e.g. Austin, TX.')
+      setLocalError('Enter a city and state, e.g. Austin, TX.')
       return
     }
     await finish({
@@ -293,40 +266,21 @@ export function LocationAdder({
       ) : (
         <div className="zip-add-row city-add-row">
           <div className="city-search">
-            <input
-              placeholder="City, State (e.g. Austin, TX)"
-              aria-label="City and state"
-              role="combobox"
-              aria-expanded={places.length > 0}
-              aria-controls={listId}
-              autoComplete="off"
+            <LocationSearchInput
               value={cityQuery}
-              onChange={(event) => {
-                setCityQuery(event.target.value)
+              inputAriaLabel="City and state"
+              placeholder="City, State (e.g. Austin, TX)"
+              coarsen
+              detail="city"
+              onChange={(next) => {
+                setCityQuery(next)
                 setSelectedPlace(null)
               }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') void submitCity(selectedPlace ?? places[0])
+              onPick={(place) => {
+                setSelectedPlace(place)
+                setCityQuery(place.label)
               }}
             />
-            {places.length > 0 && !selectedPlace ? (
-              <ul className="city-suggestions" id={listId} role="listbox">
-                {places.map((place) => (
-                  <li key={`${place.label}-${place.lat}-${place.lon}`} role="option" aria-selected={false}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedPlace(place)
-                        setCityQuery(place.label)
-                      }}
-                    >
-                      {place.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {searching && places.length === 0 ? <span className="muted city-searching">Searching…</span> : null}
           </div>
           <input
             placeholder="Label (optional)"

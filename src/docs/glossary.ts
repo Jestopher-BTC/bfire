@@ -1,3 +1,4 @@
+import { flakeWindowAdjective, flakeWindowPhrase } from '../protocol/constants'
 import type { GlossaryTerm } from './types'
 
 export const DOC_GLOSSARY: GlossaryTerm[] = [
@@ -94,8 +95,8 @@ export const DOC_GLOSSARY: GlossaryTerm[] = [
   },
   {
     term: 'flake window',
-    aliases: ['FLAKE_SEC', '10-minute'],
-    definition: 'The 10-minute lock window after accept. Both sides need to lock in that window. Funds that never entered escrow stay in the embedded BFire wallet until you withdraw them.',
+    aliases: ['FLAKE_SEC', flakeWindowAdjective()],
+    definition: `The ${flakeWindowPhrase()} lock window after accept. Both sides need to lock in that window. Funds that never entered escrow stay in the embedded BFire wallet until you withdraw them.`,
     path: '/docs/faq',
     sectionId: 'ghosts',
   },

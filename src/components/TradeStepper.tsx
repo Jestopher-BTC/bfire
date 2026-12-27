@@ -30,7 +30,9 @@ import { listingForfeitAddress } from './ForfeitBeneficiary'
 import { DeadlineNote } from './LockSummary'
 import { DeliveryLinks } from './DeliveryLinks'
 import { MeetupMap } from './MeetupMap'
+import { LocationSearchInput } from './LocationSearchInput'
 import { TradeConfirmModal } from './TradeConfirmModal'
+import { flakeWindowPhrase } from '../protocol/constants'
 import type { DeliveryHistoryEntry, HandoffMode, Role, TradeState } from '../types'
 
 export interface TradeStepperActions {
@@ -75,6 +77,15 @@ type ConfirmKind =
 
 function modeLabel(mode: HandoffMode): string {
   return mode === 'ship' ? 'Ship' : 'Meetup'
+}
+
+function composeMeetupDetails(mode: HandoffMode, place: string, details: string): string {
+  const note = details.trim()
+  const spot = place.trim()
+  if (mode !== 'meetup' || !spot) return note
+  if (!note) return spot
+  if (note.toLowerCase().includes(spot.toLowerCase())) return note
+  return `${spot} — ${note}`
 }
 
 function deliveryHistoryOf(trade: TradeState): DeliveryHistoryEntry[] {
@@ -150,6 +161,7 @@ export function TradeStepper({
   const [customSplit, setCustomSplit] = useState(false)
   const [deliveryMode, setDeliveryMode] = useState<HandoffMode>(submittedMode)
   const [deliveryDetails, setDeliveryDetails] = useState(trade.deliveryDetails ?? '')
+  const [meetupPlace, setMeetupPlace] = useState('')
   const latestPin = trade.deliveryHistory?.at(-1)
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(
     typeof latestPin?.lat === 'number' && typeof latestPin?.lng === 'number'
@@ -162,6 +174,7 @@ export function TradeStepper({
   const [sellerMode, setSellerMode] = useState<HandoffMode | null>(null)
   const handoffMode = sellerMode ?? submittedMode
   const [handoffDetails, setHandoffDetails] = useState('')
+  const [handoffPlace, setHandoffPlace] = useState('')
   const [editingDelivery, setEditingDelivery] = useState(false)
   const defaultMine = role === 'buyer' ? trade.payoff.happy.buyer : trade.payoff.happy.seller
   const [mySplit, setMySplit] = useState(String(defaultMine))
@@ -242,14 +255,15 @@ export function TradeStepper({
     if (confirm === 'withdraw') actions.onWithdraw?.()
     if (confirm === 'lock') (lockReady ? actions.onLock : actions.onPayToLock)?.()
     if (confirm === 'delivery') {
-      actions.onDeliveryInfo?.(deliveryMode, deliveryDetails.trim(), {
+      const details = composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails)
+      actions.onDeliveryInfo?.(deliveryMode, details, {
         ...(pin ? { lat: pin.lat, lng: pin.lng } : {}),
         ...(parsedWords ? { what3words: parsedWords.display } : {}),
       })
       setEditingDelivery(false)
     }
     if (confirm === 'handoff') {
-      actions.onHandoff?.(handoffMode, handoffDetails.trim() || trade.deliveryDetails || '')
+      actions.onHandoff?.(handoffMode, composeMeetupDetails(handoffMode, handoffPlace, handoffDetails) || trade.deliveryDetails || '')
     }
     if (confirm === 'release') actions.onRelease?.()
     if (confirm === 'discount' && discountValid && parsedDiscount !== null) {
@@ -467,6 +481,7 @@ export function TradeStepper({
                     onClick={() => {
                       setDeliveryMode(trade.deliveryMode ?? listingDefault)
                       setDeliveryDetails(trade.deliveryDetails ?? '')
+                      setMeetupPlace('')
                       const latest = trade.deliveryHistory?.at(-1)
                       setPin(
                         typeof latest?.lat === 'number' && typeof latest?.lng === 'number'
@@ -491,6 +506,20 @@ export function TradeStepper({
                       <option value="meetup">Meetup</option>
                     </select>
                   </label>
+                  {deliveryMode === 'meetup' ? (
+                    <LocationSearchInput
+                      label="Meetup place"
+                      value={meetupPlace}
+                      onChange={setMeetupPlace}
+                      onPick={(hit) => {
+                        setMeetupPlace(hit.label)
+                        setPin({ lat: hit.lat, lng: hit.lon })
+                      }}
+                      placeholder="Search a cafe, plaza, or address"
+                      coarsen={false}
+                      detail="place"
+                    />
+                  ) : null}
                   <label>
                     {deliveryMode === 'ship' ? 'Shipping address and instructions' : 'Preferred meetup time and place'}
                     <textarea
@@ -537,7 +566,7 @@ export function TradeStepper({
                   <button
                     type="button"
                     className="primary tap"
-                    disabled={busy || !deliveryDetails.trim() || wordsInvalid}
+                    disabled={busy || !composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails) || wordsInvalid}
                     onClick={() => setConfirm('delivery')}
                   >
                     {trade.deliveryReady ? 'Save delivery details' : 'Send delivery details'}
@@ -564,6 +593,17 @@ export function TradeStepper({
                   <option value="meetup">Meetup</option>
                 </select>
               </label>
+              {handoffMode === 'meetup' ? (
+                <LocationSearchInput
+                  label="Meetup place"
+                  value={handoffPlace}
+                  onChange={setHandoffPlace}
+                  onPick={(hit) => setHandoffPlace(hit.label)}
+                  placeholder="Search a cafe, plaza, or address"
+                  coarsen={false}
+                  detail="place"
+                />
+              ) : null}
               <label>
                 {handoffMode === 'ship' ? 'Tracking number or shipping note' : 'Confirmed meetup details'}
                 <textarea
@@ -736,7 +776,7 @@ export function TradeStepper({
           ) : null}
           {confirm === 'accept' ? (
             <>
-              <p>Accepting starts the 10-minute lock window. Both sides must lock deposits or the trade ends and nothing moves.</p>
+              <p>Accepting starts the {flakeWindowPhrase()} lock window. Both sides must lock deposits or the trade ends and nothing moves.</p>
               <p>No sats move until you lock {formatSatsWithUsd(trade.payoff.sellerBond)}.</p>
             </>
           ) : null}
@@ -760,7 +800,7 @@ export function TradeStepper({
               />
               <DeadlineNote listing={trade.listing} />
               <p className="muted">
-                If the other person does not lock within 10 minutes, the trade ends and your sats stay in your wallet.
+                If the other person does not lock within {flakeWindowPhrase()}, the trade ends and your sats stay in your wallet.
                 After both deposits lock, a refund needs both people to agree.
               </p>
               {demo || isVerifiedForfeitAddress(listingForfeitAddress(trade.listing)) ? null : (
@@ -774,7 +814,7 @@ export function TradeStepper({
           {confirm === 'delivery' ? (
             <>
               <p>
-                Share {modeLabel(deliveryMode).toLowerCase()} details with {theirName}: {deliveryDetails.trim()}
+                Share {modeLabel(deliveryMode).toLowerCase()} details with {theirName}: {composeMeetupDetails(deliveryMode, meetupPlace, deliveryDetails)}
               </p>
               <p>No sats move. You can update these details until the seller confirms handoff.</p>
             </>

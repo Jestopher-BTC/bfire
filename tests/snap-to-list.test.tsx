@@ -8,6 +8,9 @@ import { MemoryRouter } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { AppStateProvider } from '../src/state/AppState'
 import { SellPage } from '../src/pages/Sell'
+import { SettingsPage } from '../src/pages/Settings'
+import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
+import { saveSnapToListEnabled } from '../src/lib/snapToList'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 
@@ -33,6 +36,18 @@ function renderSell() {
   )
 }
 
+function renderSettings() {
+  return render(
+    <AppStateProvider>
+      <ActionFeedbackProvider>
+        <MemoryRouter>
+          <SettingsPage />
+        </MemoryRouter>
+      </ActionFeedbackProvider>
+    </AppStateProvider>,
+  )
+}
+
 beforeEach(() => {
   localStorage.clear()
   localStorage.setItem('bfire:schemaVersion', JSON.stringify('0.2'))
@@ -45,7 +60,45 @@ afterEach(() => {
   localStorage.clear()
 })
 
+describe('Snap to List experimental gate', () => {
+  it('hides Snap to List on Sell and the L402 endpoint in Settings by default', async () => {
+    const user = userEvent.setup()
+    renderSell()
+    expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
+    expect(screen.getByPlaceholderText('Brand and model')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Start Snap to List' })).toBeNull()
+    expect(screen.queryByText('Snap to List')).toBeNull()
+    expect(screen.queryByText('Preview')).toBeNull()
+    expect(screen.queryByText('Or list it yourself.')).toBeNull()
+
+    cleanup()
+    renderSettings()
+    expect(screen.getByText('Experimental features')).toBeTruthy()
+    await user.click(screen.getByText('Snap to List (Preview)'))
+    expect(screen.getByRole('button', { name: 'Off' })).toBeTruthy()
+    expect(screen.queryByPlaceholderText('https://snap.example/l402')).toBeNull()
+    expect(screen.queryByText(/Snap-to-List L402 Endpoint URL/)).toBeNull()
+  })
+
+  it('shows Snap to List on Sell and the L402 endpoint after the experimental toggle is turned on', async () => {
+    const user = userEvent.setup()
+    renderSettings()
+    await user.click(screen.getByText('Snap to List (Preview)'))
+    await user.click(screen.getByRole('button', { name: 'On' }))
+    expect(screen.getByPlaceholderText('https://snap.example/l402')).toBeTruthy()
+
+    cleanup()
+    renderSell()
+    expect(screen.getByRole('button', { name: 'Start Snap to List' })).toBeTruthy()
+    expect(screen.getByText('Preview')).toBeTruthy()
+  })
+})
+
 describe('Snap to List on the Sell screen', () => {
+  beforeEach(() => {
+    saveSnapToListEnabled(true)
+  })
+
   it('keeps the manual form and opens a structured preview flow from a demo scenario', async () => {
     const user = userEvent.setup()
     renderSell()

@@ -18,10 +18,12 @@ import {
   isValidZipPrefix,
   l402FeeSats,
   loadSnapEndpointUrl,
+  loadSnapToListEnabled,
   mockBolt11,
   normalizeZipPrefix,
   parseTags,
   saveSnapEndpointUrl,
+  saveSnapToListEnabled,
   selectedDrafts,
   sellerBondSats,
   shippingEstimateSats,
@@ -189,6 +191,14 @@ describe('Snap-to-List draft mapper', () => {
     expect(canStartSnap({ photos: [], scenario: 'single-item', zipPrefix: '' })).toBe(true)
     expect(canStartSnap({ photos: ['data:image/jpeg;base64,aaa'], scenario: null, zipPrefix: '941' })).toBe(true)
     expect(canStartSnap({ photos: ['data:image/jpeg;base64,aaa'], scenario: null, zipPrefix: '94' })).toBe(false)
+  })
+
+  it('keeps Snap to List experimental access off until it is turned on', () => {
+    expect(loadSnapToListEnabled()).toBe(false)
+    expect(saveSnapToListEnabled(true)).toBe(true)
+    expect(loadSnapToListEnabled()).toBe(true)
+    expect(saveSnapToListEnabled(false)).toBe(false)
+    expect(loadSnapToListEnabled()).toBe(false)
   })
 
   it('defaults the L402 endpoint to preview mode and stores a future live URL', () => {

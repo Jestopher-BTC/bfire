@@ -53,7 +53,14 @@ import { useActionFeedback } from '../state/ActionFeedback'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { SnapToListEntry, SnapToListFlow } from '../components/SnapToListFlow'
-import { draftToSellFields, isPreviewMode, loadSnapEndpointUrl, type SnapDraft, type SnapSellFields } from '../lib/snapToList'
+import {
+  draftToSellFields,
+  isPreviewMode,
+  loadSnapEndpointUrl,
+  loadSnapToListEnabled,
+  type SnapDraft,
+  type SnapSellFields,
+} from '../lib/snapToList'
 
 function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
@@ -114,6 +121,7 @@ export function SellPage() {
   const [snapOpen, setSnapOpen] = useState(false)
   const [snapLoaded, setSnapLoaded] = useState(false)
   const [snapQueue, setSnapQueue] = useState<SnapDraft[]>([])
+  const snapEnabled = loadSnapToListEnabled()
   const snapPreview = isPreviewMode(loadSnapEndpointUrl())
   const verified = verifiedBeneficiariesFor()
   const defaultBeneficiary = defaultVerifiedBeneficiary()
@@ -359,7 +367,7 @@ export function SellPage() {
     forfeitLabel: forfeitLabelFor(forfeitMode === 'verified' ? forfeitAddress || DEFAULT_FORFEIT : forfeitAddress, forfeitLabel),
   }
 
-  if (snapOpen) {
+  if (snapEnabled && snapOpen) {
     return (
       <section className="stack narrow">
         <SnapToListFlow
@@ -387,12 +395,16 @@ export function SellPage() {
 
       {step === 1 ? (
         <>
-        <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
-        {snapLoaded ? (
-          <p className="muted">Loaded from Snap to List preview. Tweak anything, then continue.</p>
-        ) : (
-          <p className="muted">Or list it yourself.</p>
-        )}
+        {snapEnabled ? (
+          <>
+            <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
+            {snapLoaded ? (
+              <p className="muted">Loaded from Snap to List preview. Tweak anything, then continue.</p>
+            ) : (
+              <p className="muted">Or list it yourself.</p>
+            )}
+          </>
+        ) : null}
         <form className="form" onSubmit={goNext}>
           <ListingPhotoComposer
             images={images}
@@ -696,7 +708,7 @@ export function SellPage() {
           <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
             View listing
           </Link>
-          {snapQueue.length ? (
+          {snapEnabled && snapQueue.length ? (
             <button type="button" className="primary tap" onClick={loadNextSnapDraft}>
               List the next selected item ({snapQueue.length} left)
             </button>

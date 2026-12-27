@@ -348,6 +348,15 @@ export function isPlausibleEndpointUrl(value: string): boolean {
   }
 }
 
+export function loadSnapToListEnabled(): boolean {
+  return loadJson<unknown>(STORAGE_KEYS.snapToListEnabled, false) === true
+}
+
+export function saveSnapToListEnabled(enabled: boolean): boolean {
+  saveJson(STORAGE_KEYS.snapToListEnabled, enabled === true)
+  return enabled === true
+}
+
 export function loadSnapEndpointUrl(): string {
   const stored = loadJson<unknown>(STORAGE_KEYS.snapL402Endpoint, '')
   return typeof stored === 'string' ? normalizeEndpointUrl(stored) : ''

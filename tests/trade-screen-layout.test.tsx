@@ -156,7 +156,7 @@ describe('trade screen layout', () => {
     expect(screen.getByText('Refundable bond')).toBeTruthy()
     expect(screen.getByText('Total locked')).toBeTruthy()
     expect(document.querySelector('[data-deposit-ledger="buyer"]')).toBeTruthy()
-    expect(screen.getByText(/Withdraw to maya@strike.me from Payout/)).toBeTruthy()
+    expect(screen.getByText(/Withdraw now to maya@strike.me from Payout/)).toBeTruthy()
 
     await user.click(screen.getByText('More options ▾'))
     expect(screen.getByRole('button', { name: 'Request discount' })).toBeTruthy()

@@ -23,6 +23,7 @@ describe('partial-payout chunking, drain sizing, and dust guard', () => {
 
   it('steps down after a liquidity failure', () => {
     expect(isLiquidityFailure(new Error('routing liquidity exhausted'))).toBe(true)
+    expect(isLiquidityFailure(new Error('invoice_expired'))).toBe(false)
     expect(stepDownChunk(20_000, DEFAULT_LIGHTNING_SOLVER_LIMITS)).toBe(10_000)
     expect(stepDownChunk(335, DEFAULT_LIGHTNING_SOLVER_LIMITS)).toBe(0)
   })

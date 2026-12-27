@@ -168,7 +168,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet; withdraw them to the saved Lightning Address from Payout.',
+            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Payout. BFire is for active trades, not long-term storage, because Arkade funds have a refresh window.',
           },
         ],
       },

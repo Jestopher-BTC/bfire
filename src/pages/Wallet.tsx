@@ -6,6 +6,7 @@ import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { modeCopy } from '../lib/modeCopy'
+import { WithdrawNowPrompt } from '../components/WithdrawNowPrompt'
 import { useActionFeedback } from '../state/ActionFeedback'
 
 export function WalletPage() {
@@ -36,7 +37,14 @@ export function WalletPage() {
     <section className="stack narrow">
       <p className="kicker">Payout</p>
       <h1>Your Lightning Address</h1>
-      <p>This is where you withdraw Bitcoin from your embedded BFire wallet, like <strong>you@strike.me</strong>.</p>
+      <WithdrawNowPrompt
+        onAction={() =>
+          document.querySelector('[data-lightning-payout="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+        }
+      />
+      <p>
+        Withdraw settled Bitcoin to your Lightning Address now, like <strong>you@strike.me</strong>.
+      </p>
       <label>
         Lightning Address
         <input

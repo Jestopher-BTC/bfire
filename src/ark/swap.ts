@@ -4,6 +4,7 @@ import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
+import { assertInvoiceExpiryLongEnough, isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from './invoiceExpiry'
 
 export type SwapAdapterMode = 'live' | 'mock'
 
@@ -213,7 +214,9 @@ function mockAdapter(network: ArkadeNetworkName): SwapAdapter {
 }
 
 function solverError(error: unknown): Error {
+  if (isInvoiceExpiredFailure(error)) return new Error(SHORT_EXPIRY_INVOICE_MESSAGE)
   const message = error instanceof Error ? error.message : 'Lightning solver unreachable'
+  if (/invoice[_ ]expired|invoice expired/i.test(message)) return new Error(SHORT_EXPIRY_INVOICE_MESSAGE)
   if (/solver|unreachable|network|fetch|timeout|ECONN/i.test(message)) {
     return new Error(`Lightning solver unreachable: ${message}`)
   }
@@ -278,6 +281,7 @@ async function liveAdapter(input: {
         const destination = isLightningAddress(invoiceOrLud16)
           ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
           : invoiceOrLud16
+        await assertInvoiceExpiryLongEnough(destination)
         const swapSdk = await import('@arkade-os/swap')
         const result = await client.pay(destination, {
           maxFee: { amount: 500n, asset: swapSdk.btcOn('arkade', input.network) },
@@ -306,6 +310,7 @@ async function liveAdapter(input: {
         const destination = isLightningAddress(invoiceOrLud16)
           ? await invoiceFromLightningAddress(invoiceOrLud16, amountSats ?? 0)
           : invoiceOrLud16
+        await assertInvoiceExpiryLongEnough(destination)
         const quote = await client.quote({ to: destination })
         const feeSats = Number(quote.fee?.amount ?? 0n)
         const receiveSats = Number(quote.take?.amount ?? BigInt(amountSats ?? 0))

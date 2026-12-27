@@ -262,6 +262,26 @@ describe('describeListingPublish', () => {
 })
 
 describe('listing lookup', () => {
+  it('queries relays by author and d tag from a pubkey:d share id', async () => {
+    const seen: Filter[] = []
+    const pool = mockPool({
+      querySync: async (_relays, filter) => {
+        seen.push(filter)
+        return [event]
+      },
+    })
+
+    const found = await fetchListingByShareId(`${listing.pubkey}:${listing.d}`, 500, ['wss://relay.example'], pool)
+    expect(found?.d).toBe(listing.d)
+    expect(found?.pubkey).toBe(listing.pubkey)
+    expect(seen).toHaveLength(1)
+    expect(seen[0]).toMatchObject({
+      kinds: [30402],
+      authors: [listing.pubkey],
+      '#d': [listing.d],
+    })
+  })
+
   it('queries relays by author and d tag from an naddr share id', async () => {
     const seen: Filter[] = []
     const pool = mockPool({
@@ -410,9 +430,13 @@ describe('relay query timeouts', () => {
 })
 
 describe('share links and photo size', () => {
-  it('builds share paths from the listing naddr', () => {
-    expect(listingSharePath(listing)).toBe(`/item/${encodeURIComponent(listing.naddr)}`)
+  it('builds share paths from the listing pubkey and d tag', () => {
+    expect(listingSharePath(listing)).toBe(`/l/${listing.pubkey}/${encodeURIComponent(listing.d)}`)
     expect(parseListingShareId(listing.naddr)).toEqual({
+      pubkey: listing.pubkey,
+      identifier: listing.d,
+    })
+    expect(parseListingShareId(`${listing.pubkey}:${listing.d}`)).toEqual({
       pubkey: listing.pubkey,
       identifier: listing.d,
     })

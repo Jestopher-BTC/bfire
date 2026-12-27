@@ -10,6 +10,7 @@ export const APP_TABS: { id: TabId; to: string; label: string }[] = [
 const TAB_PATHS: [string, TabId][] = [
   ['/listings', 'market'],
   ['/item', 'market'],
+  ['/l', 'market'],
   ['/btc', 'market'],
   ['/sell', 'market'],
   ['/trades', 'trades'],
@@ -28,7 +29,7 @@ export function tabForPath(pathname: string): TabId | null {
 /** Pages one level below a tab get a Back link to it. */
 export function backLinkForPath(pathname: string): { to: string; label: string } | null {
   if (pathname === '/btc/new') return { to: '/btc', label: 'Bitcoin offers' }
-  if (under(pathname, '/item') || pathname === '/sell') return { to: '/listings', label: 'Market' }
+  if (under(pathname, '/item') || under(pathname, '/l') || pathname === '/sell') return { to: '/listings', label: 'Market' }
   if (pathname.startsWith('/trades/')) return { to: '/trades', label: 'Trades' }
   if (pathname.startsWith('/docs/')) return { to: '/docs', label: 'Docs' }
   if (pathname === '/settings/logs' || pathname === '/about' || pathname === '/docs') return { to: '/settings', label: 'You' }
@@ -46,7 +47,7 @@ export function isPublicBrowsePath(pathname: string): boolean {
   ) {
     return true
   }
-  return pathname.startsWith('/item/') || pathname.startsWith('/docs/')
+  return pathname.startsWith('/item/') || pathname.startsWith('/l/') || pathname.startsWith('/docs/')
 }
 
 /** Practice trades are pretend and stay on this device, so they need no account. */
@@ -65,7 +66,7 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname.startsWith('/btc/')) return 'Post BTC offer'
   if (pathname === '/trades') return 'Trades'
   if (pathname.startsWith('/trades/')) return 'Trade'
-  if (pathname.startsWith('/item/')) return 'Offer details'
+  if (pathname.startsWith('/item/') || pathname.startsWith('/l/')) return 'Offer details'
   if (pathname.startsWith('/settings/logs')) return 'Logs'
   if (pathname.startsWith('/settings')) return 'You'
   if (pathname.startsWith('/payout') || pathname.startsWith('/wallet')) return 'Wallet'

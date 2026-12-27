@@ -159,6 +159,7 @@ function renderApp(path: string) {
             <Route path="/" element={<p>Market home</p>} />
             <Route path="/listings" element={<p>Listings</p>} />
             <Route path="/item/:id" element={<ItemPage />} />
+            <Route path="/l/:pubkey/:dTag" element={<ItemPage />} />
             <Route path="/welcome" element={<WelcomePage />} />
             <Route path="/trades/:id" element={<TradePage />} />
           </Routes>

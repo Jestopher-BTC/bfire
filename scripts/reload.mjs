@@ -100,7 +100,7 @@ try {
   await page.getByRole('button', { name: 'Publish listing' }).click()
   await page.getByRole('button', { name: 'Copy Link to Share' }).waitFor()
   const sharePath = await page.getByRole('link', { name: 'View listing' }).getAttribute('href')
-  assert(sharePath?.startsWith('/item/'), 'published listing should have a share path')
+  assert(sharePath?.startsWith('/l/'), 'published listing should have a share path')
 
   await page.reload({ waitUntil: 'networkidle' })
   await page.goto(`${origin}/`, { waitUntil: 'networkidle' })

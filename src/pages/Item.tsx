@@ -21,7 +21,7 @@ import { canRebroadcastListing } from '../lib/rebroadcast'
 import { isTradeFinished, tradeStatusLabel } from '../lib/tradeGuide'
 import { readHiddenTradeIds } from '../lib/storage'
 import { fetchListingByShareId } from '../nostr/relays'
-import { findListingByShareId } from '../protocol/listing'
+import { findListingByShareId, isListingPubkeyHex, listingImages } from '../protocol/listing'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
@@ -31,7 +31,6 @@ import { SellerReputation } from '../components/SellerReputation'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { useActionFeedback } from '../state/ActionFeedback'
-import { listingImages } from '../protocol/listing'
 import { fulfillmentLabel } from '../lib/listingLocation'
 import { listingDistanceLabel, originFromLocation } from '../lib/listingProximity'
 import { loadUserLocation } from '../lib/userLocation'
@@ -51,7 +50,15 @@ import {
 import type { Listing } from '../types'
 
 export function ItemPage() {
-  const { id = '' } = useParams()
+  const { id: itemId = '', pubkey: routePubkey = '', dTag: routeDTag = '' } = useParams()
+  const id = useMemo(() => {
+    if (routePubkey || routeDTag) {
+      const pubkey = routePubkey.trim().toLowerCase()
+      if (!isListingPubkeyHex(pubkey) || !routeDTag) return ''
+      return `${pubkey}:${routeDTag}`
+    }
+    return itemId
+  }, [itemId, routeDTag, routePubkey])
   const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox } = useAppState()
   const navigate = useNavigate()
   const { copied, copy } = useCopyFeedback()
@@ -81,6 +88,10 @@ export function ItemPage() {
   useEffect(() => {
     setFetched(null)
     setMissing(false)
+    if (!id) {
+      setMissing(true)
+      return
+    }
     if (cachedId) return
     let cancelled = false
     const relays = activeRelays(customRelays)

@@ -169,6 +169,7 @@ describe('app navigation', () => {
   it('gives every page below a tab a way back', () => {
     expect(backLinkForPath('/trades/abc')?.to).toBe('/trades')
     expect(backLinkForPath('/item/abc')?.to).toBe('/listings')
+    expect(backLinkForPath('/l/abc/def')?.to).toBe('/listings')
     expect(backLinkForPath('/settings/logs')?.to).toBe('/settings')
     expect(backLinkForPath('/trades')).toBeNull()
   })

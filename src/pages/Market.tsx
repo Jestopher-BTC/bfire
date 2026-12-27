@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { PriceAmount } from '../components/PriceAmount'
-import { listingIdFromShareInput, listingSharePath } from '../lib/lightning'
+import { listingPathFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
 import { MeetupMap } from '../components/MeetupMap'
 import { MarketTabs } from '../components/MarketTabs'
@@ -76,13 +76,13 @@ export function MarketPage() {
 
   function openShareLink(event: FormEvent) {
     event.preventDefault()
-    const id = listingIdFromShareInput(shareLink)
-    if (!id) {
+    const path = listingPathFromShareInput(shareLink)
+    if (!path) {
       setLinkError('Paste a BFire link first.')
       return
     }
     setLinkError('')
-    navigate(`/item/${encodeURIComponent(id)}`)
+    navigate(path)
   }
 
   function showAllListings() {

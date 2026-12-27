@@ -121,6 +121,7 @@ function renderItem(listing: Listing) {
         <LocationProbe />
         <Routes>
           <Route path="/item/:id" element={<ItemPage />} />
+          <Route path="/l/:pubkey/:dTag" element={<ItemPage />} />
           <Route path="/welcome" element={<WelcomePage />} />
           <Route path="/trades/:id" element={<TradePage />} />
         </Routes>

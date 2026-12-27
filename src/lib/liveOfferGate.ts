@@ -53,8 +53,14 @@ export function liveOfferCtaLabel(options: {
   return 'Create live account & make offer'
 }
 
+/** Keep post-onboarding returns on in-app paths so Welcome cannot bounce off-site. */
+export function isSafeOnboardingReturnPath(path: string): boolean {
+  if (!path.startsWith('/') || path.startsWith('//') || path.startsWith('/welcome')) return false
+  return true
+}
+
 export function rememberOnboardingReturn(path: string): void {
-  if (!path.startsWith('/item/')) return
+  if (!isSafeOnboardingReturnPath(path)) return
   try {
     sessionStorage.setItem(ONBOARDING_RETURN_KEY, path)
   } catch {
@@ -65,7 +71,7 @@ export function rememberOnboardingReturn(path: string): void {
 export function peekOnboardingReturn(): string | null {
   try {
     const path = sessionStorage.getItem(ONBOARDING_RETURN_KEY)
-    return path && path.startsWith('/item/') ? path : null
+    return path && isSafeOnboardingReturnPath(path) ? path : null
   } catch {
     return null
   }

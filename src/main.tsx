@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import * as arkPrimitives from './ark'
+import { listenForPwaInstall } from './lib/pwaInstall'
 import './styles.css'
 
 // Keep the Arkade primitives in the production bundle so live trades can construct,
@@ -13,6 +14,7 @@ import './styles.css'
 ;(globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer
 
 registerSW({ immediate: true })
+listenForPwaInstall()
 
 window.addEventListener('unhandledrejection', (event) => {
   const message = String(event.reason ?? '')

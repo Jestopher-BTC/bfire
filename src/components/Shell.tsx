@@ -30,6 +30,8 @@ import { refundReadySwaps } from '../lib/swapRefundNotify'
 import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
+import { PwaInstallPrompt } from './PwaInstallPrompt'
+import { PracticeModeBanner } from './PracticeModeBanner'
 
 function BrandLink({ to }: { to: string }) {
   return (
@@ -134,10 +136,12 @@ export function Shell() {
             )}
           </header>
         )}
+        <PracticeModeBanner />
         {landing ? null : <SettledBalanceBanner />}
       </div>
 
       <main className="page">
+        <PwaInstallPrompt />
         {sendHomeToMarket ? <Navigate to="/listings" replace /> : null}
         {gateToWelcome ? <Navigate to="/welcome" replace /> : null}
         {back ? (

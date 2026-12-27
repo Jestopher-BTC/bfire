@@ -6,8 +6,11 @@ import {
   isLiveListing,
   liveListingNeedsLiveOffer,
   liveOfferAccountReady,
+  isSafeOnboardingReturnPath,
   liveOfferCtaLabel,
   liveTradeSessionReady,
+  rememberOnboardingReturn,
+  peekOnboardingReturn,
 } from '../src/lib/liveOfferGate'
 import { markOnboardingComplete } from '../src/lib/onboarding'
 import { sampleListings } from '../src/sandbox/samples'
@@ -25,6 +28,7 @@ const readySession = {
 
 beforeEach(() => {
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 describe('live offer gate', () => {
@@ -55,5 +59,13 @@ describe('live offer gate', () => {
     expect(liveOfferCtaLabel({ sandbox: true, session: readySession, accountReady: true })).toBe(
       'Switch to Live & make offer',
     )
+  })
+
+  it('remembers an in-app return path after Live account setup', () => {
+    expect(isSafeOnboardingReturnPath('/listings')).toBe(true)
+    expect(isSafeOnboardingReturnPath('https://evil.example')).toBe(false)
+    expect(isSafeOnboardingReturnPath('/welcome')).toBe(false)
+    rememberOnboardingReturn('/listings')
+    expect(peekOnboardingReturn()).toBe('/listings')
   })
 })

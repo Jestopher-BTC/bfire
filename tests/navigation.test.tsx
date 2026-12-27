@@ -103,6 +103,16 @@ describe('app navigation', () => {
     expect(screen.queryByRole('link', { name: 'Trades' })).toBeNull()
   })
 
+  it('sends Start trading from Arrival to the Market, not a sample listing', async () => {
+    const user = userEvent.setup()
+    renderShell('/')
+    expect(await screen.findByRole('heading', { name: /Pull up\s+to the fire/i })).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Start trading' }).getAttribute('href')).toBe('/listings')
+    await user.click(screen.getByRole('link', { name: 'Start trading' }))
+    expect(await screen.findByRole('heading', { name: 'Market' })).toBeTruthy()
+    expect(screen.queryByText(/Offer details/i)).toBeNull()
+  })
+
   it('sends a signed-in returning user from / to Market with the full app nav', async () => {
     await signInReturningUser()
     renderShell('/')

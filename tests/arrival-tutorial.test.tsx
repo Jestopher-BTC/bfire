@@ -353,6 +353,7 @@ describe('arrival and woodcut tutorial', () => {
     expect(screen.getByRole('heading', { name: 'Hit the trail' })).toBeTruthy()
     expect(screen.getByText('Woodcut tutorial · Chapter 6 of 6')).toBeTruthy()
     expect(portrait()?.getAttribute('data-frame')).toBe('3')
+    expect(screen.getByRole('link', { name: 'Start trading' }).getAttribute('href')).toBe('/listings')
   })
 
   it('plays chapter-matched Gavin loops and the escrow plate when motion is allowed', async () => {

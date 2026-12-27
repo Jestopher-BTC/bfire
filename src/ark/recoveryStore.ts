@@ -2,6 +2,9 @@ import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
 import type { VaultPendingSwap, VaultRecovery, VaultTradeArkBackup } from '../lib/vaultCrypto'
 import { notifyPendingSwapVaultChange } from './vaultPersist'
 
+/** Fired on this window whenever the saved Lightning swaps change. */
+export const PENDING_SWAPS_CHANGED_EVENT = 'bfire:pending-swaps-changed'
+
 export type PendingSwapRecord = VaultPendingSwap
 export type TradeArkBackupRecord = VaultTradeArkBackup
 
@@ -35,9 +38,19 @@ export function loadPendingSwaps(): PendingSwapRecord[] {
   return Array.isArray(stored) ? stored.filter((item) => item && typeof item.id === 'string') : []
 }
 
+function announcePendingSwapsChanged(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.dispatchEvent(new Event(PENDING_SWAPS_CHANGED_EVENT))
+  } catch {
+    // Non-browser contexts have nothing to announce to.
+  }
+}
+
 export function savePendingSwaps(records: PendingSwapRecord[]): void {
   saveJson(STORAGE_KEYS.pendingSwaps, records)
   notifyPendingSwapVaultChange()
+  announcePendingSwapsChanged()
 }
 
 export function upsertPendingSwap(record: PendingSwapRecord): PendingSwapRecord[] {
@@ -83,6 +96,7 @@ export function applyVaultRecovery(recovery: VaultRecovery | undefined): void {
       if (!merged.some((item) => item.id === local.id)) merged.push(local)
     }
     saveJson(STORAGE_KEYS.pendingSwaps, merged)
+    announcePendingSwapsChanged()
   }
   if (recovery.tradeArkBackups?.length) {
     const merged = [...recovery.tradeArkBackups]

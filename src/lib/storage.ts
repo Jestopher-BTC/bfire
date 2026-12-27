@@ -27,6 +27,7 @@ export const STORAGE_KEYS = {
   autoWithdraw: 'autoWithdraw',
   publishedReceipts: 'publishedReceipts',
   hiddenTrades: 'hiddenTrades',
+  swapRefundNotified: 'swapRefundNotified',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

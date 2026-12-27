@@ -2919,3 +2919,15 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .listing-trades .trade-row.panel { padding: 18px; align-items: center; }
 .listing-trades .trade-row-main { display: grid; gap: 4px; min-width: 0; }
 .listing-trades .trade-row-main p, .listing-trades .trade-row-main h3 { margin: 0; line-height: 1.35; }
+
+.swap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.swap-refund-ready {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 99px;
+  background: var(--ember-fill);
+  color: var(--on-ember);
+  font-size: 12px;
+  font-weight: 700;
+}

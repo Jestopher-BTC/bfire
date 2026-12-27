@@ -83,11 +83,15 @@ describe('tool schemas and handlers', () => {
     expect(result.dry_run).toBe(true)
     expect(result.kind).toBe(30402)
     expect(result.signed).toBeUndefined()
-    const unsigned = result.unsigned as { kind: number; tags: string[][]; sig?: string; id?: string }
+    const unsigned = result.unsigned as { kind: number; tags: string[][]; content: string; sig?: string; id?: string }
     expect(unsigned.kind).toBe(30402)
     expect(unsigned.sig).toBeUndefined()
     expect(unsigned.id).toBeUndefined()
     expect(unsigned.tags).toContainEqual(['tp', runtime.identity.tradePubkey, 'v1'])
+    const naddr = (result.listing as { naddr: string }).naddr
+    const itemUrl = `https://bfire.org/item/${naddr}`
+    expect(unsigned.tags).toContainEqual(['r', itemUrl])
+    expect(unsigned.content).toContain(itemUrl)
     expect((result.listing as { tradePubkey: string }).tradePubkey).toBe(runtime.identity.tradePubkey)
     expect(runtime.relays.published).toHaveLength(0)
   })
@@ -103,8 +107,10 @@ describe('tool schemas and handlers', () => {
     const signed = result.signed as { tags: string[][]; sig: string }
     expect(signed.sig).toHaveLength(128)
     expect(signed.tags).toContainEqual(['tp', runtime.identity.tradePubkey, 'v1'])
+    const published = listingFromEvent(runtime.relays.published[0]!)
+    expect(published?.tradePubkey).toBe(runtime.identity.tradePubkey)
+    expect(signed.tags).toContainEqual(['r', `https://bfire.org/item/${published?.naddr}`])
     expect(runtime.relays.published).toHaveLength(1)
-    expect(listingFromEvent(runtime.relays.published[0]!)?.tradePubkey).toBe(runtime.identity.tradePubkey)
   })
 
   it('plans start_trade without publishing when dry_run stays default', async () => {

@@ -252,7 +252,7 @@ export async function handleCreateListing(
     tradePubkey: runtime.identity.tradePubkey,
   }
   if (!draft.title) return fail('Title is required.')
-  const unsigned = unsignedListingEvent(draft)
+  const unsigned = unsignedListingEvent(draft, runtime.identity.pubkey)
   const signed = finalizeEvent(
     { ...unsigned, tags: unsigned.tags.map((tag) => [...tag]) },
     hexToBytes(runtime.identity.secretHex),

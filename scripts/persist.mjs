@@ -167,7 +167,7 @@ try {
     expirationHours: 24,
     image: '/listings/camera.svg',
     category: 'goods',
-  })
+  }, ephemeral.pubkey)
   const signed = await auth.signEventWithSession(ephemeral, unsigned)
   assert(signed.sig && signed.pubkey === ephemeral.pubkey, 'ephemeral sessions must sign locally')
   assert(listing.listingFromEvent(signed, false)?.title === 'Signed locally', 'signed listing events must parse')

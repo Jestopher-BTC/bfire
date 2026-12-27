@@ -4,10 +4,14 @@ import { useAppState } from '../state/AppState'
 import {
   APP_TABS,
   backLinkForPath,
+  brandHomePath,
+  hasLiveAccount,
   isPracticePath,
   isPublicBrowsePath,
   sellActionForPath,
+  shouldSendHomeToMarket,
   tabForPath,
+  usesAppNav,
   viewTitleForPath,
 } from '../lib/nav'
 import { withdrawableWalletSats } from '../lib/withdrawNow'
@@ -27,9 +31,9 @@ import { ActionToast } from './ActionToast'
 import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
 
-function BrandLink() {
+function BrandLink({ to }: { to: string }) {
   return (
-    <NavLink to="/" className="brand-link" aria-label="₿Fire home">
+    <NavLink to={to} className="brand-link" aria-label="₿Fire home">
       <BrandMark />
       <Wordmark />
     </NavLink>
@@ -83,8 +87,11 @@ export function Shell() {
   useSwapRefundClock()
   const refundReadyCount = refundReadySwaps().length
   const { pathname } = useLocation()
+  const signedIn = hasLiveAccount(session)
   const onWelcome = pathname === '/welcome'
-  const landing = pathname === '/' || pathname === '/tutorial'
+  const landing = !usesAppNav(pathname, signedIn)
+  const sendHomeToMarket = shouldSendHomeToMarket(pathname, signedIn)
+  const brandTo = brandHomePath(pathname, signedIn)
   const itemId = pathname.startsWith('/item/') ? decodeURIComponent(pathname.slice('/item/'.length)) : ''
   const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
   const btcItem = Boolean(openListing && isBtcListing(openListing))
@@ -108,7 +115,7 @@ export function Shell() {
       <div className="chrome">
         {landing ? (
           <header className="landing-top">
-            <BrandLink />
+            <BrandLink to={brandTo} />
             <nav className="landing-nav" aria-label="Landing">
               <NavLink to="/listings">Market</NavLink>
               <NavLink to="/docs">Docs</NavLink>
@@ -117,7 +124,7 @@ export function Shell() {
           </header>
         ) : (
           <header className="topbar">
-            <BrandLink />
+            <BrandLink to={brandTo} />
             <ModePill />
             <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} />
             {pathname === '/sell' || pathname === '/btc/new' ? null : (
@@ -131,6 +138,7 @@ export function Shell() {
       </div>
 
       <main className="page">
+        {sendHomeToMarket ? <Navigate to="/listings" replace /> : null}
         {gateToWelcome ? <Navigate to="/welcome" replace /> : null}
         {back ? (
           <Link className="back-link" to={back.to}>
@@ -148,7 +156,7 @@ export function Shell() {
         ) : null}
         <TradeToast />
         <SwapRefundWatcher />
-        <Outlet />
+        {sendHomeToMarket ? null : <Outlet />}
         <ActionToast />
       </main>
 

@@ -229,7 +229,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Before you fund live sats, save your recovery key offline, and save the optional vault passphrase if you set one. Power users can expand **Protocol & Sync** details on a trade to inspect relay, txid, and swap status when troubleshooting.',
+            text: 'Before you fund live sats, save your recovery key offline, and save the optional vault passphrase if you set one. Power users can expand **Protocol & Sync Log** on a trade to inspect relay, txid, and swap status when troubleshooting.',
           },
         ],
       },
@@ -292,7 +292,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw them to the saved Lightning Address from Payout.',
+            text: 'If a trade never locks, a 10-minute flake window (`FLAKE_SEC`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Payout. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.',
           },
         ],
       },

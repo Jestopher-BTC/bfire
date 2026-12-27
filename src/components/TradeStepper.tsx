@@ -747,9 +747,9 @@ export function TradeStepper({
                 bondSats={myBondAmount(trade, role)}
               />
               <p>
-                If the other person does not lock within 10 minutes, this trade ends and any unlocked wallet balance stays in your
-                embedded BFire wallet. After both deposits lock, a refund needs the other person's agreement or the timeout path.
-                Settled funds land in your embedded wallet; withdraw them to {myLud16 || 'your Lightning Address'} from Payout.
+                If the other person does not lock within 10 minutes, this trade ends. Withdraw any unlocked wallet balance to your
+                Lightning Address. After both deposits lock, a refund needs the other person's agreement or the timeout path.
+                When the trade settles, withdraw now to {myLud16 || 'your Lightning Address'} from Payout.
               </p>
               <CashAppHint />
             </>
@@ -775,7 +775,7 @@ export function TradeStepper({
             <>
               <p>
                 {formatSatsWithUsd(trade.payoff.happy.seller)} goes to {theirName}'s embedded BFire wallet. {formatSatsWithUsd(trade.payoff.happy.buyer)} returns
-                to your embedded BFire wallet. Withdraw to {myLud16 || 'your Lightning Address'} from Payout when you are ready.
+                to your embedded BFire wallet. Withdraw now to {myLud16 || 'your Lightning Address'} from Payout. BFire is for active trades, not storage.
               </p>
               <p>This settle is final.</p>
             </>
@@ -843,8 +843,8 @@ export function TradeStepper({
                 <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
               )}
               <p>
-                Buyer receives {formatSatsWithUsd(trade.splitRequest.buyerSats)} in their embedded BFire wallet, then can withdraw to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
-                Seller receives {formatSatsWithUsd(trade.splitRequest.sellerSats)} in their embedded BFire wallet, then can withdraw to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
+                Buyer receives {formatSatsWithUsd(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
+                Seller receives {formatSatsWithUsd(trade.splitRequest.sellerSats)}, then should withdraw now to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
               </p>
               <p>This settle is final.</p>
             </>
@@ -857,7 +857,7 @@ export function TradeStepper({
                   <p>
                     Ask {theirName} to cancel. If they agree, {formatSatsWithUsd(trade.payoff.cancel.buyer)} returns to the
                     buyer's embedded BFire wallet and {formatSatsWithUsd(trade.payoff.cancel.seller)} returns to the seller's
-                    embedded BFire wallet. Each person can then withdraw to their Lightning Address.
+                    embedded BFire wallet. Each person should withdraw now to their Lightning Address.
                   </p>
                   <label>
                     Reason (optional)
@@ -882,7 +882,7 @@ export function TradeStepper({
             <>
               <p>
                 Refund everyone: {formatSatsWithUsd(trade.payoff.cancel.buyer)} to the buyer's embedded BFire wallet and{' '}
-                {formatSatsWithUsd(trade.payoff.cancel.seller)} to the seller's embedded BFire wallet. Each person can then withdraw to
+                {formatSatsWithUsd(trade.payoff.cancel.seller)} to the seller's embedded BFire wallet. Each person should withdraw now to
                 their Lightning Address.
               </p>
               <p>This settle is final.</p>

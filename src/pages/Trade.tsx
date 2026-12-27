@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { withTradeWriteLock } from '../protocol/tradeWriteLock'
+import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { TradeStepper } from '../components/TradeStepper'
@@ -64,6 +66,8 @@ import {
 import { publishSettlementWrap } from '../nostr/tradeSync'
 import { LightningFundingPanel } from '../components/LightningFundingPanel'
 import { LightningPayoutPanel } from '../components/LightningPayoutPanel'
+import { WithdrawNowPrompt } from '../components/WithdrawNowPrompt'
+import { WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 import { myLockAmount } from '../lib/tradeLedger'
 import { canLockWithBalance } from '../ark/partialFill'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
@@ -96,7 +100,7 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet } =
     useAppState()
   const [lockReady, setLockReady] = useState(true)
   const { notify } = useActionFeedback()
@@ -166,7 +170,8 @@ export function TradePage() {
     return () => window.clearTimeout(timer)
   }, [id, stored, trades, upsertTrade])
 
-  async function continueLiveEscrow(current: StoredTrade): Promise<StoredTrade> {
+  async function continueLiveEscrow(snapshot: StoredTrade): Promise<StoredTrade> {
+    const current = getStoredTrade(snapshot.id) ?? snapshot
     if (current.demo || current.trade.sandbox || !session?.arkSecretHex) return current
     if (!liveTradeUsesRealEscrow(current) || liveFundingCommitted(current)) return current
     const buyerShare = latestFundingShare(current, 'buyer')
@@ -184,7 +189,7 @@ export function TradePage() {
           pubkey: session.arkPubkey,
           fundingAttemptId: attempt,
         })
-        return applyLocalAction(current, session, role, 'trade.fund_psbt', fundingShareBody(share)).stored
+        return writeLocal(current, 'trade.fund_psbt', fundingShareBody(share))
       }
       return current
     }
@@ -199,7 +204,7 @@ export function TradePage() {
     })
     const recoveredTxid = await recoverLiveFundingFromIndexer({ context })
     if (recoveredTxid) {
-      return applyLocalAction(current, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid })).stored
+      return writeLocal(current, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid }))
     }
     const built = buildLiveFundingTx(context)
     let next = current
@@ -212,13 +217,13 @@ export function TradePage() {
         sellerInputCount: context.seller.coins.length,
         buyerInputCount: context.buyer.coins.length,
       })
-      next = applyLocalAction(next, session, role, 'trade.fund_psbt', {
+      next = await writeLocal(next, 'trade.fund_psbt', {
         ...fundingShareBody({
           ...mine,
           signedArkTxPsbt: signed.arkTxPsbt,
           signedCheckpointPsbts: signed.checkpointPsbts,
         }),
-      }).stored
+      })
     }
     const buyerSigned = latestFundingShare(next, 'buyer')
     const sellerSigned = latestFundingShare(next, 'seller')
@@ -230,11 +235,11 @@ export function TradePage() {
       })
       try {
         const fundingTxid = await submitFundingTx({ signed: merged, operatorUrl: operatorUrlFor(ARKADE_NETWORK) })
-        next = applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid })).stored
+        next = await writeLocal(next, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid }))
       } catch (error) {
         const recoveredTxid = await recoverLiveFundingFromIndexer({ context })
         if (recoveredTxid) {
-          return applyLocalAction(next, session, role, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid })).stored
+          return writeLocal(next, 'trade.fund_finalize', liveFundingFinalizeBody({ context, fundingTxid: recoveredTxid }))
         }
         if (!arkWallet || !session.arkPubkey) throw error
         const amount = role === 'buyer' ? next.trade.payoff.buyerLock : next.trade.payoff.sellerBond
@@ -246,7 +251,7 @@ export function TradePage() {
           operator,
           fundingAttemptId: nextFundingAttemptId(next),
         })
-        next = applyLocalAction(next, session, role, 'trade.fund_psbt', fundingShareBody(share)).stored
+        next = await writeLocal(next, 'trade.fund_psbt', fundingShareBody(share))
         setError(error instanceof Error ? error.message : 'Funding was rejected. Retrying with fresh wallet outputs.')
       }
     }
@@ -302,27 +307,41 @@ export function TradePage() {
     upsertTrade(next)
   }
 
+  async function writeLocal(
+    current: StoredTrade,
+    type: Parameters<typeof applyLocalAction>[3],
+    body: Record<string, unknown> = {},
+  ): Promise<StoredTrade> {
+    return withTradeWriteLock(current.id, () => {
+      const latest = getStoredTrade(current.id) ?? current
+      const next = applyLocalAction(latest, session, role, type, body).stored
+      upsertTrade(next)
+      return next
+    })
+  }
+
   async function act(type: Parameters<typeof applyLocalAction>[3], body: Record<string, unknown> = {}) {
     setBusy(true)
     setError('')
     try {
+      const current = getStoredTrade(stored!.id) ?? stored!
       let payload = body
-      if (!stored!.demo && type === 'trade.fund_psbt') {
+      if (!current.demo && type === 'trade.fund_psbt') {
         if (!arkWallet || !session?.arkPubkey) throw new Error('Open the live Arkade wallet before locking deposits.')
-        assertLiveForfeitDestination(stored!.trade.listing)
-        const amount = role === 'buyer' ? stored!.trade.payoff.buyerLock : stored!.trade.payoff.sellerBond
+        assertLiveForfeitDestination(current.trade.listing)
+        const amount = role === 'buyer' ? current.trade.payoff.buyerLock : current.trade.payoff.sellerBond
         const share = await collectLiveFundingShare({
           wallet: arkWallet,
           role,
           amountSats: amount,
           pubkey: session.arkPubkey,
-          fundingAttemptId: currentFundingAttemptId(stored!),
+          fundingAttemptId: currentFundingAttemptId(current),
         })
         payload = fundingShareBody(share)
       }
       if (
-        !stored!.demo &&
-        liveSettlementRequired(stored!) &&
+        !current.demo &&
+        liveSettlementRequired(current) &&
         (type === 'trade.release' || type === 'trade.cancel_approve' || type === 'trade.split_accept')
       ) {
         const action: SettlementAction =
@@ -330,19 +349,19 @@ export function TradePage() {
         await settleLive(action)
         return
       }
-      let next = applyLocalAction(stored!, session, role, type, payload).stored
+      let next = await writeLocal(current, type, payload)
       if (next.demo || next.trade.sandbox || !liveTradeUsesRealEscrow(next)) {
         if (
           (next.trade.buyerBoarded && next.trade.sellerBoarded && next.trade.stage === 'boarded') ||
           next.trade.stage === 'boarded'
         ) {
           const timeoutAt = agreedTradeTimeoutAt(next)
-          if (timeoutAt) next = applyLocalAction(next, session, role, 'trade.fund_finalize', { timeoutAt }).stored
+          if (timeoutAt) next = await writeLocal(next, 'trade.fund_finalize', { timeoutAt })
         }
       } else {
         next = await continueLiveEscrow(next)
+        await commit(next)
       }
-      await commit(next)
       if (type !== 'trade.chat') notify('Updated ✓')
     } catch (err) {
       const message = err instanceof Error ? err.message : 'That step failed. Try again.'
@@ -374,17 +393,19 @@ export function TradePage() {
           now: liveNow(stored.trade),
         })
         await commit(finished.stored)
+        await refreshArkWallet()
         await publishSettlementWrap(session, finished.stored, finished.complete, customRelays)
         return
       }
       const started = await beginLiveSettlement({
-        stored,
+        stored: getStoredTrade(stored.id) ?? stored,
         session,
         role,
         action,
         network: arkadeNetwork(),
       })
       await commit(started.stored)
+      await refreshArkWallet()
       await publishSettlementWrap(session, started.stored, started.proposal, customRelays)
       notify('Updated ✓')
     } catch (err) {
@@ -396,9 +417,9 @@ export function TradePage() {
 
   const completeCopy =
     trade.stage === 'closed'
-      ? `Settled funds landed in each person's embedded BFire wallet. Withdraw to your Lightning Address from this screen or Payout.`
+      ? `This trade is settled. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
       : trade.stage === 'partial'
-        ? 'This trade finished with a split both sides accepted. Settled funds are in your embedded BFire wallet until you withdraw.'
+        ? `This trade finished with a split both sides accepted. Withdraw now to your Lightning Address. ${WITHDRAW_NOW_BODY}`
         : null
   const receiptOutcome = trade.stage === 'partial' ? 'partial' : 'closed'
   const receiptTermsHash =
@@ -416,7 +437,16 @@ export function TradePage() {
           <p className="kicker">Done</p>
           <h2>Trade complete</h2>
           <p>{completeCopy}</p>
-          <Link className="primary tap" to="/trades">
+          {!sandbox && !stored.demo ? (
+            <button
+              type="button"
+              className="primary tap"
+              onClick={() => document.querySelector('[data-lightning-payout="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+            >
+              Withdraw now
+            </button>
+          ) : null}
+          <Link className="ghost tap" to="/trades">
             Back to Your Trades
           </Link>
         </article>
@@ -545,7 +575,10 @@ export function TradePage() {
       />
 
       {finished && (trade.stage === 'closed' || trade.stage === 'partial' || trade.stage === 'canceled') && !sandbox && !stored.demo ? (
-        <LightningPayoutPanel heading="Withdraw settled funds" />
+        <>
+          <WithdrawNowPrompt compact />
+          <LightningPayoutPanel heading="Withdraw settled funds now" />
+        </>
       ) : null}
 
       <TradeTimeline trade={trade} variant="mobile" />
@@ -580,6 +613,7 @@ export function TradePage() {
         <ForfeitBeneficiary listing={trade.listing} compact />
         {timer && !finished ? <TradeTimerCard timer={timer} tradeId={stored.id} title={trade.listing.title} compact /> : null}
         {tradeSyncStatus && !stored.demo ? <p className="muted">{tradeSyncStatus}</p> : null}
+        <ProtocolSyncLog stored={stored} />
       </details>
 
       {error ? <p className="error">{error}</p> : null}

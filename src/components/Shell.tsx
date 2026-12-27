@@ -6,6 +6,7 @@ import { isBtcListing } from '../lib/btcOffers'
 import { findListingByShareId } from '../protocol/listing'
 import { Inspector } from './Inspector'
 import { ModeBanner } from './ModeBanner'
+import { SettledBalanceBanner } from './SettledBalanceBanner'
 import { TimerWatcher } from './TimerWatcher'
 import { TradeToast } from './TradeToast'
 import { ActionToast } from './ActionToast'
@@ -108,6 +109,7 @@ export function Shell() {
       <div className="app-main">
         <div className="chrome">
           {landing ? null : <ModeBanner />}
+          {landing ? null : <SettledBalanceBanner />}
           {landing ? (
             <header className="landing-top">
               <BrandLink />

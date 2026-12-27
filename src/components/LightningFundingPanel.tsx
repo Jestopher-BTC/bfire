@@ -181,7 +181,7 @@ export function LightningFundingPanel({
           </button>
         </>
       ) : (
-        <p>Lock is enabled. Settled funds stay in this embedded wallet until you withdraw to your Lightning Address.</p>
+        <p>Lock is enabled. After this trade settles, withdraw immediately to your Lightning Address. BFire is for active trades, not storage.</p>
       )}
       {status ? <p>{status}</p> : null}
     </article>

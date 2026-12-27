@@ -82,4 +82,4 @@ Before you fund live sats:
 2. Save the optional vault passphrase if you set one.
 3. Keep both on a device you control. ₿Fire cannot reset them for you.
 
-Power users can expand **Protocol & Sync** details on a trade to inspect relay, txid, and swap status when troubleshooting.
+Power users can expand **Protocol & Sync Log** on a trade to inspect relay, txid, and swap status when troubleshooting.

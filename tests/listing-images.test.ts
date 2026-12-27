@@ -28,7 +28,7 @@ const draft = {
 
 describe('NIP-99 multi-image tags', () => {
   it('serializes every listing photo as an image tag in order', () => {
-    const unsigned = unsignedListingEvent(draft)
+    const unsigned = unsignedListingEvent(draft, 'aa'.repeat(32))
     expect(unsigned.tags.filter((tag) => tag[0] === 'image').map((tag) => tag[1])).toEqual(draft.images)
   })
 

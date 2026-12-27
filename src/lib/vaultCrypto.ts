@@ -51,7 +51,8 @@ export interface VaultEnvelopeV2 {
 }
 
 export const VAULT_VERSION = 2 as const
-export const DEFAULT_PBKDF2_ITERATIONS = 210_000
+/** OWASP guidance for PBKDF2-HMAC-SHA256. Each vault stores its own count, so older vaults still open. */
+export const DEFAULT_PBKDF2_ITERATIONS = 600_000
 const HEX_SECRET = /^[0-9a-f]{64}$/i
 const AES_GCM_IV_BYTES = 12
 const PBKDF2_SALT_BYTES = 16

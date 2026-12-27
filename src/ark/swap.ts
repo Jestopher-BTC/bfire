@@ -3,7 +3,7 @@ import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
 import { isPendingSwapOpen, loadPendingSwaps, upsertPendingSwap, type PendingSwapRecord } from './recoveryStore'
-import { swapInQuote } from '../lib/bolt11'
+import { bolt11AmountMsats, swapInQuote } from '../lib/bolt11'
 import { assertInvoiceExpiryLongEnough, isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from './invoiceExpiry'
 import {
   swapInProgressFromUpdate,
@@ -132,11 +132,16 @@ export async function invoiceFromLightningAddress(lud16: string, amountSats: num
   if (meta.minSendable && msats < meta.minSendable) throw new Error('Amount is below the Lightning Address minimum')
   if (meta.maxSendable && msats > meta.maxSendable) throw new Error('Amount is above the Lightning Address maximum')
   const callback = new URL(meta.callback)
+  if (callback.protocol !== 'https:') throw new Error('Lightning Address callback must use https')
   callback.searchParams.set('amount', String(msats))
   const invoiceResponse = await fetch(callback)
   if (!invoiceResponse.ok) throw new Error(`Lightning Address invoice request failed (${invoiceResponse.status})`)
   const invoice = (await invoiceResponse.json()) as { pr?: string }
   if (!invoice.pr) throw new Error('Lightning Address did not return a BOLT11 invoice')
+  // LUD-06: the payer must check the amount, or the server can bill any sum up to the wallet balance.
+  if (bolt11AmountMsats(invoice.pr) !== BigInt(msats)) {
+    throw new Error('The Lightning Address returned an invoice for a different amount. No sats were sent.')
+  }
   return invoice.pr
 }
 
@@ -406,15 +411,17 @@ async function liveAdapter(input: {
         await client.recover(id)
         const rows = await client.swaps()
         const found = rows.map(viewFromUnknown).find((item) => item.id === id)
+        const previous = loadPendingSwaps().find((item) => item.id === id)
         persistSwap({
           id,
-          direction: 'out',
-          amountSats: found?.amountSats ?? 0,
-          invoice: found?.invoice,
-          refundLocktime: found?.refundLocktime,
-          preimageHash: found?.preimageHash,
+          direction: previous?.direction ?? 'out',
+          amountSats: found?.amountSats ?? previous?.amountSats ?? 0,
+          netSats: previous?.netSats,
+          invoice: found?.invoice ?? previous?.invoice,
+          refundLocktime: found?.refundLocktime ?? previous?.refundLocktime,
+          preimageHash: found?.preimageHash ?? previous?.preimageHash,
           status: found?.status ?? 'recovering',
-          createdAt: nowSec(),
+          createdAt: previous?.createdAt ?? nowSec(),
           updatedAt: nowSec(),
         })
         return found ?? { id, status: 'recovering' }

@@ -1,3 +1,4 @@
+import { LIVE_TESTS } from './setup/operatorFixtures'
 import {
   ArkAddress,
   SingleKey,
@@ -374,7 +375,7 @@ describe('timeout forfeit and unilateral exit', () => {
 })
 
 describe('health and swap adapter', () => {
-  it('reads live Bitcoin mainnet operator and Lightning solver health', async () => {
+  it.runIf(LIVE_TESTS)('reads live Bitcoin mainnet operator and Lightning solver health', async () => {
     const health = await checkArkadeHealth({ mode: 'live' })
     expect(health.network).toBe('bitcoin')
     expect(health.operatorUrl).toBe('https://arkade.computer')
@@ -386,7 +387,7 @@ describe('health and swap adapter', () => {
     expect(health.swapperReachable).toBe(true)
   })
 
-  it('lists the live mainnet Lightning pair and gets a quote without funding', async () => {
+  it.runIf(LIVE_TESTS)('lists the live mainnet Lightning pair and gets a quote without funding', async () => {
     const { SingleKey, Wallet, InMemoryWalletRepository, InMemoryContractRepository } = await import('@arkade-os/sdk')
     const { createSwapClient, InMemoryAssetSwapRepository } = await import('@arkade-os/swap')
     const { MAINNET_LIGHTNING_CARD, swapDiscoveryFor } = await import('../src/ark/swap')
@@ -419,7 +420,7 @@ describe('health and swap adapter', () => {
     await wallet.dispose()
   }, 30_000)
 
-  it('keeps Mutinynet available as an optional live network', async () => {
+  it.runIf(LIVE_TESTS)('keeps Mutinynet available as an optional live network', async () => {
     const health = await checkArkadeHealth({ network: 'mutinynet', mode: 'live' })
     expect(health.operatorReachable).toBe(true)
     expect(health.operatorNetwork).toBe('mutinynet')

@@ -1,4 +1,4 @@
-import { unwrapEvent, wrapEvent } from 'nostr-tools/nip17'
+import { unwrapEvent as unwrapNip17, wrapEvent } from 'nostr-tools/nip17'
 import { getEventHash, type Event as NostrEvent } from 'nostr-tools/pure'
 import { hexToBytes } from '../lib/bytes'
 import { isHandshake, type HandshakePayload } from '../protocol/handshake'
@@ -25,6 +25,13 @@ export interface UnwrappedTradeRumor {
     content: string
   }
   payload: TradeEnvelope
+}
+
+/** `nostr-tools` checks the seal signature and author. The rumor id is still self-reported, so check it here. */
+function unwrapEvent(wrap: NostrEvent, recipientSecret: Uint8Array) {
+  const rumor = unwrapNip17(wrap, recipientSecret)
+  if (rumor.id !== getEventHash(rumor)) throw new Error('Rumor id does not match its content')
+  return rumor
 }
 
 export function wrapHandshake(

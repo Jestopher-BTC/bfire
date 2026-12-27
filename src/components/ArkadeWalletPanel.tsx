@@ -15,7 +15,7 @@ import { deriveMadEscrow } from '../protocol/madEscrow'
 import { fundMadEscrow, getEscrowBalance } from '../ark/escrow'
 import { validateArkadeSend } from '../ark/wallet'
 import { createSwapAdapter, type SwapAdapter, type SwapRecordView } from '../ark/swap'
-import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn, upsertPendingSwap } from '../ark/recoveryStore'
+import { isPendingSwapOpen, loadPendingSwaps, openPendingSwapIn } from '../ark/recoveryStore'
 import { swapInQuote } from '../lib/bolt11'
 import { LightningInvoiceCard } from './LightningInvoiceCard'
 import { useSwapInWatch } from '../hooks/useSwapInWatch'
@@ -302,17 +302,6 @@ export function ArkadeWalletPanel() {
     setSwapBusy(true)
     try {
       const recovered = await adapter.recoverSwap(id)
-      upsertPendingSwap({
-        id,
-        direction: 'out',
-        amountSats: recovered.amountSats ?? 0,
-        invoice: recovered.invoice,
-        refundLocktime: recovered.refundLocktime,
-        preimageHash: recovered.preimageHash,
-        status: recovered.status,
-        createdAt: Math.floor(Date.now() / 1000),
-        updatedAt: Math.floor(Date.now() / 1000),
-      })
       setStatus(`Swap ${id} is ${recovered.status}.`)
       setLiveSwaps(await adapter.listSwaps().catch(() => []))
     } catch (error) {

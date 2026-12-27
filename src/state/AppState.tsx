@@ -73,6 +73,9 @@ import {
   finishLiveSettlement,
   liveSettlementRequired,
 } from '../protocol/liveSettlement'
+import { assessSettlementWrap, offerTargetsSession } from '../protocol/settlementPolicy'
+import { verifyLiveSettlement } from '../ark/verifyLive'
+import { assertSafeLiveTerms } from '../ark/liveTerms'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { isTradeFinished } from '../lib/tradeGuide'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
@@ -89,7 +92,7 @@ import {
   type ManagedArkWallet,
 } from '../ark/wallet'
 import { setVaultPersistListener } from '../ark/vaultPersist'
-import { persistPendingSwapsToVault } from '../nostr/localAccount'
+import { persistPendingSwapsToVault, rememberVaultPassphrase } from '../nostr/localAccount'
 import { loadAutoWithdraw } from '../lib/autoWithdraw'
 import { createSwapAdapter } from '../ark/swap'
 import { payoutSweepInFlight, runPayoutSweep, startPayoutSweep } from '../ark/payoutSweep'
@@ -151,6 +154,9 @@ interface AppStateValue {
 }
 
 migrateToV02()
+
+const WRAP_RETRY_MS = 10_000
+const WRAP_RETRY_MAX = 12
 
 const AppStateContext = createContext<AppStateValue | null>(null)
 
@@ -219,6 +225,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const localListingsRef = useRef(localListings)
   const tradeSyncPolicy = useRef(createTradeSyncPolicy())
   const ackTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>())
+  const wrapRetries = useRef(new Map<string, number>())
+  const ingestRef = useRef<(wrap: NostrEvent) => Promise<void>>(async () => undefined)
   const ingestChain = useRef(Promise.resolve())
   const [relayEpoch, setRelayEpoch] = useState(0)
   const [displayName, setDisplayNameState] = useState(() => loadJson(STORAGE_KEYS.displayName, ''))
@@ -294,11 +302,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const persistSession = useCallback((next: Session | null) => {
+    const previous = sessionRef.current
     setSessionState(next)
     sessionRef.current = next
     if (next) {
       signedOut.current = false
-      const previous = sessionRef.current
       if (!previous || previous.pubkey !== next.pubkey || previous.method !== next.method) {
         diagLog('auth', 'signer-connect', {
           method: next.method,
@@ -314,7 +322,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return
     }
     signedOut.current = true
-    if (sessionRef.current) diagLog('auth', 'signer-disconnect', { method: sessionRef.current.method })
+    if (previous) diagLog('auth', 'signer-disconnect', { method: previous.method })
+    rememberVaultPassphrase(undefined)
     removeKey(STORAGE_KEYS.session)
   }, [])
 
@@ -679,6 +688,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     }
   }, [upsertTrade])
 
+  /** The operator can lag behind a settlement message. Retry a few times instead of waiting for a relay reconnect. */
+  const retryWrapLater = useCallback((wrap: NostrEvent) => {
+    const attempt = (wrapRetries.current.get(wrap.id) ?? 0) + 1
+    if (attempt > WRAP_RETRY_MAX) return
+    wrapRetries.current.set(wrap.id, attempt)
+    const timer = setTimeout(() => {
+      ackTimers.current.delete(wrap.id)
+      void ingestRef.current(wrap)
+    }, WRAP_RETRY_MS)
+    ackTimers.current.set(wrap.id, timer)
+  }, [])
+
   const ingestTradeWrapNow = useCallback(
     async (wrap: NostrEvent) => {
       const currentSession = sessionRef.current
@@ -689,28 +710,48 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       try {
         const settlementRead = await readSettlementWrap(currentSession, wrap)
         if (settlementRead) {
-          rememberWrapId(wrap.id)
-          const existing = tradesRef.current.find((item) => item.id === settlementRead.payload.tradeId)
+          const { payload } = settlementRead
+          const existing = tradesRef.current.find((item) => item.id === payload.tradeId)
+          // Relays can deliver a settlement before the funding events. Leave it unseen so a later refresh retries it.
           if (!existing || !liveSettlementRequired(existing)) return
-          const localRole = roleForStoredTrade(existing, currentSession)
-          if (settlementRead.payload.type === 'complete') {
-            upsertTrade(applyRemoteSettlementComplete(existing, settlementRead.payload), { publish: false })
-            void refreshArkWallet()
+          if (existing.trade.settleArkTxid) {
+            rememberWrapId(wrap.id)
             return
           }
-          if (existing.trade.settleArkTxid) return
-          if (settlementRead.payload.initiatorRole === localRole) {
+          const localRole = roleForStoredTrade(existing, currentSession)
+          const decision = assessSettlementWrap({
+            stored: existing,
+            localRole,
+            selfTradePubkey: currentSession.tradePubkey,
+            authorTradePubkey: settlementRead.rumorPubkey,
+            payload,
+          })
+          const latest = () => tradesRef.current.find((item) => item.id === existing.id) ?? existing
+          if (decision.kind === 'reject') {
+            rememberWrapId(wrap.id)
+            setTradeSyncStatus(`Blocked a settlement request. ${decision.reason}.`)
+            diagLog('arkade', 'settlement-rejected', { tradeId: existing.id, reason: decision.reason }, 'warn')
+            return
+          }
+          if (decision.kind === 'echo') {
+            rememberWrapId(wrap.id)
             upsertTrade(
-              {
-                ...existing,
-                settlement: {
-                  action: settlementRead.payload.action,
-                  status: 'proposed',
-                  proposal: settlementRead.payload,
-                },
-              },
+              { ...existing, settlement: { action: payload.action, status: 'proposed', proposal: payload } },
               { publish: false },
             )
+            return
+          }
+          if (decision.kind === 'complete') {
+            const check = await verifyLiveSettlement({ stored: existing, complete: payload, network: arkadeNetwork() })
+            if (check.status === 'pending') retryWrapLater(wrap)
+            else rememberWrapId(wrap.id)
+            if (check.status === 'verified') {
+              upsertTrade(applyRemoteSettlementComplete(latest(), payload), { publish: false })
+              void refreshArkWallet()
+              return
+            }
+            setTradeSyncStatus(`Settlement not confirmed. ${check.reason}.`)
+            diagLog('arkade', 'settlement-unconfirmed', { tradeId: existing.id, reason: check.reason }, 'warn')
             return
           }
           try {
@@ -718,13 +759,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
               stored: existing,
               session: currentSession,
               role: localRole,
-              proposal: settlementRead.payload,
+              proposal: payload,
               network: arkadeNetwork(),
             })
-            upsertTrade(finished.stored, { publish: false })
+            rememberWrapId(wrap.id)
+            // Chat and delivery events can land while the operator responds. Settle on top of the newest copy.
+            const settled = applyRemoteSettlementComplete(latest(), finished.complete)
+            upsertTrade({ ...settled, settlement: finished.stored.settlement }, { publish: false })
             void refreshArkWallet()
-            await publishSettlementWrap(currentSession, finished.stored, finished.complete, customRelaysRef.current)
+            await publishSettlementWrap(currentSession, settled, finished.complete, customRelaysRef.current)
           } catch (error) {
+            // The wrap stays unseen, so an agreed settlement is retried instead of lost.
+            retryWrapLater(wrap)
             const message = error instanceof Error ? error.message : 'Settlement broadcast failed. Escrow stays locked.'
             setTradeSyncStatus(message)
             diagLog('arkade', 'settlement', { tradeId: existing.id, error: message }, 'error')
@@ -770,6 +816,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }
+        if (!existing && !offerTargetsSession(read.payload.body, cachedListing, currentSession)) {
+          rememberWrapId(wrap.id)
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'offer is not for this seller' })
+          return null
+        }
         const base =
           existing ??
           createOfferTrade({
@@ -794,6 +845,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           return null
         }
         let next = applied.stored
+        if (!existing && !listingsRef.current.includes(cachedListing!)) next = { ...next, termsFromPeer: true }
         const localRole = roleForStoredTrade(next, currentSession)
         next = {
           ...next,
@@ -894,7 +946,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         inFlightWrapIds.current.delete(wrap.id)
       }
     },
-    [flushTradeAck, notifyIncomingTrade, publishTradeEvents, rememberWrapId, upsertTrade],
+    [flushTradeAck, notifyIncomingTrade, publishTradeEvents, refreshArkWallet, rememberWrapId, retryWrapLater, upsertTrade],
   )
 
   const ingestTradeWrap = useCallback((wrap: NostrEvent) => {
@@ -905,6 +957,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     )
     return run
   }, [ingestTradeWrapNow])
+
+  useEffect(() => {
+    ingestRef.current = ingestTradeWrap
+  }, [ingestTradeWrap])
 
   // Trade wrap sync uses the local Trade Key only. Never query, subscribe to,
   // or decrypt kind:1059 gift wraps with the user's NIP-46 / session.pubkey.
@@ -980,6 +1036,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {
         throw new Error('Unlock the BFire vault before starting a live trade.')
       }
+      if (!demo && userRole === 'seller') {
+        // Only a buyer can send the opening offer, so the ad's owner would never see this trade.
+        throw new Error('Live mode cannot answer a "Buy BTC" ad yet. Post your own "Sell BTC" offer instead.')
+      }
+      if (!demo) assertSafeLiveTerms(listing)
       const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
       if (demo) {
         actors.buyerTradePubkey = actors.buyerTradePubkey || actors.buyerPubkey

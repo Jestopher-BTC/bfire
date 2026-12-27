@@ -248,6 +248,13 @@ export interface DeliveryHistoryEntry {
   what3words?: string
 }
 
+/** Local-only result of confirming the escrow with the operator. Never sent to the other person. */
+export interface EscrowCheck {
+  fundingTxid: string
+  status: 'verified' | 'pending' | 'rejected'
+  reason?: string
+}
+
 export interface StoredTrade {
   id: string
   demo: boolean
@@ -276,6 +283,9 @@ export interface StoredTrade {
   lastAckSeq?: number
   peerAckSeq?: number
   lamport?: number
+  escrowCheck?: EscrowCheck
+  /** The offer named a listing this device has not loaded, so its terms are the buyer's claim. */
+  termsFromPeer?: boolean
   settlement?: {
     action: 'close' | 'partial' | 'cancel' | 'forfeit'
     status: 'proposed' | 'submitted'

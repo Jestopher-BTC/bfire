@@ -4,7 +4,7 @@ import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
 import { openEphemeralArkWallet, probeOperator, type ArkWalletStatus } from '../ark/wallet'
 import { launchSignerApp, sessionUsesLocalKey } from '../nostr/auth'
-import { recoveryKeyFromSession, rememberVaultPassphrase, sealVaultWithLocalKey } from '../nostr/localAccount'
+import { publishVault, recoveryKeyFromSession, rememberVaultPassphrase, sealVaultWithLocalKey, VAULT_NOT_BACKED_UP_MESSAGE } from '../nostr/localAccount'
 import { qrDataUrl } from '../lib/qr'
 import { modeCopy } from '../lib/modeCopy'
 import { shortNpub } from '../lib/format'
@@ -13,7 +13,6 @@ import { SignerPreflightCard } from '../components/SignerPreflightCard'
 import {
   applyVaultToSession,
   buildBfireIdentityUnsignedEvent,
-  publishBfireIdentity,
   rotateTradeKey,
   tradePubkeyFromSecrets,
 } from '../nostr/identity'
@@ -257,7 +256,8 @@ export function SettingsPage() {
         setSession(sealed.session)
         setPassphrase('')
         setPassphraseConfirm('')
-        note('Updated ✓')
+        if (sealed.published) note('Updated ✓')
+        else setStatus(VAULT_NOT_BACKED_UP_MESSAGE)
       } catch (error) {
         setStatus(error instanceof Error ? error.message : 'Could not update the vault.')
       }
@@ -277,11 +277,7 @@ export function SettingsPage() {
 
   async function finishReseal(signed: NostrEvent) {
     if (!session || !pendingSecrets || !pendingLock) return
-    try {
-      await publishBfireIdentity(signed, relays)
-    } catch {
-      // Keep the local vault even if a relay is down.
-    }
+    const published = await publishVault(signed, relays)
     setSession(applyVaultToSession(session, pendingSecrets, pendingLock))
     setPendingEnvelope(null)
     setPendingSecrets(null)
@@ -290,7 +286,8 @@ export function SettingsPage() {
     setResealEncryptDone(false)
     setPassphrase('')
     setPassphraseConfirm('')
-    note('Updated ✓')
+    if (published) note('Updated ✓')
+    else setStatus(VAULT_NOT_BACKED_UP_MESSAGE)
   }
 
   return (

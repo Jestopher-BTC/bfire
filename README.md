@@ -97,10 +97,21 @@ Live countdown timers show how long both sides have to lock deposits, then how l
 ### MadEscrowVtxo leaves
 
 1. `settle`: Buyer + Seller + Server. Happy close, two-way partial refund, rollover, and mutual cancel (full refund) all use this leaf.
-2. `forfeit`: CLTV `timeoutAt` + Server. The client refuses a forfeit unless `outputs[0]` pays the configured donation script.
+2. `forfeit`: Server key tweaked by an Arkade Script covenant. The operator signs only after `timeoutAt`, and only when `outputs[0]` pays the pinned address.
 3. `unilateral`: CSV exit delay + Buyer + Seller
 
-Arkade operator policy currently accepts a fixed set of tapscript shapes. Output pinning is enforced by the BFire client and recorded in the contract params. A later Arkade Script covenant can pin `outputs[0]` on the operator path.
+Practice mode and the wallet's escrow inspector use a simpler script (`src/protocol/madEscrow.ts`) with a plain server key on the forfeit leaf. Do not send sats to an address from that inspector.
+
+## Security model
+
+- **Co-signing is consent.** A device adds its settle signature without a new tap only for a payout its user already chose: a release that pays the seller, a cancel this user requested, or a split at the exact amounts this user proposed. See `src/protocol/settlementPolicy.ts`.
+- **Peer messages are claims.** `trade.fund_finalize` and `ark.settle` completions change nothing important until the Arkade operator confirms them. The trade screen blocks shipping and delivery details until the escrow check passes. See `src/ark/verifyLive.ts`.
+- **Listings are untrusted.** Prices, deposits, and timeouts are checked at parse time and again before sats lock. See `src/ark/liveTerms.ts`.
+- **Keys live in `localStorage`.** Any script that runs on this origin can read them. Keep the Content-Security-Policy in `public/_headers`, and confirm that your host serves it.
+
+## Tests
+
+`npm test` runs offline against recorded operator data. `BFIRE_LIVE_TESTS=1 npm test` uses the real operators and Lightning solver.
 
 ## Protocol defaults
 
@@ -108,7 +119,7 @@ Arkade operator policy currently accepts a fixed set of tapscript shapes. Output
 - BTC offers publish as `kind 30402` with `t` tags `bfire`, `bfire-btc`, and the payment rail (`zelle` by default)
 - Default network: Bitcoin mainnet (`https://arkade.computer`) with Lightning swaps. Mutinynet remains available with `VITE_ARKADE_NETWORK=mutinynet`.
 - Forfeit / donation: mainnet defaults to the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`, with Live escrow using the pinned vanity address `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame` (`ark1…flame`) unless `VITE_BFIRE_MAINTAINER_FORFEIT_ARK` overrides it. OpenSats (`opensats@npub.cash`) and Brink will be enabled in Live mode once they publish their own pinned `ark1` addresses. A custom Lightning Address remains available. Mutinynet uses the faucet return address `refund@lnurl.mutinynet.com`
-- Relays: Primal, Damus, nos.lol, Ditto, bitcoiner.social, offchain.pub
+- Relays: Primal, nos.lol, Ditto, bitcoiner.social, offchain.pub
 - Share links: `/item/:naddr`
 
 ## License

@@ -109,6 +109,7 @@ describe('searchable location picker', () => {
     expect(await screen.findByRole('listbox')).toBeTruthy()
     await user.keyboard('{ArrowDown}{Enter}')
     expect(onPick).toHaveBeenCalled()
+    expect(screen.queryByRole('listbox')).toBeNull()
     expect((input as HTMLInputElement).value.length).toBeGreaterThan(0)
   })
 
@@ -148,6 +149,17 @@ describe('searchable location picker', () => {
     await waitFor(() => expect(signals.length).toBeGreaterThan(0))
     await user.type(input, 'ice')
     await waitFor(() => expect(signals.some((signal) => signal.aborted)).toBe(true))
+  })
+
+  it('does not open suggestions until the field is focused', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify([]), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    )
+    render(
+      <LocationSearchInput label="City or area" value="San Francisco" onChange={() => {}} detail="city" />,
+    )
+    expect(screen.queryByRole('listbox')).toBeNull()
   })
 
   it('keeps built-in city matches when the network lookup fails', async () => {

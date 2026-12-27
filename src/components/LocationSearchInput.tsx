@@ -31,6 +31,7 @@ export function LocationSearchInput({
   const [loading, setLoading] = useState(false)
   const [active, setActive] = useState(-1)
   const [offlineHint, setOfflineHint] = useState(false)
+  const [focused, setFocused] = useState(false)
   const seq = useRef(0)
   const skipSearch = useRef(false)
 
@@ -40,13 +41,13 @@ export function LocationSearchInput({
       return
     }
     const query = value.trim()
-    if (query.length < 2) {
+    if (!focused || query.length < 2) {
       seq.current += 1
       setHits([])
       setOpen(false)
       setLoading(false)
       setActive(-1)
-      setOfflineHint(false)
+      if (!focused) setOfflineHint(false)
       return
     }
     const mine = ++seq.current
@@ -63,7 +64,7 @@ export function LocationSearchInput({
           if (mine !== seq.current || controller.signal.aborted) return
           setHits(result.hits)
           setOpen(result.hits.length > 0)
-          setActive(result.hits.length ? 0 : -1)
+          setActive(-1)
           setOfflineHint(result.offline)
         })
         .catch(() => {
@@ -80,7 +81,7 @@ export function LocationSearchInput({
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [coarsen, detail, value])
+  }, [coarsen, detail, focused, value])
 
   function pick(hit: PlaceHit) {
     skipSearch.current = true
@@ -107,7 +108,7 @@ export function LocationSearchInput({
       if (!hits.length) return
       event.preventDefault()
       setOpen(true)
-      setActive((index) => (index + 1) % hits.length)
+      setActive((index) => (index < 0 ? 0 : (index + 1) % hits.length))
       return
     }
     if (event.key === 'ArrowUp') {
@@ -117,9 +118,9 @@ export function LocationSearchInput({
       setActive((index) => (index <= 0 ? hits.length - 1 : index - 1))
       return
     }
-    if (event.key === 'Enter' && open && active >= 0 && hits[active]) {
+    if (event.key === 'Enter' && open && hits.length) {
       event.preventDefault()
-      pick(hits[active]!)
+      pick(hits[active >= 0 ? active : 0]!)
       return
     }
     if (event.key === 'Escape') {
@@ -145,8 +146,12 @@ export function LocationSearchInput({
           placeholder={placeholder}
           value={value}
           onChange={(event) => onChange(event.target.value)}
-          onFocus={() => {
-            if (hits.length) setOpen(true)
+          onFocus={() => setFocused(true)}
+          onBlur={() => {
+            window.setTimeout(() => {
+              setFocused(false)
+              setOpen(false)
+            }, 120)
           }}
           onKeyDown={onKeyDown}
         />
@@ -172,6 +177,7 @@ export function LocationSearchInput({
                 type="button"
                 className={index === active ? 'on' : undefined}
                 onMouseEnter={() => setActive(index)}
+                onMouseDown={(event) => event.preventDefault()}
                 onClick={() => pick(hit)}
               >
                 {hit.label}

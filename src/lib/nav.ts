@@ -77,3 +77,26 @@ export function sellActionForPath(pathname: string): { to: string; label: string
   if (pathname === '/btc' || pathname.startsWith('/btc/')) return { to: '/btc/new', label: 'Post offer' }
   return { to: '/sell', label: 'Sell' }
 }
+
+/** Marketing pages keep the stripped landing header for first-time visitors. */
+export function isMarketingPath(pathname: string): boolean {
+  return pathname === '/' || pathname === '/tutorial'
+}
+
+export function hasLiveAccount(session: { pubkey?: string } | null | undefined): boolean {
+  return Boolean(session?.pubkey)
+}
+
+/** Signed-in users, and anyone already inside the app, get Market / Trades / Wallet / You / Sell. */
+export function usesAppNav(pathname: string, signedIn: boolean): boolean {
+  return signedIn || !isMarketingPath(pathname)
+}
+
+export function brandHomePath(pathname: string, signedIn: boolean): string {
+  return usesAppNav(pathname, signedIn) ? '/listings' : '/'
+}
+
+/** Returning users who open `/` or the PWA should land on Market. */
+export function shouldSendHomeToMarket(pathname: string, signedIn: boolean): boolean {
+  return signedIn && pathname === '/'
+}

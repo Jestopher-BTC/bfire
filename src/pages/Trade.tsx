@@ -126,7 +126,7 @@ export function TradePage() {
   const resolvedRole = stored ? roleForStoredTrade(stored, session) : 'buyer'
   const [demoRole, setDemoRole] = useState<Role>(stored?.userRole ?? 'buyer')
   const role = stored?.demo ? demoRole : resolvedRole
-  const [error, setError] = useState('')
+  const [error, setErrorState] = useState('')
   const fundingCommitted = stored ? liveFundingCommitted(stored) : false
   const wasFundingCommitted = useRef(fundingCommitted)
   useEffect(() => {
@@ -134,6 +134,14 @@ export function TradePage() {
     if (fundingCommitted && !wasFundingCommitted.current) setError('')
     wasFundingCommitted.current = fundingCommitted
   }, [fundingCommitted])
+  // Whether the trade was already finished when the current error was raised. Errors raised
+  // before a trade ends (e.g. funding failures) are stale once it ends and must not linger.
+  const [errorRaisedAfterEnd, setErrorRaisedAfterEnd] = useState(false)
+  function setError(message: string) {
+    const latest = getStoredTrade(id)
+    setErrorRaisedAfterEnd(Boolean(message) && Boolean(latest && isTradeFinished(latest.trade)))
+    setErrorState(message)
+  }
   const [busy, setBusy] = useState(false)
   const [statusBusy, setStatusBusy] = useState(false)
   const [statusError, setStatusError] = useState('')
@@ -343,6 +351,11 @@ export function TradePage() {
     // lockDeposit closes over the current trade, like the funding effect above.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [payingToLock, mustLock, walletCoversLock, busy, stored?.trade.cancelRequest, stored?.trade.splitRequest])
+
+  const tradeFinished = Boolean(stored && isTradeFinished(stored.trade))
+  useEffect(() => {
+    if (tradeFinished && !errorRaisedAfterEnd) setErrorState('')
+  }, [tradeFinished, errorRaisedAfterEnd, stored?.id])
 
   if (!stored) {
     return (
@@ -627,7 +640,7 @@ export function TradePage() {
         />
       ) : null}
 
-      {error ? (
+      {error && (!finished || errorRaisedAfterEnd) ? (
         <p className="error" role="alert">
           {error}
         </p>

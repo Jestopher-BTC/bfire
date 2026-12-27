@@ -26,6 +26,7 @@ export const STORAGE_KEYS = {
   payoutSweep: 'payoutSweep',
   autoWithdraw: 'autoWithdraw',
   publishedReceipts: 'publishedReceipts',
+  hiddenTrades: 'hiddenTrades',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([
@@ -141,4 +142,20 @@ export function readRaw(key: string): string | null {
   } catch {
     return null
   }
+}
+
+/**
+ * Finished trades the user hid from the Trades list. Kept apart from the trades
+ * themselves so Nostr sync, which rewrites `trades`, can never bring a hidden trade back.
+ */
+export function readHiddenTradeIds(): string[] {
+  const raw = loadJson<unknown>(STORAGE_KEYS.hiddenTrades, [])
+  if (!Array.isArray(raw)) return []
+  return [...new Set(raw.filter((id): id is string => typeof id === 'string' && id.length > 0))]
+}
+
+export function saveHiddenTradeIds(ids: Iterable<string>): string[] {
+  const next = [...new Set(ids)]
+  saveJson(STORAGE_KEYS.hiddenTrades, next)
+  return next
 }

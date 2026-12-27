@@ -18,6 +18,11 @@ export function isTradeFinished(trade: TradeState): boolean {
   return DONE_STAGES.has(trade.stage)
 }
 
+/** A finished trade that did not complete: canceled, declined, withdrawn, timed out, or ended early. */
+export function isTradeFailed(trade: TradeState): boolean {
+  return isTradeFinished(trade) && trade.stage !== 'closed' && trade.stage !== 'partial'
+}
+
 export function tradeHasLockedSats(trade: Pick<TradeState, 'buyerBoarded' | 'sellerBoarded' | 'stage'>): boolean {
   return (
     trade.buyerBoarded ||

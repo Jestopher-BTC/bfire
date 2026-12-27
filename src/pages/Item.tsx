@@ -6,6 +6,13 @@ import { RebroadcastListing } from '../components/RebroadcastListing'
 import { DepositLedger } from '../components/DepositLedger'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
+import {
+  LIVE_LISTING_DEMO_OFFER_MESSAGE,
+  liveListingNeedsLiveOffer,
+  liveTradeSessionReady,
+  rememberOnboardingReturn,
+} from '../lib/liveOfferGate'
+import { LiveOfferGate } from '../components/LiveOfferGate'
 import { isOwnListing, tradesForListing } from '../lib/listingOwnership'
 import { isLocallySavedListing } from '../lib/listingsStore'
 import { canRebroadcastListing } from '../lib/rebroadcast'
@@ -43,7 +50,8 @@ import type { Listing } from '../types'
 
 export function ItemPage() {
   const { id = '' } = useParams()
-  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold } = useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox, signInLocal } =
+    useAppState()
   const navigate = useNavigate()
   const { copied, copy } = useCopyFeedback()
   const { notify } = useActionFeedback()
@@ -127,6 +135,8 @@ export function ItemPage() {
     session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample,
   )
   const listingUnavailable = listing.status !== 'active'
+  const accountReady = liveTradeSessionReady(session)
+  const liveOfferBlocked = liveListingNeedsLiveOffer(listing, sandbox, session)
   const publisherRole = listingPublisherRole(listing)
   const takerRole = listing.sample ? defaultPracticeRole(listing) : takerRoleForListing(listing)
   const viewerRole = ownListing ? publisherRole : takerRole
@@ -136,6 +146,10 @@ export function ItemPage() {
 
   async function buy() {
     if (ownListing) return
+    if (liveListingNeedsLiveOffer(current, sandbox, session)) {
+      setBuyError(LIVE_LISTING_DEMO_OFFER_MESSAGE)
+      return
+    }
     setBusy(true)
     setBuyError('')
     try {
@@ -148,6 +162,24 @@ export function ItemPage() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function switchToLiveForOffer() {
+    setBusy(true)
+    setBuyError('')
+    try {
+      setSandbox(false)
+      if (!session) await signInLocal()
+    } catch (error) {
+      setBuyError(error instanceof Error ? error.message : 'Could not switch to Live mode.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function finishLiveAccountSetup() {
+    rememberOnboardingReturn(listingSharePath(current))
+    navigate('/welcome')
   }
 
   async function copyShareLink() {
@@ -259,6 +291,23 @@ export function ItemPage() {
                   ? 'This listing is sold and is no longer available.'
                   : 'This listing is hidden while a trade is in escrow.'}
               </p>
+            ) : liveOfferBlocked ? (
+              <>
+                {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
+                <LiveOfferGate
+                  sandbox={sandbox}
+                  session={session}
+                  accountReady={accountReady}
+                  busy={busy}
+                  onSwitchToLive={() => void switchToLiveForOffer()}
+                  onFinishAccount={finishLiveAccountSetup}
+                />
+                <div className="hero-actions item-actions">
+                  <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
+                    {copied ? 'Copied ✓' : 'Copy share link'}
+                  </button>
+                </div>
+              </>
             ) : (
               <>
               {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}

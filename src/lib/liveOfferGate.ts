@@ -1,0 +1,71 @@
+import type { Listing, Session } from '../types'
+
+export const LIVE_LISTING_DEMO_OFFER_MESSAGE =
+  'This is a real live listing. Switch to Live mode and use a live account before sending an offer. A practice offer stays on this device and never reaches the seller.'
+
+const ONBOARDING_RETURN_KEY = 'bfire:onboardingReturn'
+
+/** Built-in practice listings are the only listings that may take a local demo offer. */
+export function isSampleListing(listing: Pick<Listing, 'sample'> | null | undefined): boolean {
+  return Boolean(listing?.sample)
+}
+
+export function isLiveListing(listing: Pick<Listing, 'sample'> | null | undefined): boolean {
+  return Boolean(listing) && !listing?.sample
+}
+
+export function liveTradeSessionReady(
+  session: Pick<Session, 'pubkey' | 'vaultUnlocked' | 'tradePubkey' | 'tradeSecretHex'> | null | undefined,
+): boolean {
+  return Boolean(session?.pubkey && session.vaultUnlocked && session.tradePubkey && session.tradeSecretHex)
+}
+
+/** Real live listings cannot take a practice/demo offer, even if the visitor has no account yet. */
+export function liveListingNeedsLiveOffer(
+  listing: Pick<Listing, 'sample'> | null | undefined,
+  sandbox: boolean,
+  session: Pick<Session, 'pubkey' | 'vaultUnlocked' | 'tradePubkey' | 'tradeSecretHex'> | null | undefined,
+): boolean {
+  if (!isLiveListing(listing)) return false
+  if (sandbox) return true
+  return !liveTradeSessionReady(session)
+}
+
+export function liveOfferCtaLabel(options: {
+  sandbox: boolean
+  session: Pick<Session, 'pubkey'> | null | undefined
+  accountReady: boolean
+}): string {
+  if (!options.accountReady && options.session?.pubkey) return 'Unlock live account & make offer'
+  if (!options.session?.pubkey) return 'Create live account & make offer'
+  if (options.sandbox) return 'Switch to Live & make offer'
+  return 'Create live account & make offer'
+}
+
+export function rememberOnboardingReturn(path: string): void {
+  if (!path.startsWith('/item/')) return
+  try {
+    sessionStorage.setItem(ONBOARDING_RETURN_KEY, path)
+  } catch {
+    // Ignore private-mode storage failures; Welcome still falls back to Market.
+  }
+}
+
+export function peekOnboardingReturn(): string | null {
+  try {
+    const path = sessionStorage.getItem(ONBOARDING_RETURN_KEY)
+    return path && path.startsWith('/item/') ? path : null
+  } catch {
+    return null
+  }
+}
+
+export function takeOnboardingReturn(): string | null {
+  const path = peekOnboardingReturn()
+  try {
+    sessionStorage.removeItem(ONBOARDING_RETURN_KEY)
+  } catch {
+    // Ignore storage failures after a successful read.
+  }
+  return path
+}

@@ -1,0 +1,46 @@
+import { describe, expect, it } from 'vitest'
+import {
+  isLiveListing,
+  liveListingNeedsLiveOffer,
+  liveOfferCtaLabel,
+  liveTradeSessionReady,
+} from '../src/lib/liveOfferGate'
+import { sampleListings } from '../src/sandbox/samples'
+import type { Session } from '../src/types'
+
+const liveListing = { sample: false }
+const sample = sampleListings()[0]!
+
+const readySession = {
+  pubkey: 'aa'.repeat(32),
+  vaultUnlocked: true,
+  tradePubkey: 'bb'.repeat(32),
+  tradeSecretHex: 'cc'.repeat(32),
+} as Session
+
+describe('live offer gate', () => {
+  it('treats sample listings as practice listings and everything else as live', () => {
+    expect(isLiveListing(sample)).toBe(false)
+    expect(isLiveListing(liveListing)).toBe(true)
+  })
+
+  it('blocks a live listing in Practice mode even with no account', () => {
+    expect(liveListingNeedsLiveOffer(liveListing, true, null)).toBe(true)
+    expect(liveListingNeedsLiveOffer(sample, true, null)).toBe(false)
+  })
+
+  it('blocks a live listing in Live mode until a vault-ready session exists', () => {
+    expect(liveTradeSessionReady(null)).toBe(false)
+    expect(liveListingNeedsLiveOffer(liveListing, false, null)).toBe(true)
+    expect(liveListingNeedsLiveOffer(liveListing, false, readySession)).toBe(false)
+  })
+
+  it('picks a one-tap CTA for switching or creating a live account', () => {
+    expect(liveOfferCtaLabel({ sandbox: true, session: null, accountReady: false })).toBe(
+      'Create live account & make offer',
+    )
+    expect(liveOfferCtaLabel({ sandbox: true, session: readySession, accountReady: true })).toBe(
+      'Switch to Live & make offer',
+    )
+  })
+})

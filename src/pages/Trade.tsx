@@ -16,6 +16,8 @@ import { TradeTimerCard } from '../components/TradeTimerCard'
 import { TradeHeader } from '../components/TradeHeader'
 import type { OfferDraft } from '../components/OfferBuilder'
 import { applyOfferTerms } from '../protocol/offerTerms'
+import { LIVE_LISTING_DEMO_OFFER_MESSAGE, isLiveListing } from '../lib/liveOfferGate'
+import { listingSharePath } from '../lib/lightning'
 import { LowTimerBanner } from '../components/LowTimerBanner'
 import { liveNow, readTradeTimer } from '../lib/timers'
 import { readTradeSchedule } from '../lib/tradeSchedule'
@@ -490,6 +492,9 @@ export function TradePage() {
 
   async function sendOffer(draft: OfferDraft) {
     try {
+      if (stored!.demo && isLiveListing(stored!.trade.listing)) {
+        throw new Error(LIVE_LISTING_DEMO_OFFER_MESSAGE)
+      }
       if (!stored!.demo) assertSafeLiveTerms(applyOfferTerms(stored!.trade.listing, draft.terms))
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Check the offer and try again.'
@@ -615,6 +620,13 @@ export function TradePage() {
       ) : null}
       {showStatusConfirmation && actionCopy ? <p className="sold-note">{actionCopy.done}</p> : null}
 
+      {stored.demo && isLiveListing(stored.trade.listing) ? (
+        <p className="error" role="alert">
+          {LIVE_LISTING_DEMO_OFFER_MESSAGE}{' '}
+          <Link to={listingSharePath(stored.trade.listing)}>Open the live listing</Link>
+        </p>
+      ) : null}
+
       {stored.demo ? (
         <div className="role-switch demo-roles" role="group" aria-label="Viewing as">
           <span className="muted">Viewing as</span>
@@ -668,6 +680,7 @@ export function TradePage() {
         role={role}
         busy={busy}
         demo={stored.demo}
+        offerBlocked={stored.demo && isLiveListing(stored.trade.listing)}
         lockReady={!mustLock || (lockReady && walletCoversLock)}
         payingToLock={payingToLock}
         escrowUnconfirmed={escrowUnconfirmed}

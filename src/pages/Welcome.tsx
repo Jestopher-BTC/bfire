@@ -26,6 +26,7 @@ import { shortNpub } from '../lib/format'
 import { useAppState } from '../state/AppState'
 import { activeRelays } from '../nostr/relayList'
 import { useActionFeedback } from '../state/ActionFeedback'
+import { peekOnboardingReturn, takeOnboardingReturn } from '../lib/liveOfferGate'
 
 type Journey = 'A' | 'B'
 type Step = 'connect' | 'create' | 'extras' | 'unlock' | 'backup' | 'vault-miss'
@@ -84,16 +85,25 @@ export function WelcomePage() {
   const statusRef = useRef<HTMLParagraphElement | null>(null)
 
   const recoveryKey = recoveryKeyFromSession(session)
+  const onboardingReturn = peekOnboardingReturn()
 
   useEffect(() => {
     if (!status) return
     statusRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
   }, [status])
 
-  function landAfterUnlock() {
+  useEffect(() => {
+    if (!onboardingNeeded && session?.vaultUnlocked && onboardingReturn) takeOnboardingReturn()
+  }, [onboardingNeeded, onboardingReturn, session?.vaultUnlocked])
+
+  function landAfterOnboarding(fallback: string) {
     completeOnboarding()
+    navigate(takeOnboardingReturn() ?? fallback)
+  }
+
+  function landAfterUnlock() {
     const openTrades = trades.some((item) => !item.demo && item.trade.stage !== 'closed' && item.trade.stage !== 'canceled')
-    navigate(openTrades ? '/trades' : '/')
+    landAfterOnboarding(openTrades ? '/trades' : '/')
   }
 
   async function finishLocalUnlock(nextSession: typeof session, plaintext: string) {
@@ -378,8 +388,7 @@ export function WelcomePage() {
         setEnvelope(sealed.envelope)
         setSecrets(currentSecrets)
       }
-      completeOnboarding()
-      navigate('/')
+      landAfterOnboarding('/')
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Could not save the vault passphrase.')
     } finally {
@@ -388,8 +397,7 @@ export function WelcomePage() {
   }
 
   function landOnMarket() {
-    completeOnboarding()
-    navigate('/')
+    landAfterOnboarding('/')
   }
 
   async function copyRecoveryKey() {
@@ -406,7 +414,7 @@ export function WelcomePage() {
   }
 
   if (!onboardingNeeded && session?.vaultUnlocked) {
-    return <Navigate to="/" replace />
+    return <Navigate to={onboardingReturn ?? '/'} replace />
   }
 
   const localBackup = step === 'backup'

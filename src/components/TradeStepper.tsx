@@ -147,6 +147,7 @@ export function TradeStepper({
   role,
   busy = false,
   demo = false,
+  offerBlocked = false,
   lockReady = true,
   payingToLock = false,
   escrowUnconfirmed = false,
@@ -161,6 +162,8 @@ export function TradeStepper({
   role: Role
   busy?: boolean
   demo?: boolean
+  /** Hide the practice offer form when this trade cannot be sent as a live offer. */
+  offerBlocked?: boolean
   lockReady?: boolean
   payingToLock?: boolean
   escrowUnconfirmed?: boolean
@@ -443,7 +446,7 @@ export function TradeStepper({
             <StepSchedule schedule={schedule} role={role} />
           ) : null}
 
-          {step === 1 && trade.stage === 'idle' && role === 'buyer' ? (
+          {step === 1 && trade.stage === 'idle' && role === 'buyer' && !offerBlocked ? (
             <OfferBuilder
               listing={trade.listing}
               advisedBond={advisedBond}
@@ -451,6 +454,9 @@ export function TradeStepper({
               onSend={(draft) => actions.onSendOffer?.(draft)}
               onDraftChange={onOfferDraftChange}
             />
+          ) : null}
+          {step === 1 && trade.stage === 'idle' && role === 'buyer' && offerBlocked ? (
+            <p className="muted">Open the live listing and switch to Live mode to send a real offer.</p>
           ) : null}
           {step === 1 && trade.stage === 'offered' ? (
             <>

@@ -80,6 +80,7 @@ import {
 import { assessSettlementWrap, offerTargetsSession } from '../protocol/settlementPolicy'
 import { verifyLiveSettlement } from '../ark/verifyLive'
 import { assertSafeLiveTerms } from '../ark/liveTerms'
+import { LIVE_LISTING_DEMO_OFFER_MESSAGE, isLiveListing } from '../lib/liveOfferGate'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { isTradeFinished } from '../lib/tradeGuide'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
@@ -1131,6 +1132,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     async (listing: Listing, options?: { demo?: boolean; userRole?: Role }) => {
       const demo = options?.demo ?? sandbox
       const userRole = options?.userRole ?? takerRoleForListing(listing)
+      if (isLiveListing(listing) && (sandbox || demo)) {
+        throw new Error(LIVE_LISTING_DEMO_OFFER_MESSAGE)
+      }
       if (!demo && !session) throw new Error('Sign in before starting a live trade.')
       if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
       if (!demo && (!session?.tradePubkey || !session.tradeSecretHex)) {

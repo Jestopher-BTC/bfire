@@ -18,7 +18,7 @@ import {
   swapOutWalletCost,
   type LightningSolverLimits,
 } from './solverLimits'
-import { SHORT_EXPIRY_INVOICE_MESSAGE } from './invoiceExpiry'
+import { solverExpiryErrorMessage } from './invoiceExpiry'
 import { isPendingSwapOpen, loadPendingSwaps } from './recoveryStore'
 import type { SwapAdapter } from './swap'
 
@@ -226,7 +226,7 @@ export async function runPayoutSweep(input: {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Lightning payout failed'
       if (isInvoiceExpiredFailure(error) || /expires too quickly/i.test(message)) {
-        const friendly = /expires too quickly/i.test(message) ? message : SHORT_EXPIRY_INVOICE_MESSAGE
+        const friendly = solverExpiryErrorMessage(error instanceof Error ? error : new Error(message))
         record = {
           ...record,
           chunks: markChunk(record.chunks, next.id, { status: 'failed', error: friendly }),

@@ -177,4 +177,13 @@ describe('Lightning Address payouts', () => {
     server('lnbc10u1abc', 'http://pay.example/cb')
     await expect(invoiceFromLightningAddress('a@pay.example', 1_000)).rejects.toThrow(/https/)
   })
+
+  it('does not call /api/lnurlp when the Lightning Address host allows a direct fetch', async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      Response.json(String(input).includes('.well-known') ? { callback: 'https://pay.example/cb', minSendable: 1, maxSendable: 1e12 } : { pr: 'lnbc10u1abc' }),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    await expect(invoiceFromLightningAddress('a@pay.example', 1_000)).resolves.toBe('lnbc10u1abc')
+    expect(fetchMock.mock.calls.some(([input]) => String(input).includes('/api/lnurlp'))).toBe(false)
+  })
 })

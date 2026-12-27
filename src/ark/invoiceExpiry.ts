@@ -1,11 +1,4 @@
-/**
- * Live mainnet `beta-solver` refused Strike LNURL invoices that expire in ~58–60s.
- * Swaps need enough remaining lifetime to quote, lock Arkade funds, and pay Lightning.
- */
-export const MIN_SOLVER_INVOICE_REMAINING_SEC = 120
-
-export const SHORT_EXPIRY_INVOICE_MESSAGE =
-  "This Lightning Address returned an invoice that expires too quickly for Arkade swaps (Strike invoices often last about 60 seconds). Use another Lightning Address such as Cash App, Primal, Zeus, Phoenix, or Amboss, or paste a longer-lived BOLT11 invoice."
+export const SOLVER_EXPIRY_HINT = 'Paste a BOLT11 invoice or try another Lightning Address.'
 
 export interface DecodedInvoiceExpiry {
   expiresAt: number
@@ -52,22 +45,6 @@ export async function decodeInvoiceExpiry(invoice: string, now?: number): Promis
   }
 }
 
-export async function invoiceExpiryTooShort(
-  invoice: string,
-  now?: number,
-  minRemainingSec = MIN_SOLVER_INVOICE_REMAINING_SEC,
-): Promise<boolean> {
-  const decoded = await decodeInvoiceExpiry(invoice, now)
-  if (!decoded) return false
-  return decoded.remainingSec < minRemainingSec
-}
-
-export async function assertInvoiceExpiryLongEnough(invoice: string, now?: number): Promise<void> {
-  if (await invoiceExpiryTooShort(invoice, now)) {
-    throw new Error(SHORT_EXPIRY_INVOICE_MESSAGE)
-  }
-}
-
 export function isInvoiceExpiredFailure(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '')
   const name = error instanceof Error ? error.name : ''
@@ -77,4 +54,13 @@ export function isInvoiceExpiredFailure(error: unknown): boolean {
     /expires too quickly/i.test(message) ||
     (name === 'SwapRefusal' && /invoice_expired/i.test(message))
   )
+}
+
+/** Keep the solver's own expiry error and add a short recovery hint. */
+export function solverExpiryErrorMessage(error: unknown): string {
+  const raw = error instanceof Error ? error.message.trim() : String(error ?? '').trim()
+  const message = raw || 'invoice_expired'
+  if (message.includes(SOLVER_EXPIRY_HINT)) return message
+  const punctuated = /[.!?]$/.test(message) ? message : `${message}.`
+  return `${punctuated} ${SOLVER_EXPIRY_HINT}`
 }

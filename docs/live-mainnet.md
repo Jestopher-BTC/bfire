@@ -39,9 +39,9 @@ Open **Payout**, confirm the Lightning Address, and tap withdraw. Auto-withdraw 
 
 Any Lightning wallet can **pay** the in-trade BOLT11 QR to fund a trade.
 
-**Receiving payouts** through a Lightning Address is stricter. The mainnet `beta-solver` needs LNURL-pay invoices with a standard expiry of about **10 minutes or longer**.
+**Receiving payouts** through a Lightning Address uses the mainnet `beta-solver`. BFire attempts any valid Lightning Address, including `@strike.me`.
 
-These Lightning Addresses work smoothly for payouts:
+These Lightning Addresses often work smoothly for payouts:
 
 - Cash App (`cashtag@cash.app`)
 - Primal
@@ -49,8 +49,9 @@ These Lightning Addresses work smoothly for payouts:
 - Zeus
 - Wallet of Satoshi
 - Ambosspay
+- Strike (`you@strike.me`)
 
-Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about **60 seconds**. Those invoices can expire before the swap settles. If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.
+If the solver rejects an invoice, for example with `invoice_expired`, BFire shows that solver error. The sats stay in your ₿Fire wallet. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again.
 
 ## Swap limits, fees, and partial fills
 

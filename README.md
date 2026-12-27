@@ -37,9 +37,11 @@ Arkade VTXOs have a **~30-day refresh/expiry window**. ₿Fire is built for acti
 
 Any Lightning wallet can **pay** the in-trade BOLT11 QR to fund a trade.
 
-Receiving a payout through a Lightning Address needs LNURL-pay invoices with a standard expiry of about **10 minutes or longer**. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly. Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about **60 seconds**, which can expire before the swap settles.
+BFire attempts any valid Lightning Address, including `@strike.me`. If the Lightning solver rejects the invoice, for example with `invoice_expired`, BFire shows that solver error and suggests pasting a BOLT11 invoice or trying another Lightning Address.
 
-If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.
+If a payout fails, the sats stay in your ₿Fire wallet. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again.
+
+Some Lightning Address hosts omit browser CORS headers. BFire tries a direct LNURL-pay fetch first, then falls back to same-origin `GET /api/lnurlp?address=...&amountSats=...` when that request fails. The optional helper in `server/lnurlp-proxy.mjs` performs that lookup with SSRF checks. The browser still parses the returned BOLT11 invoice and requires an exact `amountSats` match.
 
 ### Swap limits, fees, and partial fills
 

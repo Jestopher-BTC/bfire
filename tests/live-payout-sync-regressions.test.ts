@@ -12,7 +12,7 @@ import {
   stepDownReceiveForBudget,
 } from '../src/ark/partialPayout'
 import { DEFAULT_LIGHTNING_SOLVER_LIMITS, isLiquidityFailure } from '../src/ark/solverLimits'
-import { isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from '../src/ark/invoiceExpiry'
+import { isInvoiceExpiredFailure, SOLVER_EXPIRY_HINT, solverExpiryErrorMessage } from '../src/ark/invoiceExpiry'
 import { runPayoutSweep, savePayoutSweep, startPayoutSweep, type PayoutSweepRecord } from '../src/ark/payoutSweep'
 import type { SwapAdapter } from '../src/ark/swap'
 import { applyLocalAction, createOfferTrade, offerBodyFor } from '../src/protocol/tradeRuntime'
@@ -210,15 +210,16 @@ describe('short-expiry LNURL invoice_expired handling', () => {
     }
     savePayoutSweep(record)
     await expect(runPayoutSweep({ adapter, record, limits: DEFAULT_LIGHTNING_SOLVER_LIMITS, balanceSats: 2_000 })).rejects.toThrow(
-      SHORT_EXPIRY_INVOICE_MESSAGE,
+      solverExpiryErrorMessage(new Error('invoice_expired')),
     )
     const stored = (await import('../src/ark/payoutSweep')).loadPayoutSweep()
     expect(stored?.chunks).toHaveLength(1)
     expect(stored?.chunks.every((chunk) => chunk.receiveSats >= 335)).toBe(true)
     expect(new Set(stored?.chunks.map((chunk) => chunk.id)).size).toBe(stored?.chunks.length)
     expect(stored?.chunks.some((chunk) => chunk.id.endsWith('-rest'))).toBe(false)
-    expect(stored?.chunks[0]?.error).toMatch(/expires too quickly/i)
-    expect(stored?.chunks[0]?.error).toMatch(/Cash App, Primal, Zeus, Phoenix, or Amboss/)
+    expect(stored?.chunks[0]?.error).toMatch(/invoice_expired/)
+    expect(stored?.chunks[0]?.error).toContain(SOLVER_EXPIRY_HINT)
+    expect(stored?.chunks[0]?.error).not.toMatch(/Strike/)
   })
 })
 

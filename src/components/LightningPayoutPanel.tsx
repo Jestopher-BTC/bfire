@@ -4,7 +4,7 @@ import { createSwapAdapter, type LightningPayQuote, type SwapAdapter } from '../
 import { payoutChunkUiStatus, planPartialPayout, sizeExactDrain, sizeExactDrainFromQuotes, sizePartialPayoutFromQuotes } from '../ark/partialPayout'
 import { loadPayoutSweep, reconcilePayoutSweep, runPayoutSweep, startPayoutSweep, sweepProgress, type PayoutSweepRecord } from '../ark/payoutSweep'
 import { lightningSolverLimitsFor } from '../ark/solverLimits'
-import { isInvoiceExpiredFailure, SHORT_EXPIRY_INVOICE_MESSAGE } from '../ark/invoiceExpiry'
+import { isInvoiceExpiredFailure, solverExpiryErrorMessage } from '../ark/invoiceExpiry'
 import { isLightningAddress } from '../lib/lightning'
 import { formatSats } from '../lib/format'
 import { loadAutoWithdraw, saveAutoWithdraw } from '../lib/autoWithdraw'
@@ -87,7 +87,7 @@ export function LightningPayoutPanel({
       .catch((error: unknown) => {
         if (!cancelled) {
           setQuote(null)
-          if (isInvoiceExpiredFailure(error)) setStatus(SHORT_EXPIRY_INVOICE_MESSAGE)
+          if (isInvoiceExpiredFailure(error)) setStatus(solverExpiryErrorMessage(error))
         }
       })
     return () => {

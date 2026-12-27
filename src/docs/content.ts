@@ -58,7 +58,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ol',
             items: [
               'Open [Welcome](/welcome) and create a local account, or connect a NIP-07 or NIP-46 signer. Save the recovery key, and the optional passphrase if you set one, before you fund live sats.',
-              'Save a Lightning Address on [Payout](/payout). Cash App users can use `cashtag@cash.app`. For payouts, pick a wallet whose invoices last about 10 minutes or longer. See [Live mainnet trades](/docs/live).',
+              'Save a Lightning Address on [Payout](/payout). Cash App users can use `cashtag@cash.app`. Strike users can use `you@strike.me`. See [Live mainnet trades](/docs/live).',
               'Try the 60-second demo from [About](/about), or replay the [tutorial](/tutorial).',
               'Browse [Listings](/listings), or [sell an item](/sell). After a Live trade finishes, withdraw from Payout right away.',
             ],
@@ -96,7 +96,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              '**Lightning Address (`lud16`):** an email-shaped payout name such as `cashtag@cash.app`. Payouts need invoices that last about 10 minutes or longer.',
+              '**Lightning Address (`lud16`):** an email-shaped payout name such as `cashtag@cash.app` or `you@strike.me`.',
               '**BOLT11:** a Lightning invoice. Mainnet invoices start with `lnbc`.',
               '**Bond:** a refundable deposit both sides lock before the item moves.',
               '**Partial refund:** a two-way discount settle that needs both signatures.',
@@ -181,18 +181,18 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Receiving a payout through a Lightning Address is stricter. The mainnet `beta-solver` needs LNURL-pay invoices with a standard expiry of about **10 minutes or longer**.',
+            text: 'Receiving a payout through a Lightning Address uses the mainnet `beta-solver`. BFire attempts any valid Lightning Address, including `@strike.me`.',
           },
           {
             type: 'ul',
             items: [
-              'Cash App (`cashtag@cash.app`), Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly for payouts.',
-              'Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about **60 seconds**. Those invoices can expire before the swap settles.',
+              'Cash App (`cashtag@cash.app`), Primal, Phoenix, Zeus, Wallet of Satoshi, Ambosspay, and Strike (`you@strike.me`) can all be tried for payouts.',
+              'If the solver rejects an invoice, for example with `invoice_expired`, BFire shows that solver error.',
             ],
           },
           {
             type: 'p',
-            text: 'If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again. See [Lightning Addresses & Payouts](/docs/lightning).',
+            text: 'If a payout fails, the sats stay in your ₿Fire wallet. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again. See [Lightning Addresses & Payouts](/docs/lightning).',
           },
         ],
       },
@@ -254,7 +254,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Save the address on [Payout](/payout), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Prefer a wallet whose payout invoices last about 10 minutes or longer, such as `cashtag@cash.app`.',
+            text: 'Save the address on [Payout](/payout), in Settings, or while publishing a listing. Withdrawals use the saved address. The sell form asks for a Lightning Address. Any valid address can be tried, including `cashtag@cash.app` and `you@strike.me`.',
           },
         ],
       },
@@ -304,7 +304,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Any Lightning wallet can pay a BOLT11 invoice to fund a trade. For receiving payouts, the mainnet `beta-solver` needs LNURL-pay invoices with a standard expiry of about 10 minutes or longer.',
+            text: 'Any Lightning wallet can pay a BOLT11 invoice to fund a trade. For receiving payouts, BFire attempts the saved Lightning Address and shows the solver error if that invoice is rejected.',
           },
           { type: 'h3', text: 'Cash App' },
           {
@@ -320,14 +320,14 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'ul',
             items: [
-              'Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay: copy the Lightning Address from the receive screen. These work smoothly for payouts.',
-              'Strike: typically `you@strike.me`. Strike can pay a funding invoice. Its Lightning Address currently issues invoices that expire in about 60 seconds, which can expire before a payout swap settles.',
-              'Alby, Mutiny, and other LNURL-pay wallets can work if they publish a Lightning Address whose invoices last about 10 minutes or longer.',
+              'Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, Ambosspay, and Strike: copy the Lightning Address from the receive screen. BFire will try the address for payouts.',
+              'Strike: typically `you@strike.me`. Strike can pay a funding invoice and can be used as a payout Lightning Address.',
+              'Alby, Mutiny, and other LNURL-pay wallets can work if they publish a Lightning Address.',
             ],
           },
           {
             type: 'p',
-            text: 'If a payout fails because the receiving invoice expired too soon, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.',
+            text: 'If a payout fails, the sats stay in your ₿Fire wallet. The solver error is shown as returned. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again.',
           },
         ],
       },
@@ -837,7 +837,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Strike can pay a funding invoice. Strike’s Lightning Address (`@strike.me`) currently issues invoices that expire in about 60 seconds, which can expire before the payout swap settles. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and Ambosspay work smoothly for payouts. If a payout fails for short expiry, the sats stay in your ₿Fire wallet. Save another Lightning Address, or paste a longer-lived BOLT11 invoice, and withdraw again.',
+            text: 'Yes. BFire attempts `@strike.me` Lightning Addresses like any other valid address. If the Lightning solver rejects the invoice, BFire shows the solver error, such as `invoice_expired`. The sats stay in your ₿Fire wallet. Paste a BOLT11 invoice or try another Lightning Address, then withdraw again.',
           },
         ],
       },

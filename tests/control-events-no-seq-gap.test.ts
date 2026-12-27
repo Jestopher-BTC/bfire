@@ -248,3 +248,129 @@ describe('legacy control-event gaps (trade_9f9390f22381aff1 buyer side)', () => 
     expect(result.needsResync).toBe(true)
   })
 })
+
+describe('legacy mid-stream control-event gaps (trade_9f9390f22381aff1 seller side)', () => {
+  /**
+   * Seller applied buyer offer (legacy seq 3) and chat (seq 4), then accepted and locked its bond
+   * (boarding). Buyer legacy resyncs arrived at seq 5-10, 12-14, 16, 18 (11, 15, 17 lost), then the
+   * buyer's deposit trade.fund_psbt (19, 20) and chat "Paid" (21).
+   */
+  function sellerSide() {
+    const ctx = setup('trade_9f9390f22381aff1_seller')
+    let buyer = ctx.buyer
+    let seller = ctx.seller
+    const offer = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.offer', offerBodyFor(buyer, ctx.buyerSession))
+    buyer = offer.stored
+    seller = applyVerifiedEvent(seller, legacy(offer.event, 3), ctx.sellerSession).stored
+    const hi = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.chat', { text: 'Hi Greg', msgId: 'msg_hi' })
+    buyer = hi.stored
+    seller = applyVerifiedEvent(seller, legacy(hi.event, 4), ctx.sellerSession).stored
+    const accept = applyLocalAction(seller, ctx.sellerSession, 'seller', 'trade.accept', { sellerArkPk: seller.actors.sellerArkPk })
+    seller = accept.stored
+    buyer = applyVerifiedEvent(buyer, accept.event, ctx.buyerSession).stored
+    const sellerFund = applyLocalAction(seller, ctx.sellerSession, 'seller', 'trade.fund_psbt', {
+      role: 'seller',
+      sats: seller.trade.payoff.sellerBond,
+    })
+    seller = sellerFund.stored
+    buyer = applyVerifiedEvent(buyer, sellerFund.event, ctx.buyerSession).stored
+    expect(seller.trade.stage).toBe('boarding')
+
+    const resync = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.resync', { missingFrom: 1 })
+    buyer = resync.stored
+    const arrived = [5, 6, 7, 8, 9, 10, 12, 13, 14, 16, 18]
+    const resyncs = arrived.map((seq) => legacy(resync.event, seq))
+
+    const fund1 = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.fund_psbt', {
+      role: 'buyer',
+      sats: buyer.trade.payoff.buyerTotal,
+    })
+    buyer = fund1.stored
+    const fund2 = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.fund_psbt', {
+      role: 'buyer',
+      sats: buyer.trade.payoff.buyerTotal,
+    })
+    buyer = fund2.stored
+    const paid = applyLocalAction(buyer, ctx.buyerSession, 'buyer', 'trade.chat', { text: 'Paid', msgId: 'msg_paid' })
+    buyer = paid.stored
+    return {
+      ctx,
+      seller,
+      resyncs,
+      fund1: legacy(fund1.event, 19),
+      fund2: legacy(fund2.event, 20),
+      paid: legacy(paid.event, 21),
+    }
+  }
+
+  it('applies the buyer deposit and chat buffered behind lost legacy resync seqs 11, 15, 17', () => {
+    const s = sellerSide()
+    let seller = s.seller
+    for (const event of s.resyncs) seller = applyVerifiedEvent(seller, event, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.fund1, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.fund2, s.ctx.sellerSession).stored
+    seller = applyVerifiedEvent(seller, s.paid, s.ctx.sellerSession).stored
+    expect(seller.bufferedEvents ?? []).toEqual([])
+    expect(seller.trade.buyerBoarded).toBe(true)
+    expect(seller.trade.chat?.some((item) => item.text === 'Paid')).toBe(true)
+  })
+
+  it('heals an already-saved stuck seller trade on reload', () => {
+    const s = sellerSide()
+    const stuck: StoredTrade = JSON.parse(JSON.stringify(s.seller))
+    stuck.events = [
+      ...(stuck.events ?? []),
+      ...s.resyncs.map((event) => ({
+        rumorId: event.rumorId,
+        authorTradePubkey: event.authorTradePubkey,
+        createdAt: event.createdAt,
+        envelope: event.envelope,
+      })),
+    ]
+    stuck.bufferedEvents = [s.fund1, s.fund2, s.paid].map((event) => ({
+      rumorId: event.rumorId,
+      authorTradePubkey: event.authorTradePubkey,
+      createdAt: event.createdAt,
+      envelope: event.envelope,
+    }))
+    expect(stuck.trade.buyerBoarded).toBeFalsy()
+    const healed = healStoredTrade(stuck)
+    expect(healed.bufferedEvents ?? []).toEqual([])
+    expect(healed.trade.buyerBoarded).toBe(true)
+    expect(healed.trade.chat?.some((item) => item.text === 'Paid')).toBe(true)
+  })
+
+  it('still buffers a genuine mid-stream buyer state gap when the buyer sent no legacy control events', () => {
+    const s = sellerSide()
+    let seller = s.seller
+    // Current-build buyer: deposit seq 5 missing, seq 6 arrives.
+    const fund = { ...s.fund1, rumorId: s.fund1.rumorId + '-clean', envelope: { ...s.fund1.envelope, seq: 6 } }
+    const result = applyVerifiedEvent(seller, fund, s.ctx.sellerSession)
+    expect(result.buffered).toBe(true)
+    expect(result.needsResync).toBe(true)
+    expect(result.stored.trade.buyerBoarded).toBeFalsy()
+    expect(result.stored.bufferedEvents?.length).toBe(1)
+    const healed = healStoredTrade(JSON.parse(JSON.stringify(result.stored)))
+    expect(healed.bufferedEvents?.length).toBe(1)
+    expect(healed.trade.buyerBoarded).toBeFalsy()
+  })
+
+  it('does not skip a legacy mid-stream gap when the earliest buffered state event is invalid for the stage', () => {
+    const s = sellerSide()
+    let seller = s.seller
+    for (const event of s.resyncs) seller = applyVerifiedEvent(seller, event, s.ctx.sellerSession).stored
+    // A second buyer offer cannot apply mid-trade, so keep waiting instead of skipping.
+    const offerAgain: VerifiedTradeEvent = {
+      ...s.paid,
+      rumorId: s.paid.rumorId + '-offer',
+      envelope: {
+        ...s.paid.envelope,
+        type: 'trade.offer',
+        seq: 19,
+        body: { ...(seller.events!.find((e) => e.envelope.type === 'trade.offer')!.envelope.body) },
+      },
+    }
+    const result = applyVerifiedEvent(seller, offerAgain, s.ctx.sellerSession)
+    expect(result.stored.bufferedEvents?.length).toBe(1)
+  })
+})

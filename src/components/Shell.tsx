@@ -99,7 +99,7 @@ export function Shell() {
   const openListing = itemId ? findListingByShareId(listings, itemId) : undefined
   const btcItem = Boolean(openListing && isBtcListing(openListing))
   const sellAction = sellActionForPath(btcItem ? '/btc' : pathname)
-  const back = !signedIn && !sandbox && pathname.startsWith('/trades/') ? { to: '/tutorial', label: 'Practice' } : btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
+  const back = !signedIn && !sandbox && pathname.startsWith('/trades/') ? { to: '/practice', label: 'Practice' } : btcItem ? { to: '/btc', label: 'Bitcoin offers' } : backLinkForPath(pathname)
   // A practice trade is pretend and stays on this device, so it needs no account.
   const openPractice = pathname.startsWith('/trades/') && trades?.some((item) => item.demo && pathname === `/trades/${item.id}`)
   const openToAll = isPublicBrowsePath(pathname) || openPractice || (sandbox && isPracticePath(pathname))

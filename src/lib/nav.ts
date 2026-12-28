@@ -43,6 +43,7 @@ export function isPublicBrowsePath(pathname: string): boolean {
     pathname === '/about' ||
     pathname === '/docs' ||
     pathname === '/tutorial' ||
+    pathname === '/practice' ||
     pathname === '/btc'
   ) {
     return true
@@ -61,6 +62,7 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname === '/docs' || pathname.startsWith('/docs/')) return 'Docs'
   if (pathname === '/listings') return 'Market'
   if (pathname === '/tutorial') return 'Tutorial'
+  if (pathname === '/practice') return 'Practice'
   if (pathname.startsWith('/sell')) return 'Sell an item'
   if (pathname === '/btc') return 'Bitcoin offers'
   if (pathname.startsWith('/btc/')) return 'Post BTC offer'
@@ -81,7 +83,7 @@ export function sellActionForPath(pathname: string): { to: string; label: string
 
 /** Marketing pages keep the stripped landing header for first-time visitors. */
 export function isMarketingPath(pathname: string): boolean {
-  return pathname === '/' || pathname === '/tutorial'
+  return pathname === '/' || pathname === '/tutorial' || pathname === '/practice'
 }
 
 export function hasLiveAccount(session: { pubkey?: string } | null | undefined): boolean {

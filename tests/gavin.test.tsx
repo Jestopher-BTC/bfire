@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Shell } from '../src/components/Shell'
 import { TradePage } from '../src/pages/Trade'
-import { TutorialPage } from '../src/pages/Tutorial'
+import { PracticePage } from '../src/pages/Practice'
 import { gavinListing, sampleListings } from '../src/sandbox/samples'
 import { AppStateProvider } from '../src/state/AppState'
 import { BtcPriceProvider } from '../src/state/BtcPrice'
@@ -29,10 +29,10 @@ async function begin(choice: 'I want to sell' | 'I want to buy') {
   render(
     <AppStateProvider>
       <BtcPriceProvider>
-        <MemoryRouter initialEntries={['/tutorial']}>
+        <MemoryRouter initialEntries={['/practice']}>
           <Routes>
             <Route element={<Shell />}>
-              <Route path="/tutorial" element={<TutorialPage />} />
+              <Route path="/practice" element={<PracticePage />} />
               <Route path="/trades/:id" element={<TradePage />} />
               <Route path="/welcome" element={<p>Sign up</p>} />
             </Route>

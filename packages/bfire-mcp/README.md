@@ -2,7 +2,9 @@
 
 v1 Node MCP server for agentic ₿Fire trading. It speaks MCP over **stdio**, reuses `src/protocol/` and `src/ark/` from this repo, and keeps agent state on disk instead of browser `localStorage`.
 
-Spend tools default to **`dry_run: true`**. v1 can publish listings and encrypted trade offers when `dry_run: false` and owner policy passes. Escrow lock and settlement stay planning-only: the server computes the exact sat math, then the human or the ₿Fire app signs spends.
+**Live trading is disabled in v1.** `bfire-mcp` can search listings, inspect a listing or local trade, and return unsigned dry-run previews. It refuses live offer, message, escrow-funding, and settlement execution until full two-sided reply sync and out-of-band owner approval exist. A model-supplied `human_approved` flag is never treated as owner approval.
+
+Spend tools default to **`dry_run: true`**. Escrow lock and settlement stay planning-only: the server computes the exact sat math, then the human or the ₿Fire app signs spends.
 
 The MCP server never becomes an arbiter.
 
@@ -22,8 +24,10 @@ npm start
 
 State lives in `~/.bfire-mcp/` by default:
 
-- `state.json` — agent identity, local trades, recovery checkpoints
+- `state.json` — agent identity, trade key, local trades, recovery checkpoints
 - `policy.json` — owner spend caps (created on first start if missing)
+
+If `policy.json` or `state.json` exists and is malformed or fails validation, the server stops with an error. It does not fall back to a higher default spend cap, and it does not generate a new identity over a damaged state file.
 
 ## Environment variables
 
@@ -38,7 +42,7 @@ State lives in `~/.bfire-mcp/` by default:
 | `BFIRE_MCP_REQUIRE_HUMAN_APPROVAL_ABOVE_SATS` | Overrides `require_human_approval_above_sats`. |
 | `BFIRE_MCP_ALLOWED_FORFEIT_ADDRESSES` | Comma-separated Lightning Addresses. |
 
-Keep `state.json` private. It can contain the agent `secretHex` and per-trade keys.
+Keep `state.json` private. It can contain the agent `secretHex`, trade secret, and per-trade keys.
 
 ## `policy.json`
 
@@ -55,7 +59,7 @@ Keep `state.json` private. It can contain the agent `secretHex` and per-trade ke
 }
 ```
 
-Live actions that lock more than `require_human_approval_above_sats` need `human_approved: true`. Discounts above `max_auto_discount_pct` fail policy. Forfeit destinations must be on the allow list. The mainnet default remains `bfire@ambosspay.com`.
+Discounts above `max_auto_discount_pct` fail policy. Forfeit destinations must be on the allow list. The mainnet default remains `bfire@ambosspay.com`. Live locks above `require_human_approval_above_sats` cannot proceed in v1, because owner approval is out of band and is not implemented yet.
 
 ## Tools
 
@@ -69,9 +73,9 @@ Read / discovery:
 
 Listings and trades:
 
-- `bfire_create_listing` — `kind 30402`, `dry_run` default `true`
-- `bfire_start_trade` — `trade.offer`, `dry_run` default `true`
-- `bfire_send_message` (aliases `bfire_send_chat`, `bfire_update_delivery`)
+- `bfire_create_listing` — `kind 30402` with the required `tp` trade-key tag. `dry_run` default `true` returns an **unsigned** event preview.
+- `bfire_start_trade` — dry-run `trade.offer` plan only. Live offers are disabled.
+- `bfire_send_message` (aliases `bfire_send_chat`, `bfire_update_delivery`) — dry-run previews only.
 
 Planning (safe by default):
 

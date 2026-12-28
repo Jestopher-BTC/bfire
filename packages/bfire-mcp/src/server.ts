@@ -108,7 +108,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
     'bfire_create_listing',
     {
       description:
-        'Build and validate a kind 30402 BFire listing. dry_run defaults to true and returns the signed event preview.',
+        'Build and validate a kind 30402 BFire listing, including the required tp trade-key tag. dry_run defaults to true and returns an unsigned event preview.',
       inputSchema: createListingSchema,
     },
     async (args) => asContent(await handleCreateListing(runtime, args)),
@@ -117,7 +117,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
     'bfire_start_trade',
     {
       description:
-        'Validate a listing against policy, generate an ephemeral trade keypair, and plan a trade.offer. dry_run defaults to true.',
+        'Validate a listing against policy, generate an ephemeral trade keypair, and plan a trade.offer. dry_run defaults to true. Live offers are disabled in v1.',
       inputSchema: startTradeSchema,
     },
     async (args) => asContent(await handleStartTrade(runtime, args)),
@@ -126,7 +126,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
     'bfire_send_message',
     {
       description:
-        'Preview or send trade chat, shipping tracking, meetup, what3words, or proof messages. dry_run defaults to true.',
+        'Preview trade chat, shipping tracking, meetup, what3words, or proof messages. dry_run defaults to true. Live sends are disabled in v1.',
       inputSchema: sendMessageSchema,
     },
     async (args) => asContent(await handleSendMessage(runtime, args)),
@@ -161,7 +161,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
   server.registerTool(
     'bfire_fund_escrow',
     {
-      description: 'Alias of bfire_plan_escrow. v1 never moves sats; dry_run defaults to true.',
+      description: 'Alias of bfire_plan_escrow. v1 never moves sats; live funding is disabled.',
       inputSchema: planEscrowSchema,
     },
     planEscrow,
@@ -169,7 +169,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
   server.registerTool(
     'bfire_lock_escrow',
     {
-      description: 'Docs alias for escrow planning. Live trade.fund_psbt / trade.fund_finalize stays in the BFire app for v1.',
+      description: 'Docs alias for escrow planning. Live trade.fund_psbt / trade.fund_finalize is disabled in bfire-mcp v1.',
       inputSchema: planEscrowSchema,
     },
     planEscrow,
@@ -197,7 +197,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
   server.registerTool(
     'bfire_confirm_release',
     {
-      description: 'Plan a cooperative happy-path release. Does not co-sign in v1.',
+      description: 'Plan a cooperative happy-path release. Live settlement is disabled in v1.',
       inputSchema: planSettlementSchema,
     },
     async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: 'release' })),
@@ -205,7 +205,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
   server.registerTool(
     'bfire_mutual_cancel',
     {
-      description: 'Plan a mutual cancel refund. Does not co-sign in v1.',
+      description: 'Plan a mutual cancel refund. Live settlement is disabled in v1.',
       inputSchema: planSettlementSchema,
     },
     async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: 'cancel' })),

@@ -27,4 +27,6 @@ jobs:
         working-directory: packages/bfire-mcp
       - run: npm run build
         working-directory: packages/bfire-mcp
+      - run: npm audit --audit-level=high
+        working-directory: packages/bfire-mcp
       - run: npm audit --omit=dev --audit-level=moderate

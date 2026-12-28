@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
-import { generateSecretKey } from 'nostr-tools/pure'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { signListingWithKey, type ListingDraft } from '../../../src/protocol/listing'
 import { DEFAULT_BOND_RATIO, DEFAULT_TIMEOUT_SEC } from '../../../src/protocol/constants'
 import { encodeGeohash } from '../../../src/lib/geohash'
@@ -36,6 +36,7 @@ export function sampleDraft(overrides: Partial<ListingDraft> = {}): ListingDraft
     images: ['https://blossom.primal.net/example.jpg'],
     category: 'goods',
     fulfillment: 'meetup',
+    tradePubkey: getPublicKey(generateSecretKey()),
     ...overrides,
   }
 }

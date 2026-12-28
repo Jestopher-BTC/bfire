@@ -35,17 +35,11 @@ import {
 import { computeTermsHash, termsFromListing } from '../../../src/protocol/tradeEnvelope'
 import type { FulfillmentKind, Listing, OfferMethod } from '../../../src/types'
 import { publicIdentity } from './identity'
+import { refuseLiveTrading } from './live'
 import { evaluateSpendPolicy, publicPolicyView } from './policy'
 import { fetchBfireListings, fetchListingById } from './relays'
 import type { Runtime } from './runtime'
-import {
-  addRecovery,
-  findTrade,
-  loadState,
-  upsertTrade,
-  type LocalTrade,
-  type TradeMessage,
-} from './store'
+import { findTrade, loadState, type LocalTrade, type TradeMessage } from './store'
 
 export interface ToolResult {
   ok: boolean
@@ -92,6 +86,7 @@ function publicListing(listing: Listing) {
     geohash: listing.geohash,
     images: listing.images,
     status: listing.status,
+    tradePubkey: listing.tradePubkey,
     approxLat: listing.approxLat,
     approxLng: listing.approxLng,
   }
@@ -223,7 +218,6 @@ export async function handleCreateListing(
     radiusKm?: number
     expirationHours?: number
     dry_run?: boolean
-    human_approved?: boolean
   },
 ): Promise<ToolResult> {
   const dry_run = dryRunFlag(input.dry_run)
@@ -255,10 +249,14 @@ export async function handleCreateListing(
     fulfillment: input.fulfillment ?? 'meetup',
     shippingRegion: input.shippingRegion,
     radiusKm: input.radiusKm,
+    tradePubkey: runtime.identity.tradePubkey,
   }
   if (!draft.title) return fail('Title is required.')
   const unsigned = unsignedListingEvent(draft, runtime.identity.pubkey)
-  const signed = finalizeEvent(unsigned, hexToBytes(runtime.identity.secretHex))
+  const signed = finalizeEvent(
+    { ...unsigned, tags: unsigned.tags.map((tag) => [...tag]) },
+    hexToBytes(runtime.identity.secretHex),
+  )
   try {
     assertListingFitsRelays(signed)
   } catch (error) {
@@ -266,23 +264,22 @@ export async function handleCreateListing(
   }
   const parsed = listingFromEvent(signed)
   if (!parsed) return fail('Listing failed protocol validation.')
+  if (!parsed.tradePubkey) return fail('Listing is missing the BFire trade-key (tp) tag.')
   const payoff = computePayoff(priceSats, parsed.bondRatio)
   const decision = evaluateSpendPolicy({
     policy: runtime.policy,
     itemSats: priceSats,
     lockSats: payoff.sellerBond,
     forfeit,
-    humanApproved: input.human_approved,
     live: !dry_run,
   })
-  if (!decision.ok) return fail(decision.reasons.join(' '), { policy: decision, unsigned, signed })
+  if (!decision.ok) return fail(decision.reasons.join(' '), { policy: decision, unsigned })
   if (dry_run) {
     return {
       ok: true,
       dry_run: true,
       kind: LISTING_KIND,
       unsigned,
-      signed,
       listing: publicListing(parsed),
       lud16,
       policy: decision,
@@ -305,11 +302,11 @@ export async function handleStartTrade(
     naddr: string
     method?: OfferMethod
     dry_run?: boolean
-    human_approved?: boolean
     lud16?: string
   },
 ): Promise<ToolResult> {
   const dry_run = dryRunFlag(input.dry_run)
+  if (!dry_run) return refuseLiveTrading()
   const listing = await resolveListing(runtime, input.naddr)
   if (!listing) return fail(`No listing found for ${input.naddr}.`)
   if (listing.status !== 'active') return fail(`Listing is ${listing.status}.`)
@@ -328,8 +325,7 @@ export async function handleStartTrade(
     itemSats: listing.priceSats,
     lockSats: payoff.buyerLock,
     forfeit: listing.forfeit,
-    humanApproved: input.human_approved,
-    live: !dry_run,
+    live: false,
   })
   if (!decision.ok) return fail(decision.reasons.join(' '), { policy: decision })
   const lud16 = normalizeLightningAddress(input.lud16 || runtime.policy.payout_lightning_address)
@@ -338,7 +334,8 @@ export async function handleStartTrade(
   const buyerTradeSecret = generateSecretKey()
   const buyerTradeSecretHex = bytesToHex(buyerTradeSecret)
   const buyerTradePubkey = getPublicKey(buyerTradeSecret)
-  const sellerTradePubkey = listing.tradePubkey || listing.pubkey
+  const sellerTradePubkey = listing.tradePubkey
+  if (!sellerTradePubkey) return fail('Listing is missing the BFire trade-key (tp) tag.')
   const ark = runtime.identity.secretHex
     ? await deriveTradeArkKeypair({ tradeId, nostrSecretHex: runtime.identity.secretHex })
     : await randomTradeArkKeypair(tradeId)
@@ -376,36 +373,7 @@ export async function handleStartTrade(
     offerExpiresAt: now + OFFER_EXPIRE_SEC,
     policy: decision,
   }
-  if (dry_run) return { ok: true, dry_run: true, ...plan }
-  const trade: LocalTrade = {
-    tradeId,
-    listing,
-    role: 'buyer',
-    stage: 'offered',
-    buyerTradePubkey,
-    sellerTradePubkey,
-    buyerTradeSecretHex,
-    buyerArkPk: ark.pubkey,
-    sellerArkPk: '',
-    buyerArkSecretHex: ark.secretHex,
-    buyerLud16: lud16,
-    sellerLud16: '',
-    timeoutAt: null,
-    offerExpiresAt: now + OFFER_EXPIRE_SEC,
-    lockDeadline: null,
-    acceptedAt: null,
-    partialDelta: 0,
-    messages: [],
-    lastEnvelopeSeq: 1,
-    lastLamport: 1,
-    termsHash,
-    createdAt: now,
-    updatedAt: now,
-  }
-  upsertTrade(trade, runtime.env)
-  addRecovery({ tradeId, kind: 'offer', createdAt: now, payload: { naddr: listing.naddr, wrapId: wrap.id } }, runtime.env)
-  const published = await runtime.relays.publish(wrap)
-  return { ok: published.ok > 0, dry_run: false, published, trade: publicTrade(trade), ...plan }
+  return { ok: true, dry_run: true, ...plan }
 }
 
 export async function handleSendMessage(
@@ -424,6 +392,7 @@ export async function handleSendMessage(
   },
 ): Promise<ToolResult> {
   const dry_run = dryRunFlag(input.dry_run)
+  if (!dry_run) return refuseLiveTrading()
   const trade = findTrade(input.tradeId, runtime.env)
   if (!trade) return fail(`No local trade ${input.tradeId}. Start a live trade first, or inspect a dry-run plan.`)
   const kind = input.kind ?? (input.mode || input.details || input.tracking || input.what3words ? 'delivery' : 'chat')
@@ -467,25 +436,7 @@ export async function handleSendMessage(
     sender,
     recipient,
   }
-  if (dry_run) return { ok: true, dry_run: true, ...preview }
-  const message: TradeMessage = {
-    id: envelope.body && typeof envelope.body === 'object' && 'msgId' in envelope.body ? String(envelope.body.msgId) : wrap.id,
-    kind,
-    text,
-    createdAt: Math.floor(Date.now() / 1000),
-    dryRun: false,
-  }
-  const next: LocalTrade = {
-    ...trade,
-    messages: [...trade.messages, message],
-    lastEnvelopeSeq: envelope.seq,
-    lastLamport: envelope.lamport,
-    updatedAt: message.createdAt,
-  }
-  upsertTrade(next, runtime.env)
-  addRecovery({ tradeId: trade.tradeId, kind: 'message', createdAt: message.createdAt, payload: { wrapId: wrap.id } }, runtime.env)
-  const published = await runtime.relays.publish(wrap)
-  return { ok: published.ok > 0, dry_run: false, published, trade: publicTrade(next), ...preview }
+  return { ok: true, dry_run: true, ...preview }
 }
 
 export async function handlePlanEscrow(
@@ -498,10 +449,10 @@ export async function handlePlanEscrow(
     coinExpiresAt?: number
     dry_run?: boolean
     confirmSpend?: boolean
-    human_approved?: boolean
   },
 ): Promise<ToolResult> {
   const dry_run = dryRunFlag(input.dry_run)
+  if (!dry_run) return refuseLiveTrading()
   const trade = input.tradeId ? findTrade(input.tradeId, runtime.env) : undefined
   const listing = trade?.listing ?? (input.naddr ? await resolveListing(runtime, input.naddr) : null)
   if (!listing) return fail('Pass tradeId or naddr for a known listing.')
@@ -532,8 +483,7 @@ export async function handlePlanEscrow(
     itemSats,
     lockSats,
     forfeit: listing.forfeit,
-    humanApproved: input.human_approved,
-    live: !dry_run,
+    live: false,
   })
   const plan = {
     itemSats,
@@ -552,14 +502,8 @@ export async function handlePlanEscrow(
     policy: decision,
     confirmSpendRequired: true,
   }
-  if (!decision.ok && dry_run) return { ok: true, dry_run: true, fundable: false, ...plan }
-  if (!decision.ok) return fail(decision.reasons.join(' '), plan)
-  if (dry_run) return { ok: true, dry_run: true, fundable: true, ...plan }
-  if (!input.confirmSpend) return fail('Live escrow funding requires confirmSpend: true.', plan)
-  return fail(
-    'v1 plans escrow and does not move sats. Fund the 2-of-2 MAD VTXO in the BFire app after reviewing this plan.',
-    { dry_run: false, ...plan },
-  )
+  if (!decision.ok) return { ok: true, dry_run: true, fundable: false, ...plan }
+  return { ok: true, dry_run: true, fundable: true, ...plan }
 }
 
 export async function handlePlanSettlement(
@@ -574,10 +518,10 @@ export async function handlePlanSettlement(
     sellerSats?: number
     dry_run?: boolean
     confirmSpend?: boolean
-    human_approved?: boolean
   },
 ): Promise<ToolResult> {
   const dry_run = dryRunFlag(input.dry_run)
+  if (!dry_run) return refuseLiveTrading()
   const trade = input.tradeId ? findTrade(input.tradeId, runtime.env) : undefined
   const listing = trade?.listing ?? (input.naddr ? await resolveListing(runtime, input.naddr) : null)
   if (!listing) return fail('Pass tradeId or naddr for a known listing.')
@@ -616,8 +560,7 @@ export async function handlePlanSettlement(
     lockSats,
     forfeit: listing.forfeit,
     discountPct: action === 'discount' ? discountPct : undefined,
-    humanApproved: input.human_approved,
-    live: !dry_run,
+    live: false,
   })
   const plan = {
     action,
@@ -627,14 +570,8 @@ export async function handlePlanSettlement(
     payoff,
     totalLocked: payoff.totalLocked,
     policy: decision,
-    confirmSpendRequired: action !== 'discount' || !dry_run,
+    confirmSpendRequired: true,
   }
-  if (!decision.ok && dry_run) return { ok: true, dry_run: true, settleable: false, ...plan }
-  if (!decision.ok) return fail(decision.reasons.join(' '), plan)
-  if (dry_run) return { ok: true, dry_run: true, settleable: true, ...plan }
-  if (!input.confirmSpend) return fail('Live settlement requires confirmSpend: true.', plan)
-  return fail(
-    'v1 plans settlement and does not co-sign Arkade spends. Review the split, then settle in the BFire app.',
-    { dry_run: false, ...plan },
-  )
+  if (!decision.ok) return { ok: true, dry_run: true, settleable: false, ...plan }
+  return { ok: true, dry_run: true, settleable: true, ...plan }
 }

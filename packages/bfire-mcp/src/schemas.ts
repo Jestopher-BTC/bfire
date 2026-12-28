@@ -97,3 +97,54 @@ export const planSettlementSchema = {
   dry_run: dryRunSchema,
   confirmSpend: z.boolean().optional(),
 }
+
+export const snapImageMimeSchema = z.enum(['image/jpeg', 'image/png', 'image/webp'])
+
+export const snapImageInputSchema = z.union([
+  z
+    .object({
+      path: z.string().min(1).describe('Local JPEG, PNG, or WebP file path.'),
+    })
+    .strict(),
+  z
+    .object({
+      mime: snapImageMimeSchema,
+      dataBase64: z
+        .string()
+        .min(1)
+        .describe('Raw base64 image bytes with no data: URL prefix.'),
+    })
+    .strict(),
+])
+
+export const snapToListSchema = {
+  images: z
+    .array(snapImageInputSchema)
+    .min(1)
+    .max(5)
+    .describe('1–5 product photos as local file paths or raw base64 payloads.'),
+  mode: z.enum(['single', 'multi']).optional().describe('Defaults to single.'),
+  pricing: z.enum(['quick', 'market']).optional().describe('Defaults to market.'),
+  zipPrefix: z
+    .string()
+    .regex(/^[0-9]{3}$/)
+    .optional()
+    .describe('Optional 3-digit US ZIP prefix for shipping comps.'),
+  serviceUrl: z
+    .string()
+    .min(1)
+    .optional()
+    .describe('Optional Snap-to-List HTTPS URL override. http://localhost and http://127.0.0.1 are allowed for local tests.'),
+  payment: z
+    .object({
+      macaroon: z.string().min(1),
+      preimage: z
+        .string()
+        .regex(/^[0-9a-fA-F]{64}$/)
+        .optional()
+        .describe('64-character hex Lightning payment preimage. Omit after Amboss Checkout.'),
+    })
+    .strict()
+    .optional()
+    .describe('L402 payment proof for the paid retry. Never auto-spent by this tool.'),
+}

@@ -41,6 +41,7 @@ If `policy.json` or `state.json` exists and is malformed or fails validation, th
 | `BFIRE_MCP_MAX_AUTO_DISCOUNT_PCT` | Overrides `max_auto_discount_pct`. |
 | `BFIRE_MCP_REQUIRE_HUMAN_APPROVAL_ABOVE_SATS` | Overrides `require_human_approval_above_sats`. |
 | `BFIRE_MCP_ALLOWED_FORFEIT_ADDRESSES` | Comma-separated Lightning Addresses. |
+| `BFIRE_SNAP_TO_LIST_URL` | Snap-to-List L402 endpoint. Default `https://snap.boltda.sh/v1/snap-to-list`. HTTPS required except `http://localhost` / `http://127.0.0.1`. |
 
 Keep `state.json` private. It can contain the agent `secretHex`, trade secret, and per-trade keys.
 
@@ -74,6 +75,7 @@ Read / discovery:
 Listings and trades:
 
 - `bfire_create_listing` — `kind 30402` with the required `tp` trade-key tag. `dry_run` default `true` returns an **unsigned** event preview.
+- `snap_to_list` — send 1–5 local JPEG/PNG/WebP paths or raw base64 photos to the live Snap-to-List L402 service. On HTTP 402 the tool returns `status: "payment_required"` with the invoice and macaroon. Pay out of band (Amazap, NWC, Amboss Checkout, or any Lightning wallet). This tool never auto-spends from an Arkade wallet; the beta-solver 335-sat minimum is above the 200-sat single-item price. Retry with the same inputs plus `payment: { macaroon, preimage }`, or `payment: { macaroon }` after Checkout. Successful drafts include `publishReadyDrafts` shaped for `bfire_create_listing`.
 - `bfire_start_trade` — dry-run `trade.offer` plan only. Live offers are disabled.
 - `bfire_send_message` (aliases `bfire_send_chat`, `bfire_update_delivery`) — dry-run previews only.
 

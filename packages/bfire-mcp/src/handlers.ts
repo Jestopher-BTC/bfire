@@ -39,6 +39,22 @@ import { refuseLiveTrading } from './live'
 import { evaluateSpendPolicy, publicPolicyView } from './policy'
 import { fetchBfireListings, fetchListingById } from './relays'
 import type { Runtime } from './runtime'
+import {
+  SNAP_PAID_TIMEOUT_MS,
+  SNAP_UNPAID_TIMEOUT_MS,
+  SnapToListError,
+  buildSnapLiveRequest,
+  l402AuthorizationHeader,
+  loadSnapImage,
+  paymentRequiredNextStep,
+  postSnapToList,
+  resolveSnapServiceUrl,
+  serializeSnapLiveRequest,
+  type SnapImageInput,
+  type SnapMode,
+  type SnapPaymentInput,
+  type SnapPricing,
+} from './snapToList'
 import { findTrade, loadState, type LocalTrade, type TradeMessage } from './store'
 
 export interface ToolResult {
@@ -574,4 +590,73 @@ export async function handlePlanSettlement(
   }
   if (!decision.ok) return { ok: true, dry_run: true, settleable: false, ...plan }
   return { ok: true, dry_run: true, settleable: true, ...plan }
+}
+
+export async function handleSnapToList(
+  runtime: Runtime,
+  input: {
+    images: SnapImageInput[]
+    mode?: SnapMode
+    pricing?: SnapPricing
+    zipPrefix?: string
+    serviceUrl?: string
+    payment?: SnapPaymentInput
+  },
+  options?: { fetchImpl?: typeof fetch },
+): Promise<ToolResult> {
+  const mode = input.mode ?? 'single'
+  const pricing = input.pricing ?? 'market'
+  try {
+    const serviceUrl = resolveSnapServiceUrl(input.serviceUrl, runtime.env)
+    const images = input.images.map((image, index) => loadSnapImage(image, index))
+    const body = buildSnapLiveRequest({
+      mode,
+      pricing,
+      zipPrefix: input.zipPrefix,
+      images,
+    })
+    serializeSnapLiveRequest(body)
+    const authorization = input.payment
+      ? l402AuthorizationHeader(input.payment.macaroon, input.payment.preimage)
+      : undefined
+    const response = await postSnapToList({
+      serviceUrl,
+      body,
+      authorization,
+      timeoutMs: authorization ? SNAP_PAID_TIMEOUT_MS : SNAP_UNPAID_TIMEOUT_MS,
+      fetchImpl: options?.fetchImpl,
+    })
+    if (response.kind === 'challenge') {
+      return {
+        ok: true,
+        status: 'payment_required',
+        serviceUrl,
+        mode,
+        pricing,
+        amountSats: response.challenge.amountSats,
+        invoice: response.challenge.invoice,
+        paymentHash: response.challenge.paymentHash,
+        macaroon: response.challenge.macaroon,
+        checkoutUrl: response.challenge.checkoutUrl,
+        transactionId: response.challenge.transactionId,
+        expiresAt: response.challenge.expiresAt,
+        nextStep: paymentRequiredNextStep(),
+      }
+    }
+    if (response.kind === 'error') {
+      return fail(response.message, { status: 'error', httpStatus: response.status, serviceUrl, mode, pricing })
+    }
+    return {
+      ok: true,
+      status: 'ok',
+      mode: response.result.mode,
+      pricing: response.result.pricing,
+      btcUsdRate: response.result.btcUsdRate,
+      drafts: response.result.drafts,
+      publishReadyDrafts: response.result.publishReadyDrafts,
+    }
+  } catch (error) {
+    const message = error instanceof SnapToListError ? error.message : 'Snap-to-List request failed.'
+    return fail(message, { status: 'error', mode, pricing })
+  }
 }

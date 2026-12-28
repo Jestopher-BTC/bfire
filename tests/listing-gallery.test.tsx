@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { generateSecretKey } from 'nostr-tools/pure'
@@ -147,5 +147,93 @@ describe('Listing detail gallery and Market photo badge', () => {
     expect(await screen.findByText('Gallery camera')).toBeTruthy()
     expect(screen.getByText('4 photos')).toBeTruthy()
     expect(document.querySelector('.listing-card img')?.getAttribute('src')).toBe(PHOTOS[0])
+  })
+})
+
+describe('Listing full-image viewer', () => {
+  function renderItem(listing: Listing) {
+    seed(listing)
+    return render(
+      <AppStateProvider>
+        <MemoryRouter initialEntries={[`/item/${listing.d}`]}>
+          <Routes>
+            <Route path="/item/:id" element={<ItemPage />} />
+          </Routes>
+        </MemoryRouter>
+      </AppStateProvider>,
+    )
+  }
+
+  it('opens an uncropped full-image viewer from the listing hero', async () => {
+    const listing = signedListing(['https://blossom.primal.net/only.jpg'])
+    const user = userEvent.setup()
+    renderItem(listing)
+
+    expect(await screen.findByText('Gallery camera')).toBeTruthy()
+    const open = screen.getByRole('button', { name: 'View full image' })
+    expect(open.querySelector('.listing-hero-expand')).toBeTruthy()
+    await user.click(open)
+
+    const dialog = screen.getByRole('dialog', { name: 'Full listing photo' })
+    const fullImage = within(dialog).getByRole('img', { name: 'Gallery camera' })
+    expect(fullImage.getAttribute('src')).toBe('https://blossom.primal.net/only.jpg')
+    expect(fullImage.classList.contains('listing-photo-lightbox-image')).toBe(true)
+    expect(within(dialog).queryByText('1 / 1')).toBeNull()
+  })
+
+  it('closes the viewer with the close button, backdrop, and Escape', async () => {
+    const listing = signedListing(['https://blossom.primal.net/only.jpg'])
+    const user = userEvent.setup()
+    renderItem(listing)
+    expect(await screen.findByText('Gallery camera')).toBeTruthy()
+
+    await user.click(screen.getByRole('button', { name: 'View full image' }))
+    await user.click(screen.getByRole('button', { name: 'Close full image' }))
+    expect(screen.queryByRole('dialog', { name: 'Full listing photo' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'View full image' }))
+    fireEvent.mouseDown(document.querySelector('.listing-photo-lightbox-backdrop')!)
+    expect(screen.queryByRole('dialog', { name: 'Full listing photo' })).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: 'View full image' }))
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Full listing photo' })).toBeNull()
+  })
+
+  it('navigates photos in the viewer with buttons, arrows, swipe, and listing thumbnails', async () => {
+    const listing = signedListing()
+    const user = userEvent.setup()
+    renderItem(listing)
+    expect(await screen.findByText('Gallery camera')).toBeTruthy()
+
+    await user.click(screen.getAllByRole('tab')[2]!)
+    expect(document.querySelector('.item-hero')?.getAttribute('src')).toBe(PHOTOS[2])
+
+    await user.click(screen.getByRole('button', { name: 'View full image' }))
+    const dialog = screen.getByRole('dialog', { name: 'Full listing photo 3 of 4' })
+    expect(within(dialog).getByText('3 / 4')).toBeTruthy()
+    expect(within(dialog).getByRole('img').getAttribute('src')).toBe(PHOTOS[2])
+
+    await user.click(within(dialog).getByRole('button', { name: 'Next photo' }))
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 4 of 4' })).toBeTruthy()
+    expect(within(screen.getByRole('dialog')).getByRole('img').getAttribute('src')).toBe(PHOTOS[3])
+
+    await user.keyboard('{ArrowRight}')
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 1 of 4' })).toBeTruthy()
+
+    await user.keyboard('{ArrowLeft}')
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 4 of 4' })).toBeTruthy()
+
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Previous photo' }))
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 3 of 4' })).toBeTruthy()
+
+    const viewer = screen.getByRole('dialog')
+    fireEvent.pointerDown(viewer, { clientX: 180, pointerType: 'touch' })
+    fireEvent.pointerUp(viewer, { clientX: 80, pointerType: 'touch' })
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 4 of 4' })).toBeTruthy()
+
+    fireEvent.pointerDown(screen.getByRole('dialog'), { clientX: 80, pointerType: 'touch' })
+    fireEvent.pointerUp(screen.getByRole('dialog'), { clientX: 180, pointerType: 'touch' })
+    expect(screen.getByRole('dialog', { name: 'Full listing photo 3 of 4' })).toBeTruthy()
   })
 })

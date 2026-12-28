@@ -207,7 +207,7 @@ export function ItemPage() {
 
   return (
     <section className="item-layout">
-      <ListingGallery images={listingImages(listing)} alt="" />
+      <ListingGallery images={listingImages(listing)} alt={listing.title} />
       <div className="stack">
         <div className="item-head">
           <h1>{listing.title}</h1>

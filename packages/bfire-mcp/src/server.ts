@@ -9,6 +9,7 @@ import {
   handlePlanSettlement,
   handleSearchListings,
   handleSendMessage,
+  handleSnapToList,
   handleStartTrade,
   type ToolResult,
 } from './handlers'
@@ -22,6 +23,7 @@ import {
   searchListingsSchema,
   sendChatSchema,
   sendMessageSchema,
+  snapToListSchema,
   startTradeSchema,
   updateDeliverySchema,
 } from './schemas'
@@ -34,6 +36,7 @@ export const TOOL_NAMES = [
   'bfire_get_trade',
   'bfire_get_policy',
   'bfire_create_listing',
+  'snap_to_list',
   'bfire_start_trade',
   'bfire_send_message',
   'bfire_send_chat',
@@ -112,6 +115,15 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
       inputSchema: createListingSchema,
     },
     async (args) => asContent(await handleCreateListing(runtime, args)),
+  )
+  server.registerTool(
+    'snap_to_list',
+    {
+      description:
+        'Turn 1–5 local product photos into listing drafts via the live Snap-to-List L402 service. Returns a payment_required challenge on HTTP 402 and never auto-spends from an Arkade wallet. Paid retries send L402 macaroon:preimage, or L402 macaroon after Amboss Checkout. publishReadyDrafts match bfire_create_listing fields.',
+      inputSchema: snapToListSchema,
+    },
+    async (args) => asContent(await handleSnapToList(runtime, args)),
   )
   server.registerTool(
     'bfire_start_trade',

@@ -19,3 +19,9 @@ export function policyFilePath(env: NodeJS.ProcessEnv = process.env): string {
 export function envFlag(name: string, env: NodeJS.ProcessEnv = process.env): string {
   return env[name]?.trim() ?? ''
 }
+
+export const DEFAULT_SNAP_TO_LIST_URL = 'https://snap.boltda.sh/v1/snap-to-list'
+
+export function snapToListUrlFromEnv(env: NodeJS.ProcessEnv = process.env): string {
+  return envFlag('BFIRE_SNAP_TO_LIST_URL', env) || DEFAULT_SNAP_TO_LIST_URL
+}

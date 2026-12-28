@@ -88,8 +88,8 @@ describe('tool schemas and handlers', () => {
     expect(unsigned.sig).toBeUndefined()
     expect(unsigned.id).toBeUndefined()
     expect(unsigned.tags).toContainEqual(['tp', runtime.identity.tradePubkey, 'v1'])
-    const naddr = (result.listing as { naddr: string }).naddr
-    const itemUrl = `https://bfire.org/item/${naddr}`
+    const listing = result.listing as { naddr: string; pubkey: string; d: string }
+    const itemUrl = `https://bfire.org/l/${listing.pubkey}/${listing.d}`
     expect(unsigned.tags).toContainEqual(['r', itemUrl])
     expect(unsigned.content).toContain(itemUrl)
     expect((result.listing as { tradePubkey: string }).tradePubkey).toBe(runtime.identity.tradePubkey)
@@ -109,7 +109,7 @@ describe('tool schemas and handlers', () => {
     expect(signed.tags).toContainEqual(['tp', runtime.identity.tradePubkey, 'v1'])
     const published = listingFromEvent(runtime.relays.published[0]!)
     expect(published?.tradePubkey).toBe(runtime.identity.tradePubkey)
-    expect(signed.tags).toContainEqual(['r', `https://bfire.org/item/${published?.naddr}`])
+    expect(signed.tags).toContainEqual(['r', `https://bfire.org/l/${published?.pubkey}/${published?.d}`])
     expect(runtime.relays.published).toHaveLength(1)
   })
 

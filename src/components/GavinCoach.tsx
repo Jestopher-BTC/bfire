@@ -27,7 +27,7 @@ export function GavinCoach({ trade, role }: { trade: TradeState; role: Role }) {
           <Link className="primary tap" to={role === 'seller' ? '/sell' : '/listings'}>
             {role === 'seller' ? 'Sell something for real' : 'Browse real items'}
           </Link>
-          <Link className="ghost tap" to="/tutorial">
+          <Link className="ghost tap" to="/practice">
             Practice again
           </Link>
         </div>

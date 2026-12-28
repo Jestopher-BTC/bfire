@@ -17,6 +17,7 @@ import { BtcMarketPage } from './pages/BtcMarket'
 import { BtcOfferPage } from './pages/BtcOffer'
 import { ArrivalPage } from './pages/Arrival'
 import { TutorialPage } from './pages/Tutorial'
+import { PracticePage } from './pages/Practice'
 import { DocsPage } from './pages/Docs'
 
 export default function App() {
@@ -30,6 +31,7 @@ export default function App() {
               <Route path="/" element={<ArrivalPage />} />
               <Route path="/listings" element={<MarketPage />} />
               <Route path="/tutorial" element={<TutorialPage />} />
+              <Route path="/practice" element={<PracticePage />} />
               <Route path="/item/:id" element={<ItemPage />} />
               <Route path="/l/:pubkey/:dTag" element={<ItemPage />} />
               <Route path="/sell" element={<SellPage />} />

@@ -33,14 +33,11 @@ import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { isRecoverySaved } from '../lib/accountSaved'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 import {
-  SNAP_DEFAULT_L402_ENDPOINT,
+  SNAP_DEFAULT_SERVICE_URL,
   isPlausibleEndpointUrl,
-  isPreviewMode,
   loadSnapEndpointUrl,
-  loadSnapToListEnabled,
   resetSnapEndpointUrl,
   saveSnapEndpointUrl,
-  saveSnapToListEnabled,
 } from '../lib/snapToList'
 
 export function SettingsPage() {
@@ -102,7 +99,6 @@ export function SettingsPage() {
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
   const [snapEndpoint, setSnapEndpoint] = useState(() => loadSnapEndpointUrl())
   const [snapEndpointNote, setSnapEndpointNote] = useState('')
-  const [snapToListEnabled, setSnapToListEnabled] = useState(() => loadSnapToListEnabled())
   const recoveryKey = recoveryKeyFromSession(session)
 
   const dirty = settingsDraftDirty({
@@ -411,98 +407,6 @@ export function SettingsPage() {
         </SettingRow>
       </SettingGroup>
 
-      <SettingGroup title="Experimental features">
-        <SettingRow
-          id="snap-to-list"
-          title="Snap to List (Preview)"
-          value={snapToListEnabled ? 'On' : 'Off'}
-        >
-          <p className="muted">
-            Photo-to-listing drafts with L402 payment and research. Off by default. Uploaded photos use the default live
-            endpoint unless you clear it for local preview. The Sell screen stays unchanged until you turn this on.
-          </p>
-          <div className="role-switch" role="group" aria-label="Snap to List preview">
-            <button
-              type="button"
-              className={!snapToListEnabled ? 'chip on tap' : 'chip tap'}
-              aria-pressed={!snapToListEnabled}
-              onClick={() => {
-                setSnapToListEnabled(saveSnapToListEnabled(false))
-                note('Snap to List is off.')
-              }}
-            >
-              Off
-            </button>
-            <button
-              type="button"
-              className={snapToListEnabled ? 'chip on tap' : 'chip tap'}
-              aria-pressed={snapToListEnabled}
-              onClick={() => {
-                setSnapToListEnabled(saveSnapToListEnabled(true))
-                note('Snap to List preview is on.')
-              }}
-            >
-              On
-            </button>
-          </div>
-          {snapToListEnabled ? (
-            <div className="stack" id="snap-l402">
-              <p className="muted">
-                Snap-to-List L402 Endpoint URL. Uploaded photos use this live service. Clear the field and save to use
-                local preview mode. Demo scenarios stay in preview.
-              </p>
-              <label>
-                Endpoint URL
-                <input
-                  value={snapEndpoint}
-                  onChange={(event) => setSnapEndpoint(event.target.value)}
-                  placeholder={SNAP_DEFAULT_L402_ENDPOINT}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                />
-              </label>
-              <p className="muted">
-                Default: {SNAP_DEFAULT_L402_ENDPOINT}. Clear the URL and save to stay in local preview.
-              </p>
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => {
-                  if (!isPlausibleEndpointUrl(snapEndpoint)) {
-                    setSnapEndpointNote('Enter an http(s) URL, or leave it blank for preview mode.')
-                    return
-                  }
-                  const saved = saveSnapEndpointUrl(snapEndpoint)
-                  setSnapEndpoint(saved)
-                  setSnapEndpointNote(saved ? 'Endpoint saved.' : 'Preview mode. No live L402 endpoint is set.')
-                  note(saved ? 'Snap-to-List endpoint saved ✓' : 'Snap to List stays in preview mode.')
-                }}
-              >
-                Save endpoint
-              </button>
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => {
-                  const saved = resetSnapEndpointUrl()
-                  setSnapEndpoint(saved)
-                  setSnapEndpointNote('Reset to the default live endpoint.')
-                  note('Snap-to-List endpoint reset to default ✓')
-                }}
-              >
-                Reset to default
-              </button>
-              {snapEndpointNote ? <p className="muted">{snapEndpointNote}</p> : null}
-              {isPreviewMode(loadSnapEndpointUrl()) ? (
-                snapEndpointNote ? null : <p className="muted">Preview mode. No live L402 endpoint is set.</p>
-              ) : (
-                <p className="muted">Using endpoint: {loadSnapEndpointUrl()}</p>
-              )}
-            </div>
-          ) : null}
-        </SettingRow>
-      </SettingGroup>
-
       <SettingGroup title="Security">
         {session?.secretHex ? (
           <SettingRow id="recovery" title="Recovery key">
@@ -597,6 +501,50 @@ export function SettingsPage() {
       </SettingGroup>
 
       <AdvancedSettings>
+      <SettingGroup title="Snap to List">
+        <SettingRow id="snap-to-list" title="Snap to List service URL" value="Optional">
+          <p className="muted">Most people can leave this as it is. Change it only if you use a different Snap to List service.</p>
+          <label>
+            Snap to List service URL
+            <input
+              value={snapEndpoint}
+              onChange={(event) => setSnapEndpoint(event.target.value)}
+              placeholder={SNAP_DEFAULT_SERVICE_URL}
+              autoCapitalize="none"
+              autoCorrect="off"
+            />
+          </label>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              if (!isPlausibleEndpointUrl(snapEndpoint) || !snapEndpoint.trim()) {
+                setSnapEndpointNote('Enter a web address that starts with https://')
+                return
+              }
+              const saved = saveSnapEndpointUrl(snapEndpoint)
+              setSnapEndpoint(saved)
+              setSnapEndpointNote('Service URL saved.')
+              note('Snap to List service URL saved ✓')
+            }}
+          >
+            Save URL
+          </button>
+          <button
+            type="button"
+            className="ghost tap"
+            onClick={() => {
+              const saved = resetSnapEndpointUrl()
+              setSnapEndpoint(saved)
+              setSnapEndpointNote('Reset to the usual Snap to List service.')
+              note('Snap to List service URL reset ✓')
+            }}
+          >
+            Reset to default
+          </button>
+          {snapEndpointNote ? <p className="muted">{snapEndpointNote}</p> : null}
+        </SettingRow>
+      </SettingGroup>
       <SettingGroup title="For experts">
         <SettingRow id="mode" title="Mode" value={sandbox ? 'Practice' : 'Live'}>
           <p>{copy.detail}</p>

@@ -10,7 +10,7 @@ import { AppStateProvider } from '../src/state/AppState'
 import { SellPage } from '../src/pages/Sell'
 import { SettingsPage } from '../src/pages/Settings'
 import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
-import { SNAP_DEFAULT_L402_ENDPOINT, loadSnapEndpointUrl, saveSnapToListEnabled } from '../src/lib/snapToList'
+import { SNAP_DEFAULT_SERVICE_URL, loadSnapEndpointUrl } from '../src/lib/snapToList'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 
@@ -60,100 +60,82 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('Snap to List experimental gate', () => {
-  it('hides Snap to List on Sell and the L402 endpoint in Settings by default', async () => {
-    const user = userEvent.setup()
+describe('Snap to List live default', () => {
+  it('shows Snap to List on Sell without an experimental toggle', async () => {
     renderSell()
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
     expect(screen.getByPlaceholderText('Floor lamp')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Start Snap to List' })).toBeNull()
-    expect(screen.queryByText('Snap to List')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Take or choose photos' })).toBeTruthy()
+    expect(screen.getByText('Snap to List')).toBeTruthy()
     expect(screen.queryByText('Preview')).toBeNull()
-    expect(screen.queryByText('Or list it yourself.')).toBeNull()
-
-    cleanup()
-    renderSettings()
-    expect(screen.getByText('Experimental features')).toBeTruthy()
-    await user.click(screen.getByText('Snap to List (Preview)'))
-    expect(screen.getByRole('button', { name: 'Off' })).toBeTruthy()
-    expect(screen.queryByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT)).toBeNull()
-    expect(screen.queryByText(/Snap-to-List L402 Endpoint URL/)).toBeNull()
+    expect(screen.queryByText('Live endpoint')).toBeNull()
+    expect(screen.queryByText(/L402/)).toBeNull()
+    expect(screen.getByText('Or list it yourself.')).toBeTruthy()
   })
 
-  it('shows Snap to List on Sell and the L402 endpoint after the experimental toggle is turned on', async () => {
+  it('keeps the optional service URL under Advanced in Settings', async () => {
     const user = userEvent.setup()
     renderSettings()
-    await user.click(screen.getByText('Snap to List (Preview)'))
-    await user.click(screen.getByRole('button', { name: 'On' }))
-    const endpointInput = screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement
-    expect(endpointInput.value).toBe(SNAP_DEFAULT_L402_ENDPOINT)
-    expect(screen.getByRole('button', { name: 'Reset to default' })).toBeTruthy()
+    expect(screen.queryByText('Experimental features')).toBeNull()
+    expect(screen.queryByText('Snap to List (Preview)')).toBeNull()
+    expect(screen.getByText('Advanced')).toBeTruthy()
 
-    cleanup()
-    renderSell()
-    expect(screen.getByRole('button', { name: 'Start Snap to List' })).toBeTruthy()
-    expect(screen.getByText('Live endpoint')).toBeTruthy()
-  })
+    await user.click(screen.getByText('Advanced'))
+    const snapRow = document.getElementById('snap-to-list')
+    expect(snapRow).toBeTruthy()
+    await user.click(snapRow!.querySelector('summary')!)
+    const urlInput = screen.getByPlaceholderText(SNAP_DEFAULT_SERVICE_URL) as HTMLInputElement
+    expect(urlInput.value).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect(screen.queryByText(/L402/)).toBeNull()
+    expect(screen.queryByText(/macaroon/i)).toBeNull()
 
-  it('lets Settings clear the default endpoint for preview and reset it afterward', async () => {
-    const user = userEvent.setup()
-    saveSnapToListEnabled(true)
-    renderSettings()
-    await user.click(screen.getByText('Snap to List (Preview)'))
-    const endpointInput = screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement
-    expect(endpointInput.value).toBe(SNAP_DEFAULT_L402_ENDPOINT)
+    await user.clear(urlInput)
+    await user.type(urlInput, 'https://snap.example/custom')
+    await user.click(screen.getByRole('button', { name: 'Save URL' }))
+    expect(loadSnapEndpointUrl()).toBe('https://snap.example/custom')
 
-    await user.clear(endpointInput)
-    await user.click(screen.getByRole('button', { name: 'Save endpoint' }))
-    expect(loadSnapEndpointUrl()).toBe('')
-    expect(screen.getByText('Preview mode. No live L402 endpoint is set.')).toBeTruthy()
-
-    cleanup()
-    renderSell()
-    expect(screen.getByText('Preview')).toBeTruthy()
-
-    cleanup()
-    renderSettings()
-    await user.click(screen.getByText('Snap to List (Preview)'))
-    expect((screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement).value).toBe('')
     await user.click(screen.getByRole('button', { name: 'Reset to default' }))
-    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
-    expect((screen.getByPlaceholderText(SNAP_DEFAULT_L402_ENDPOINT) as HTMLInputElement).value).toBe(
-      SNAP_DEFAULT_L402_ENDPOINT,
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect((screen.getByPlaceholderText(SNAP_DEFAULT_SERVICE_URL) as HTMLInputElement).value).toBe(
+      SNAP_DEFAULT_SERVICE_URL,
     )
   })
 })
 
 describe('Snap to List on the Sell screen', () => {
-  beforeEach(() => {
-    saveSnapToListEnabled(true)
-  })
-
-  it('keeps the manual form and opens a structured preview flow from a demo scenario', async () => {
+  it('starts with photos, compact choices, and a priced scan button', async () => {
     const user = userEvent.setup()
     renderSell()
 
-    expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
-    expect(screen.getByPlaceholderText('Floor lamp')).toBeTruthy()
-    expect(screen.getByText('Live endpoint')).toBeTruthy()
-
-    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
+    await user.click(screen.getByRole('button', { name: 'Take or choose photos' }))
     expect(screen.getByRole('heading', { name: 'Snap to List' })).toBeTruthy()
     expect(screen.queryByPlaceholderText('Floor lamp')).toBeNull()
-    expect(screen.queryByRole('textbox', { name: /prompt|chat/i })).toBeNull()
+    expect(screen.getByText('Take or choose photos')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '1 item' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Multiple items' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Quick sale' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Market price' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Scan item · 200 sats/ })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /One camera, several angles/ })).toBeNull()
+    expect(screen.queryByText(/L402/)).toBeNull()
+    expect(screen.queryByText('Preview')).toBeNull()
+    expect((screen.getByRole('button', { name: /Scan item · 200 sats/ }) as HTMLButtonElement).disabled).toBe(true)
 
-    await user.click(screen.getByRole('button', { name: /One camera, several angles/ }))
-    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
-    expect(screen.getByText(/200 sats/)).toBeTruthy()
-    expect(screen.getByText(/lnbc2000n1pvwsnap2listpreview/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Multiple items' }))
+    expect(screen.getByRole('button', { name: /Scan items · 500 sats/ })).toBeTruthy()
+  })
 
-    await user.click(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' }))
-    expect(await screen.findByRole('heading', { name: 'Draft deck' }, { timeout: 4000 })).toBeTruthy()
+  it('opens a single example listing from the subtle example link', async () => {
+    const user = userEvent.setup()
+    renderSell()
+    await user.click(screen.getByRole('button', { name: 'Take or choose photos' }))
+    await user.click(screen.getByRole('button', { name: 'See an example' }))
+    expect(await screen.findByRole('heading', { name: 'Review your listing' }, { timeout: 4000 })).toBeTruthy()
     expect(screen.getByDisplayValue('Canon AE-1 Program 35mm film camera')).toBeTruthy()
-    expect(screen.getAllByText(/preview \/ example data/).length).toBeGreaterThan(0)
-    expect(screen.getByText(/Sold comps/)).toBeTruthy()
+    expect(screen.getByText(/Recent sales/)).toBeTruthy()
+    expect(screen.queryByText(/L402/)).toBeNull()
 
-    await user.click(screen.getByRole('button', { name: 'Load into Sell Form' }))
+    await user.click(screen.getByRole('button', { name: 'Review & publish' }))
     expect(screen.getByRole('heading', { name: 'Sell something' })).toBeTruthy()
     expect((screen.getByPlaceholderText('Floor lamp') as HTMLInputElement).value).toMatch(/Canon AE-1 Program/)
     expect((screen.getByPlaceholderText('Works well. Small scratch on the base.') as HTMLTextAreaElement).value).toMatch(
@@ -161,15 +143,13 @@ describe('Snap to List on the Sell screen', () => {
     )
   })
 
-  it('builds a three-card deck for the table demo and can skip a card', async () => {
+  it('builds a three-card example for multiple items and can skip a card', async () => {
     const user = userEvent.setup()
     renderSell()
-    await user.click(screen.getByRole('button', { name: 'Start Snap to List' }))
-    await user.click(screen.getByRole('button', { name: /Clear a table — 3 items at once/ }))
-    await user.click(screen.getByRole('button', { name: 'Continue to L402 invoice' }))
-    expect(screen.getByText(/500 sats/)).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Simulate L402 Payment (Preview)' }))
-    expect(await screen.findByRole('heading', { name: 'Draft deck' }, { timeout: 4000 })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Take or choose photos' }))
+    await user.click(screen.getByRole('button', { name: 'Multiple items' }))
+    await user.click(screen.getByRole('button', { name: 'See an example' }))
+    expect(await screen.findByRole('heading', { name: 'Review your listings' }, { timeout: 4000 })).toBeTruthy()
     expect(screen.getByDisplayValue('Sony WH-1000XM4 wireless headphones')).toBeTruthy()
     expect(screen.getByDisplayValue('Keychron K2 mechanical keyboard')).toBeTruthy()
     expect(screen.getByDisplayValue('Vintage city bicycle, 54cm')).toBeTruthy()
@@ -179,6 +159,6 @@ describe('Snap to List on the Sell screen', () => {
     const keepButtons = screen.getAllByRole('button', { name: 'Keep' })
     await user.click(keepButtons[1]!)
     expect(screen.getByRole('button', { name: 'Skip' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Publish Selected (2)' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Publish selected (2)' })).toBeTruthy()
   })
 })

@@ -4,7 +4,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { bolt11AmountSats } from '../src/lib/bolt11'
 import {
-  SNAP_DEFAULT_L402_ENDPOINT,
+  SNAP_DEFAULT_SERVICE_URL,
   SNAP_L402_MULTI_SATS,
   SNAP_L402_SINGLE_SATS,
   SNAP_MIN_LISTING_SATS,
@@ -15,17 +15,14 @@ import {
   draftToSellFields,
   generateSnapDrafts,
   isPlausibleEndpointUrl,
-  isPreviewMode,
   isValidZipPrefix,
   l402FeeSats,
   loadSnapEndpointUrl,
-  loadSnapToListEnabled,
   mockBolt11,
   normalizeZipPrefix,
   parseTags,
   resetSnapEndpointUrl,
   saveSnapEndpointUrl,
-  saveSnapToListEnabled,
   selectedDrafts,
   sellerBondSats,
   shippingEstimateSats,
@@ -195,37 +192,20 @@ describe('Snap-to-List draft mapper', () => {
     expect(canStartSnap({ photos: ['data:image/jpeg;base64,aaa'], scenario: null, zipPrefix: '94' })).toBe(false)
   })
 
-  it('keeps Snap to List experimental access off until it is turned on', () => {
-    expect(loadSnapToListEnabled()).toBe(false)
-    expect(saveSnapToListEnabled(true)).toBe(true)
-    expect(loadSnapToListEnabled()).toBe(true)
-    expect(saveSnapToListEnabled(false)).toBe(false)
-    expect(loadSnapToListEnabled()).toBe(false)
-  })
-
-  it('defaults the L402 endpoint to the live Snap-to-List URL until the user customizes it', () => {
-    expect(SNAP_DEFAULT_L402_ENDPOINT).toBe('https://snap.boltda.sh/v1/snap-to-list')
-    expect(isPreviewMode('')).toBe(true)
-    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
-    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
+  it('defaults Snap to List to the live service URL and restores it when the field is cleared', () => {
+    expect(SNAP_DEFAULT_SERVICE_URL).toBe('https://snap.boltda.sh/v1/snap-to-list')
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_SERVICE_URL)
     expect(isPlausibleEndpointUrl('')).toBe(true)
     expect(isPlausibleEndpointUrl('not a url')).toBe(false)
-    expect(isPlausibleEndpointUrl(SNAP_DEFAULT_L402_ENDPOINT)).toBe(true)
+    expect(isPlausibleEndpointUrl(SNAP_DEFAULT_SERVICE_URL)).toBe(true)
     expect(isPlausibleEndpointUrl('https://snap.example/l402')).toBe(true)
     expect(saveSnapEndpointUrl(' https://snap.example/l402 ')).toBe('https://snap.example/l402')
     expect(loadSnapEndpointUrl()).toBe('https://snap.example/l402')
-    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
-  })
-
-  it('keeps an explicit empty endpoint override for local preview and can reset to the default', () => {
-    expect(saveSnapEndpointUrl('')).toBe('')
-    expect(loadSnapEndpointUrl()).toBe('')
-    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(true)
-    expect(saveSnapEndpointUrl('   ')).toBe('')
-    expect(loadSnapEndpointUrl()).toBe('')
-    expect(resetSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
-    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_L402_ENDPOINT)
-    expect(isPreviewMode(loadSnapEndpointUrl())).toBe(false)
+    expect(saveSnapEndpointUrl('')).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect(saveSnapEndpointUrl('   ')).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect(resetSnapEndpointUrl()).toBe(SNAP_DEFAULT_SERVICE_URL)
+    expect(loadSnapEndpointUrl()).toBe(SNAP_DEFAULT_SERVICE_URL)
   })
 
   it('parses tags and previews a refundable seller bond', () => {

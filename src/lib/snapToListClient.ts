@@ -3,7 +3,6 @@ import {
   SNAP_DEFAULT_EXPIRATION_HOURS,
   SNAP_MIN_LISTING_SATS,
   SNAP_PHOTO_MAX,
-  isPreviewMode,
   priceFor,
   shippingEstimateSats,
   type SnapComp,
@@ -66,7 +65,7 @@ export function buildSnapLiveRequest(input: {
 }
 
 export function shouldUseLiveSnap(endpointUrl: string, photoCount: number, scenario: string | null): boolean {
-  return !isPreviewMode(endpointUrl) && photoCount > 0 && !scenario
+  return Boolean(endpointUrl.trim()) && photoCount > 0 && !scenario
 }
 
 function headerValue(headers: Headers | Record<string, string> | undefined, name: string): string {
@@ -251,25 +250,25 @@ export async function postSnapLive(options: {
     return {
       kind: 'error',
       status: 0,
-      message: error instanceof Error ? error.message : 'Could not reach the Snap-to-List service.',
+      message: error instanceof Error ? error.message : 'Could not reach Snap to List. Check your connection and try again.',
     }
   }
   const payload = await readJson(response)
   if (response.status === 402) {
     const challenge = parseL402Challenge(response.status, payload, response.headers)
     if (!challenge) {
-      return { kind: 'error', status: 402, message: 'The Snap-to-List service asked for payment without a usable invoice.' }
+      return { kind: 'error', status: 402, message: 'Snap to List could not start checkout. Try again.' }
     }
     return { kind: 'challenge', challenge }
   }
   if (!response.ok) {
     const record = asRecord(payload)
-    const message = asString(record?.message) || asString(record?.error) || `Snap-to-List request failed (${response.status}).`
+    const message = asString(record?.message) || asString(record?.error) || 'Snap to List could not finish. Try again.'
     return { kind: 'error', status: response.status, message }
   }
   const result = parseLiveSnapResult(payload, { mode: options.body.mode, pricing: options.body.pricing })
   if (!result) {
-    return { kind: 'error', status: response.status, message: 'The Snap-to-List service returned no draft listings.' }
+    return { kind: 'error', status: response.status, message: 'Snap to List did not return a listing. Try again.' }
   }
   return { kind: 'result', result }
 }

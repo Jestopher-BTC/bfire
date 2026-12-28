@@ -54,14 +54,7 @@ import { InlineConfirm } from '../components/InlineConfirm'
 import { SnapToListEntry, SnapToListFlow } from '../components/SnapToListFlow'
 import { dataUrlToBlob } from '../lib/snapImage'
 import { uploadBlobToBlossom } from '../nostr/blossom'
-import {
-  draftToSellFields,
-  isPreviewMode,
-  loadSnapEndpointUrl,
-  loadSnapToListEnabled,
-  type SnapDraft,
-  type SnapSellFields,
-} from '../lib/snapToList'
+import { draftToSellFields, type SnapDraft, type SnapSellFields } from '../lib/snapToList'
 
 function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
   const saved = loadSellDraft()
@@ -121,8 +114,6 @@ export function SellPage() {
   const [snapOpen, setSnapOpen] = useState(false)
   const [snapLoaded, setSnapLoaded] = useState(false)
   const [snapQueue, setSnapQueue] = useState<SnapDraft[]>([])
-  const snapEnabled = loadSnapToListEnabled()
-  const snapPreview = isPreviewMode(loadSnapEndpointUrl())
   const verified = verifiedBeneficiariesFor()
   const defaultBeneficiary = defaultVerifiedBeneficiary()
 
@@ -388,7 +379,7 @@ export function SellPage() {
 
   const deposit = priceSats >= 1000 ? bondAmounts(priceSats, selectedBond).sellerBond : 0
 
-  if (snapEnabled && snapOpen) {
+  if (snapOpen) {
     return (
       <section className="stack narrow">
         <SnapToListFlow
@@ -418,7 +409,7 @@ export function SellPage() {
               <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
                 See your item
               </Link>
-              {snapEnabled && snapQueue.length ? (
+              {snapQueue.length ? (
                 <button type="button" className="primary tap" onClick={loadNextSnapDraft}>
                   List the next selected item ({snapQueue.length} left)
                 </button>
@@ -442,16 +433,12 @@ export function SellPage() {
   return (
     <section className="stack narrow">
       <h1>Sell something</h1>
-      {snapEnabled ? (
-        <>
-          <SnapToListEntry preview={snapPreview} onStart={() => setSnapOpen(true)} />
-          {snapLoaded ? (
-            <p className="muted">Loaded from Snap to List. Tweak anything, then put it up for sale.</p>
-          ) : (
-            <p className="muted">Or list it yourself.</p>
-          )}
-        </>
-      ) : null}
+      <SnapToListEntry onStart={() => setSnapOpen(true)} />
+      {snapLoaded ? (
+        <p className="muted">Loaded from Snap to List. Tweak anything, then put it up for sale.</p>
+      ) : (
+        <p className="muted">Or list it yourself.</p>
+      )}
       <form className="form" onSubmit={(event) => void submit(event)} noValidate>
         <ListingPhotoComposer images={images} onChange={setImages} session={session} ensureSession={ensureSession} />
         <label>

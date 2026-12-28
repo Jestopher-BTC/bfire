@@ -15,28 +15,20 @@ import {
   l402AuthorizationHeader,
   payInvoiceWithWebLn,
   postSnapLive,
-  shouldUseLiveSnap,
   type L402Challenge,
   type SnapLiveRequest,
 } from '../lib/snapToListClient'
 import {
-  SNAP_DEFAULT_L402_ENDPOINT,
   SNAP_PHOTO_MAX,
   SNAP_RESEARCH_STAGES,
-  SNAP_SCENARIOS,
   applyPricing,
   canStartSnap,
   draftToSellFields,
   generateSnapDrafts,
-  isPlausibleEndpointUrl,
-  isPreviewMode,
   l402FeeSats,
   loadSnapEndpointUrl,
-  mockBolt11,
   normalizeZipPrefix,
   parseTags,
-  resetSnapEndpointUrl,
-  saveSnapEndpointUrl,
   selectedDrafts,
   sellerBondSats,
   toggleKeep,
@@ -54,13 +46,13 @@ function usdLabel(sats: number, usdPerBtc: number | null): string {
   return usd ? `${formatSats(sats)} · ${usd}` : formatSats(sats)
 }
 
-export function SnapToListEntry({
-  preview,
-  onStart,
-}: {
-  preview: boolean
-  onStart: () => void
-}) {
+function scanPriceLabel(sats: number, usdPerBtc: number | null, mode: SnapMode): string {
+  const usd = formatUsdFromSats(sats, usdPerBtc)
+  const noun = mode === 'multi' ? 'items' : 'item'
+  return usd ? `Scan ${noun} · ${sats} sats (${usd})` : `Scan ${noun} · ${sats} sats`
+}
+
+export function SnapToListEntry({ onStart }: { onStart: () => void }) {
   return (
     <div className="snap-entry panel">
       <div className="snap-entry-head">
@@ -68,15 +60,10 @@ export function SnapToListEntry({
           <p className="kicker">Photo to listing</p>
           <h2>Snap to List</h2>
         </div>
-        {preview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live endpoint</span>}
       </div>
-      <p className="muted">
-        {preview
-          ? 'Snap or pick photos, pay a simulated L402 invoice, then edit the draft listings. Manual listing stays below.'
-          : 'Snap or pick photos, pay the L402 invoice, then edit the draft listings. Manual listing stays below.'}
-      </p>
+      <p className="muted">Take or choose photos. We identify the item and suggest a price.</p>
       <button type="button" className="primary tap" onClick={onStart}>
-        Start Snap to List
+        Take or choose photos
       </button>
     </div>
   )
@@ -100,10 +87,7 @@ export function SnapToListFlow({
   const [scenario, setScenario] = useState<SnapScenarioId | null>(null)
   const [photoError, setPhotoError] = useState('')
   const [photoBusy, setPhotoBusy] = useState(false)
-  const [endpoint, setEndpoint] = useState(() => loadSnapEndpointUrl())
-  const [endpointDraft, setEndpointDraft] = useState(() => loadSnapEndpointUrl())
-  const [endpointNote, setEndpointNote] = useState('')
-  const [paid, setPaid] = useState(false)
+  const [endpoint] = useState(() => loadSnapEndpointUrl())
   const [researchIndex, setResearchIndex] = useState(0)
   const [drafts, setDrafts] = useState<SnapDraft[]>([])
   const [liveBusy, setLiveBusy] = useState(false)
@@ -113,18 +97,17 @@ export function SnapToListFlow({
   const [checkoutNote, setCheckoutNote] = useState('')
   const [copiedInvoice, setCopiedInvoice] = useState(false)
   const [liveRate, setLiveRate] = useState<number | null>(null)
+  const [showPayFallback, setShowPayFallback] = useState(false)
   const researchTimers = useRef<number[]>([])
   const liveRequest = useRef<SnapLiveRequest | null>(null)
   const sourcePhotos = useRef<string[]>([])
-  const preview = isPreviewMode(endpoint)
-  const live = shouldUseLiveSnap(endpoint, photos.length, scenario)
-  const headerPreview = preview || (step !== 'input' && !live)
   const fee = challenge?.amountSats || l402FeeSats(mode)
-  const invoice = challenge?.invoice || mockBolt11(fee)
-  const ready = canStartSnap({ photos, scenario, zipPrefix })
+  const invoice = challenge?.invoice || ''
+  const ready = canStartSnap({ photos, scenario: null, zipPrefix })
   const kept = selectedDrafts(drafts)
   const displayRate = liveRate ?? usdPerBtc
   const weblnAvailable = Boolean(getWebLnProvider())
+  const checkoutAvailable = Boolean(challenge?.checkoutUrl && isAmbossCheckoutUrl(challenge.checkoutUrl))
 
   useEffect(() => {
     return () => {
@@ -132,26 +115,38 @@ export function SnapToListFlow({
     }
   }, [])
 
-  function finishPreviewResearch() {
-    setDrafts(generateSnapDrafts({ mode, pricing, zipPrefix, photos, scenario }))
+  function finishExampleResearch(nextScenario: SnapScenarioId) {
+    setDrafts(
+      generateSnapDrafts({
+        mode: nextScenario === 'clear-table' ? 'multi' : 'single',
+        pricing,
+        zipPrefix,
+        photos: [],
+        scenario: nextScenario,
+      }),
+    )
     setStep('drafts')
   }
 
-  function startPreviewResearch() {
+  function startExampleResearch(nextScenario: SnapScenarioId) {
     for (const timer of researchTimers.current) window.clearTimeout(timer)
     researchTimers.current = []
-    setPaid(true)
+    setScenario(nextScenario)
+    setMode(nextScenario === 'clear-table' ? 'multi' : 'single')
+    setPhotos([])
+    setPhotoError('')
+    setLiveError('')
     setResearchIndex(0)
     setStep('research')
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     if (reduce) {
-      finishPreviewResearch()
+      finishExampleResearch(nextScenario)
       return
     }
     researchTimers.current = [
       window.setTimeout(() => setResearchIndex(1), 700),
       window.setTimeout(() => setResearchIndex(2), 1400),
-      window.setTimeout(() => finishPreviewResearch(), 2200),
+      window.setTimeout(() => finishExampleResearch(nextScenario), 2200),
     ]
   }
 
@@ -162,12 +157,12 @@ export function SnapToListFlow({
     setResearchIndex(SNAP_RESEARCH_STAGES.length)
     setStep('drafts')
     setLiveBusy(false)
+    setShowPayFallback(false)
   }
 
   function startLiveResearchChrome() {
     for (const timer of researchTimers.current) window.clearTimeout(timer)
     researchTimers.current = []
-    setPaid(true)
     setResearchIndex(0)
     setStep('research')
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
@@ -185,8 +180,10 @@ export function SnapToListFlow({
     const body = liveRequest.current
     const macaroon = challenge?.macaroon
     if (!body || !macaroon) {
-      setLiveError('The payment challenge is missing. Request a fresh invoice.')
+      setLiveError('Checkout is missing. Start the scan again.')
       setLiveBusy(false)
+      setShowPayFallback(true)
+      setStep('input')
       return
     }
     setLiveBusy(true)
@@ -204,10 +201,11 @@ export function SnapToListFlow({
       return
     }
     setLiveBusy(false)
-    setStep('payment')
+    setShowPayFallback(true)
+    setStep('input')
     if (response.kind === 'challenge') {
       setChallenge(response.challenge)
-      setLiveError('Payment is not settled yet. Pay the invoice, then try again.')
+      setLiveError('Payment is not finished yet. Pay, then try again.')
       return
     }
     setLiveError(response.message)
@@ -217,7 +215,8 @@ export function SnapToListFlow({
     setLiveBusy(true)
     setLiveError('')
     setCheckoutNote('')
-    setPaid(false)
+    setShowPayFallback(false)
+    setScenario(null)
     try {
       const prepared = await prepareSnapImages(photos)
       sourcePhotos.current = prepared.map((image) => image.dataUrl)
@@ -231,8 +230,10 @@ export function SnapToListFlow({
       const response = await postSnapLive({ endpointUrl: endpoint, body })
       if (response.kind === 'challenge') {
         setChallenge(response.challenge)
-        setCheckoutOpen(isAmbossCheckoutUrl(response.challenge.checkoutUrl))
-        setStep('payment')
+        const canCheckout = isAmbossCheckoutUrl(response.challenge.checkoutUrl)
+        setCheckoutOpen(canCheckout)
+        setShowPayFallback(!canCheckout)
+        setStep('input')
         return
       }
       if (response.kind === 'result') {
@@ -241,30 +242,21 @@ export function SnapToListFlow({
         return
       }
       setLiveError(response.message)
-      setStep('payment')
+      setShowPayFallback(false)
+      setStep('input')
     } catch (error) {
-      setLiveError(error instanceof Error ? error.message : 'Could not start live Snap to List.')
-      setStep('payment')
+      setLiveError(error instanceof Error ? error.message : 'Could not start Snap to List.')
+      setStep('input')
     } finally {
       setLiveBusy(false)
     }
   }
 
-  async function continueFromInput() {
-    if (live) {
-      setStep('payment')
-      await requestLiveChallenge()
-      return
-    }
-    setStep('payment')
-  }
-
   const heading = useMemo(() => {
-    if (step === 'payment') return 'Pay the Snap-to-List invoice'
-    if (step === 'research') return 'Researching your photos'
-    if (step === 'drafts') return 'Draft deck'
+    if (step === 'research') return scenario ? 'Looking at the example' : 'Scanning your photos'
+    if (step === 'drafts') return drafts.length > 1 ? 'Review your listings' : 'Review your listing'
     return 'Snap to List'
-  }, [step])
+  }, [drafts.length, scenario, step])
 
   async function onFiles(fileList: FileList | null) {
     const files = [...(fileList ?? [])]
@@ -292,37 +284,6 @@ export function SnapToListFlow({
     }
   }
 
-  function pickScenario(id: SnapScenarioId) {
-    const match = SNAP_SCENARIOS.find((item) => item.id === id)
-    if (!match) return
-    setScenario(id)
-    setMode(match.mode)
-    setPhotos([])
-    setPhotoError('')
-  }
-
-  function saveEndpoint() {
-    if (!isPlausibleEndpointUrl(endpointDraft)) {
-      setEndpointNote('Enter an http(s) URL, or leave it blank for preview mode.')
-      return
-    }
-    const saved = saveSnapEndpointUrl(endpointDraft)
-    setEndpoint(saved)
-    setEndpointDraft(saved)
-    setEndpointNote(
-      saved
-        ? 'Endpoint saved. Upload photos to run live research, or pick a demo scenario for preview.'
-        : 'Preview mode. No live L402 endpoint is set.',
-    )
-  }
-
-  function resetEndpoint() {
-    const saved = resetSnapEndpointUrl()
-    setEndpoint(saved)
-    setEndpointDraft(saved)
-    setEndpointNote('Reset to the default live endpoint. Upload photos to run live research.')
-  }
-
   async function copyInvoice() {
     try {
       await navigator.clipboard.writeText(invoice)
@@ -342,11 +303,12 @@ export function SnapToListFlow({
       await replayPaidRequest(preimage)
     } catch (error) {
       setLiveBusy(false)
-      setLiveError(error instanceof Error ? error.message : 'WebLN payment did not finish.')
+      setLiveError(error instanceof Error ? error.message : 'The browser wallet payment did not finish.')
     }
   }
 
-  const compsArePreview = drafts.some((draft) => draft.comps.some((comp) => comp.preview))
+  const compsAreExample = drafts.some((draft) => draft.comps.some((comp) => comp.preview))
+  const payFallbackVisible = Boolean(challenge && (showPayFallback || !checkoutAvailable))
 
   return (
     <section className="stack snap-flow" data-snap-step={step}>
@@ -355,30 +317,14 @@ export function SnapToListFlow({
           <p className="kicker">Snap to List</p>
           <h1>{heading}</h1>
         </div>
-        {headerPreview ? <span className="snap-preview-badge">Preview</span> : <span className="snap-preview-badge snap-preview-badge-set">Live</span>}
       </div>
 
       {step === 'input' ? (
         <div className="stack">
-          <p className="muted">Pick a demo scenario or photos, then set mode, pricing, and an optional ZIP prefix.</p>
-          <div className="snap-scenarios" role="group" aria-label="Instant demo scenarios">
-            {SNAP_SCENARIOS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className={scenario === item.id ? 'snap-scenario on tap' : 'snap-scenario tap'}
-                aria-pressed={scenario === item.id}
-                onClick={() => pickScenario(item.id)}
-              >
-                <strong>{item.label}</strong>
-                <span>{item.detail}</span>
-              </button>
-            ))}
-          </div>
           <PhotoAttachActions
-            disabled={photoBusy}
+            disabled={photoBusy || liveBusy}
             onFiles={onFiles}
-            groupLabel={`Or add 1–${SNAP_PHOTO_MAX} photos`}
+            groupLabel="Take or choose photos"
             cameraInputLabel="Take a Snap to List photo"
             libraryInputLabel="Choose Snap to List photos"
             cameraButtonLabel="Take photo"
@@ -400,150 +346,134 @@ export function SnapToListFlow({
               ))}
             </div>
           ) : (
-            <p className="muted">Pick a demo scenario to try this on a phone without taking photos first.</p>
+            <p className="muted">Add 1–{SNAP_PHOTO_MAX} photos of what you are selling.</p>
           )}
           {photoError ? <p className="muted">{photoError}</p> : null}
 
-          <fieldset className="plain-set">
-            <legend>Mode</legend>
-            <div className="bond-picker">
-              <button type="button" className={mode === 'single' ? 'pick on' : 'pick'} aria-pressed={mode === 'single'} onClick={() => { setMode('single'); if (scenario === 'clear-table') setScenario(null) }}>
-                Single item
+          <div className="snap-pills" role="group" aria-label="How many items">
+            <button
+              type="button"
+              className={mode === 'single' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={mode === 'single'}
+              onClick={() => setMode('single')}
+            >
+              1 item
+            </button>
+            <button
+              type="button"
+              className={mode === 'multi' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={mode === 'multi'}
+              onClick={() => setMode('multi')}
+            >
+              Multiple items
+            </button>
+          </div>
+
+          <div className="snap-pills" role="group" aria-label="Pricing">
+            <button
+              type="button"
+              className={pricing === 'quick' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={pricing === 'quick'}
+              onClick={() => setPricing('quick')}
+            >
+              Quick sale
+            </button>
+            <button
+              type="button"
+              className={pricing === 'market' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={pricing === 'market'}
+              onClick={() => setPricing('market')}
+            >
+              Market price
+            </button>
+          </div>
+
+          <details className="plain-details snap-zip">
+            <summary>Add a ZIP for shipping (optional)</summary>
+            <label>
+              First 3 digits of your ZIP
+              <input
+                inputMode="numeric"
+                autoComplete="postal-code"
+                maxLength={3}
+                value={zipPrefix}
+                onChange={(event) => setZipPrefix(normalizeZipPrefix(event.target.value))}
+                placeholder="941"
+              />
+            </label>
+          </details>
+
+          {liveBusy && !challenge ? <p className="muted">Getting checkout ready…</p> : null}
+          {liveError ? <p className="muted">{liveError}</p> : null}
+
+          {payFallbackVisible ? (
+            <div className="panel snap-invoice stack">
+              <p className="snap-invoice-amount">{usdLabel(fee, displayRate)}</p>
+              <p className="muted">Pay with Lightning to scan {mode === 'multi' ? 'these items' : 'this item'}.</p>
+              {invoice ? <p className="mono snap-bolt11">{invoice}</p> : null}
+              <div className="role-switch">
+                <button type="button" className="ghost tap" onClick={() => void copyInvoice()}>
+                  {copiedInvoice ? 'Copied ✓' : 'Copy Lightning invoice'}
+                </button>
+                {invoice ? (
+                  <a className="ghost tap" href={lightningInvoiceUri(invoice)}>
+                    Open in Lightning wallet
+                  </a>
+                ) : null}
+                {weblnAvailable ? (
+                  <button type="button" className="ghost tap" disabled={liveBusy || !challenge} onClick={() => void payWithWebLn()}>
+                    Pay with WebLN
+                  </button>
+                ) : null}
+              </div>
+              {checkoutAvailable ? (
+                <button type="button" className="primary tap" disabled={liveBusy} onClick={() => setCheckoutOpen(true)}>
+                  Open checkout
+                </button>
+              ) : null}
+              <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void replayPaidRequest()}>
+                I paid — continue
               </button>
-              <button type="button" className={mode === 'multi' ? 'pick on' : 'pick'} aria-pressed={mode === 'multi'} onClick={() => { setMode('multi'); if (scenario === 'single-item') setScenario(null) }}>
-                Multi-item
+              {checkoutNote ? (
+                <div className="stack">
+                  <p className="muted">{checkoutNote}</p>
+                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
+                    Try checkout again
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {checkoutNote && !payFallbackVisible ? (
+            <div className="stack">
+              <p className="muted">{checkoutNote}</p>
+              <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
+                Try checkout again
               </button>
             </div>
-            <p className="muted">
-              {mode === 'single' ? 'Multiple angles of one object become one listing.' : 'A table or pile becomes several listings.'}
-            </p>
-          </fieldset>
-
-          <fieldset className="plain-set">
-            <legend>Pricing speed</legend>
-            <div className="bond-picker">
-              <button type="button" className={pricing === 'quick' ? 'pick on' : 'pick'} aria-pressed={pricing === 'quick'} onClick={() => setPricing('quick')}>
-                Quick sale
-              </button>
-              <button type="button" className={pricing === 'market' ? 'pick on' : 'pick'} aria-pressed={pricing === 'market'} onClick={() => setPricing('market')}>
-                Market price
-              </button>
-            </div>
-          </fieldset>
-
-          <label>
-            ZIP prefix (optional)
-            <input
-              inputMode="numeric"
-              autoComplete="postal-code"
-              maxLength={3}
-              value={zipPrefix}
-              onChange={(event) => setZipPrefix(normalizeZipPrefix(event.target.value))}
-              placeholder="941"
-            />
-          </label>
-          <p className="muted">Three digits are enough for a shipping estimate. Leave blank to skip.</p>
+          ) : null}
 
           <div className="hero-actions">
             <button type="button" className="ghost tap" onClick={onCancel}>
               Back to manual listing
             </button>
-            <button type="button" className="primary tap" disabled={!ready} onClick={() => void continueFromInput()}>
-              Continue to L402 invoice
+            <button
+              type="button"
+              className="primary tap"
+              disabled={!ready || liveBusy || photoBusy}
+              onClick={() => void requestLiveChallenge()}
+            >
+              {liveBusy ? 'One moment…' : scanPriceLabel(l402FeeSats(mode), displayRate, mode)}
             </button>
           </div>
-        </div>
-      ) : null}
 
-      {step === 'payment' ? (
-        <div className="stack">
-          <div className="panel snap-invoice">
-            <p className="kicker">{live ? 'L402 invoice' : 'L402 invoice · Preview'}</p>
-            {live && liveBusy && !challenge ? <p className="muted">Requesting a Lightning invoice…</p> : null}
-            <p className="snap-invoice-amount">{usdLabel(fee, displayRate)}</p>
-            <p className="muted">
-              {live
-                ? `${mode === 'multi' ? 'Multi-item batch research' : 'Single-item research'} · pay this invoice to run live research.`
-                : `${mode === 'multi' ? 'Multi-item batch research' : 'Single-item research'} · simulated until a live endpoint is used with photos.`}
-            </p>
-            {invoice ? <p className="mono snap-bolt11">{invoice}</p> : null}
-            {live ? (
-              <div className="stack">
-                {challenge?.checkoutUrl && isAmbossCheckoutUrl(challenge.checkoutUrl) ? (
-                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => setCheckoutOpen(true)}>
-                    Pay with Amboss checkout
-                  </button>
-                ) : null}
-                <div className="role-switch">
-                  <button type="button" className="ghost tap" onClick={() => void copyInvoice()}>
-                    {copiedInvoice ? 'Copied ✓' : 'Copy invoice'}
-                  </button>
-                  {invoice ? (
-                    <a className="ghost tap" href={lightningInvoiceUri(invoice)}>
-                      Open in Lightning wallet
-                    </a>
-                  ) : null}
-                  {weblnAvailable ? (
-                    <button type="button" className="ghost tap" disabled={liveBusy || !challenge} onClick={() => void payWithWebLn()}>
-                      Pay with WebLN
-                    </button>
-                  ) : null}
-                </div>
-                {challenge ? (
-                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void replayPaidRequest()}>
-                    I paid — continue
-                  </button>
-                ) : null}
-                {liveError ? <p className="muted">{liveError}</p> : null}
-                {checkoutNote ? (
-                  <div className="stack">
-                    <p className="muted">{checkoutNote}</p>
-                    <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
-                      Request a fresh invoice
-                    </button>
-                  </div>
-                ) : null}
-                {liveError && !challenge ? (
-                  <button type="button" className="primary tap" disabled={liveBusy} onClick={() => void requestLiveChallenge()}>
-                    Try again
-                  </button>
-                ) : null}
-              </div>
-            ) : (
-              <button type="button" className="primary tap" onClick={startPreviewResearch}>
-                Simulate L402 Payment (Preview)
-              </button>
-            )}
-            {paid && !live ? <p className="muted">Preview payment recorded.</p> : null}
-          </div>
-
-          <details className="panel advanced-box">
-            <summary>Snap-to-List L402 Endpoint URL</summary>
-            <label>
-              Endpoint URL
-              <input
-                value={endpointDraft}
-                onChange={(event) => setEndpointDraft(event.target.value)}
-                placeholder={SNAP_DEFAULT_L402_ENDPOINT}
-                autoCapitalize="none"
-                autoCorrect="off"
-              />
-            </label>
-            <p className="muted">
-              Uploaded photos use this live service. Clear the field and save to use local preview mode. Demo scenarios
-              stay in preview. Default: {SNAP_DEFAULT_L402_ENDPOINT}.
-            </p>
-            <button type="button" className="ghost tap" onClick={saveEndpoint}>
-              Save endpoint
-            </button>
-            <button type="button" className="ghost tap" onClick={resetEndpoint}>
-              Reset to default
-            </button>
-            {endpointNote ? <p className="muted">{endpointNote}</p> : null}
-          </details>
-
-          <button type="button" className="ghost tap" onClick={() => setStep('input')}>
-            Back
+          <button
+            type="button"
+            className="snap-example-link tap"
+            onClick={() => startExampleResearch(mode === 'multi' ? 'clear-table' : 'single-item')}
+          >
+            See an example
           </button>
         </div>
       ) : null}
@@ -557,44 +487,36 @@ export function SnapToListFlow({
               </li>
             ))}
           </ol>
-          <p className="muted">
-            {live
-              ? 'Running live research on your photos.'
-              : 'Using preview research data. Comps are examples, not live sold listings.'}
-          </p>
           {liveError ? <p className="muted">{liveError}</p> : null}
         </div>
       ) : null}
 
       {step === 'drafts' ? (
         <div className="stack">
-          <fieldset className="plain-set">
-            <legend>Pricing speed</legend>
-            <div className="bond-picker">
-              <button
-                type="button"
-                className={pricing === 'quick' ? 'pick on' : 'pick'}
-                aria-pressed={pricing === 'quick'}
-                onClick={() => {
-                  setPricing('quick')
-                  setDrafts((current) => applyPricing(current, 'quick'))
-                }}
-              >
-                Quick sale
-              </button>
-              <button
-                type="button"
-                className={pricing === 'market' ? 'pick on' : 'pick'}
-                aria-pressed={pricing === 'market'}
-                onClick={() => {
-                  setPricing('market')
-                  setDrafts((current) => applyPricing(current, 'market'))
-                }}
-              >
-                Market price
-              </button>
-            </div>
-          </fieldset>
+          <div className="snap-pills" role="group" aria-label="Pricing">
+            <button
+              type="button"
+              className={pricing === 'quick' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={pricing === 'quick'}
+              onClick={() => {
+                setPricing('quick')
+                setDrafts((current) => applyPricing(current, 'quick'))
+              }}
+            >
+              Quick sale
+            </button>
+            <button
+              type="button"
+              className={pricing === 'market' ? 'chip on tap' : 'chip tap'}
+              aria-pressed={pricing === 'market'}
+              onClick={() => {
+                setPricing('market')
+                setDrafts((current) => applyPricing(current, 'market'))
+              }}
+            >
+              Market price
+            </button>
+          </div>
 
           {drafts.map((draft) => (
             <article key={draft.id} className={draft.keep ? 'panel snap-draft' : 'panel snap-draft snap-draft-skip'}>
@@ -652,7 +574,7 @@ export function SnapToListFlow({
               />
 
               <div className="snap-comps">
-                <p className="kicker">{compsArePreview ? 'Sold comps · preview / example data' : 'Sold comps'}</p>
+                <p className="kicker">{compsAreExample ? 'Recent sales · example' : 'Recent sales'}</p>
                 <ul>
                   {draft.comps.map((comp) => (
                     <li key={`${comp.title}-${comp.url ?? ''}`}>
@@ -693,27 +615,23 @@ export function SnapToListFlow({
                   Refundable seller bond {usdLabel(sellerBondSats(draft.priceSats, draft.bondRatio), displayRate)}
                 </span>
               </div>
-
-              <button
-                type="button"
-                className="ghost tap"
-                onClick={() => onLoadDraft(draftToSellFields(draft))}
-              >
-                Load into Sell Form
-              </button>
             </article>
           ))}
 
-          {drafts.length > 1 ? (
+          {drafts.length === 1 && drafts[0] ? (
+            <button type="button" className="primary tap" onClick={() => onLoadDraft(draftToSellFields(drafts[0]!))}>
+              Review & publish
+            </button>
+          ) : (
             <button
               type="button"
               className="primary tap"
               disabled={!kept.length}
               onClick={() => onPublishSelected(kept)}
             >
-              Publish Selected ({kept.length})
+              Publish selected ({kept.length})
             </button>
-          ) : null}
+          )}
 
           <button type="button" className="ghost tap" onClick={onCancel}>
             Back to manual listing
@@ -724,16 +642,21 @@ export function SnapToListFlow({
       {checkoutOpen && challenge?.checkoutUrl ? (
         <AmbossCheckoutModal
           checkoutUrl={challenge.checkoutUrl}
-          onClose={() => setCheckoutOpen(false)}
+          onClose={() => {
+            setCheckoutOpen(false)
+            setShowPayFallback(true)
+          }}
           onStatus={(status) => {
             if (status === 'paid') {
               void replayPaidRequest()
               return
             }
+            setCheckoutOpen(false)
+            setShowPayFallback(true)
             setCheckoutNote(
               status === 'expired'
-                ? 'This checkout expired. Request a fresh invoice to try again.'
-                : 'This checkout failed. Request a fresh invoice to try again.',
+                ? 'This checkout expired. Try again to get a new one.'
+                : 'This checkout did not finish. Try again.',
             )
           }}
         />

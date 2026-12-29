@@ -2,7 +2,7 @@
  * The exit to Bitcoin without the operator, and the defense against an older contract output.
  * The transactions are real: the Mutinynet operator signed them in a funded test trade.
  */
-import { HttpResponseError, Transaction, sequenceToTimelock } from '@arkade-os/sdk'
+import { OnchainWallet, SingleKey, HttpResponseError, Transaction, sequenceToTimelock } from '@arkade-os/sdk'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt } from '../../src/ark/offchain'
@@ -317,6 +317,26 @@ describe('defense against an older contract output', () => {
     expect(bitcoin.confirmed.has(data.amended)).toBe(true)
     expect(Object.keys(bitcoin.record)).toHaveLength(2)
     expect(total(bitcoin.record)).toBeLessThanOrEqual(value / 2 + 2)
+  })
+
+  it('works with the fee wallet of the SDK, and never records less than it pays', async () => {
+    const coins = [1, 2, 3].map((n) => ({ txid: `${n}${n}`.repeat(32), vout: 0, value: 700, status: { confirmed: true } }))
+    const provider = { getCoins: async () => coins } as unknown as Parameters<typeof OnchainWallet.create>[2]
+    const wallet = await OnchainWallet.create(SingleKey.fromHex('5b'.repeat(32)), 'mutinynet', provider)
+    let real = 0
+    const fees = {
+      bumpAnchor: async (hex: string, rate: number): Promise<[string, string]> => {
+        const [parent, child] = await wallet.bumpAnchor(hex, rate)
+        expect(read(child).inputsLength).toBeGreaterThan(2)
+        real = 700 * (read(child).inputsLength - 1) - Number(read(child).getOutput(0).amount)
+        return [parent, child]
+      },
+      paid: bitcoin.fees.paid,
+    }
+    expect((await publishExit(amended, bitcoin, fees, { rate: 2.5 })).kind).toBe('published')
+    const recorded = bitcoin.record[amended.txs[0]!.txid]!
+    expect(recorded).toBeGreaterThanOrEqual(real)
+    expect(recorded).toBeLessThanOrEqual(real + 10)
   })
 
   it('counts a real fee transaction that is larger than the estimate', async () => {

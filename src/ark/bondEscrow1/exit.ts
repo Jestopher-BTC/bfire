@@ -190,12 +190,14 @@ export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin: Pick<On
 /** The most virtual bytes that a device pays for, with one fee transaction for each step. */
 export const exitVbytes = (plan: Pick<ExitPlan, 'copy' | 'fallback'>): number =>
   vbytes([...plan.copy.txs.map(({ hex }) => hex), ...(plan.fallback ? [plan.fallback.hex] : [])])
-const vbytes = (all: string[]) => all.reduce((total, hex) => total + read(hex).vsize + FEE_CHILD_VBYTES, 0)
+const vbytes = (all: string[]) => all.reduce((total, hex) => total + vsize(hex) + FEE_CHILD_VBYTES, 0)
 
 // ---------------------------------------------------------------------------
 // Publish
 // ---------------------------------------------------------------------------
 
+/** BIP 141. The library's own `vsize` refuses a fee transaction, because an anchor input has no signature. */
+const vsize = (hex: string) => Math.ceil((read(hex).toBytes(true, false).length * 3 + hex.length / 2) / 4)
 const read = (hex: string) => Transaction.fromRaw(Uint8Array.from(hex.match(/../g) ?? [], (byte) => Number.parseInt(byte, 16)), { allowUnknownOutputs: true })
 
 type Seen = Awaited<ReturnType<Bitcoin['getTxStatus']>> | null
@@ -227,7 +229,8 @@ async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees:
   const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), highest)
   const [parent, child] = await fees.bumpAnchor(tx.hex, rate)
   // The real size, because a fee wallet with many small coins makes a larger transaction.
-  const cost = Math.ceil(rate * (read(parent).vsize + Math.max(read(child).vsize, FEE_CHILD_VBYTES)))
+  // The fee wallet pays for its own estimate, which can be up to 1 vB larger for each input.
+  const cost = Math.ceil(rate * (vsize(parent) + Math.max(vsize(child) + read(child).inputsLength, FEE_CHILD_VBYTES)))
   if (cost > Math.ceil(left)) return { kind: 'costly', sats: spent + cost }
   // Save first. After a lost answer or a restart, the record can then be too high but never too low.
   await fees.paid.save({ ...paid, [tx.txid]: Math.max(cost, paid[tx.txid] ?? 0) })

@@ -10,6 +10,7 @@ import { readTradeTimer } from '../lib/timers'
 import { readTradeSchedule, scheduleLabel } from '../lib/tradeSchedule'
 import { useNow } from '../hooks/useNow'
 import { sampleListings } from '../sandbox/samples'
+import { shouldPersistLiveTrade } from '../lib/tradeVisibility'
 import type { StoredTrade } from '../types'
 
 export function TradesPage() {
@@ -46,7 +47,7 @@ export function TradesPage() {
       .finally(() => setBusy(false))
   }, [params, startTrade, navigate, busy])
 
-  const rows = trades.map((item) => {
+  const rows = trades.filter((item) => shouldPersistLiveTrade(item)).map((item) => {
     const role = roleForStoredTrade(item, session)
     return { item, role, waiting: waitingOnRole(item.trade, role), done: isTradeFinished(item.trade) }
   })

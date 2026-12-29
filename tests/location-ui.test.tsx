@@ -9,8 +9,60 @@ import type { Event as NostrEvent } from 'nostr-tools'
 import { AppStateProvider } from '../src/state/AppState'
 import { MarketPage } from '../src/pages/Market'
 import { SettingsPage } from '../src/pages/Settings'
+import { generateSecretKey } from 'nostr-tools/pure'
+import { bytesToHex } from '../src/lib/bytes'
+import { buildListingEvent, listingFromEvent } from '../src/protocol/listing'
 import { addSavedLocation } from '../src/lib/userLocation'
-import { sampleListings } from '../src/sandbox/samples'
+import type { Listing } from '../src/types'
+
+const sellerSecretHex = bytesToHex(generateSecretKey())
+
+function liveListing(input: {
+  d: string
+  title: string
+  geohash: string
+  location: string
+  fulfillment: 'meetup' | 'both'
+}): Listing {
+  const event = buildListingEvent(
+    {
+      d: input.d,
+      title: input.title,
+      summary: input.title,
+      description: input.title,
+      priceSats: 42000,
+      geohash: input.geohash,
+      location: input.location,
+      bondRatio: 1,
+      timeoutSec: 3600,
+      forfeit: 'bfire@ambosspay.com',
+      expirationHours: 24,
+      image: '/listings/camera.svg',
+      category: 'goods',
+      fulfillment: input.fulfillment,
+      radiusKm: 15,
+    },
+    sellerSecretHex,
+  )
+  const listing = listingFromEvent(event, false)
+  if (!listing) throw new Error('signed listing failed to parse')
+  return listing
+}
+
+const sfListing = liveListing({
+  d: 'sf-camera',
+  title: 'Mission film camera',
+  geohash: '9q8yy',
+  location: 'San Francisco',
+  fulfillment: 'both',
+})
+const brooklynListing = liveListing({
+  d: 'brooklyn-bike',
+  title: 'Brooklyn track frameset',
+  geohash: 'dr5ru',
+  location: 'Brooklyn',
+  fulfillment: 'meetup',
+})
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 const publishEvent = vi.fn(async (event: NostrEvent) => ({
@@ -36,7 +88,7 @@ vi.mock('../src/nostr/relays', async (importOriginal) => {
 beforeEach(() => {
   localStorage.clear()
   fetchListings.mockReset()
-  fetchListings.mockImplementation(async () => [])
+  fetchListings.mockImplementation(async () => [sfListing.event, brooklynListing.event])
   localStorage.setItem('bfire:schemaVersion', JSON.stringify('0.2'))
   localStorage.setItem('bfire:sandbox', JSON.stringify(true))
   vi.stubGlobal(
@@ -97,13 +149,13 @@ describe('location picker and listings filter', () => {
       </AppStateProvider>,
     )
 
-    expect(await screen.findByText(sampleListings()[0]!.title)).toBeTruthy()
+    expect(await screen.findByText('Mission film camera')).toBeTruthy()
     expect(screen.getByRole('status').textContent).toMatch(/Filtered:/)
-    expect(screen.queryByText('Cinelli Vigorelli track frameset')).toBeNull()
+    expect(screen.queryByText('Brooklyn track frameset')).toBeNull()
     expect(screen.getAllByText(/mi away/).length).toBeGreaterThan(0)
 
     await user.click(screen.getByRole('button', { name: 'Show all' }))
-    expect(await screen.findByText('Cinelli Vigorelli track frameset')).toBeTruthy()
+    expect(await screen.findByText('Brooklyn track frameset')).toBeTruthy()
   })
 
   it('switches listing distances from miles to kilometers', async () => {

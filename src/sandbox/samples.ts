@@ -376,3 +376,18 @@ export function defaultPracticeRole(listing: Listing): 'buyer' | 'seller' {
   }
   return practiceScenarioFor(listing)?.defaultUserRole ?? 'buyer'
 }
+
+const PRACTICE_FIXTURE_DS = new Set([
+  ...SEEDS.map((seed) => seed.d),
+  GAVIN_SEED.d,
+  ...BTC_SEEDS.map((seed) => seed.d),
+])
+
+/** Built-in practice/demo listings. These stay off the live Market feed. */
+export function isPracticeFixtureListing(
+  listing: Pick<Listing, 'sample' | 'd' | 'scenarioId'>,
+): boolean {
+  if (listing.sample) return true
+  if (listing.scenarioId && PRACTICE_SCENARIOS.some((item) => item.id === listing.scenarioId)) return true
+  return PRACTICE_FIXTURE_DS.has(listing.d)
+}

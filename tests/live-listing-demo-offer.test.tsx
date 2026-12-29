@@ -222,7 +222,6 @@ describe('sample demo listings', () => {
     expect(await screen.findByRole('button', { name: 'Send offer' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Create an account to make an offer' })).toBeNull()
     const trades = JSON.parse(localStorage.getItem('bfire:trades') || '[]') as { demo?: boolean }[]
-    expect(trades).toHaveLength(1)
-    expect(trades[0]?.demo).toBe(true)
+    expect(trades).toHaveLength(0)
   })
 })

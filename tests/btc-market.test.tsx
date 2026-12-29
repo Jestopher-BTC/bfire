@@ -68,7 +68,8 @@ describe('Buy/Sell BTC market', () => {
       </AppStateProvider>,
     )
 
-    expect(await screen.findByText(sampleListings()[0]!.title)).toBeTruthy()
+    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
+    expect(screen.queryByText(sampleListings()[0]!.title)).toBeNull()
     expect(screen.queryByText(sampleBtcOffers()[0]!.summary)).toBeNull()
   })
 })

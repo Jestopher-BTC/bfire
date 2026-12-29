@@ -20,6 +20,7 @@ export const STORAGE_KEYS = {
   blossomServer: 'blossomServer',
   userLocation: 'userLocation',
   distanceUnit: 'distanceUnit',
+  marketSort: 'marketSort',
   btcUsd: 'btcUsd',
   pendingSwaps: 'pendingSwaps',
   tradeArkBackups: 'tradeArkBackups',

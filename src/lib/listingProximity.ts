@@ -5,11 +5,21 @@ import {
   listingMatchesRadius,
 } from './listingLocation'
 import { formatApproxDistance, type DistanceUnit } from './distanceUnits'
+import { loadJson, saveJson, STORAGE_KEYS } from './storage'
 import type { UserLocation } from './userLocation'
 import type { Listing } from '../types'
 
 export type MarketScope = 'nearby' | 'ships' | 'digital' | 'all'
-export type MarketSort = 'nearest' | 'newest' | 'price'
+export const MARKET_SORTS = ['newest', 'price-asc', 'price-desc', 'nearest'] as const
+export type MarketSort = (typeof MARKET_SORTS)[number]
+export const DEFAULT_MARKET_SORT: MarketSort = 'newest'
+
+export const MARKET_SORT_OPTIONS: Array<{ id: MarketSort; label: string }> = [
+  { id: 'newest', label: 'Newest' },
+  { id: 'price-asc', label: 'Price: Low → High' },
+  { id: 'price-desc', label: 'Price: High → Low' },
+  { id: 'nearest', label: 'Nearest' },
+]
 
 export function listingDistanceKm(
   listing: Pick<Listing, 'approxLat' | 'approxLng' | 'geohash'>,
@@ -62,23 +72,58 @@ export function listingCreatedAt(listing: Listing): number {
   return listing.event?.created_at ?? 0
 }
 
+export function listingNumericPriceSats(listing: Pick<Listing, 'priceSats'>): number | null {
+  return Number.isFinite(listing.priceSats) && listing.priceSats > 0 ? listing.priceSats : null
+}
+
+export function parseMarketSort(value: unknown): MarketSort {
+  if (value === 'price') return 'price-asc'
+  return MARKET_SORTS.includes(value as MarketSort) ? (value as MarketSort) : DEFAULT_MARKET_SORT
+}
+
+export function loadMarketSort(): MarketSort {
+  return parseMarketSort(loadJson<unknown>(STORAGE_KEYS.marketSort, DEFAULT_MARKET_SORT))
+}
+
+export function saveMarketSort(sort: MarketSort): MarketSort {
+  const next = parseMarketSort(sort)
+  saveJson(STORAGE_KEYS.marketSort, next)
+  return next
+}
+
+function compareMissingLast(aMissing: boolean, bMissing: boolean): number | null {
+  if (aMissing && bMissing) return 0
+  if (aMissing) return 1
+  if (bMissing) return -1
+  return null
+}
+
 export function sortMarketListings(
   listings: Listing[],
-  sort: MarketSort,
+  sort: MarketSort | 'price',
   origin: { lat: number; lon: number } | null,
 ): Listing[] {
   const next = [...listings]
-  if (sort === 'price') {
-    next.sort((a, b) => a.priceSats - b.priceSats || listingCreatedAt(b) - listingCreatedAt(a))
+  const resolved = parseMarketSort(sort)
+  if (resolved === 'price-asc' || resolved === 'price-desc') {
+    const direction = resolved === 'price-asc' ? 1 : -1
+    next.sort((a, b) => {
+      const aPrice = listingNumericPriceSats(a)
+      const bPrice = listingNumericPriceSats(b)
+      const missing = compareMissingLast(aPrice == null, bPrice == null)
+      if (missing) return missing
+      if (aPrice == null || bPrice == null) return listingCreatedAt(b) - listingCreatedAt(a)
+      return (aPrice - bPrice) * direction || listingCreatedAt(b) - listingCreatedAt(a)
+    })
     return next
   }
-  if (sort === 'nearest' && origin) {
+  if (resolved === 'nearest' && origin) {
     next.sort((a, b) => {
       const aKm = listingDistanceKm(a, origin)
       const bKm = listingDistanceKm(b, origin)
-      if (aKm == null && bKm == null) return listingCreatedAt(b) - listingCreatedAt(a)
-      if (aKm == null) return 1
-      if (bKm == null) return -1
+      const missing = compareMissingLast(aKm == null, bKm == null)
+      if (missing) return missing
+      if (aKm == null || bKm == null) return listingCreatedAt(b) - listingCreatedAt(a)
       return aKm - bKm || listingCreatedAt(b) - listingCreatedAt(a)
     })
     return next

@@ -48,6 +48,7 @@ import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tra
 import { verifyTradeEvent } from '../protocol/tradeReducer'
 import { randomId } from '../nostr/keys'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
+import { pruneGhostTrades, sameListingTrade, shouldPersistLiveTrade } from '../lib/tradeVisibility'
 import {
   canAutoSignListingStatus,
   desiredListingStatusForSeller,
@@ -184,8 +185,9 @@ function readStoredSession(): Session | null {
 }
 
 function persistTrades(trades: StoredTrade[]): void {
-  if (saveJson(STORAGE_KEYS.trades, trades)) return
-  const slim = trades.map((item) => ({
+  const live = trades.filter((item) => shouldPersistLiveTrade(item))
+  if (saveJson(STORAGE_KEYS.trades, live)) return
+  const slim = live.map((item) => ({
     ...item,
     trade: {
       ...item.trade,
@@ -215,9 +217,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, false))),
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
-  const [trades, setTrades] = useState<StoredTrade[]>(() =>
-    loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).map((stored) => healStoredTrade(stored)),
-  )
+  const [trades, setTrades] = useState<StoredTrade[]>(() => {
+    const loaded = loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).map((stored) => healStoredTrade(stored))
+    const kept = pruneGhostTrades(loaded)
+    if (kept.length !== loaded.length) persistTrades(kept)
+    return kept
+  })
   const [lud16Draft, setLud16DraftState] = useState(() => readStoredSession()?.lud16 || loadJson(STORAGE_KEYS.lud16, ''))
   const [customRelays, setCustomRelaysState] = useState<string[]>(() =>
     migrateStoredRelays(loadJson<string[]>(STORAGE_KEYS.relays, [])),
@@ -1193,6 +1198,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         actors.sellerTradePubkey = session.tradePubkey
         actors.sellerTradeSecret = session.tradeSecretHex
       }
+      const existingDraft = tradesRef.current.find(
+        (item) => item.trade.stage === 'idle' && Boolean(item.demo) === demo && sameListingTrade(item, listing),
+      )
+      if (existingDraft) return existingDraft
       const payout = session?.lud16 && isLightningAddress(session.lud16) ? session.lud16 : 'you@wallet.com'
       const stored = createOfferTrade({
         listing,

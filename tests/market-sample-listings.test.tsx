@@ -4,10 +4,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
+import { generateSecretKey } from 'nostr-tools/pure'
 import type { Event as NostrEvent } from 'nostr-tools'
+import { bytesToHex } from '../src/lib/bytes'
+import { buildListingEvent, listingFromEvent } from '../src/protocol/listing'
 import { AppStateProvider } from '../src/state/AppState'
 import { MarketPage } from '../src/pages/Market'
-import { sampleListings } from '../src/sandbox/samples'
+import { PracticePage } from '../src/pages/Practice'
+import { gavinListing, isPracticeFixtureListing, sampleListings } from '../src/sandbox/samples'
+import type { Listing } from '../src/types'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 const publishEvent = vi.fn(async (event: NostrEvent) => ({
@@ -31,6 +36,31 @@ vi.mock('../src/nostr/relays', async (importOriginal) => {
 })
 
 const SAMPLE_TITLE = sampleListings()[0]?.title ?? 'Leica M6 TTL, black chrome'
+const sellerSecretHex = bytesToHex(generateSecretKey())
+
+function liveListing(): Listing {
+  const event = buildListingEvent(
+    {
+      d: 'live-hot-sauce',
+      title: 'Live hot sauce',
+      summary: 'A real listing',
+      description: 'A real Nostr listing',
+      priceSats: 16000,
+      geohash: 'dnq8',
+      location: 'Charlotte, North Carolina',
+      bondRatio: 1,
+      timeoutSec: 3600,
+      forfeit: 'bfire@ambosspay.com',
+      expirationHours: 24,
+      image: '/listings/camera.svg',
+      category: 'goods',
+    },
+    sellerSecretHex,
+  )
+  const listing = listingFromEvent(event, false)
+  if (!listing) throw new Error('signed listing failed to parse')
+  return listing
+}
 
 function renderMarket() {
   return render(
@@ -58,20 +88,51 @@ afterEach(() => {
 })
 
 describe('Market sample listings by mode', () => {
-  it('hides sample listings in live Market mode and shows a post-listing empty state', async () => {
+  it('hides sample listings in live Market mode and shows a warm empty state', async () => {
     localStorage.setItem('bfire:sandbox', JSON.stringify(false))
     renderMarket()
 
-    expect(await screen.findByText('Nothing is for sale yet. Be the first.')).toBeTruthy()
+    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Sell something' })).toBeTruthy()
     expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
   })
 
-  it('keeps sample listings visible in Practice mode', async () => {
+  it('keeps sample listings off the Market feed even in Practice mode', async () => {
     localStorage.setItem('bfire:sandbox', JSON.stringify(true))
     renderMarket()
 
-    expect(await screen.findByText(SAMPLE_TITLE)).toBeTruthy()
-    expect(screen.queryByText('Nothing is for sale yet. Be the first.')).toBeNull()
+    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
+    expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
+    expect(screen.queryByText('Wagon wheel')).toBeNull()
+  })
+
+  it('shows real Nostr listings and still hides practice fixtures', async () => {
+    const live = liveListing()
+    fetchListings.mockImplementation(async () => [live.event, sampleListings()[0]!.event])
+    localStorage.setItem('bfire:sandbox', JSON.stringify(false))
+    renderMarket()
+
+    expect(await screen.findByText('Live hot sauce')).toBeTruthy()
+    expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
+  })
+
+  it('keeps Gavin practice fixtures available to the /practice tutorial', () => {
+    const gavin = gavinListing()
+    expect(gavin.title).toBe('Wagon wheel')
+    expect(gavin.sample).toBe(true)
+    expect(isPracticeFixtureListing(gavin)).toBe(true)
+    expect(isPracticeFixtureListing(liveListing())).toBe(false)
+  })
+
+  it('still renders the Practice with Gavin tutorial', async () => {
+    render(
+      <AppStateProvider>
+        <MemoryRouter>
+          <PracticePage />
+        </MemoryRouter>
+      </AppStateProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Practice with Gavin' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I want to buy' })).toBeTruthy()
   })
 })

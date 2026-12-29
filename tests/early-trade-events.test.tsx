@@ -11,7 +11,7 @@ import { sampleListings } from '../src/sandbox/samples'
 import { wrapTradePayload } from '../src/nostr/messages'
 import { applyLocalAction, createOfferTrade, offerBodyFor } from '../src/protocol/tradeRuntime'
 import { loadJson, STORAGE_KEYS } from '../src/lib/storage'
-import { SEEN_TRADE_WRAP_FLUSH_MS } from '../src/nostr/tradeSync'
+import { SEEN_TRADE_WRAP_FLUSH_MS, sortCatchUpWraps } from '../src/nostr/tradeSync'
 import { useAppState } from '../src/state/AppState'
 import type { Session, StoredTrade } from '../src/types'
 
@@ -226,5 +226,67 @@ describe('early trade events', () => {
     } finally {
       Storage.prototype.setItem = original
     }
+  })
+
+  it('sorts a catch-up batch by tradeId and seq before applying', () => {
+    const later = { id: 'wrap-b', created_at: 20 } as NostrEvent
+    const earlier = { id: 'wrap-a', created_at: 10 } as NostrEvent
+    const otherTrade = { id: 'wrap-c', created_at: 5 } as NostrEvent
+    const ordered = sortCatchUpWraps([
+      { wrap: later, tradeId: 'trade_b', seq: 2 },
+      { wrap: otherTrade, tradeId: 'trade_a', seq: 2 },
+      { wrap: earlier, tradeId: 'trade_b', seq: 1 },
+    ])
+    expect(ordered.map((item) => item.wrap.id)).toEqual(['wrap-c', 'wrap-a', 'wrap-b'])
+  })
+
+  it('applies a reversed catch-up batch so chat that follows the offer is kept', async () => {
+    const sellerTrade = keys()
+    const buyerMain = keys()
+    const buyerTrade = keys()
+    const sellerSession = sessionFor(listing.pubkey, sellerTrade, 'seller@strike.me')
+    const buyerSession = sessionFor(buyerMain.pubkey, buyerTrade, 'buyer@strike.me')
+    const listingWithTrade = { ...listing, sample: false, tradePubkey: sellerTrade.pubkey }
+
+    localStorage.setItem('bfire:schemaVersion', JSON.stringify(PROTOCOL_VERSION))
+    localStorage.setItem('bfire:sandbox', JSON.stringify(false))
+    localStorage.setItem('bfire:session', JSON.stringify(sellerSession))
+    localStorage.setItem('bfire:trades', JSON.stringify([]))
+    localStorage.setItem('bfire:listings', JSON.stringify([listingWithTrade]))
+
+    let buyerStored: StoredTrade = createOfferTrade({
+      listing: listingWithTrade,
+      tradeId: 'trade_catchup_sort',
+      session: buyerSession,
+      demo: false,
+      userRole: 'buyer',
+      actors: {
+        buyerSecret: '',
+        sellerSecret: '',
+        buyerPubkey: buyerMain.pubkey,
+        sellerPubkey: listing.pubkey,
+        buyerArkSecret: buyerSession.arkSecretHex,
+        sellerArkSecret: '',
+        buyerArkPk: buyerSession.arkPubkey,
+        sellerArkPk: '',
+        buyerTradePubkey: buyerTrade.pubkey,
+        sellerTradePubkey: sellerTrade.pubkey,
+      },
+      buyerLud16: 'buyer@strike.me',
+      sellerLud16: 'seller@strike.me',
+    })
+    const offered = applyLocalAction(buyerStored, buyerSession, 'buyer', 'trade.offer', offerBodyFor(buyerStored, buyerSession))
+    buyerStored = offered.stored
+    const chat = applyLocalAction(buyerStored, buyerSession, 'buyer', 'trade.chat', {
+      text: 'Sorted catch-up chat',
+      msgId: 'msg_catchup',
+    })
+    const chatWrap = await wrapTradePayload(buyerSession, sellerTrade.pubkey, chat.event.envelope)
+    const offerWrap = await wrapTradePayload(buyerSession, sellerTrade.pubkey, offered.event.envelope)
+    fetchTradeWraps.mockResolvedValueOnce([chatWrap, offerWrap])
+
+    await renderLiveApp()
+    await waitFor(() => expect(document.querySelector('[data-testid="trades"]')?.textContent).toContain('trade_catchup_sort'))
+    await waitFor(() => expect(document.querySelector('[data-testid="chat"]')?.textContent).toContain('Sorted catch-up chat'))
   })
 })

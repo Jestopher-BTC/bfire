@@ -62,6 +62,24 @@ export const TRADE_WRAP_MAX_PAGES = 10
 export const SEEN_TRADE_WRAP_LIMIT = 8_000
 /** Coalesce seen-wrap localStorage writes so catch-up does not rewrite ~8,000 IDs per wrap. */
 export const SEEN_TRADE_WRAP_FLUSH_MS = 500
+/** Cap held trade events that arrive before their offer. */
+export const EARLY_TRADE_EVENT_LIMIT = 200
+
+export interface CatchUpWrapOrder {
+  wrap: NostrEvent
+  tradeId: string
+  seq: number
+}
+
+export function sortCatchUpWraps<T extends CatchUpWrapOrder>(items: T[]): T[] {
+  return [...items].sort(
+    (left, right) =>
+      left.tradeId.localeCompare(right.tradeId) ||
+      left.seq - right.seq ||
+      left.wrap.created_at - right.wrap.created_at ||
+      left.wrap.id.localeCompare(right.wrap.id),
+  )
+}
 
 export function tradeWrapFilter(tradePubkey: string, until?: number): Filter {
   // Gift-wrap timestamps are randomized, so catch-up always re-reads recent history
@@ -294,6 +312,29 @@ export async function readSettlementWrap(
   } catch {
     return null
   }
+}
+
+export async function orderCatchUpWraps(
+  session: Session,
+  wraps: NostrEvent[],
+  reads?: Map<string, TradeWrapReadResult>,
+): Promise<NostrEvent[]> {
+  const decoded: CatchUpWrapOrder[] = []
+  for (const wrap of wraps) {
+    const settlement = await readSettlementWrap(session, wrap)
+    if (settlement) {
+      decoded.push({ wrap, tradeId: settlement.payload.tradeId, seq: Number.MAX_SAFE_INTEGER })
+      continue
+    }
+    const read = await readTradeWrap(session, wrap)
+    reads?.set(wrap.id, read)
+    if ('skipped' in read) {
+      decoded.push({ wrap, tradeId: '', seq: 0 })
+      continue
+    }
+    decoded.push({ wrap, tradeId: read.payload.tradeId, seq: read.payload.seq })
+  }
+  return sortCatchUpWraps(decoded).map((item) => item.wrap)
 }
 
 export async function readTradeWrap(session: Session, wrap: NostrEvent): Promise<TradeWrapReadResult> {

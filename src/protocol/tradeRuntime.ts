@@ -9,6 +9,7 @@ import {
 import {
   buildEnvelope,
   contiguousPeerSeq,
+  lowestMissingPeerSeq,
   createReducedTrade,
   controlEventSeq,
   nextAuthorSeq,
@@ -484,7 +485,7 @@ export function latestUnackedOutgoing(
 
 export function resyncMissingFrom(stored: StoredTrade, peerTradePubkey: string): number {
   const reduced = reducedFromStored(stored)
-  return (reduced.lastSeqByAuthor[peerTradePubkey] ?? 0) + 1
+  return lowestMissingPeerSeq(reduced, peerTradePubkey)
 }
 
 export function eventsForResync(

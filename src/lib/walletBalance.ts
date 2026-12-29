@@ -1,6 +1,6 @@
-import { currentUserStep, isTradeFinished } from './tradeGuide'
+import { isTradeFinished } from './tradeGuide'
 import { myLockAmount } from './tradeLedger'
-import { boardingExpired, offerExpired } from './timers'
+import { isLiveTrade, tradeAwaitingEscrowLock as tradeAwaitingEscrowLockShared } from './tradeReservation'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import type { Role, StoredTrade, TradeStage } from '../types'
 
@@ -28,15 +28,6 @@ export interface WalletBalanceSummary {
 
 type Identity = { pubkey?: string | null; tradePubkey?: string | null } | string | null | undefined
 
-function isLiveTrade(stored: StoredTrade): boolean {
-  return !stored.demo && !stored.trade.sandbox
-}
-
-function tradeExpired(stored: StoredTrade, now?: number): boolean {
-  if ((stored.trade.stage as string) === 'expired') return true
-  return offerExpired(stored.trade, now) || boardingExpired(stored.trade, now)
-}
-
 /**
  * A live trade is waiting for its escrow to lock while it sits in a pre-lock step
  * (accepted, boarding, boarded, proposed, fund_init). Publishing `trade.fund_psbt`
@@ -45,10 +36,7 @@ function tradeExpired(stored: StoredTrade, now?: number): boolean {
  * the trade to `locked`.
  */
 export function tradeAwaitingEscrowLock(stored: StoredTrade, now?: number): boolean {
-  if (!isLiveTrade(stored)) return false
-  if (isTradeFinished(stored.trade) || tradeExpired(stored, now)) return false
-  if (ESCROW_LOCKED_STAGES.has(stored.trade.stage)) return false
-  return currentUserStep(stored.trade) === 2
+  return tradeAwaitingEscrowLockShared(stored, now)
 }
 
 /** A live trade whose escrow is finalized and still holds sats (locked, handoff, rolled). */

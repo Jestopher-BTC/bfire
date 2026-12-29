@@ -12,6 +12,7 @@ import {
   reducedFromStored,
 } from '../src/protocol/tradeRuntime'
 import { contiguousPeerSeq, verifyTradeEvent, type VerifiedTradeEvent } from '../src/protocol/tradeReducer'
+import { resyncMissingFrom } from '../src/protocol/tradeRuntime'
 import type { Session, StoredTrade } from '../src/types'
 
 const baseListing = sampleListings()[0]!
@@ -174,9 +175,12 @@ describe('out-of-order trade delivery converges', () => {
     const accept = events.find((event) => event.envelope.type === 'trade.accept')!
     buyer = applyVerifiedEvent(buyer, accept, ctx.buyerSession).stored
     expect(buyer.trade.stage).toBe('accepted')
+    expect(contiguousPeerSeq(reducedFromStored(buyer), accept.authorTradePubkey)).toBe(chat.envelope.seq - 1)
+    expect(resyncMissingFrom(buyer, accept.authorTradePubkey)).toBe(chat.envelope.seq)
     buyer = applyVerifiedEvent(buyer, chat, ctx.buyerSession).stored
     expect(buyer.trade.chat?.some((item) => item.text === 'Saturday works.')).toBe(true)
     expect(contiguousPeerSeq(reducedFromStored(buyer), accept.authorTradePubkey)).toBe(accept.envelope.seq)
+    expect(resyncMissingFrom(buyer, accept.authorTradePubkey)).toBe(accept.envelope.seq + 1)
   })
 
   it('delivers every adjacent trade event pair to both devices in both orders', () => {

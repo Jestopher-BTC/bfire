@@ -2,7 +2,7 @@ import { createSeal } from 'nostr-tools/nip59'
 import { encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { finalizeEvent, generateSecretKey, getEventHash } from 'nostr-tools/pure'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { createTradeRumor, openTradeWrap, wrapTradeRumor, type Rumor } from '../../src/protocol/v1/transport'
+import { createTradeRumor, openTradeWrap, wrapTradeRumor, type Rumor } from '../../src/protocol/v03/transport'
 import { NOW, makeWorld, type World } from './world'
 
 let w: World
@@ -51,8 +51,8 @@ describe('transport', () => {
     const content = encrypt(JSON.stringify({ ...seal, sig: '00'.repeat(64) }), getConversationKey(key, w.seller.tradeKey))
     expect(open(finalizeEvent({ kind: 1059, created_at: NOW, tags: [['p', w.seller.tradeKey]], content }, key))).toBeNull()
   })
-  it('refuses content that is not a v1 message', () => {
-    for (const content of ['hello', '[]', '{"bf":"0.2","type":"trade.offer","body":{}}', '{"bf":"1","type":"offer"}', '{"bf":"1","type":"accept","body":{}}', '{"bf":"1","type":"offer","trade":"x","body":{}}']) {
+  it('refuses content that is not a v0.3 message', () => {
+    for (const content of ['hello', '[]', '{"bf":"0.2","type":"trade.offer","body":{}}', '{"bf":"0.3","type":"offer"}', '{"bf":"0.3","type":"accept","body":{}}', '{"bf":"0.3","type":"offer","trade":"x","body":{}}']) {
       expect(open(wrap(altered({ content }))), content).toBeNull()
     }
   })

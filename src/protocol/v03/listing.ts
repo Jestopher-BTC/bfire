@@ -4,7 +4,7 @@ import { BF_VERSION } from './types'
 
 export const MAX_LISTING_LIFE_SEC = 30 * 24 * 60 * 60
 
-export interface V1Listing {
+export interface V03Listing {
   tradeKey: string
   relays: string[]
   contracts: { id: string; params: JsonObject }[]
@@ -12,8 +12,8 @@ export interface V1Listing {
   expiration: number
 }
 
-/** Read the v1 tags. Returns null for a listing that is not v1, is not active, or has expired. */
-export function readV1Listing(event: Pick<NostrEvent, 'kind' | 'tags'>, now: number): V1Listing | null {
+/** Read the v0.3 tags. Returns null for a listing that is not v0.3, is not active, or has expired. */
+export function readV03Listing(event: Pick<NostrEvent, 'kind' | 'tags'>, now: number): V03Listing | null {
   if (event.kind !== 30402) return null
   const all = (name: string) => event.tags.filter((tag) => tag[0] === name)
   const bf = all('bf')
@@ -26,7 +26,7 @@ export function readV1Listing(event: Pick<NostrEvent, 'kind' | 'tags'>, now: num
   if (status !== undefined && status !== 'active') return null
   const relays = (all('relays')[0]?.slice(1) ?? []).filter((url) => /^wss:\/\/[^\s]+$/.test(url))
   if (relays.length < 1 || relays.length > 3) return null
-  const contracts: V1Listing['contracts'] = []
+  const contracts: V03Listing['contracts'] = []
   for (const [, id, text] of all('contract')) {
     try {
       const params: unknown = JSON.parse(text ?? '')
@@ -39,7 +39,7 @@ export function readV1Listing(event: Pick<NostrEvent, 'kind' | 'tags'>, now: num
   return { tradeKey: bf[0]![2]!, relays, contracts, requiredExt: all('ext').flatMap((tag) => tag.slice(1)), expiration }
 }
 
-export function v1ListingTags(listing: V1Listing): string[][] {
+export function v03ListingTags(listing: V03Listing): string[][] {
   return [
     ['bf', BF_VERSION, listing.tradeKey],
     ['relays', ...listing.relays],

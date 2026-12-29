@@ -10,8 +10,8 @@ import {
 } from '@arkade-os/sdk'
 import { tapLeafHash } from '@scure/btc-signer/payment.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
-import { agreementHash } from '../../protocol/v1/agreement'
-import type { Agreement, Allocation, Role } from '../../protocol/v1/types'
+import { agreementHash } from '../../protocol/v03/agreement'
+import type { Agreement, Allocation, Role } from '../../protocol/v03/types'
 import type { FundingCoin } from '../funding'
 import {
   buildUnsignedOffchainTx,

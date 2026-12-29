@@ -1,9 +1,9 @@
 import { ArkAddress, networks } from '@arkade-os/sdk'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
-import { closedSetError, isHex32, isUint, type JsonObject } from '../../protocol/v1/canonical'
-import type { ContractProfile, LiveLimits, Terms } from '../../protocol/v1/profile'
-import type { Agreement, Allocation } from '../../protocol/v1/types'
+import { closedSetError, isHex32, isUint, type JsonObject } from '../../protocol/v03/canonical'
+import type { ContractProfile, LiveLimits, Terms } from '../../protocol/v03/profile'
+import type { Agreement, Allocation } from '../../protocol/v03/types'
 import { OPERATOR_PINS } from './pins'
 
 export const BOND_ESCROW_1 = 'bond-escrow-arkade/1'

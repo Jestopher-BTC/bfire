@@ -10,8 +10,8 @@ import type { SignedOffchainTx } from '../../src/ark/offchain'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import type { BondContract } from '../../src/ark/bondEscrow1/contract'
 import type { ContractSpend } from '../../src/ark/bondEscrow1/status'
-import type { ContractProfile } from '../../src/protocol/v1/profile'
-import type { OfferBody } from '../../src/protocol/v1/types'
+import type { ContractProfile } from '../../src/protocol/v03/profile'
+import type { OfferBody } from '../../src/protocol/v03/types'
 
 export const NOW = 1_799_000_000
 export const DEADLINE = 1_800_000_000

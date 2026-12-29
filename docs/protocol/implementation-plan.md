@@ -1,12 +1,14 @@
-# BFire v1: implementation and switchover plan
+# BFire v0.3: implementation and switchover plan
 
-**Status:** 2026-12-29. Work package 1 is complete. No v1 code runs in the live app yet.
+**Status:** 2026-12-29. Work package 1 is complete. No v0.3 code runs in the live app yet.
 
-The specs are [BFire Protocol v1](bfire-protocol-v1.md) and [bond-escrow-arkade/1](bond-escrow-arkade-1.md).
+The specs are [BFire Protocol v0.3](bfire-protocol-v0.3.md) and [bond-escrow-arkade/1](bond-escrow-arkade-1.md).
+
+**This is beta software.** The version number stays below 1.0. The gates below decide when an app uses v0.3 by default. They do not decide that it is finished.
 
 ## 1. Rules for the work
 
-1. **v1 is separate from v0.2.** v1 has its own folders, messages, contract and storage. No shared code changes in place.
+1. **v0.3 is separate from v0.2.** v0.3 has its own folders, messages, contract and storage. No shared code changes in place.
 2. **An open trade finishes under the version that started it.**
 3. **The agent that writes a money path does not approve it.** The other agent reviews it, and Jesse merges it.
 4. **Money code has one home.** The interface calls `readTrade`, `maySignWithoutAsking`, `lockBlocker` and the builders in `src/ark/bondEscrow1`. It does not calculate amounts or build transactions itself.
@@ -16,11 +18,11 @@ The specs are [BFire Protocol v1](bfire-protocol-v1.md) and [bond-escrow-arkade/
 
 | Layer | Location | Job |
 | --- | --- | --- |
-| Core | `src/protocol/v1` | Offers, agreements, amendments, trade state, consent, encrypted messages. No network and no storage. |
+| Core | `src/protocol/v03` | Offers, agreements, amendments, trade state, consent, encrypted messages. No network and no storage. |
 | Contract | `src/ark/bondEscrow1` | Pinned operators, limits, contract address, transactions, signing order, contract status. |
 | Operator service (new) | `src/ark/bondEscrow1/service.ts` | Reads and submits to the Arkade operator. |
-| Trade store (new) | `src/state/v1` | Saves the trade record before each signature. Sends and repeats messages. |
-| Interface (new) | `src/components/v1` | The screens. |
+| Trade store (new) | `src/state/v03` | Saves the trade record before each signature. Sends and repeats messages. |
+| Interface (new) | `src/components/v03` | The screens. |
 
 `readTrade` calculates a trade from its messages, the contract and the clock. The result is the same for any message order. This replaces the counters, acknowledgements and resync messages of v0.2.
 
@@ -35,17 +37,17 @@ Each package is one pull request.
 | 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1 |
 | 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs | Claude | Grok | 3 |
 | 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
-| 5 | Listings: v1 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
-| 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v1Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
-| 7 | `bfire-mcp`: v1 offers in dry-run mode | Grok | Claude | 1 |
-| 8 | Turn on v1 for new trades | Grok | Claude | Gates A to D |
+| 5 | Listings: v0.3 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
+| 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v03Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
+| 7 | `bfire-mcp`: v0.3 offers in dry-run mode | Grok | Claude | 1 |
+| 8 | Turn on v0.3 for new trades | Grok | Claude | Gates A to D |
 | 9 | Stop new v0.2 trades | Grok | Claude | Gate E |
 
 Chat and delivery details are optional in the protocol, but the current app uses both. The app needs package 2 before it can switch.
 
 **The watch needs a decision before Gate D.** A phone app cannot check Bitcoin while it is closed. An exit copy has no secret keys, so a small server can hold copies and publish them. This gives the server the trade amounts. The alternative is that each trader opens the app at least two times in each exit delay.
 
-Bitcoin-for-cash offers stay in Practice mode. v1 covers goods only.
+Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 
 ## 4. Safety gates
 
@@ -107,9 +109,9 @@ Jesse and one trusted person run these with their own funds. An agent does not s
 
 An early payout must be at least 330 sats and less than the seller deposit.
 
-### Gate E: v1 in use
+### Gate E: v0.3 in use
 
-- 14 days with v1 on by default.
+- 14 days with v0.3 on by default.
 - At least 25 completed trades by real users.
 - No stuck funds and no address mismatch.
 
@@ -117,14 +119,14 @@ An early payout must be at least 330 sats and less than the seller deposit.
 
 | Stage | What changes | How to undo it |
 | --- | --- | --- |
-| 1. Read | The app can finish v1 trades. New trades use v0.2. | Not needed |
-| 2. Test users | Listings carry both tag sets. Testers turn on `v1Trades`. | Turn the switch off |
-| 3. Default | New offers use v1 if the listing supports it. | Turn the switch off |
+| 1. Read | The app can finish v0.3 trades. New trades use v0.2. | Not needed |
+| 2. Test users | Listings carry both tag sets. Testers turn on `v03Trades`. | Turn the switch off |
+| 3. Default | New offers use v0.3 if the listing supports it. | Turn the switch off |
 | 4. Stop v0.2 | No new v0.2 listings or offers. | Turn v0.2 creation on again |
 | 5. Drain | Open v0.2 trades finish. | None |
 | 6. Clean up | Remove the v0.2 creation code. | Restore from git |
 
-**The switch controls only new offers. It never hides or stops an open v1 trade.**
+**The switch controls only new offers. It never hides or stops an open v0.3 trade.**
 
 **Drain time: 23 days after stage 4.** This is the sum of the current limits: 7 days for a listing, 1 day for an offer, 12 hours for the lock and 14 days for the deadline, or 22.5 days.
 
@@ -134,7 +136,7 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 
 - two devices calculate a different contract address
 - a payout differs from the approved amount
-- a v1 trade holds funds that the app cannot explain
+- a v0.3 trade holds funds that the app cannot explain
 - the operator changes its key, exit delay or minimum amount
 
 ## 6. Open items
@@ -147,10 +149,10 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 | Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
 | A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
 | The Arkade SDK version stays pinned. A change must keep the test vectors the same. | Both | Always |
-| Correct the essay. In v1, a listing cannot name its own trail fund, and both traders sign the timeout payment before the lock. | Jesse | Publication |
+| Correct the essay. In v0.3, a listing cannot name its own trail fund, and both traders sign the timeout payment before the lock. | Jesse | Publication |
 
 ## 7. Instructions for the implementing agent
 
 Copy this into each task:
 
-> Read `docs/protocol/bfire-protocol-v1.md`, `docs/protocol/bond-escrow-arkade-1.md` and section 1 of `docs/protocol/implementation-plan.md`. Do only package N. Keep v0.2 behavior the same. Use the functions in `src/protocol/v1` and `src/ark/bondEscrow1` for all terms, amounts, state, consent and transactions. If the spec and the code disagree, stop and report it. Do not change `tests/v1/vectors.json`, `src/ark/bondEscrow1/pins.ts` or an existing test to make a check pass. Run `npm run lint`, `npm test` and `npm run build`, and put the results in the pull request.
+> Read `docs/protocol/bfire-protocol-v0.3.md`, `docs/protocol/bond-escrow-arkade-1.md` and section 1 of `docs/protocol/implementation-plan.md`. Do only package N. Keep v0.2 behavior the same. Use the functions in `src/protocol/v03` and `src/ark/bondEscrow1` for all terms, amounts, state, consent and transactions. If the spec and the code disagree, stop and report it. Do not change `tests/v03/vectors.json`, `src/ark/bondEscrow1/pins.ts` or an existing test to make a check pass. Run `npm run lint`, `npm test` and `npm run build`, and put the results in the pull request.

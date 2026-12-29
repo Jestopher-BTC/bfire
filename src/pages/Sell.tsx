@@ -101,6 +101,7 @@ export function SellPage() {
   const [forfeitLabel, setForfeitLabel] = useState(restored.forfeitLabel)
   const [liveForfeitArk, setLiveForfeitArk] = useState('')
   const [attachReputation, setAttachReputation] = useState(restored.attachReputation)
+  const [restock, setRestock] = useState(restored.restock)
   const [bondRatio, setBondRatio] = useState(restored.bondRatio)
   const { reputation } = useSellerReputation(session?.pubkey, customRelays, Boolean(session?.pubkey && attachReputation))
   const allowedBonds = attachReputation ? allowedBondRatios(reputation.tier) : [1]
@@ -138,13 +139,14 @@ export function SellPage() {
     forfeitLabel,
     attachReputation,
     bondRatio: selectedBond,
+    restock,
   }
   const draftPresent = isSellDraftPresent(draft)
 
   useEffect(() => {
     if (step === 3) return
     saveSellDraft(draft)
-  }, [step, title, priceSats, description, location, image, images, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel, attachReputation, selectedBond])
+  }, [step, title, priceSats, description, location, image, images, fulfillment, shippingRegion, customRegion, radiusKm, lat, lon, forfeitMode, forfeitAddress, forfeitLabel, attachReputation, selectedBond, restock])
 
   const geohash = useMemo(() => {
     if (fulfillment === 'digital') return ''
@@ -194,6 +196,7 @@ export function SellPage() {
     setForfeitLabel(defaultBeneficiary.label)
     setAttachReputation(Boolean(session?.pubkey))
     setBondRatio(1)
+    setRestock(false)
     setStatus('')
     setSavedListing(null)
     setSnapLoaded(false)
@@ -303,6 +306,7 @@ export function SellPage() {
         shippingRegion: fulfillment === 'shipping' || fulfillment === 'both' ? shippingRegion : undefined,
         customRegion: shippingRegion === 'custom' ? customRegion.trim() : undefined,
         radiusKm: fulfillment === 'meetup' || fulfillment === 'both' ? radiusKm : undefined,
+        restock,
       }
 
       const unsigned = unsignedListingEvent(listingDraft, active.pubkey)
@@ -520,6 +524,10 @@ export function SellPage() {
           </ol>
           <p className="muted">Finish each sale within 14 days. After that, both people lose their deposits.</p>
         </section>
+        <label className="check">
+          <input type="checkbox" checked={restock} onChange={(event) => setRestock(event.target.checked)} />
+          I have more of this item; don't remove this listing
+        </label>
         {status ? <InlineConfirm message={status} tone={failed ? 'error' : busy ? 'working' : 'ok'} /> : null}
         <button className="primary tap" type="submit" disabled={busy}>
           {busy ? 'One moment…' : 'Put it up for sale'}

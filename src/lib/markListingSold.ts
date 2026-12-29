@@ -2,7 +2,9 @@ import { signEventWithSession, sessionUsesLocalKey } from '../nostr/auth'
 import { activeRelays } from '../nostr/relayList'
 import {
   listingFromEvent,
+  listingKeepsLive,
   listingPublishedStatus,
+  unsignedListingRestockEvent,
   unsignedListingStatusEvent,
 } from '../protocol/listing'
 import type { Listing, ListingStatus, Session, StoredTrade } from '../types'
@@ -43,9 +45,10 @@ export function listingMatchesTrade(
 }
 
 export function listingHiddenByLiveUserTrade(
-  listing: Pick<Listing, 'id' | 'd' | 'pubkey'>,
+  listing: Pick<Listing, 'id' | 'd' | 'pubkey' | 'restock'>,
   trades: StoredTrade[],
 ): boolean {
+  if (listingKeepsLive(listing)) return false
   return trades.some((stored) => {
     if (stored.demo || stored.trade.sandbox) return false
     if (!listingMatchesTrade(listing, stored)) return false
@@ -80,9 +83,10 @@ export function listingNeedsRelist(listing: Pick<Listing, 'status' | 'event'>): 
 
 export function desiredListingStatusForTrade(
   stored: StoredTrade,
-  listing: Pick<Listing, 'status' | 'event'>,
+  listing: Pick<Listing, 'status' | 'event' | 'restock'>,
 ): ListingStatus | null {
   if (stored.demo || stored.trade.sandbox) return null
+  if (listingKeepsLive(listing)) return null
   if (isCompletedSaleStage(stored.trade.stage)) return 'sold'
   if (isBondedTradeStage(stored.trade.stage)) return 'pending'
   if (stored.trade.stage === 'canceled' && listingNeedsRelist(listing)) return 'active'
@@ -100,6 +104,7 @@ export function desiredListingStatusForSeller(
       (stored.trade.listing.id === listing.id ||
         (stored.trade.listing.d === listing.d && stored.trade.listing.pubkey === listing.pubkey)),
   )
+  if (listingKeepsLive(listing)) return null
   if (owned.some((stored) => isCompletedSaleStage(stored.trade.stage))) return 'sold'
   if (owned.some((stored) => isBondedTradeStage(stored.trade.stage))) return 'pending'
   if (listingNeedsRelist(listing) && owned.some((stored) => stored.trade.stage === 'canceled')) return 'active'
@@ -122,6 +127,30 @@ export async function setListingStatus(
   if (listing.status === status && listingPublishedStatus(listing, status)) return listing
 
   const unsigned = unsignedListingStatusEvent(listing, status)
+  const signed = await signEventWithSession(session, unsigned, onStatus)
+  const next = listingFromEvent(signed, false)
+  if (!next) {
+    throw new Error('Could not update this listing. Try again.')
+  }
+  await publishListingEvent(next, activeRelays(relays))
+  return next
+}
+
+export async function setListingRestock(
+  listing: Listing,
+  restock: boolean,
+  session: Session,
+  relays: string[],
+  onStatus?: (message: string) => void,
+): Promise<Listing> {
+  if (listing.sample) {
+    throw new Error('Sample listings stay on this phone and cannot change status on relays.')
+  }
+  if (!session.pubkey || listing.pubkey !== session.pubkey) {
+    throw new Error('Only the seller can update this listing.')
+  }
+  if (Boolean(listing.restock) === restock && !(restock && listing.status === 'pending')) return listing
+  const unsigned = unsignedListingRestockEvent(listing, restock)
   const signed = await signEventWithSession(session, unsigned, onStatus)
   const next = listingFromEvent(signed, false)
   if (!next) {

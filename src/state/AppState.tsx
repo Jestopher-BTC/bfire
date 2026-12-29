@@ -55,6 +55,7 @@ import {
   desiredListingStatusForSeller,
   locallyStatusListing,
   sellerOwnsLiveTrade,
+  setListingRestock as publishListingRestock,
   setListingStatus as publishListingStatus,
 } from '../lib/markListingSold'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
@@ -141,6 +142,7 @@ interface AppStateValue {
   addLocalListing: (listing: Listing) => void
   markListingSold: (listing: Listing, options?: { localOnly?: boolean }) => Promise<Listing>
   setListingStatus: (listing: Listing, status: ListingStatus, options?: { localOnly?: boolean }) => Promise<Listing>
+  setListingRestock: (listing: Listing, restock: boolean, options?: { localOnly?: boolean }) => Promise<Listing>
   trade: TradeState | null
   setTrade: (trade: TradeState | null) => void
   trades: StoredTrade[]
@@ -589,6 +591,29 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       return setListingStatus(listing, 'sold', options)
     },
     [setListingStatus],
+  )
+
+  const setListingRestock = useCallback(
+    async (listing: Listing, restock: boolean, options?: { localOnly?: boolean }) => {
+      const currentSession = sessionRef.current
+      if (!currentSession) throw new Error('Sign in before updating this listing.')
+      if (listing.pubkey !== currentSession.pubkey) {
+        throw new Error('Only the seller can update this listing.')
+      }
+      if (options?.localOnly) {
+        const next = {
+          ...listing,
+          restock,
+          status: restock && listing.status === 'pending' ? 'active' : listing.status,
+        }
+        rememberListingUpdate(next)
+        return next
+      }
+      const next = await publishListingRestock(listing, restock, currentSession, customRelaysRef.current)
+      rememberListingUpdate(next)
+      return next
+    },
+    [rememberListingUpdate],
   )
 
   const flushSeenTradeWraps = useCallback(() => {
@@ -1575,6 +1600,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       addLocalListing,
       markListingSold,
       setListingStatus,
+      setListingRestock,
       trade,
       setTrade,
       trades,
@@ -1642,6 +1668,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       addLocalListing,
       markListingSold,
       setListingStatus,
+      setListingRestock,
       trade,
       trades,
       upsertTrade,

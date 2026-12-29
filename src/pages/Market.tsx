@@ -266,6 +266,7 @@ export function MarketPage() {
                     <p className="muted">
                       {[item.location || 'Nearby', distance, item.scenarioBadge].filter(Boolean).join(' · ')}
                     </p>
+                    {item.restock ? <p className="muted">More available</p> : null}
                   </div>
                 </Link>
               )

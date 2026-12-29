@@ -71,6 +71,8 @@ export interface Listing {
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
   reputationAttached?: boolean
+  /** When true, the listing stays published after offers and locked trades so more buyers can trade. */
+  restock?: boolean
   market?: ListingMarket
   btcSide?: BtcSide
   paymentRail?: PaymentRail

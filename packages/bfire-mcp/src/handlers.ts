@@ -102,6 +102,7 @@ function publicListing(listing: Listing) {
     geohash: listing.geohash,
     images: listing.images,
     status: listing.status,
+    restock: listing.restock === true,
     tradePubkey: listing.tradePubkey,
     approxLat: listing.approxLat,
     approxLng: listing.approxLng,
@@ -233,6 +234,7 @@ export async function handleCreateListing(
     shippingRegion?: ListingDraft['shippingRegion']
     radiusKm?: number
     expirationHours?: number
+    restock?: boolean
     dry_run?: boolean
   },
 ): Promise<ToolResult> {
@@ -265,6 +267,7 @@ export async function handleCreateListing(
     fulfillment: input.fulfillment ?? 'meetup',
     shippingRegion: input.shippingRegion,
     radiusKm: input.radiusKm,
+    restock: input.restock === true,
     tradePubkey: runtime.identity.tradePubkey,
   }
   if (!draft.title) return fail('Title is required.')
@@ -335,7 +338,7 @@ export async function handleStartTrade(
   const open = loadState(runtime.env).trades.find(
     (trade) => trade.listing.naddr === listing.naddr && !['closed', 'canceled', 'declined', 'withdrawn', 'forfeit'].includes(trade.stage),
   )
-  if (open) return fail(`An open trade already exists for this listing: ${open.tradeId}.`)
+  if (open && listing.restock !== true) return fail(`An open trade already exists for this listing: ${open.tradeId}.`)
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
   const decision = evaluateSpendPolicy({
     policy: runtime.policy,

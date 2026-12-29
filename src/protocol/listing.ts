@@ -65,6 +65,7 @@ export interface ListingDraft {
   scenarioId?: PracticeScenarioId
   scenarioBadge?: string
   reputationAttached?: boolean
+  restock?: boolean
   market?: ListingMarket
   btcSide?: BtcSide
   paymentRail?: PaymentRail
@@ -104,6 +105,19 @@ function imageUrlsFromEvent(event: NostrEvent): string[] {
 
 function eventHasTag(event: Pick<NostrEvent, 'tags'>, name: string, value?: string): boolean {
   return event.tags.some((item) => item[0] === name && (value == null || item[1] === value))
+}
+
+export function listingRestockFromEvent(event: Pick<NostrEvent, 'tags'> | null | undefined): boolean {
+  const value = event?.tags?.find((item) => item[0] === 'restock')?.[1]?.trim().toLowerCase()
+  return value === '1' || value === 'true' || value === 'on' || value === 'yes'
+}
+
+export function listingKeepsLive(
+  listing: (Pick<Listing, 'restock'> & { event?: Pick<Listing['event'], 'tags'> | null }) | null | undefined,
+): boolean {
+  if (listing?.restock === true) return true
+  if (listing?.restock === false) return false
+  return listingRestockFromEvent(listing?.event)
 }
 
 function parseOptionalNumber(value: string | undefined): number | undefined {
@@ -251,6 +265,7 @@ export function listingFromEvent(event: NostrEvent, sample = false): Listing | n
     scenarioId: parseScenarioId(tag(event, 'scenario')),
     scenarioBadge: tag(event, 'scenario_badge') ?? '',
     reputationAttached: tag(event, 'reputation') !== 'off' && tag(event, 'reputation') !== 'anonymous',
+    restock: listingRestockFromEvent(event),
     tradePubkey: (() => {
       const tp = event.tags.find((item) => item[0] === 'tp')
       const value = tp?.[1] ?? ''
@@ -299,18 +314,31 @@ export function unsignedListingStatusEvent(
   if (!tags.some((item) => item[0] === 'image')) {
     for (const url of listingImages(listing)) tags.push(['image', url])
   }
-  tags.push(['status', status])
+  const withoutRestock = tags.filter((item) => item[0] !== 'restock')
+  if (listing.restock) withoutRestock.push(['restock', '1'])
+  withoutRestock.push(['status', status])
   const itemUrl = listingItemUrl(listing.pubkey, listing.d)
   return {
     kind: LISTING_KIND,
     created_at,
     content: withListingTradeFooter(listing.event?.content || listing.description, itemUrl),
-    tags: listingReferenceTags(tags, itemUrl),
+    tags: listingReferenceTags(withoutRestock, itemUrl),
   }
 }
 
 export function unsignedSoldListingEvent(listing: Listing, now = Math.floor(Date.now() / 1000)): EventTemplate {
   return unsignedListingStatusEvent(listing, 'sold', now)
+}
+
+/** Republish the same listing with the restock flag on or off. Enabling restock also restores a pending listing to active. */
+export function unsignedListingRestockEvent(
+  listing: Listing,
+  restock: boolean,
+  now = Math.floor(Date.now() / 1000),
+): EventTemplate {
+  const nextStatus: ListingStatus = restock && listing.status === 'pending' ? 'active' : listing.status
+  const next = unsignedListingStatusEvent({ ...listing, restock, status: nextStatus }, nextStatus, now)
+  return next
 }
 
 export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string): EventTemplate {
@@ -365,6 +393,7 @@ export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string):
       ...(draft.scenarioId ? ([['scenario', draft.scenarioId]] as string[][]) : []),
       ...(draft.scenarioBadge ? ([['scenario_badge', draft.scenarioBadge]] as string[][]) : []),
       ['reputation', draft.reputationAttached === false ? 'off' : 'on'],
+      ...(draft.restock ? ([['restock', '1']] as string[][]) : []),
       ['published_at', String(now)],
       ['expiration', String(expiration)],
       ['alt', `BFire listing: ${draft.title}`],

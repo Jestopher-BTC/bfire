@@ -1,28 +1,20 @@
 import {
-  Arkade,
-  RestArkProvider,
   RestIndexerProvider,
   RestOperatorProvider,
   Transaction,
-  attachPrevArkTxs,
   getNormalizedVtxos,
   isVtxoSpent,
-  networks,
-  toXOnly,
-  type OperatorInfo,
 } from '@arkade-os/sdk'
-import { bytesToHex, hexToBytes } from '../../lib/bytes'
-import type { Agreement } from '../../protocol/v1/types'
+import { bytesToHex } from '../../lib/bytes'
 import type { FundingCoin } from '../funding'
-import { decodePsbt, encodePsbt, submitSignedOffchainTx, type SignedOffchainTx } from '../offchain'
-import { buildBondContract, type BondContract } from './contract'
+import { decodePsbt, submitSignedOffchainTx, type SignedOffchainTx } from '../offchain'
+import type { BondContract } from './contract'
 import { classifySpend, type SpendResult } from './status'
-import { bondParams, expiryError, liveOperatorError } from './terms'
-import { buildExpireTx, combineSignatures, type Outpoint } from './transactions'
+import type { Live, LiveCoin, LiveOutpoint, Outpoint } from './transactions'
 
 export type ContractStatus =
   | { kind: 'none' }
-  | { kind: 'locked'; contract: BondContract; coin: Outpoint; expiry: number | undefined }
+  | { kind: 'locked'; contract: BondContract; coin: LiveOutpoint }
   /** The operator took the output after its expiry. Tell the user and keep the keys. */
   | { kind: 'swept'; contract: BondContract }
   | { kind: 'spent'; contract: BondContract; txid: string; result: Exclude<SpendResult, { kind: 'amended' }> }
@@ -38,58 +30,44 @@ function decodeTransaction(encoded: string): Transaction {
   }
 }
 
-const seconds = (date: Date | undefined) => (date && Number.isFinite(date.getTime()) ? Math.floor(date.getTime() / 1000) : undefined)
+/** Not a number if the operator shows no time. Every expiry check then fails. */
+const seconds = (date: Date | undefined) => (date ? Math.floor(date.getTime() / 1000) : Number.NaN)
 
 /** The only v1 code that talks to the Arkade operator. It reads facts and submits. It holds no keys. */
 export class BondService {
-  readonly client: Arkade
   private readonly provider: Provider
   private readonly indexer: Indexer
+  private readonly clock: () => number
 
-  constructor(client: Arkade, provider: Provider, indexer: Indexer) {
-    this.client = client
+  constructor(provider: Provider, indexer: Indexer, clock = () => Math.floor(Date.now() / 1000)) {
     this.provider = provider
     this.indexer = indexer
+    this.clock = clock
   }
 
-  static async connect(agreement: Pick<Agreement, 'params'>, over: { provider?: Provider; indexer?: Indexer } = {}): Promise<BondService> {
-    const { operator, network } = bondParams(agreement)
-    const indexer = over.indexer ?? new RestIndexerProvider(operator)
-    const client = await Arkade.connect({ arkade: new RestArkProvider(operator), indexer, network: networks[network] })
-    return new BondService(client, over.provider ?? new RestOperatorProvider(operator), indexer)
+  static connect(operatorUrl: string): BondService {
+    return new BondService(new RestOperatorProvider(operatorUrl), new RestIndexerProvider(operatorUrl))
   }
 
-  dispose() {
-    this.client.dispose()
+  /** Get new facts before every signature. The builders refuse to work if the operator changed. */
+  async live(): Promise<Live> {
+    return { operator: await this.provider.getInfo(), now: this.clock() }
   }
 
-  contract(agreement: Agreement): Promise<BondContract> {
-    return buildBondContract(agreement, this.client)
+  private async find(outpoints: Outpoint[]) {
+    const { vtxos } = await getNormalizedVtxos(this.indexer, { outpoints: outpoints.map(({ txid, vout }) => ({ txid, vout })) })
+    return outpoints.map(({ txid, vout }) => vtxos.find((live) => live.txid === txid && live.vout === vout))
   }
 
-  /** Call before every signature. The operator can change its key or limits at any time. */
-  async checkedInfo(agreement: Pick<Agreement, 'params'>): Promise<OperatorInfo> {
-    const info = await this.provider.getInfo()
-    const error = liveOperatorError(agreement, {
-      signerKey: bytesToHex(toXOnly(hexToBytes(info.signerPubkey), 'operator')),
-      exitDelay: Number(info.unilateralExitDelay),
-      dust: Number(info.dust),
-      network: info.network,
-    })
-    if (error) throw new Error(error)
-    return info
-  }
-
-  /** Both traders' coins must exist, hold the stated value and outlive the deadline. */
-  async assertCoins(coins: FundingCoin[], deadline: number): Promise<void> {
-    const { vtxos } = await getNormalizedVtxos(this.indexer, { outpoints: coins.map(({ txid, vout }) => ({ txid, vout })) })
-    for (const coin of coins) {
-      const live = vtxos.find(({ txid, vout }) => txid === coin.txid && vout === coin.vout)
+  /** The traders' coins as the operator shows them now. This is the only correct source of `expiresAt`. */
+  async liveCoins(coins: FundingCoin[]): Promise<LiveCoin[]> {
+    const found = await this.find(coins)
+    return coins.map((coin, index) => {
+      const live = found[index]
       if (!live || live.isSwept || live.isUnrolled || isVtxoSpent(live)) throw new Error('A coin is not available')
       if (live.value !== coin.value) throw new Error('A coin has a different value')
-      const error = expiryError(deadline, seconds(live.expiresAt))
-      if (error) throw new Error(error)
-    }
+      return { ...coin, expiresAt: seconds(live.expiresAt) }
+    })
   }
 
   /**
@@ -99,22 +77,20 @@ export class BondService {
   async status(
     first: BondContract,
     lockTxid: string,
-    amendments: (current: BondContract) => Promise<BondContract[]> | BondContract[] = () => [],
+    amendments: (current: BondContract) => BondContract[] = () => [],
   ): Promise<ContractStatus> {
     let contract = first
     let coin: Outpoint = { txid: lockTxid, vout: 0 }
     for (;;) {
-      const { vtxos } = await getNormalizedVtxos(this.indexer, { outpoints: [coin] })
-      const live = vtxos.find(({ txid, vout }) => txid === coin.txid && vout === coin.vout)
+      const [live] = await this.find([coin])
       if (!live) return { kind: 'none' }
       if (live.script !== bytesToHex(contract.pkScript) || live.value !== contract.total) throw new Error('The operator shows a different contract output')
       if (!isVtxoSpent(live)) {
-        return live.isSwept ? { kind: 'swept', contract } : { kind: 'locked', contract, coin, expiry: seconds(live.expiresAt) }
+        return live.isSwept ? { kind: 'swept', contract } : { kind: 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } }
       }
       const txid = live.arkTxId
       if (!txid) return { kind: 'spent', contract, txid: live.spentBy ?? '', result: { kind: 'unknown' } }
-      const outputs = await this.outputs(txid)
-      const result = classifySpend(contract, { txid, outputs }, await amendments(contract))
+      const result = classifySpend(contract, { txid, outputs: await this.outputs(txid) }, amendments(contract))
       if (result.kind !== 'amended') return { kind: 'spent', contract, txid, result }
       contract = result.next
       coin = { txid, vout: 0 }
@@ -137,13 +113,5 @@ export class BondService {
     const txid = await submitSignedOffchainTx({ provider: this.provider, signed })
     if (txid !== signed.arkTx.id) throw new Error('The operator reported a different transaction')
     return txid
-  }
-
-  async expire(contract: BondContract, coin: Outpoint, now: number): Promise<string> {
-    const info = await this.checkedInfo(contract.agreement)
-    const unsigned = buildExpireTx(contract, coin, info, now)
-    await attachPrevArkTxs(unsigned.arkTx, [coin.txid], this.indexer)
-    const signed = combineSignatures(unsigned, [])
-    return this.submit({ ...signed, arkTx: unsigned.arkTx, arkTxPsbt: encodePsbt(unsigned.arkTx) })
   }
 }

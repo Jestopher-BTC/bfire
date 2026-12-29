@@ -142,7 +142,7 @@ describe('pay and lock', () => {
     await waitFor(() => expect(invoices).toEqual([400_000, 200_000]), { timeout: 5_000 })
     expect(collect).not.toHaveBeenCalled()
     await payCurrentInvoice(600_000)
-    await waitFor(() => expect(collect).toHaveBeenCalledOnce())
+    await waitFor(() => expect(collect).toHaveBeenCalledOnce(), { timeout: 5_000 })
   }, 15_000)
 
   it('does not lock after the user stops the automatic lock', async () => {

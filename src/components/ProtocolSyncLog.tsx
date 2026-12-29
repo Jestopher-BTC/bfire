@@ -24,7 +24,7 @@ export function ProtocolSyncLog({ stored }: { stored: StoredTrade }) {
         <h3>Nostr relays</h3>
         {log.relays.map((relay) => (
           <p key={relay.url} className="muted">
-            {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : 'idle / disconnected'}
+            {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : relay.lastError || 'idle / disconnected'}
           </p>
         ))}
       </section>

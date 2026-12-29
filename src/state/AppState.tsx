@@ -68,7 +68,7 @@ import {
   tradeDeliveryFor,
   tradeNeedsDeliveryRetry,
 } from '../protocol/tradeOutbox'
-import { currentRelayPool, resetRelayConnections } from '../nostr/relays'
+import { currentRelayPool, ensureRelayConnections, resetRelayConnections } from '../nostr/relays'
 import {
   fetchTradeWraps,
   publishLiveTrade,
@@ -148,6 +148,7 @@ interface AppStateValue {
   tradeSyncStatus: string
   outboxEpoch: number
   retryTradeDelivery: (tradeId: string) => Promise<void>
+  reconnectRelays: () => void
   tradeToast: TradeToast | null
   dismissTradeToast: () => void
   lud16Draft: string
@@ -1223,6 +1224,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [catchUpTradeWraps, publishTradeEvents])
 
   useEffect(() => {
+    if (sandbox) return
+    ensureRelayConnections(customRelays)
+  }, [sandbox, customRelays])
+
+  useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
     return onRelayReconnect(() => {
       setRelayEpoch((value) => value + 1)
@@ -1416,6 +1422,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!currentSession?.tradePubkey || !stored) return
         resetRelayConnections()
         await publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey))
+      },
+      reconnectRelays: () => {
+        resetRelayConnections()
+        ensureRelayConnections(customRelaysRef.current)
+        setRelayEpoch((value) => value + 1)
       },
       tradeToast,
       dismissTradeToast,

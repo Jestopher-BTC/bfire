@@ -3148,6 +3148,7 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .proposal-banner-kicker { margin: 0; font-weight: 700; }
 .proposal-rejected { border-color: var(--danger, #a33); }
 .relay-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
+.relay-status-list { flex-basis: 100%; margin: 0; padding-left: 18px; color: var(--muted, #5c564e); }
 .action-bar { display: grid; gap: 8px; text-align: center; font-size: 14px; }
 
 /* ---------- Trade ---------- */

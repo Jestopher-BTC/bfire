@@ -3,14 +3,14 @@ import { loadPendingSwaps } from '../ark/recoveryStore'
 import { loadPayoutSweep } from '../ark/payoutSweep'
 import { fundingTxidFromTrade } from '../ark/settlement'
 import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tradeRuntime'
-import { currentRelayPool } from '../nostr/relays'
+import { currentRelayPool, relayLastError } from '../nostr/relays'
 import { activeRelays } from '../nostr/relayList'
 import type { StoredTrade } from '../types'
 
 export interface ProtocolSyncLog {
   tradeId: string
   stage: string
-  relays: Array<{ url: string; connected: boolean }>
+  relays: Array<{ url: string; connected: boolean; lastError: string }>
   sequences: {
     buyerSeq: number
     sellerSeq: number
@@ -62,16 +62,39 @@ export function redactProtocolSyncLog(value: unknown): unknown {
   return output
 }
 
-export function relayConnectionSnapshot(customRelays: string[] = []): Array<{ url: string; connected: boolean }> {
+/** nostr-tools stores pool keys as URL.toString(), which adds a trailing slash. */
+export function relayStatusLookupKeys(url: string): string[] {
+  const trimmed = url.replace(/\/+$/, '')
+  const keys = new Set<string>([url, trimmed, `${trimmed}/`])
+  try {
+    keys.add(new URL(url.includes('://') ? url : `wss://${url}`).toString())
+  } catch {
+    // Keep the raw forms when the relay string is not a URL.
+  }
+  return [...keys]
+}
+
+function statusConnected(status: Map<string, boolean>, url: string): boolean {
+  return relayStatusLookupKeys(url).some((key) => status.get(key) === true)
+}
+
+export function relayConnectionSnapshot(
+  customRelays: string[] = [],
+): Array<{ url: string; connected: boolean; lastError: string }> {
   const urls = activeRelays(customRelays)
   try {
     const status = currentRelayPool().listConnectionStatus()
-    return urls.map((url) => ({
-      url,
-      connected: status.get(url) === true || status.get(url.replace(/\/$/, '')) === true,
-    }))
-  } catch {
-    return urls.map((url) => ({ url, connected: false }))
+    return urls.map((url) => {
+      const connected = statusConnected(status, url)
+      return {
+        url,
+        connected,
+        lastError: connected ? '' : relayLastError(url) || 'disconnected',
+      }
+    })
+  } catch (error) {
+    const lastError = error instanceof Error ? error.message : 'relay status unavailable'
+    return urls.map((url) => ({ url, connected: false, lastError }))
   }
 }
 

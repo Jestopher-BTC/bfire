@@ -35,6 +35,7 @@ function createDom() {
 describe('relay resume handling', () => {
   beforeEach(() => {
     vi.resetModules()
+    vi.spyOn(SimplePool.prototype, 'ensureRelay').mockResolvedValue({} as never)
   })
 
   afterEach(() => {

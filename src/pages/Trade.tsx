@@ -127,27 +127,45 @@ function TradeRelayStatus({
   customRelays,
   epoch,
   onRetry,
+  onReconnect,
 }: {
   tradeId: string
   customRelays: string[]
   epoch: number
   onRetry: () => void
+  onReconnect: () => void
 }) {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((value) => value + 1), 2000)
+    return () => window.clearInterval(timer)
+  }, [])
   const relays = relayConnectionSnapshot(customRelays)
   const connected = relays.filter((relay) => relay.connected).length
   const delivery = latestTradeDelivery(tradeId)
   void epoch
+  void tick
   return (
     <div className="relay-status" data-relay-status="true">
       <span>
         Relays: {connected} of {relays.length} connected
       </span>
+      <button type="button" className="quiet-link tap" onClick={onReconnect}>
+        Reconnect
+      </button>
       {delivery ? <span data-delivery-state="true">{deliveryLabel(delivery)}</span> : null}
       {delivery?.status === 'failed' ? (
         <button type="button" className="quiet-link tap" onClick={onRetry}>
           Retry
         </button>
       ) : null}
+      <ul className="relay-status-list">
+        {relays.map((relay) => (
+          <li key={relay.url}>
+            {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : relay.lastError || 'disconnected'}
+          </li>
+        ))}
+      </ul>
     </div>
   )
 }
@@ -160,7 +178,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, reconnectRelays } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -731,6 +749,7 @@ export function TradePage() {
           customRelays={customRelays}
           epoch={outboxEpoch}
           onRetry={() => void retryTradeDelivery(stored.id)}
+          onReconnect={() => reconnectRelays()}
         />
       ) : null}
       {timer && !finished && (!schedule || timer.runningLow) ? (

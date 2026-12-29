@@ -266,7 +266,7 @@ The parties SHOULD complete an amendment at least 24 hours before the current de
 
 After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline.
 
-If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). This cannot be undone, and it ends all settlements inside Arkade. An app MUST NOT do it before `deadline`, unless its user confirms that the operator is gone. After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
+If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). This cannot be undone, and it ends all settlements inside Arkade. An app MUST NOT do it before `deadline`, unless its user confirms that the operator is gone. After `deadline`, an app SHOULD first submit the `offchain` fallback, and publish on Bitcoin only if the operator does not complete it. After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
 
 The `settle` leaf stays valid until a fallback transaction completes. The first transaction wins. Apps MUST tell users to settle before the deadline.
 
@@ -283,7 +283,7 @@ The contract output is usually only inside Arkade. To publish it on Bitcoin, a t
 
 **Cost.** The shortest path has 4 transactions and the fallback. With the fee transactions, the total is approximately 1900 vB. A coin with a long history has a longer path. For a small trade, the exit can cost more than it saves.
 
-**Fee limit.** An app MUST limit the miner fees to a share of `T`, and ask the user before it spends more. The recommended limits are 10% for the fallback, which pays neither trader, and 50% for the defense in section 8.3.
+**Fee limit.** An app MUST limit the total miner fees of the full exit to a share of `T`, and ask the user before it spends more. It MUST save the fee of each step before it sends the step, so that the total also counts after a restart. The recommended limits are 10% for the fallback, which pays neither trader, and 50% for the defense in section 8.3.
 
 ### 8.3 Defense of the funds
 

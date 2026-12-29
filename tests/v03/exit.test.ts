@@ -37,6 +37,10 @@ function indexer(change: (tx: Transaction) => Transaction | null = (tx) => tx, p
   } as unknown as Parameters<typeof saveExit>[0]
 }
 
+const total = (record: Record<string, number>) => Object.values(record).reduce((sum, sats) => sum + sats, 0)
+/** Stands for the fee transaction. It is smaller than a real one, so the code counts its own estimate. */
+const CHILD = '02000000000101' + '11'.repeat(32) + '00000000' + '00' + 'ffffffff' + '01' + '4a01000000000000' + '04' + '51024e73' + '01' + '00' + '00000000'
+
 /** Bitcoin with the rules that matter here: known inputs, no double spend, absolute and relative time locks. */
 class TestBitcoin implements Bitcoin {
   height = 100
@@ -104,7 +108,13 @@ class TestBitcoin implements Bitcoin {
     const { id } = read(txs[0]!)
     return this.mempool.has(id) ? id : this.send(txs[0]!)
   }
-  fees = { bumpAnchor: async (hex: string, rate: number): Promise<[string, string]> => { this.rates.push(rate); return [hex, 'child'] } }
+  record: Record<string, number> = {}
+  child = CHILD
+  fees = {
+    bumpAnchor: async (hex: string, rate: number): Promise<[string, string]> => { this.rates.push(rate); return [hex, this.child] },
+    // A copy, as a real store gives.
+    paid: { load: async () => ({ ...this.record }), save: async (paid: Record<string, number>) => { this.record = { ...paid } } },
+  }
 }
 
 /** The batch transaction on Bitcoin proves the first signature in the path. */
@@ -214,6 +224,10 @@ describe('publish', () => {
     expect(await publishExit(amended, bitcoin, bitcoin.fees, { rate: 40 })).toMatchObject({ kind: 'waiting' })
     expect(await publishExit(amended, bitcoin, bitcoin.fees, { rate: 40, replace: true })).toEqual({ kind: 'published', txid: amended.txs[0]!.txid })
     expect(bitcoin.rates).toEqual([3, 40])
+    // The new fee replaces the old one, so the old one does not use a part of the limit.
+    const limit = exitVbytes({ copy: amended }) * 50
+    expect((await publishExit(amended, bitcoin, bitcoin.fees, { rate: 50, replace: true, maxFee: limit })).kind).toBe('published')
+    expect(bitcoin.rates).toEqual([3, 40, 50])
   })
 
   it('limits the fee rate', async () => {
@@ -294,6 +308,32 @@ describe('defense against an older contract output', () => {
     expect([...bitcoin.confirmed.keys(), ...bitcoin.mempool].slice(1)).toEqual(amended.txs.slice(0, 3).map(({ txid }) => txid))
   })
 
+  // Each step at the highest rate that the explorer can ask for, one block at a time.
+  it.each([[1_000], [40]])('never spends more than the limit on the full defense, at %i sats for each vB', async (rate) => {
+    await publishAll(locked)
+    bitcoin.record = {}
+    const value = 60_000
+    for (let i = 0; i < 10 && (await defendExit({ ...plan(amended, [data.locked]), value }, bitcoin, bitcoin.fees, { rate })).kind !== 'done'; i++) bitcoin.mine()
+    expect(bitcoin.confirmed.has(data.amended)).toBe(true)
+    expect(Object.keys(bitcoin.record)).toHaveLength(2)
+    expect(total(bitcoin.record)).toBeLessThanOrEqual(value / 2 + 2)
+  })
+
+  it('counts a real fee transaction that is larger than the estimate', async () => {
+    await publishAll(locked)
+    bitcoin.record = {}
+    bitcoin.child = amended.txs.find(({ hex }) => read(hex).vsize > 300)!.hex
+    const size = amended.txs.slice(locked.txs.length).reduce((sum, { hex }) => sum + read(hex).vsize + 155, 0)
+    const last = amended.txs.at(-1)!
+    bitcoin.send(amended.txs.at(-2)!.hex)
+    bitcoin.mine()
+    const limit = read(last.hex).vsize + 155
+    expect(limit).toBeLessThan(size)
+    expect((await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { maxFee: limit })).kind).toBe('costly')
+    expect(bitcoin.record).toEqual({})
+    expect(bitcoin.mempool.size).toBe(0)
+  })
+
   it('counts only the necessary transactions against the fee limit', async () => {
     publishUpTo(amended, 2)
     const size = read(amended.txs[2]!.hex).vsize + 155
@@ -309,6 +349,7 @@ describe('defense against an older contract output', () => {
   it('spends at most half of the trade value, and asks the user above that', async () => {
     await publishAll(locked)
     bitcoin.rates.length = 0
+    bitcoin.record = {}
     const size = amended.txs.slice(locked.txs.length).reduce((sum, { hex }) => sum + read(hex).vsize + 155, 0)
     const small = (value: number) => ({ ...plan(amended, [data.locked]), value })
     const tooSmall = small(size * 2 - 2)
@@ -318,7 +359,11 @@ describe('defense against an older contract output', () => {
     expect((await defendExit(small(size * 20), bitcoin, bitcoin.fees, { rate: 50 })).kind).toBe('published')
     expect(bitcoin.rates).toEqual([10])
     bitcoin.mine()
-    expect((await defendExit(tooSmall, bitcoin, bitcoin.fees, { maxFee: size * 5, rate: 2 })).kind).toBe('published')
+    // The first step already used more than this limit.
+    const spent = total(bitcoin.record)
+    const rest = read(amended.txs.at(-1)!.hex).vsize + 155
+    expect(await defendExit(tooSmall, bitcoin, bitcoin.fees, { maxFee: size * 5, rate: 2 })).toEqual({ kind: 'costly', sats: spent + rest })
+    expect((await defendExit(tooSmall, bitcoin, bitcoin.fees, { maxFee: size * 10, rate: 2 })).kind).toBe('published')
     expect(bitcoin.rates).toEqual([10, 2])
   })
 
@@ -388,6 +433,36 @@ describe('fallback on Bitcoin', () => {
     expect(await exitToFallback({ ...plan, value: size * 10 - 10 }, bitcoin, bitcoin.fees)).toEqual({ kind: 'costly', sats: size })
     expect((await exitToFallback({ ...plan, value: size * 20 }, bitcoin, bitcoin.fees)).kind).toBe('published')
     expect(bitcoin.rates).toEqual([2])
+  })
+
+  it('never spends more than the limit on the full exit, also after a restart, a new fee and a lost answer', async () => {
+    const { plan } = await openTrade()
+    bitcoin.time = DEADLINE + 1_000_000
+    const small = { ...plan, value: 400_000 }
+    const send = bitcoin.broadcastTransaction
+    let calls = 0
+    // Every third answer is lost after the transaction is sent.
+    bitcoin.broadcastTransaction = async (...txs) => { const id = await send(...txs); if (++calls % 3 === 0) throw new Error('lost answer'); return id }
+    const step = (options = {}) => exitToFallback(small, bitcoin, bitcoin.fees, { rate: 1_000, ...options }).catch(() => ({ kind: 'error' }))
+    for (let i = 0; i < 80 && (await step()).kind !== 'done'; i++) {
+      if (i % 2) await step({ replace: true })
+      bitcoin.mine(3_000)
+    }
+    expect((await step()).kind).toBe('done')
+    const sats = Object.values(bitcoin.record).reduce((sum, n) => sum + n, 0)
+    expect(Object.keys(bitcoin.record)).toHaveLength(locked.txs.length + 1)
+    expect(sats).toBeLessThanOrEqual(small.value / 10 + locked.txs.length + 1)
+    expect(sats).toBeGreaterThan(small.value / 20)
+  })
+
+  it('records the fee before it sends, and counts a new fee for one step only one time', async () => {
+    bitcoin.broadcastTransaction = async () => { expect(Object.keys(bitcoin.record)).toEqual([amended.txs[0]!.txid]); throw new Error('offline') }
+    await expect(publishExit(amended, bitcoin, bitcoin.fees, { rate: 5 })).rejects.toThrow('offline')
+    const first = bitcoin.record[amended.txs[0]!.txid]!
+    await expect(publishExit(amended, bitcoin, bitcoin.fees, { rate: 2 })).rejects.toThrow('offline')
+    expect(bitcoin.record).toEqual({ [amended.txs[0]!.txid]: first })
+    await expect(publishExit(amended, bitcoin, bitcoin.fees, { rate: 10 })).rejects.toThrow('offline')
+    expect(bitcoin.record).toEqual({ [amended.txs[0]!.txid]: first * 2 })
   })
 
   it('waits for the full exit delay if the output comes after the deadline', async () => {

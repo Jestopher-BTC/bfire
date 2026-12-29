@@ -43,7 +43,7 @@ export type ExitStep =
   | { kind: 'waiting'; txid: string }
   /** It is too early: before the deadline, or before the exit delay ends. */
   | { kind: 'locked' }
-  /** The remaining steps cost at least `sats`, which is more than the limit. Ask the user, then set `maxFee`. */
+  /** The full exit costs at least `sats`, with the fees already paid, and that is more than the limit. Ask the user, then set `maxFee`. */
   | { kind: 'costly'; sats: number }
   | { kind: 'done'; txid: string }
   /** The contract output was spent in a different way. Tell the user. Some explorers do not name the transaction. */
@@ -54,6 +54,14 @@ export type Bitcoin = Pick<OnchainProvider, 'getTxStatus' | 'getTxOutspends' | '
 /** Pays the miner fee through the anchor output. The SDK's `OnchainWallet` does this. It needs confirmed coins on Bitcoin. */
 export interface FeeWallet {
   bumpAnchor(parentHex: string, feeRate: number): Promise<[parent: string, child: string]>
+  /** One record for each trade. It must survive a restart, or the fee limit starts again. */
+  paid: FeeRecord
+}
+
+/** The sats paid for each step, by the id of its transaction. A new fee transaction for a step replaces the old one. */
+export interface FeeRecord {
+  load(): Promise<Record<string, number>>
+  save(paid: Record<string, number>): Promise<void>
 }
 
 export interface FeeOptions {
@@ -61,7 +69,7 @@ export interface FeeOptions {
   rate?: number
   /** Send a new fee transaction for the step that waits. The rate must be higher, and the fee wallet needs a coin that is not in use. */
   replace?: boolean
-  /** The most sats for all the remaining steps. Without it, the limit is a share of the trade value. */
+  /** The most sats for the full exit, with the fees already paid. Without it, the limit is a share of the trade value. */
   maxFee?: number
 }
 
@@ -208,13 +216,22 @@ type SavedTx = ExitCopy['txs'][number]
 
 /** `remaining` has the transactions that this device still pays for, with `tx` first. */
 async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions): Promise<ExitStep> {
+  const paid = await fees.paid.load()
+  const spent = Object.entries(paid).reduce((total, [txid, sats]) => (txid === tx.txid ? total : total + sats), 0)
+  const left = (options.maxFee ?? Infinity) - spent
   const size = vbytes(remaining)
   // At 1 sat for each vB, the size is also the lowest cost.
-  const highest = Math.min(MAX_FEE_RATE, (options.maxFee ?? Infinity) / size)
+  const highest = Math.min(MAX_FEE_RATE, left / size)
   // This form also refuses a limit that is not a number.
-  if (!(highest >= 1)) return { kind: 'costly', sats: size }
+  if (!(highest >= 1)) return { kind: 'costly', sats: spent + size }
   const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), highest)
-  await bitcoin.broadcastTransaction(...(await fees.bumpAnchor(tx.hex, rate)))
+  const [parent, child] = await fees.bumpAnchor(tx.hex, rate)
+  // The real size, because a fee wallet with many small coins makes a larger transaction.
+  const cost = Math.ceil(rate * (read(parent).vsize + Math.max(read(child).vsize, FEE_CHILD_VBYTES)))
+  if (cost > Math.ceil(left)) return { kind: 'costly', sats: spent + cost }
+  // Save first. After a lost answer or a restart, the record can then be too high but never too low.
+  await fees.paid.save({ ...paid, [tx.txid]: Math.max(cost, paid[tx.txid] ?? 0) })
+  await bitcoin.broadcastTransaction(parent, child)
   return { kind: 'published', txid: tx.txid }
 }
 

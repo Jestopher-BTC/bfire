@@ -71,7 +71,7 @@ Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 | The tests miss a fault | 39 safety rules broken on purpose | 36 caught at once. For 2 of the others I added a direct test. The last one repeats a check that the signature test also makes |
 | An older contract output comes back after an amendment or a payout | Real operator data: the watch publishes the next transaction before the older fallback is valid | Pass |
 | A saved path is not complete | Each transaction and each signature damaged or removed. 16 rules of the exit code broken on purpose | Pass. 13 caught at once, 3 got a direct test |
-| The app exits too early, pays too much, or trusts a false batch | Grok's proofs in `exit-adversarial.test.ts`. 20 more rules broken on purpose | Pass. 18 caught at once, 1 got a direct test, 1 repeats a check in the SDK |
+| The app exits too early, pays too much, or trusts a false batch | Grok's proofs in `exit-adversarial.test.ts`. 20 more rules broken on purpose | Pass. 18 caught at once, 1 got a direct test, 1 repeats a check in the SDK. The total fee limit has 8 more: 6 caught at once, 2 got a direct test |
 | The operator takes a published checkpoint | Each checkpoint of a real path published by another person | Pass: only the next transaction goes out |
 | App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
 

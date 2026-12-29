@@ -65,7 +65,19 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
       .map(({ txid, vout, value }) => ({ txid, vout, value, tapLeafScript: leaf, tapTree: script.encode() }))
     return { secret: secret(name), identity, key, coins, address: walletVtxoAddress({ ownerPubkey: key, serverPubkey: operatorKey, exitDelay, network: 'mutinynet' }) }
   }
-  const feeWallet = (name: string) => OnchainWallet.create(SingleKey.fromHex(secret(`${name}-fees`)), 'mutinynet', bitcoin)
+  const paid: Record<string, Record<string, number>> = {}
+  const feeWallet = async (name: string) => {
+    const wallet = await OnchainWallet.create(SingleKey.fromHex(secret(`${name}-fees`)), 'mutinynet', bitcoin)
+    return Object.assign(wallet, { paid: { load: async () => ({ ...paid[name] }), save: async (next: Record<string, number>) => { paid[name] = next } } })
+  }
+  /** The fee wallet started with 4,000 sats, so its balance shows what the exit really cost. */
+  const checkFees = async (test: string, name: string) => {
+    const recorded = Object.values(paid[name] ?? {}).reduce((sum, sats) => sum + sats, 0)
+    const real = 4_000 - (await (await feeWallet(name)).getBalance())
+    log(test, 'fees', { recorded, real })
+    expect(recorded).toBeGreaterThanOrEqual(real)
+    expect(recorded).toBeLessThanOrEqual(SMALL.maxFee)
+  }
   type Trader = Awaited<ReturnType<typeof person>>
 
   /** `early` moves only this device's clock, so that a short deadline can be tested. */
@@ -164,6 +176,7 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
     expect(await exitToFallback(plan, bitcoin, fees), 'before the deadline').toEqual({ kind: 'locked' })
     const end = await drive('fallback', () => exitToFallback(plan, bitcoin, fees, SMALL))
     expect((await service.status(trade.contract, trade.coin.txid)).kind).toBe('published')
+    await checkFees('fallback', 'fallback')
     // The fallback address owns the output on Bitcoin.
     const response = await fetch(`${EXPLORER}/tx/${(end as { txid: string }).txid}`)
     const { vout } = (await response.json()) as { vout: { scriptpubkey: string; value: number }[] }
@@ -192,6 +205,7 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
     const attacked = await service.status(trade.contract, trade.coin.txid, () => [target])
     log(test, 'status during the attack', { kind: attacked.kind, exposed: attacked.exposed })
     await drive(test, () => defendExit(plan, bitcoin, mine, SMALL))
+    await checkFees(test, test)
     expect(await exitToFallback(old, bitcoin, attacker, SMALL)).toMatchObject({ kind: 'lost' })
   }, 2 * HOUR)
 })

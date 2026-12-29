@@ -121,8 +121,10 @@ export interface ReducedTrade {
   ackSeqByAuthor: Record<string, number>
   /** Sequence numbers jumped by a gap release that have not arrived yet. */
   skippedSeqsByAuthor: Record<string, number[]>
-  /** When each author's current skip hold started, using event createdAt as the clock. */
+  /** Wall-clock seconds when each author's current skip hold was first seen. */
   skippedSeqAtByAuthor: Record<string, number>
+  /** Authors whose skipped seqs are recorded for late delivery but no longer held. */
+  skippedSeqHoldReleasedByAuthor: Record<string, boolean>
   appliedIds: string[]
   applied: VerifiedTradeEvent[]
   buffered: VerifiedTradeEvent[]
@@ -198,6 +200,7 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     ackSeqByAuthor: {},
     skippedSeqsByAuthor: {},
     skippedSeqAtByAuthor: {},
+    skippedSeqHoldReleasedByAuthor: {},
     appliedIds: [],
     applied: [],
     buffered: [],
@@ -234,6 +237,7 @@ function cloneState(state: ReducedTrade): ReducedTrade {
       Object.entries(state.skippedSeqsByAuthor ?? {}).map(([author, seqs]) => [author, [...seqs]]),
     ),
     skippedSeqAtByAuthor: { ...(state.skippedSeqAtByAuthor ?? {}) },
+    skippedSeqHoldReleasedByAuthor: { ...(state.skippedSeqHoldReleasedByAuthor ?? {}) },
     appliedIds: [...state.appliedIds],
     applied: [...state.applied],
     buffered: [...state.buffered],
@@ -934,19 +938,24 @@ function hasSkippedSeq(state: ReducedTrade, author: string, seq: number): boolea
   return skippedSeqsFor(state, author).includes(seq)
 }
 
-function reducerClock(state: ReducedTrade): number {
-  let now = 0
-  for (const event of state.applied) now = Math.max(now, event.createdAt)
-  for (const event of state.buffered) now = Math.max(now, event.createdAt)
-  return now
+function wallClockSec(): number {
+  return Math.floor(Date.now() / 1000)
 }
 
 function skippedSeqHoldActive(state: ReducedTrade, author: string): boolean {
   const skipped = skippedSeqsFor(state, author)
   if (!skipped.length) return false
+  if (state.skippedSeqHoldReleasedByAuthor?.[author]) return false
   const started = state.skippedSeqAtByAuthor?.[author] ?? 0
   if (!started) return true
-  return reducerClock(state) - started < SKIPPED_SEQ_HOLD_SEC
+  return wallClockSec() - started < SKIPPED_SEQ_HOLD_SEC
+}
+
+function releaseSkippedHold(state: ReducedTrade, author: string): ReducedTrade {
+  if (!skippedSeqsFor(state, author).length) return state
+  const next = cloneState(state)
+  next.skippedSeqHoldReleasedByAuthor[author] = true
+  return next
 }
 
 function hasHeldSkippedSeqs(state: ReducedTrade): boolean {
@@ -958,15 +967,16 @@ function recordSkippedGap(
   author: string,
   fromSeq: number,
   firstBufferedSeq: number,
-  at: number,
+  hold: boolean,
 ): ReducedTrade {
   const next = cloneState(state)
   const skipped = new Set(skippedSeqsFor(next, author))
   for (let seq = fromSeq; seq < firstBufferedSeq; seq += 1) skipped.add(seq)
   next.skippedSeqsByAuthor[author] = [...skipped].sort((a, b) => a - b)
-  next.skippedSeqAtByAuthor[author] = next.skippedSeqAtByAuthor[author] || at
+  next.skippedSeqAtByAuthor[author] = next.skippedSeqAtByAuthor[author] || wallClockSec()
+  if (!hold) next.skippedSeqHoldReleasedByAuthor[author] = true
   next.lastSeqByAuthor[author] = firstBufferedSeq - 1
-  next.needsResync = true
+  next.needsResync = hold
   return next
 }
 
@@ -977,12 +987,85 @@ function fillSkippedSeq(state: ReducedTrade, author: string, seq: number): Reduc
   else {
     delete next.skippedSeqsByAuthor[author]
     delete next.skippedSeqAtByAuthor[author]
+    delete next.skippedSeqHoldReleasedByAuthor[author]
   }
   return next
 }
 
+let suppressedRequestIds: Set<string> | null = null
+
+function requestSupersededByEvents(event: VerifiedTradeEvent, known: VerifiedTradeEvent[]): boolean {
+  const type = event.envelope.type
+  if (type !== 'trade.cancel_request' && type !== 'trade.split_propose') return false
+  const closer = type === 'trade.cancel_request' ? 'trade.cancel_decline' : 'trade.split_decline'
+  const answer = type === 'trade.cancel_request' ? 'trade.cancel_approve' : 'trade.split_accept'
+  // An accepted request can be followed by fulfill. Only an unanswered request that the
+  // same author later moved past was withdrawn or replaced while its copy was missing.
+  const answered = known.some(
+    (item) => item.envelope.type === answer && item.envelope.lamport > event.envelope.lamport,
+  )
+  const laterFromAuthor = known.some(
+    (item) =>
+      item.authorTradePubkey === event.authorTradePubkey &&
+      !isControlEvent(item) &&
+      item.envelope.type !== closer &&
+      item.envelope.type !== type &&
+      item.envelope.seq > event.envelope.seq,
+  )
+  if (laterFromAuthor && !answered) return true
+  const laterClosers = known.filter(
+    (item) => item.envelope.type === closer && item.envelope.lamport > event.envelope.lamport,
+  )
+  if (!laterClosers.length) return false
+  const lastCloserLamport = Math.max(...laterClosers.map((item) => item.envelope.lamport))
+  return !known.some(
+    (item) => item.envelope.type === type && item.envelope.lamport > lastCloserLamport,
+  )
+}
+
+function suppressedRequestIdsFor(events: VerifiedTradeEvent[]): Set<string> {
+  const ids = new Set<string>()
+  for (const event of events) {
+    if (requestSupersededByEvents(event, events)) ids.add(event.rumorId)
+  }
+  return ids
+}
+
+function lateRequestSuperseded(state: ReducedTrade, event: VerifiedTradeEvent): boolean {
+  if (suppressedRequestIds?.has(event.rumorId)) return true
+  const type = event.envelope.type
+  if (type !== 'trade.cancel_request' && type !== 'trade.split_propose') return false
+  const author = event.authorTradePubkey
+  const closer = type === 'trade.cancel_request' ? 'trade.cancel_decline' : 'trade.split_decline'
+  const laterFromAuthor = state.applied.some(
+    (item) =>
+      item.authorTradePubkey === author &&
+      !isControlEvent(item) &&
+      item.envelope.type !== closer &&
+      item.envelope.seq > event.envelope.seq,
+  )
+  if (laterFromAuthor) return true
+  return state.applied.some(
+    (item) => item.envelope.type === closer && item.envelope.lamport > event.envelope.lamport,
+  )
+}
+
 function applyLateSkippedEvent(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult {
   const author = event.authorTradePubkey
+  if (lateRequestSuperseded(state, event)) {
+    const filled = fillSkippedSeq(recordApplied(state, event, false), author, event.envelope.seq)
+    filled.lamport = Math.max(filled.lamport, event.envelope.lamport)
+    filled.log.push(`Ignored late ${event.envelope.type}: the request was already withdrawn or superseded.`)
+    return {
+      state: filled,
+      applied: false,
+      duplicate: false,
+      buffered: false,
+      ignored: true,
+      needsResync: filled.needsResync || hasHeldSkippedSeqs(filled),
+      reason: 'The request was already withdrawn or superseded.',
+    }
+  }
   const invalid = canApplyTransition(state, event)
   if (invalid) {
     const filled = fillSkippedSeq(recordApplied(state, event, false), author, event.envelope.seq)
@@ -1023,6 +1106,20 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
     return { state, applied: false, duplicate: true, buffered: false, ignored: false, needsResync: false }
   }
   if (isControlEvent(event)) return applyControlEvent(state, event)
+  if (suppressedRequestIds?.has(event.rumorId)) {
+    const ignored = recordApplied(state, event)
+    ignored.lamport = Math.max(ignored.lamport, event.envelope.lamport)
+    ignored.log.push(`Ignored ${event.envelope.type}: the request was already withdrawn or superseded.`)
+    return {
+      state: ignored,
+      applied: false,
+      duplicate: false,
+      buffered: false,
+      ignored: true,
+      needsResync: ignored.needsResync,
+      reason: 'The request was already withdrawn or superseded.',
+    }
+  }
   const seenSeq = state.lastSeqByAuthor[event.authorTradePubkey] ?? 0
   if (event.envelope.seq <= seenSeq) {
     if (hasSkippedSeq(state, event.authorTradePubkey, event.envelope.seq)) {
@@ -1130,7 +1227,10 @@ function releasePreStateGap(state: ReducedTrade): ReducedTrade | null {
     if (first.envelope.type === 'trade.chat' && !chatLeadsToValidProtocolEvent(state, stateEvents)) continue
     if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
     if (canApplyTransition(state, first)) continue
-    return recordSkippedGap(state, author, seen + 1, first.envelope.seq, first.createdAt)
+    // One missing seq can still be a late chat that resync can resend. A longer prefix
+    // before the first state event is old control numbering, which resync never resends.
+    const hold = first.envelope.seq === seen + 2
+    return recordSkippedGap(state, author, seen + 1, first.envelope.seq, hold)
   }
   return null
 }
@@ -1172,9 +1272,65 @@ function releaseLegacyControlGap(state: ReducedTrade): ReducedTrade | null {
     if (first.envelope.type === 'trade.chat' && !chatLeadsToValidProtocolEvent(state, stateEvents)) continue
     if (first.envelope.type === 'trade.offer' && state.sellerTradePubkey && author === state.sellerTradePubkey) continue
     if (canApplyTransition(state, first)) continue
-    return recordSkippedGap(state, author, seen + 1, first.envelope.seq, first.createdAt)
+    // Legacy control seqs are never resent, so do not hold ackSeq for them.
+    return recordSkippedGap(state, author, seen + 1, first.envelope.seq, false)
   }
   return null
+}
+
+function abandonSkipsAfterResyncAnswer(state: ReducedTrade, event: VerifiedTradeEvent): ReducedTrade {
+  if (isControlEvent(event)) return state
+  const peer = event.authorTradePubkey
+  if (!skippedSeqHoldActive(state, peer)) return state
+  const local =
+    peer === state.buyerTradePubkey ? state.sellerTradePubkey : peer === state.sellerTradePubkey ? state.buyerTradePubkey : ''
+  if (!local) return state
+  const asked = state.applied.some(
+    (item) => item.authorTradePubkey === local && item.envelope.type === 'trade.resync',
+  )
+  if (!asked) return state
+  return releaseSkippedHold(state, peer)
+}
+
+export function refreshNeedsResync(state: ReducedTrade): ReducedTrade {
+  const next = cloneState(state)
+  const gap = next.applied.some((event) => {
+    const seen = next.lastSeqByAuthor[event.authorTradePubkey] ?? 0
+    if (isOutOfBandControl(event)) return false
+    if (isControlEvent(event)) return event.envelope.seq > seen
+    return event.envelope.seq > seen
+  })
+  next.needsResync = next.buffered.length > 0 || gap || hasHeldSkippedSeqs(next)
+  return next
+}
+
+/** Keep the first wall-clock sighting of a gap, and drop holds the peer already answered or that aged out. */
+export function settleSkippedHolds(
+  state: ReducedTrade,
+  persisted?: {
+    skippedSeqAtByAuthor?: Record<string, number>
+    skippedSeqHoldReleasedByAuthor?: Record<string, boolean>
+  },
+): ReducedTrade {
+  let next = cloneState(state)
+  if (persisted?.skippedSeqAtByAuthor) {
+    for (const [author, at] of Object.entries(persisted.skippedSeqAtByAuthor)) {
+      if (!skippedSeqsFor(next, author).length || !Number.isFinite(at) || at <= 0) continue
+      const current = next.skippedSeqAtByAuthor[author]
+      next.skippedSeqAtByAuthor[author] = current ? Math.min(current, at) : at
+    }
+  }
+  if (persisted?.skippedSeqHoldReleasedByAuthor) {
+    for (const [author, released] of Object.entries(persisted.skippedSeqHoldReleasedByAuthor)) {
+      if (released && skippedSeqsFor(next, author).length) next.skippedSeqHoldReleasedByAuthor[author] = true
+    }
+  }
+  for (const author of Object.keys(next.skippedSeqsByAuthor ?? {})) {
+    if (skippedSeqsFor(next, author).length && !skippedSeqHoldActive(next, author)) {
+      next.skippedSeqHoldReleasedByAuthor[author] = true
+    }
+  }
+  return refreshNeedsResync(next)
 }
 
 function drainBuffer(state: ReducedTrade): ReducedTrade {
@@ -1232,15 +1388,7 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
     }
   }
   current = replayDeferredDelivery(catchUpControlSeq(current))
-  const gap = current.applied.some((event) => {
-    const seen = current.lastSeqByAuthor[event.authorTradePubkey] ?? 0
-    // Out-of-band control events carry a far-ahead seq that says nothing about missing state.
-    if (isOutOfBandControl(event)) return false
-    if (isControlEvent(event)) return event.envelope.seq > seen
-    return event.envelope.seq > seen
-  })
-  current.needsResync = current.buffered.length > 0 || gap || hasHeldSkippedSeqs(current)
-  return current
+  return refreshNeedsResync(current)
 }
 
 export function createReducedTrade(tradeId: string, listing: Listing): ReducedTrade {
@@ -1292,9 +1440,10 @@ export function reduceTradeEvent(state: ReducedTrade | null, event: VerifiedTrad
       reason: 'tradeId mismatch',
     }
   }
+  current = settleSkippedHolds(current)
   const result = tryApply(current, event)
   if (!result.state) return result
-  const drained = drainBuffer(result.state)
+  const drained = refreshNeedsResync(abandonSkipsAfterResyncAnswer(drainBuffer(result.state), event))
   return { ...result, state: drained, needsResync: drained.needsResync }
 }
 
@@ -1302,14 +1451,21 @@ export function reduceTradeEvents(
   events: VerifiedTradeEvent[],
   listing: Listing,
   tradeId = events[0]?.envelope.tradeId ?? '',
+  knownEvents: VerifiedTradeEvent[] = events,
 ): ReducedTrade {
   let state: ReducedTrade | null = createReducedTrade(tradeId, listing)
   const ordered = [...events].sort(
     (a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId),
   )
-  for (const event of ordered) {
-    const result = reduceTradeEvent(state, event, listing)
-    state = result.state
+  const previous = suppressedRequestIds
+  suppressedRequestIds = suppressedRequestIdsFor(knownEvents)
+  try {
+    for (const event of ordered) {
+      const result = reduceTradeEvent(state, event, listing)
+      state = result.state
+    }
+  } finally {
+    suppressedRequestIds = previous
   }
   const finished = state ?? createReducedTrade(tradeId, listing)
   return replayDeferredDelivery(catchUpControlSeq(finished))
@@ -1480,8 +1636,10 @@ export function contiguousPeerSeq(state: ReducedTrade | null, peerTradePubkey: s
 
 export function lowestMissingPeerSeq(state: ReducedTrade | null, peerTradePubkey: string): number {
   if (!state) return 1
-  const skipped = skippedSeqsFor(state, peerTradePubkey)
-  if (skipped.length) return Math.min(...skipped)
+  if (skippedSeqHoldActive(state, peerTradePubkey)) {
+    const skipped = skippedSeqsFor(state, peerTradePubkey)
+    if (skipped.length) return Math.min(...skipped)
+  }
   return (state.lastSeqByAuthor[peerTradePubkey] ?? 0) + 1
 }
 

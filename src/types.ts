@@ -351,6 +351,10 @@ export interface StoredTrade {
   /** When the current backoff wait started. Reset only by a new local message. */
   unackedBackoffAt?: number
   lamport?: number
+  /** Wall-clock seconds when each author's skipped-seq hold was first seen. */
+  skippedSeqAtByAuthor?: Record<string, number>
+  /** Authors whose skipped seqs are recorded for late delivery but no longer held. */
+  skippedSeqHoldReleasedByAuthor?: Record<string, boolean>
   escrowCheck?: EscrowCheck
   /** The offer named a listing this device has not loaded, so its terms are the buyer's claim. */
   termsFromPeer?: boolean

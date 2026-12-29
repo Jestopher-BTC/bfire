@@ -19,6 +19,7 @@ import {
   previousRumorId,
   reduceTradeEvent,
   reduceTradeEvents,
+  settleSkippedHolds,
   tradeStateHash,
   trimDisplayName,
   verifyTradeEvent,
@@ -56,12 +57,6 @@ export function reducedFromStored(stored: StoredTrade): ReducedTrade {
       }),
     )
     .filter((item): item is VerifiedTradeEvent => Boolean(item))
-  let reduced = events.length
-    ? reduceTradeEvents(events, stored.trade.listing, stored.id)
-    : createReducedTrade(stored.id, stored.trade.listing)
-  // Buffered events are persisted in arrival/storage order, which can be newest-first.
-  // Replay them in author sequence order so a later event (e.g. trade.chat) cannot be
-  // applied ahead of an earlier buffered state event and make it look like a duplicate.
   const buffered = [...(stored.bufferedEvents ?? [])].sort(
     (a, b) =>
       a.envelope.seq - b.envelope.seq ||
@@ -69,6 +64,25 @@ export function reducedFromStored(stored: StoredTrade): ReducedTrade {
       a.createdAt - b.createdAt ||
       a.rumorId.localeCompare(b.rumorId),
   )
+  const known = [
+    ...events,
+    ...buffered
+      .map((item) =>
+        verifyTradeEvent({
+          rumorId: item.rumorId,
+          authorTradePubkey: item.authorTradePubkey,
+          createdAt: item.createdAt,
+          payload: item.envelope,
+        }),
+      )
+      .filter((item): item is VerifiedTradeEvent => Boolean(item)),
+  ]
+  let reduced = events.length
+    ? reduceTradeEvents(events, stored.trade.listing, stored.id, known)
+    : createReducedTrade(stored.id, stored.trade.listing)
+  // Buffered events are persisted in arrival/storage order, which can be newest-first.
+  // Replay them in author sequence order so a later event (e.g. trade.chat) cannot be
+  // applied ahead of an earlier buffered state event and make it look like a duplicate.
   for (const item of buffered) {
     const verified = verifyTradeEvent({
       rumorId: item.rumorId,
@@ -80,7 +94,7 @@ export function reducedFromStored(stored: StoredTrade): ReducedTrade {
     const result = reduceTradeEvent(reduced, verified, stored.trade.listing)
     if (result.state) reduced = result.state
   }
-  return reduced
+  return settleSkippedHolds(reduced, stored)
 }
 
 function eventRecord(event: VerifiedTradeEvent) {
@@ -123,6 +137,8 @@ export function storedFromReduced(
     buyerTradePubkey: reduced.buyerTradePubkey,
     sellerTradePubkey: reduced.sellerTradePubkey,
     lamport: reduced.lamport,
+    skippedSeqAtByAuthor: { ...(reduced.skippedSeqAtByAuthor ?? {}) },
+    skippedSeqHoldReleasedByAuthor: { ...(reduced.skippedSeqHoldReleasedByAuthor ?? {}) },
     lastSentSeq: local ? (reduced.lastSeqByAuthor[local] ?? stored.lastSentSeq ?? 0) : stored.lastSentSeq,
     lastAckSeq: local ? (reduced.ackSeqByAuthor[local] ?? stored.lastAckSeq ?? 0) : stored.lastAckSeq,
     peerAckSeq: peer ? (reduced.ackSeqByAuthor[peer] ?? 0) : (stored.peerAckSeq ?? 0),

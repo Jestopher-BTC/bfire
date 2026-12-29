@@ -224,10 +224,13 @@ export function decideIncomingTradeSync(options: {
   }
   if (options.needsResync) {
     // Ack the highest contiguous seq already applied, and ask for the gap.
+    // A receipt is ack-only: answering it with another receipt loops forever
+    // when both sides still have an old control-message gap.
+    const ack = options.envelope.type !== 'trade.ack'
     return {
       incoming,
       duplicate: false,
-      ack: true,
+      ack,
       resync: options.policy.shouldEmitResync(options.stored.id),
       respondToResync: false,
     }

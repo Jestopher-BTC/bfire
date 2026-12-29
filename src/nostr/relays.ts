@@ -41,10 +41,58 @@ interface TrackedSubscription {
 const trackedSubscriptions = new Set<TrackedSubscription>()
 const reconnectListeners = new Set<(reason: string) => void>()
 
+const relayErrors = new Map<string, string>()
+let configuredRelays: string[] = [...DEFAULT_RELAYS]
+const RELAY_BACKOFF_KEYS = ['bfire:relayBackoff', 'relayBackoff']
+
+/** A saved backoff must never keep relays offline after the app restarts. */
+export function clearPersistedRelayBackoff(): void {
+  if (typeof localStorage === 'undefined') return
+  for (const key of RELAY_BACKOFF_KEYS) {
+    try {
+      localStorage.removeItem(key)
+    } catch {
+      // Private mode or a blocked store should not stop relay startup.
+    }
+  }
+}
+
+function relayErrorKey(url: string): string {
+  return url.replace(/\/+$/, '')
+}
+
+function noteRelaySuccess(url: string): void {
+  relayErrors.delete(relayErrorKey(url))
+}
+
+function noteRelayFailure(url: string, error = 'connection failed'): void {
+  relayErrors.set(relayErrorKey(url), error)
+}
+
+export function relayLastError(url: string): string {
+  return relayErrors.get(relayErrorKey(url)) ?? ''
+}
+
 function createPool(): SimplePool {
   const next = new SimplePool({ enablePing: true })
   next.maxWaitForConnection = CONNECTION_WAIT_MS
+  // SimplePool's constructor type omits these callbacks, but the pool stores them.
+  next.onRelayConnectionSuccess = (url) => noteRelaySuccess(url)
+  next.onRelayConnectionFailure = (url) => noteRelayFailure(url)
   return next
+}
+
+/** Open sockets for the active relays even before a trade subscription exists. */
+export function ensureRelayConnections(relays: string[] = configuredRelays): void {
+  clearPersistedRelayBackoff()
+  configuredRelays = activeRelays(relays)
+  const poolNow = pool
+  for (const url of configuredRelays) {
+    void poolNow.ensureRelay(url).then(
+      () => noteRelaySuccess(url),
+      (error: unknown) => noteRelayFailure(url, error instanceof Error ? error.message : 'connection failed'),
+    )
+  }
 }
 
 function notifyRelayReconnect(reason: string): void {
@@ -105,6 +153,7 @@ export function currentRelayGeneration(): number {
 }
 
 export function resetRelayConnections(): void {
+  clearPersistedRelayBackoff()
   relayGeneration += 1
   try {
     pool.destroy()
@@ -113,6 +162,7 @@ export function resetRelayConnections(): void {
   }
   pool = createPool()
   reopenTrackedSubscriptions()
+  ensureRelayConnections(configuredRelays)
   notifyRelayReconnect('reset')
 }
 

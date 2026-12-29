@@ -75,12 +75,16 @@ export class BondService {
   /**
    * Follow the funds from the lock transaction to where they are now.
    * `amendments` gives the contracts that this device knows for the current terms.
+   * `exposed` lists spent contract outputs that are on Bitcoin. Run `defendExit` at once. Without it, do not assume
+   * that all is well: only the app's own look at Bitcoin proves that.
    */
   async status(
     first: BondContract,
     lockTxid: string,
     amendments: (current: BondContract) => BondContract[] = () => [],
-  ): Promise<ContractStatus> {
+  ): Promise<ContractStatus & { exposed?: string[] }> {
+    const exposed: string[] = []
+    const report = (status: ContractStatus) => (exposed.length ? { ...status, exposed } : status)
     let contract = first
     let coin: Outpoint = { txid: lockTxid, vout: 0 }
     for (;;) {
@@ -88,13 +92,14 @@ export class BondService {
       if (!live) return { kind: 'none' }
       if (live.script !== bytesToHex(contract.pkScript) || live.value !== contract.total) throw new Error('The operator shows a different contract output')
       if (!isVtxoSpent(live)) {
-        if (live.isSwept) return { kind: 'swept', contract }
-        return { kind: live.isUnrolled ? 'published' : 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } }
+        if (live.isSwept) return report({ kind: 'swept', contract })
+        return report({ kind: live.isUnrolled ? 'published' : 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } })
       }
+      if (live.isUnrolled) exposed.push(coin.txid)
       const txid = live.arkTxId
-      if (!txid) return { kind: 'spent', contract, txid: live.spentBy ?? '', result: { kind: 'unknown' } }
+      if (!txid) return report({ kind: 'spent', contract, txid: live.spentBy ?? '', result: { kind: 'unknown' } })
       const result = classifySpend(contract, { txid, outputs: await this.outputs(txid) }, amendments(contract))
-      if (result.kind !== 'amended') return { kind: 'spent', contract, txid, result }
+      if (result.kind !== 'amended') return report({ kind: 'spent', contract, txid, result })
       contract = result.next
       coin = { txid, vout: 0 }
     }

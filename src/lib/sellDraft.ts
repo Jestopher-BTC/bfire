@@ -26,6 +26,7 @@ export interface SellDraft {
   forfeitLabel: string
   attachReputation: boolean
   bondRatio: number
+  restock: boolean
 }
 
 const DEFAULT_BENEFICIARY = defaultVerifiedBeneficiary()
@@ -50,6 +51,7 @@ export const EMPTY_SELL_DRAFT: SellDraft = {
   forfeitLabel: DEFAULT_BENEFICIARY.label,
   attachReputation: true,
   bondRatio: 1,
+  restock: false,
 }
 
 function draftImages(draft: Partial<SellDraft> | null | undefined): string[] {
@@ -69,7 +71,8 @@ export function isSellDraftPresent(draft: SellDraft | null | undefined): boolean
       draft.description.trim() ||
       draft.step > 1 ||
       draftImages(draft).length > 0 ||
-      draft.priceSats !== EMPTY_SELL_DRAFT.priceSats,
+      draft.priceSats !== EMPTY_SELL_DRAFT.priceSats ||
+      draft.restock === true,
   )
 }
 
@@ -105,6 +108,7 @@ export function loadSellDraft(): SellDraft | null {
     forfeitLabel: typeof draft.forfeitLabel === 'string' && draft.forfeitLabel ? draft.forfeitLabel : DEFAULT_BENEFICIARY.label,
     attachReputation: draft.attachReputation !== false,
     bondRatio: draft.bondRatio === 0.5 || draft.bondRatio === 0.25 ? draft.bondRatio : 1,
+    restock: draft.restock === true,
   }
 }
 

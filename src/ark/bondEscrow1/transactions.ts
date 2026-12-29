@@ -178,6 +178,16 @@ export interface LockPlan {
   fallback: FallbackPlan
 }
 
+/**
+ * The operator alone can take a published checkpoint after this delay. A shorter delay than `exitDelay` gives the
+ * traders less time to answer than the contract itself does.
+ */
+function checkpointError(contract: BondContract, operator: OperatorTxInfo): string | null {
+  const { timelock } = serverUnrollFromInfo(operator, network(contract)).params
+  const { type, value } = contract.exitDelay
+  return timelock.type === type && timelock.value >= value ? null : 'The checkpoint delay of the operator is too short'
+}
+
 /** Every listed coin is spent, so both devices build the same transaction with no coin selection. */
 export function buildLock(contract: BondContract, shares: Record<Role, LockShare>, live: Live): LockPlan {
   const { agreement } = contract
@@ -185,6 +195,7 @@ export function buildLock(contract: BondContract, shares: Record<Role, LockShare
   if (params.advance !== 0 || agreement.prior) throw new Error('Only the first agreement can lock funds')
   refuse(bondEscrow1.offerError(agreement))
   refuse(liveOperatorError(agreement, live.operator))
+  refuse(checkpointError(contract, live.operator))
   if (live.now >= bondEscrow1.lastLockTime(agreement)) throw new Error('It is too late to lock this trade safely')
   const coins = [...shares.seller.coins, ...shares.buyer.coins]
   if (new Set(coins.map(({ txid, vout }) => `${txid}:${vout}`)).size !== coins.length) throw new Error('A coin is listed two times')
@@ -287,6 +298,7 @@ export function buildAmend(current: BondContract, next: BondContract, coin: Live
   if (next.agreement.prior !== agreementHash(current.agreement)) throw new Error('The amendment does not follow the current terms')
   refuse(bondEscrow1.amendError(current.agreement, next.agreement))
   refuse(liveOperatorError(current.agreement, live.operator))
+  refuse(checkpointError(current, live.operator))
   refuse(bondEscrow1.liveAmendError(current.agreement, next.agreement, { now: live.now, fundsExpireAt: coin.expiresAt }))
   const paidNow = bondParams(next.agreement).advance - bondParams(current.agreement).advance
   if (next.total + paidNow !== current.total) throw new Error('The amendment does not keep the total')

@@ -129,6 +129,7 @@ export function BtcMarketPage() {
                     <span className="tabular">{formatPremium(item.premiumPct)}</span>
                   </span>
                   <span className="muted">{facts.join(' · ')}</span>
+                  {item.restock ? <span className="muted">More available</span> : null}
                 </Link>
               </li>
             )

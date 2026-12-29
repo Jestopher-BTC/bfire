@@ -74,7 +74,7 @@ Read / discovery:
 
 Listings and trades:
 
-- `bfire_create_listing` — `kind 30402` with the required `tp` trade-key tag. `dry_run` default `true` returns an **unsigned** event preview.
+- `bfire_create_listing` — `kind 30402` with the required `tp` trade-key tag. Optional `restock: true` keeps the listing live after offers and locked trades. `dry_run` default `true` returns an **unsigned** event preview.
 - `snap_to_list` — send 1–5 local JPEG/PNG/WebP paths or raw base64 photos to the live Snap-to-List L402 service. On HTTP 402 the tool returns `status: "payment_required"` with the invoice and macaroon. Pay out of band (Amazap, NWC, Amboss Checkout, or any Lightning wallet). This tool never auto-spends from an Arkade wallet; the beta-solver 335-sat minimum is above the 200-sat single-item price. Retry with the same inputs plus `payment: { macaroon, preimage }`, or `payment: { macaroon }` after Checkout. Successful drafts include `publishReadyDrafts` shaped for `bfire_create_listing`.
 - `bfire_start_trade` — dry-run `trade.offer` plan only. Live offers are disabled.
 - `bfire_send_message` (aliases `bfire_send_chat`, `bfire_update_delivery`) — dry-run previews only.

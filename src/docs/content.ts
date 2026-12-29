@@ -870,7 +870,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               ['`bfire_create_listing`', '`title`, `summary`, `priceSats`, `fulfillment`, `lud16`, `forfeit`', '`unsignedListingEvent` / `kind 30402`', 'Price at least 1,000 sats. Live forfeit must resolve to `ark1` / `tark1`.'],
               ['`bfire_list_listings`', 'optional `query`, `fulfillment`, `near`', 'Relay query of `kind 30402`', 'Read-only.'],
               ['`bfire_get_listing`', '`naddr` or `d`', '`listingIdFromShareInput`', 'Read-only.'],
-              ['`bfire_start_trade`', '`naddr`, optional `method`, optional `terms`', '`trade.offer`', 'No open trade for this listing. Offer expires after 24 hours.'],
+              ['`bfire_start_trade`', '`naddr`, optional `method`, optional `terms`', '`trade.offer`', 'No open trade for this listing unless the listing has `restock`. Offer expires after 24 hours.'],
               ['`bfire_accept_offer`', '`tradeId`', '`trade.accept` with `sellerArkPk`', 'Stage `offered`. Seller only.'],
               ['`bfire_decline_offer`', '`tradeId`', '`trade.decline`', 'Before deposits lock. Seller only.'],
               ['`bfire_lock_escrow`', '`tradeId`, `confirmSpend: true`', '`trade.fund_psbt` then `trade.fund_finalize`', 'Stage `accepted` / `boarding` / `boarded`. Both coin shares required.'],

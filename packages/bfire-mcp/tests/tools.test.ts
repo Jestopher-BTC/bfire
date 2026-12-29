@@ -14,6 +14,7 @@ import {
 } from '../src/handlers'
 import { createListingSchema, planEscrowSchema, planSettlementSchema, startTradeSchema } from '../src/schemas'
 import { z } from 'zod'
+import { upsertTrade, type LocalTrade } from '../src/store'
 import { sampleListingEvent, testRuntime } from './helpers'
 
 describe('tool schemas and handlers', () => {
@@ -123,6 +124,58 @@ describe('tool schemas and handlers', () => {
     expect((result.envelope as { type: string }).type).toBe('trade.offer')
     expect(result.sellerTradePubkey).toBe(listing.tradePubkey)
     expect(runtime.relays.published).toHaveLength(0)
+  })
+
+  it('creates a restock listing and allows a second dry-run offer while a trade is open', async () => {
+    const runtime = testRuntime()
+    const created = await handleCreateListing(runtime, {
+      title: 'Restock mugs',
+      priceSats: 20_000,
+      restock: true,
+    })
+    expect(created.ok).toBe(true)
+    const unsigned = created.unsigned as { tags: string[][] }
+    expect(unsigned.tags).toContainEqual(['restock', '1'])
+    expect((created.listing as { restock: boolean }).restock).toBe(true)
+
+    const event = sampleListingEvent({ restock: true })
+    const listing = listingFromEvent(event)!
+    const offerRuntime = testRuntime([event])
+    const open: LocalTrade = {
+      tradeId: 'trade_open_restock',
+      listing,
+      role: 'buyer',
+      stage: 'locked',
+      buyerTradePubkey: '11'.repeat(32),
+      sellerTradePubkey: listing.tradePubkey || listing.pubkey,
+      buyerArkPk: '22'.repeat(32),
+      sellerArkPk: '',
+      buyerLud16: 'agent@example.com',
+      sellerLud16: '',
+      timeoutAt: null,
+      offerExpiresAt: 1,
+      lockDeadline: null,
+      acceptedAt: null,
+      partialDelta: 0,
+      messages: [],
+      lastEnvelopeSeq: 1,
+      lastLamport: 1,
+      termsHash: 'aa'.repeat(32),
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    upsertTrade(open, offerRuntime.env)
+    const second = await handleStartTrade(offerRuntime, { naddr: listing.naddr })
+    expect(second.ok).toBe(true)
+    expect((second.envelope as { tradeId: string }).tradeId).not.toBe(open.tradeId)
+
+    const plainEvent = sampleListingEvent()
+    const plain = listingFromEvent(plainEvent)!
+    const plainRuntime = testRuntime([plainEvent])
+    upsertTrade({ ...open, listing: plain, tradeId: 'trade_open_plain' }, plainRuntime.env)
+    const blocked = await handleStartTrade(plainRuntime, { naddr: plain.naddr })
+    expect(blocked.ok).toBe(false)
+    expect(String(blocked.error)).toMatch(/open trade already exists/)
   })
 
   it('forwards shippingZone only on delivery offers', async () => {

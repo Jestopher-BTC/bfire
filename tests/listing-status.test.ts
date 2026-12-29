@@ -177,4 +177,15 @@ describe('desired listing status for live seller trades', () => {
       desiredListingStatusForSeller([liveTrade(listing, 'canceled')], { ...listing, status: 'pending' }, session),
     ).toBe('active')
   })
+
+  it('leaves a restock listing unchanged after bonded or completed trades', () => {
+    const listing = { ...signedListing(), restock: true }
+    const session = sellerSession()
+    expect(desiredListingStatusForTrade(liveTrade(listing, 'locked'), listing)).toBeNull()
+    expect(desiredListingStatusForTrade(liveTrade(listing, 'closed'), listing)).toBeNull()
+    expect(desiredListingStatusForSeller([liveTrade(listing, 'locked')], listing, session)).toBeNull()
+    expect(desiredListingStatusForSeller([liveTrade(listing, 'closed')], listing, session)).toBeNull()
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'locked')])).toBe(false)
+    expect(listingHiddenByLiveUserTrade(listing, [liveTrade(listing, 'closed')])).toBe(false)
+  })
 })

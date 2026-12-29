@@ -3,7 +3,23 @@ import type { Listing, OfferMethod, OfferTerms } from '../types'
 export const OFFER_METHODS: readonly OfferMethod[] = ['meetup', 'pickup', 'delivery']
 export const MIN_OFFER_SATS = 1_000
 export const MIN_OFFER_BOND = 0.25
+export const SHIPPING_ZONE_MAX_LEN = 120
 const MAX_OFFER_SATS = 21_000_000 * 100_000_000
+
+/** Coarse destination only. Street addresses stay in trade.delivery_info after lock. */
+export function trimShippingZone(value: unknown): string {
+  if (typeof value !== 'string') return ''
+  return value.trim().slice(0, SHIPPING_ZONE_MAX_LEN)
+}
+
+/** Older clients omit this field. Non-delivery offers ignore it even if a peer sends one. */
+export function shippingZoneFromBody(
+  body: Record<string, unknown>,
+  method: OfferMethod | null | undefined,
+): string {
+  if (method !== 'delivery') return ''
+  return trimShippingZone(body.shippingZone)
+}
 
 const isSats = (value: unknown, min: number): value is number =>
   Number.isSafeInteger(value) && (value as number) >= min && (value as number) <= MAX_OFFER_SATS
@@ -32,6 +48,14 @@ export function offerTermsBody(
     ...(method ? { method } : {}),
     ...(terms && offerChangesListing(listing, terms) ? { terms } : {}),
   }
+}
+
+export function offerShippingZoneBody(
+  method: OfferMethod | null | undefined,
+  shippingZone: unknown,
+): Record<string, unknown> {
+  const zone = shippingZoneFromBody({ shippingZone }, method)
+  return zone ? { shippingZone: zone } : {}
 }
 
 export function offerMethodFromBody(body: Record<string, unknown>): OfferMethod | null {

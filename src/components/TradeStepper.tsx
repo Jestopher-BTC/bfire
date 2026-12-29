@@ -14,16 +14,19 @@ import {
 } from '../lib/tradeGuide'
 import {
   discountDeltaFromSplit,
+  extraToSellerFromSplit,
   myBondAmount,
   myLockAmount,
   partyHandle,
   partyLud16,
+  payoutAdjustmentCopy,
   payoutPreview,
   splitFromDiscount,
+  splitFromSellerExtra,
   theirLockAmount,
   tradeEscrowCommitted,
 } from '../lib/tradeLedger'
-import { isValidPartialDelta } from '../protocol/payoff'
+import { isValidPartialDelta, isValidSplitPayout } from '../protocol/payoff'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint, listingFulfillment } from '../lib/listingLocation'
@@ -194,7 +197,8 @@ export function TradeStepper({
   const [confirm, setConfirm] = useState<ConfirmKind | null>(null)
   const [cancelNote, setCancelNote] = useState('')
   const [discountDraft, setDiscountDraft] = useState(String(Math.max(1, Math.min(trade.listing.priceSats - 1, 15000))))
-  const [customSplit, setCustomSplit] = useState(false)
+  const [adjustDirection, setAdjustDirection] = useState<'seller' | 'buyer'>('seller')
+  const [adjustDraft, setAdjustDraft] = useState(String(Math.max(1, Math.min(trade.payoff.buyerBond, 1000))))
   // Follow the agreed mode until the buyer picks another one. This component stays mounted from the offer on.
   const [buyerMode, setDeliveryMode] = useState<HandoffMode | null>(null)
   const deliveryMode = buyerMode ?? submittedMode
@@ -216,14 +220,22 @@ export function TradeStepper({
   const [handoffPhotos, setHandoffPhotos] = useState<string[]>(() => safeHandoffPhotos(trade.handoffPhotos))
   const [editingDelivery, setEditingDelivery] = useState(false)
   const [problemOpen, setProblemOpen] = useState(false)
-  const defaultMine = role === 'buyer' ? trade.payoff.happy.buyer : trade.payoff.happy.seller
-  const [mySplit, setMySplit] = useState(String(defaultMine))
-  const parsedMine = /^\d+$/.test(mySplit.trim()) ? Number(mySplit.trim()) : null
-  const theirSplit = parsedMine !== null ? total - parsedMine : null
-  const theirSplitText = theirSplit !== null && theirSplit >= 0 ? String(theirSplit) : ''
-  const splitValid = parsedMine !== null && theirSplit !== null && parsedMine >= 0 && theirSplit >= 0 && parsedMine + theirSplit === total
   const parsedDiscount = /^\d+$/.test(discountDraft.trim()) ? Number(discountDraft.trim()) : null
   const discountValid = parsedDiscount !== null && isValidPartialDelta(trade.listing.priceSats, parsedDiscount)
+  const parsedAdjust = /^\d+$/.test(adjustDraft.trim()) ? Number(adjustDraft.trim()) : null
+  const adjustSplit =
+    parsedAdjust !== null && parsedAdjust >= 1
+      ? adjustDirection === 'seller'
+        ? splitFromSellerExtra(trade, parsedAdjust)
+        : splitFromDiscount(trade, parsedAdjust)
+      : null
+  const adjustValid = Boolean(
+    adjustSplit &&
+      isValidSplitPayout(trade.listing.priceSats, trade.listing.bondRatio, adjustSplit.buyerSats, adjustSplit.sellerSats) &&
+      (adjustDirection === 'seller'
+        ? parsedAdjust !== null && parsedAdjust <= trade.payoff.buyerBond
+        : parsedAdjust !== null && isValidPartialDelta(trade.listing.priceSats, parsedAdjust)),
+  )
   const turn = whoseTurnLabel(trade, role)
   const pendingMine = Boolean(
     (trade.cancelRequest && trade.cancelRequest.from === role) || (trade.splitRequest && trade.splitRequest.from === role),
@@ -237,6 +249,7 @@ export function TradeStepper({
   const theirName = partyHandle(trade, other)
   const myLud16 = partyLud16(trade, role)
   const delta = discountDeltaFromSplit(trade)
+  const sellerExtra = extraToSellerFromSplit(trade)
   const exitLabel = lockedSats ? 'Ask for a full refund' : 'Exit trade'
   const refundLedgers = (discountSats: number) => (
     <PartialRefundLedgers
@@ -295,10 +308,6 @@ export function TradeStepper({
     setConfirm(null)
   }
 
-  function buyerSellerFromMine(mine: number): { buyerSats: number; sellerSats: number } {
-    return role === 'buyer' ? { buyerSats: mine, sellerSats: total - mine } : { buyerSats: total - mine, sellerSats: mine }
-  }
-
   function runConfirm() {
     if (!confirm) return
     if (confirm === 'accept') actions.onAccept?.()
@@ -325,9 +334,8 @@ export function TradeStepper({
       const split = splitFromDiscount(trade, parsedDiscount)
       actions.onProposeSplit?.(split.buyerSats, split.sellerSats)
     }
-    if (confirm === 'split' && splitValid && parsedMine !== null) {
-      const split = buyerSellerFromMine(parsedMine)
-      actions.onProposeSplit?.(split.buyerSats, split.sellerSats)
+    if (confirm === 'split' && adjustValid && adjustSplit) {
+      actions.onProposeSplit?.(adjustSplit.buyerSats, adjustSplit.sellerSats)
     }
     if (confirm === 'accept-split') actions.onAcceptSplit?.()
     if (confirm === 'decline-split') actions.onDeclineSplit?.()
@@ -385,12 +393,14 @@ export function TradeStepper({
                     ? 'Pay the seller?'
                     : confirm === 'discount'
                       ? 'Ask for a lower price?'
-                      : confirm === 'split'
-                        ? 'Propose this split?'
+                        : confirm === 'split'
+                        ? 'Adjust payout (shipping, tip, or partial refund)?'
                         : confirm === 'accept-split'
                           ? delta
                             ? `Approve the ${formatAmount(delta)} discount and release?`
-                            : 'Approve this split and settle?'
+                            : sellerExtra
+                              ? `Approve +${formatAmount(sellerExtra)} to seller for shipping/tip?`
+                              : 'Approve this payout adjustment and settle?'
                           : confirm === 'decline-split'
                             ? 'Decline this split?'
                             : confirm === 'cancel'
@@ -423,7 +433,7 @@ export function TradeStepper({
                     : confirm === 'discount'
                       ? 'Confirm request'
                       : confirm === 'split'
-                        ? 'Confirm split'
+                        ? 'Confirm payout adjustment'
                         : confirm === 'accept-split'
                           ? 'Confirm approve split'
                           : confirm === 'decline-split'
@@ -723,6 +733,20 @@ export function TradeStepper({
             <DeliveryPhotoGallery photos={trade.handoffPhotos} />
           ) : null}
 
+          {depositsLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+            <button
+              type="button"
+              className="ghost tap"
+              disabled={busy}
+              onClick={() => {
+                setAdjustDirection('seller')
+                setConfirm('split')
+              }}
+            >
+              Adjust payout (shipping, tip, or partial refund)
+            </button>
+          ) : null}
+
           {showBuyerRelease ? (
             <>
               {escrowUnconfirmed ? (
@@ -774,10 +798,15 @@ export function TradeStepper({
                 {refundLedgers(delta)}
               </>
             ) : (
-              <p>
-                Proposed split: buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
-                {formatAmount(trade.splitRequest.sellerSats)}.
-              </p>
+              <>
+                <p className="payout-adjust-delta">
+                  {payoutAdjustmentCopy(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}
+                </p>
+                <p>
+                  Buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
+                  {formatAmount(trade.splitRequest.sellerSats)}.
+                </p>
+              </>
             )
           ) : null}
 
@@ -802,15 +831,22 @@ export function TradeStepper({
                 </>
               ) : (
                 <>
+                  <p className="payout-adjust-delta">
+                    {payoutAdjustmentCopy(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}
+                  </p>
                   <p>
-                    Proposed split: buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
+                    Buyer gets {formatAmount(trade.splitRequest.buyerSats)} · seller gets{' '}
                     {formatAmount(trade.splitRequest.sellerSats)}.
                   </p>
                   <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
                 </>
               )}
               <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
-                {delta ? `Approve ${formatAmount(delta)} discount & release` : 'Accept'}
+                {delta
+                  ? `Approve ${formatAmount(delta)} discount & release`
+                  : sellerExtra
+                    ? `Approve +${formatAmount(sellerExtra)} to seller`
+                    : 'Accept'}
               </button>
               <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
                 Decline
@@ -841,7 +877,6 @@ export function TradeStepper({
                       className="quiet-link tap"
                       disabled={busy}
                       onClick={() => {
-                        setCustomSplit(false)
                         setConfirm('discount')
                       }}
                     >
@@ -851,19 +886,6 @@ export function TradeStepper({
                   <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('cancel')}>
                     {exitLabel}
                   </button>
-                  {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
-                    <button
-                      type="button"
-                      className="quiet-link tap"
-                      disabled={busy}
-                      onClick={() => {
-                        setCustomSplit(true)
-                        setConfirm('split')
-                      }}
-                    >
-                      Propose your own split
-                    </button>
-                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -880,7 +902,7 @@ export function TradeStepper({
           confirmLabel={confirmLabel}
           busy={busy}
           danger={confirm === 'decline' || confirm === 'withdraw' || confirm === 'cancel' || confirm === 'cancel-approve'}
-          confirmDisabled={(confirm === 'discount' && !discountValid) || (confirm === 'split' && !splitValid)}
+          confirmDisabled={(confirm === 'discount' && !discountValid) || (confirm === 'split' && !adjustValid)}
           onCancel={closeConfirm}
           onConfirm={runConfirm}
         >
@@ -981,36 +1003,49 @@ export function TradeStepper({
           ) : null}
           {confirm === 'split' ? (
             <>
-              <p>Propose a free-form split. The two amounts always add up to {formatAmount(total)}.</p>
-              {customSplit ? (
+              <p>Adjust the locked payout for shipping, a fee, a tip, or a partial refund. The two amounts always add up to {formatAmount(total)}.</p>
+              <div className="bond-picker" role="group" aria-label="Payout adjustment direction">
+                <button
+                  type="button"
+                  className={adjustDirection === 'seller' ? 'pick on' : 'pick'}
+                  aria-pressed={adjustDirection === 'seller'}
+                  onClick={() => setAdjustDirection('seller')}
+                >
+                  Add to seller
+                </button>
+                <button
+                  type="button"
+                  className={adjustDirection === 'buyer' ? 'pick on' : 'pick'}
+                  aria-pressed={adjustDirection === 'buyer'}
+                  onClick={() => setAdjustDirection('buyer')}
+                >
+                  Refund buyer
+                </button>
+              </div>
+              <label>
+                {adjustDirection === 'seller' ? 'Extra to seller (sats)' : 'Refund to buyer (sats)'}
+                <input
+                  inputMode="numeric"
+                  aria-label={adjustDirection === 'seller' ? 'Extra to seller (sats)' : 'Refund to buyer (sats)'}
+                  value={adjustDraft}
+                  onChange={(event) => setAdjustDraft(event.target.value.replace(/[^\d]/g, ''))}
+                />
+              </label>
+              {adjustValid && adjustSplit ? (
                 <>
-                  <label>
-                    You get
-                    <input
-                      inputMode="numeric"
-                      aria-label="You get"
-                      value={mySplit}
-                      onChange={(event) => setMySplit(event.target.value.replace(/[^\d]/g, ''))}
-                    />
-                  </label>
-                  <label>
-                    Other side gets
-                    <input
-                      inputMode="numeric"
-                      aria-label="Other side gets"
-                      value={theirSplitText}
-                      onChange={(event) => {
-                        const digits = event.target.value.replace(/[^\d]/g, '')
-                        const theirs = digits === '' ? null : Number(digits)
-                        setMySplit(theirs === null ? '' : String(Math.max(0, total - theirs)))
-                      }}
-                    />
-                  </label>
+                  <p className="payout-adjust-delta">{payoutAdjustmentCopy(trade, adjustSplit.buyerSats, adjustSplit.sellerSats)}</p>
+                  <p className="payout-preview">{payoutPreview(trade, adjustSplit.buyerSats, adjustSplit.sellerSats)}</p>
+                  <p>
+                    Buyer gets {formatAmount(adjustSplit.buyerSats)}. Seller gets {formatAmount(adjustSplit.sellerSats)}.
+                  </p>
                 </>
-              ) : null}
-              {splitValid && parsedMine !== null ? (
-                <p className="payout-preview">{payoutPreview(trade, buyerSellerFromMine(parsedMine).buyerSats, buyerSellerFromMine(parsedMine).sellerSats)}</p>
-              ) : null}
+              ) : (
+                <p className="error">
+                  {adjustDirection === 'seller'
+                    ? `Enter 1 to ${trade.payoff.buyerBond.toLocaleString()} sats from the buyer deposit.`
+                    : `Enter a refund of at least 1 sat and less than the item price.`}
+                </p>
+              )}
               <p>This does not settle until the other person approves.</p>
             </>
           ) : null}
@@ -1019,7 +1054,12 @@ export function TradeStepper({
               {delta ? (
                 refundLedgers(delta)
               ) : (
-                <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+                <>
+                  <p className="payout-adjust-delta">
+                    {payoutAdjustmentCopy(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}
+                  </p>
+                  <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+                </>
               )}
               <p>
                 Buyer receives {formatAmount(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.

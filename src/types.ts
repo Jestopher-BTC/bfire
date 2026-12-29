@@ -235,6 +235,8 @@ export interface TradeState {
   settledAt?: number | null
   offerMethod?: OfferMethod | null
   offerTerms?: OfferTerms | null
+  /** Coarse delivery destination from the offer. Never a street address. */
+  shippingZone?: string
   /** When the buyer said that a shipped item arrived. */
   receivedAt?: number | null
 }

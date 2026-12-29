@@ -1,0 +1,3542 @@
+{
+  "capturedFrom": "main production build before shippingZone / payout-adjustment upgrade",
+  "listing": {
+    "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+    "d": "leica-m6",
+    "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+    "title": "Leica M6 TTL, black chrome",
+    "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+    "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+    "priceSats": 1850000,
+    "geohash": "9q8yy",
+    "location": "San Francisco",
+    "status": "active",
+    "arkServer": "https://arkade.computer",
+    "bondRatio": 1,
+    "timeoutSec": 1209600,
+    "forfeit": "bfire@ambosspay.com",
+    "forfeitAddress": "bfire@ambosspay.com",
+    "forfeitLabel": "₿Fire Protocol Maintainers",
+    "expiration": 1799719759,
+    "image": "/listings/camera.svg",
+    "images": [
+      "/listings/camera.svg"
+    ],
+    "category": "cameras",
+    "market": "goods",
+    "fulfillment": "both",
+    "shippingRegion": "us",
+    "customRegion": "",
+    "radiusKm": 15,
+    "approxLat": 37.77099609375,
+    "approxLng": -122.40966796875,
+    "scenarioId": "reliable",
+    "scenarioBadge": "Reliable Trader",
+    "reputationAttached": true,
+    "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+    "event": {
+      "kind": 30402,
+      "created_at": 1798506559,
+      "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+      "tags": [
+        [
+          "d",
+          "leica-m6"
+        ],
+        [
+          "title",
+          "Leica M6 TTL, black chrome"
+        ],
+        [
+          "summary",
+          "Practice scenario: the seller accepts, locks, and hands off cleanly."
+        ],
+        [
+          "price",
+          "1850000",
+          "sat"
+        ],
+        [
+          "g",
+          "9q8yy"
+        ],
+        [
+          "location",
+          "San Francisco"
+        ],
+        [
+          "status",
+          "active"
+        ],
+        [
+          "ark_server",
+          "https://arkade.computer"
+        ],
+        [
+          "bond_ratio",
+          "1"
+        ],
+        [
+          "timeout_sec",
+          "1209600"
+        ],
+        [
+          "forfeit",
+          "bfire@ambosspay.com"
+        ],
+        [
+          "forfeit_label",
+          "₿Fire Protocol Maintainers"
+        ],
+        [
+          "image",
+          "/listings/camera.svg"
+        ],
+        [
+          "t",
+          "cameras"
+        ],
+        [
+          "t",
+          "bfire"
+        ],
+        [
+          "fulfillment",
+          "both"
+        ],
+        [
+          "region",
+          "us"
+        ],
+        [
+          "radius",
+          "15"
+        ],
+        [
+          "scenario",
+          "reliable"
+        ],
+        [
+          "scenario_badge",
+          "Reliable Trader"
+        ],
+        [
+          "published_at",
+          "1798506559"
+        ],
+        [
+          "expiration",
+          "1799719759"
+        ],
+        [
+          "alt",
+          "BFire practice scenario: Reliable Trader"
+        ]
+      ],
+      "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+      "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+      "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+    },
+    "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+    "sample": true
+  },
+  "productionSplitBounds": {
+    "priceSats": 1850000,
+    "bondRatio": 1,
+    "buyerBond": 1850000,
+    "sellerBond": 1850000,
+    "buyerLock": 3700000,
+    "totalLocked": 5550000,
+    "happyBuyer": 1850000,
+    "happySeller": 3700000,
+    "liveMinBuyerSats": 1850001,
+    "liveMaxBuyerSats": 3699999,
+    "positiveSellerAdjustment": {
+      "buyerSats": 1848000,
+      "sellerSats": 3702000
+    }
+  },
+  "happyPath": {
+    "events": [
+      {
+        "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.offer",
+          "tradeId": "trade_compat_v1",
+          "seq": 1,
+          "lamport": 1,
+          "prev": null,
+          "ackSeq": 0,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "method": "delivery",
+            "listing": {
+              "d": "leica-m6",
+              "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "title": "Leica M6 TTL, black chrome",
+              "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+              "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+              "priceSats": 1850000,
+              "geohash": "9q8yy",
+              "location": "San Francisco",
+              "bondRatio": 1,
+              "timeoutSec": 1209600,
+              "forfeit": "bfire@ambosspay.com",
+              "forfeitAddress": "bfire@ambosspay.com",
+              "forfeitLabel": "₿Fire Protocol Maintainers",
+              "expiration": 1799719759,
+              "image": "/listings/camera.svg",
+              "images": [
+                "/listings/camera.svg"
+              ],
+              "category": "cameras",
+              "arkServer": "https://arkade.computer",
+              "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "fulfillment": "both",
+              "shippingRegion": "us",
+              "customRegion": "",
+              "radiusKm": 15,
+              "scenarioId": "reliable",
+              "scenarioBadge": "Reliable Trader",
+              "reputationAttached": true,
+              "market": "goods"
+            },
+            "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+            "priceSats": 1850000,
+            "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+            "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+            "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+            "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+            "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+            "buyerLud16": "buyer@wallet.com",
+            "sellerLud16": "seller@wallet.com",
+            "buyerDisplayName": "",
+            "sellerDisplayName": ""
+          }
+        }
+      },
+      {
+        "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.accept",
+          "tradeId": "trade_compat_v1",
+          "seq": 1,
+          "lamport": 2,
+          "prev": null,
+          "ackSeq": 1,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+            "acceptedAt": 1798510159
+          }
+        }
+      },
+      {
+        "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_psbt",
+          "tradeId": "trade_compat_v1",
+          "seq": 2,
+          "lamport": 3,
+          "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "ackSeq": 1,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "role": "buyer",
+            "sats": 3700000
+          }
+        }
+      },
+      {
+        "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_psbt",
+          "tradeId": "trade_compat_v1",
+          "seq": 2,
+          "lamport": 4,
+          "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "ackSeq": 2,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "role": "seller",
+            "sats": 1850000
+          }
+        }
+      },
+      {
+        "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_finalize",
+          "tradeId": "trade_compat_v1",
+          "seq": 3,
+          "lamport": 5,
+          "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "ackSeq": 2,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "timeoutAt": 1799719759
+          }
+        }
+      },
+      {
+        "rumorId": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.delivery_info",
+          "tradeId": "trade_compat_v1",
+          "seq": 3,
+          "lamport": 6,
+          "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "ackSeq": 3,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "mode": "ship",
+            "details": "88 Valencia Street, San Francisco, CA 94103"
+          }
+        }
+      },
+      {
+        "rumorId": "ef4c20e6f60b2c1e1a0d8933f0b1fa433a4d96e731936c4bc69442bf8d80fda1",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fulfill",
+          "tradeId": "trade_compat_v1",
+          "seq": 4,
+          "lamport": 7,
+          "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "ackSeq": 3,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "mode": "ship",
+            "details": "TRACK-1"
+          }
+        }
+      },
+      {
+        "rumorId": "72a7f7afda560489c0cb0378cd4ca1a4dee13006fdd15cfa49b1b9ec82938bd9",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.release",
+          "tradeId": "trade_compat_v1",
+          "seq": 4,
+          "lamport": 8,
+          "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+          "ackSeq": 4,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {}
+        }
+      }
+    ],
+    "stored": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [
+        {
+          "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.offer",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 1,
+            "prev": null,
+            "ackSeq": 0,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "method": "delivery",
+              "listing": {
+                "d": "leica-m6",
+                "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "title": "Leica M6 TTL, black chrome",
+                "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                "priceSats": 1850000,
+                "geohash": "9q8yy",
+                "location": "San Francisco",
+                "bondRatio": 1,
+                "timeoutSec": 1209600,
+                "forfeit": "bfire@ambosspay.com",
+                "forfeitAddress": "bfire@ambosspay.com",
+                "forfeitLabel": "₿Fire Protocol Maintainers",
+                "expiration": 1799719759,
+                "image": "/listings/camera.svg",
+                "images": [
+                  "/listings/camera.svg"
+                ],
+                "category": "cameras",
+                "arkServer": "https://arkade.computer",
+                "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "fulfillment": "both",
+                "shippingRegion": "us",
+                "customRegion": "",
+                "radiusKm": 15,
+                "scenarioId": "reliable",
+                "scenarioBadge": "Reliable Trader",
+                "reputationAttached": true,
+                "market": "goods"
+              },
+              "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "priceSats": 1850000,
+              "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+              "buyerLud16": "buyer@wallet.com",
+              "sellerLud16": "seller@wallet.com",
+              "buyerDisplayName": "",
+              "sellerDisplayName": ""
+            }
+          }
+        },
+        {
+          "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.accept",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 2,
+            "prev": null,
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+              "acceptedAt": 1798510159
+            }
+          }
+        },
+        {
+          "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 3,
+            "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "buyer",
+              "sats": 3700000
+            }
+          }
+        },
+        {
+          "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 4,
+            "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "seller",
+              "sats": 1850000
+            }
+          }
+        },
+        {
+          "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_finalize",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 5,
+            "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "timeoutAt": 1799719759
+            }
+          }
+        },
+        {
+          "rumorId": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.delivery_info",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 6,
+            "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "ackSeq": 3,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "mode": "ship",
+              "details": "88 Valencia Street, San Francisco, CA 94103"
+            }
+          }
+        },
+        {
+          "rumorId": "ef4c20e6f60b2c1e1a0d8933f0b1fa433a4d96e731936c4bc69442bf8d80fda1",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fulfill",
+            "tradeId": "trade_compat_v1",
+            "seq": 4,
+            "lamport": 7,
+            "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "ackSeq": 3,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "mode": "ship",
+              "details": "TRACK-1"
+            }
+          }
+        },
+        {
+          "rumorId": "72a7f7afda560489c0cb0378cd4ca1a4dee13006fdd15cfa49b1b9ec82938bd9",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.release",
+            "tradeId": "trade_compat_v1",
+            "seq": 4,
+            "lamport": 8,
+            "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "ackSeq": 4,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {}
+          }
+        }
+      ],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "closed",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerBoarded": true,
+        "sellerBoarded": true,
+        "flakeDeadline": null,
+        "timeoutAt": 1799719759,
+        "handoffMode": "ship",
+        "handoffDetails": "TRACK-1",
+        "deliveryMode": "ship",
+        "deliveryDetails": "88 Valencia Street, San Francisco, CA 94103",
+        "deliveryReady": true,
+        "deliveryHistory": [
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "mode": "ship",
+            "details": "88 Valencia Street, San Francisco, CA 94103",
+            "createdAt": 1798510159,
+            "seq": 3
+          }
+        ],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 0,
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [
+          {
+            "id": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "type": "trade.offer",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.offer",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 1,
+              "prev": null,
+              "ackSeq": 0,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "method": "delivery",
+                "listing": {
+                  "d": "leica-m6",
+                  "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                  "title": "Leica M6 TTL, black chrome",
+                  "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                  "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                  "priceSats": 1850000,
+                  "geohash": "9q8yy",
+                  "location": "San Francisco",
+                  "bondRatio": 1,
+                  "timeoutSec": 1209600,
+                  "forfeit": "bfire@ambosspay.com",
+                  "forfeitAddress": "bfire@ambosspay.com",
+                  "forfeitLabel": "₿Fire Protocol Maintainers",
+                  "expiration": 1799719759,
+                  "image": "/listings/camera.svg",
+                  "images": [
+                    "/listings/camera.svg"
+                  ],
+                  "category": "cameras",
+                  "arkServer": "https://arkade.computer",
+                  "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                  "fulfillment": "both",
+                  "shippingRegion": "us",
+                  "customRegion": "",
+                  "radiusKm": 15,
+                  "scenarioId": "reliable",
+                  "scenarioBadge": "Reliable Trader",
+                  "reputationAttached": true,
+                  "market": "goods"
+                },
+                "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "priceSats": 1850000,
+                "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+                "buyerLud16": "buyer@wallet.com",
+                "sellerLud16": "seller@wallet.com",
+                "buyerDisplayName": "",
+                "sellerDisplayName": ""
+              }
+            }
+          },
+          {
+            "id": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "type": "trade.accept",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.accept",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 2,
+              "prev": null,
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+                "acceptedAt": 1798510159
+              }
+            }
+          },
+          {
+            "id": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "type": "trade.fund_psbt",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 3,
+              "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "buyer",
+                "sats": 3700000
+              }
+            }
+          },
+          {
+            "id": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "type": "trade.fund_psbt",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 4,
+              "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "seller",
+                "sats": 1850000
+              }
+            }
+          },
+          {
+            "id": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "type": "trade.fund_finalize",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_finalize",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 5,
+              "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "timeoutAt": 1799719759
+              }
+            }
+          },
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "type": "trade.delivery_info",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.delivery_info",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 6,
+              "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+              "ackSeq": 3,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "mode": "ship",
+                "details": "88 Valencia Street, San Francisco, CA 94103"
+              }
+            }
+          },
+          {
+            "id": "ef4c20e6f60b2c1e1a0d8933f0b1fa433a4d96e731936c4bc69442bf8d80fda1",
+            "type": "trade.fulfill",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fulfill",
+              "tradeId": "trade_compat_v1",
+              "seq": 4,
+              "lamport": 7,
+              "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+              "ackSeq": 3,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "mode": "ship",
+                "details": "TRACK-1"
+              }
+            }
+          },
+          {
+            "id": "72a7f7afda560489c0cb0378cd4ca1a4dee13006fdd15cfa49b1b9ec82938bd9",
+            "type": "trade.release",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.release",
+              "tradeId": "trade_compat_v1",
+              "seq": 4,
+              "lamport": 8,
+              "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+              "ackSeq": 4,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {}
+            }
+          }
+        ],
+        "log": [
+          "Buyer sent an offer.",
+          "Seller accepted the offer.",
+          "Buyer locked a deposit.",
+          "Seller locked a deposit.",
+          "Both deposits are locked.",
+          "Buyer shared delivery details.",
+          "Seller marked the item as shipped.",
+          "Buyer released payment."
+        ],
+        "invoices": {},
+        "payouts": {
+          "buyer": "buyer@wallet.com",
+          "seller": "seller@wallet.com"
+        },
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": true,
+        "shipped": true,
+        "offerMethod": "delivery",
+        "offerTerms": null,
+        "receivedAt": null,
+        "handoffPhotos": [],
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "offerExpiresAt": 1798596559,
+        "lockDeadline": null,
+        "acceptedAt": 1798510159,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+        "settledAt": null
+      },
+      "bufferedEvents": [],
+      "lamport": 8
+    }
+  },
+  "splitRefundPath": {
+    "events": [
+      {
+        "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.offer",
+          "tradeId": "trade_compat_v1",
+          "seq": 1,
+          "lamport": 1,
+          "prev": null,
+          "ackSeq": 0,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "method": "delivery",
+            "listing": {
+              "d": "leica-m6",
+              "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "title": "Leica M6 TTL, black chrome",
+              "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+              "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+              "priceSats": 1850000,
+              "geohash": "9q8yy",
+              "location": "San Francisco",
+              "bondRatio": 1,
+              "timeoutSec": 1209600,
+              "forfeit": "bfire@ambosspay.com",
+              "forfeitAddress": "bfire@ambosspay.com",
+              "forfeitLabel": "₿Fire Protocol Maintainers",
+              "expiration": 1799719759,
+              "image": "/listings/camera.svg",
+              "images": [
+                "/listings/camera.svg"
+              ],
+              "category": "cameras",
+              "arkServer": "https://arkade.computer",
+              "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "fulfillment": "both",
+              "shippingRegion": "us",
+              "customRegion": "",
+              "radiusKm": 15,
+              "scenarioId": "reliable",
+              "scenarioBadge": "Reliable Trader",
+              "reputationAttached": true,
+              "market": "goods"
+            },
+            "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+            "priceSats": 1850000,
+            "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+            "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+            "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+            "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+            "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+            "buyerLud16": "buyer@wallet.com",
+            "sellerLud16": "seller@wallet.com",
+            "buyerDisplayName": "",
+            "sellerDisplayName": ""
+          }
+        }
+      },
+      {
+        "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.accept",
+          "tradeId": "trade_compat_v1",
+          "seq": 1,
+          "lamport": 2,
+          "prev": null,
+          "ackSeq": 1,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+            "acceptedAt": 1798510159
+          }
+        }
+      },
+      {
+        "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_psbt",
+          "tradeId": "trade_compat_v1",
+          "seq": 2,
+          "lamport": 3,
+          "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "ackSeq": 1,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "role": "buyer",
+            "sats": 3700000
+          }
+        }
+      },
+      {
+        "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_psbt",
+          "tradeId": "trade_compat_v1",
+          "seq": 2,
+          "lamport": 4,
+          "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "ackSeq": 2,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "role": "seller",
+            "sats": 1850000
+          }
+        }
+      },
+      {
+        "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.fund_finalize",
+          "tradeId": "trade_compat_v1",
+          "seq": 3,
+          "lamport": 5,
+          "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "ackSeq": 2,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "timeoutAt": 1799719759
+          }
+        }
+      },
+      {
+        "rumorId": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.delivery_info",
+          "tradeId": "trade_compat_v1",
+          "seq": 3,
+          "lamport": 6,
+          "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "ackSeq": 3,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "mode": "ship",
+            "details": "88 Valencia Street, San Francisco, CA 94103"
+          }
+        }
+      },
+      {
+        "rumorId": "100c9d52e3133dda7b2c7d28f153017c8f43d47cbaeed4ac4a5d4ac35ee589c8",
+        "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.split_propose",
+          "tradeId": "trade_compat_v1",
+          "seq": 4,
+          "lamport": 7,
+          "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "ackSeq": 3,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {
+            "buyerSats": 1855000,
+            "sellerSats": 3695000
+          }
+        }
+      },
+      {
+        "rumorId": "fd2036584e14a11a4f505120f96fbe04ec113a1b8336dffa9d53ec3344604b36",
+        "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "createdAt": 1798510159,
+        "envelope": {
+          "bf": "0.2",
+          "type": "trade.split_accept",
+          "tradeId": "trade_compat_v1",
+          "seq": 4,
+          "lamport": 8,
+          "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+          "ackSeq": 4,
+          "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+          "body": {}
+        }
+      }
+    ],
+    "stored": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [
+        {
+          "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.offer",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 1,
+            "prev": null,
+            "ackSeq": 0,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "method": "delivery",
+              "listing": {
+                "d": "leica-m6",
+                "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "title": "Leica M6 TTL, black chrome",
+                "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                "priceSats": 1850000,
+                "geohash": "9q8yy",
+                "location": "San Francisco",
+                "bondRatio": 1,
+                "timeoutSec": 1209600,
+                "forfeit": "bfire@ambosspay.com",
+                "forfeitAddress": "bfire@ambosspay.com",
+                "forfeitLabel": "₿Fire Protocol Maintainers",
+                "expiration": 1799719759,
+                "image": "/listings/camera.svg",
+                "images": [
+                  "/listings/camera.svg"
+                ],
+                "category": "cameras",
+                "arkServer": "https://arkade.computer",
+                "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "fulfillment": "both",
+                "shippingRegion": "us",
+                "customRegion": "",
+                "radiusKm": 15,
+                "scenarioId": "reliable",
+                "scenarioBadge": "Reliable Trader",
+                "reputationAttached": true,
+                "market": "goods"
+              },
+              "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "priceSats": 1850000,
+              "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+              "buyerLud16": "buyer@wallet.com",
+              "sellerLud16": "seller@wallet.com",
+              "buyerDisplayName": "",
+              "sellerDisplayName": ""
+            }
+          }
+        },
+        {
+          "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.accept",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 2,
+            "prev": null,
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+              "acceptedAt": 1798510159
+            }
+          }
+        },
+        {
+          "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 3,
+            "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "buyer",
+              "sats": 3700000
+            }
+          }
+        },
+        {
+          "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 4,
+            "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "seller",
+              "sats": 1850000
+            }
+          }
+        },
+        {
+          "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_finalize",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 5,
+            "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "timeoutAt": 1799719759
+            }
+          }
+        },
+        {
+          "rumorId": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.delivery_info",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 6,
+            "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "ackSeq": 3,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "mode": "ship",
+              "details": "88 Valencia Street, San Francisco, CA 94103"
+            }
+          }
+        },
+        {
+          "rumorId": "100c9d52e3133dda7b2c7d28f153017c8f43d47cbaeed4ac4a5d4ac35ee589c8",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.split_propose",
+            "tradeId": "trade_compat_v1",
+            "seq": 4,
+            "lamport": 7,
+            "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "ackSeq": 3,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "buyerSats": 1855000,
+              "sellerSats": 3695000
+            }
+          }
+        },
+        {
+          "rumorId": "fd2036584e14a11a4f505120f96fbe04ec113a1b8336dffa9d53ec3344604b36",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.split_accept",
+            "tradeId": "trade_compat_v1",
+            "seq": 4,
+            "lamport": 8,
+            "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "ackSeq": 4,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {}
+          }
+        }
+      ],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "partial",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerBoarded": true,
+        "sellerBoarded": true,
+        "flakeDeadline": null,
+        "timeoutAt": 1799719759,
+        "handoffMode": "meetup",
+        "handoffDetails": "San Francisco public meetup",
+        "deliveryMode": "ship",
+        "deliveryDetails": "88 Valencia Street, San Francisco, CA 94103",
+        "deliveryReady": true,
+        "deliveryHistory": [
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "mode": "ship",
+            "details": "88 Valencia Street, San Francisco, CA 94103",
+            "createdAt": 1798510159,
+            "seq": 3
+          }
+        ],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 1845000,
+            "buyer": 1855000,
+            "seller": 3695000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [
+          {
+            "id": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "type": "trade.offer",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.offer",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 1,
+              "prev": null,
+              "ackSeq": 0,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "method": "delivery",
+                "listing": {
+                  "d": "leica-m6",
+                  "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                  "title": "Leica M6 TTL, black chrome",
+                  "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                  "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                  "priceSats": 1850000,
+                  "geohash": "9q8yy",
+                  "location": "San Francisco",
+                  "bondRatio": 1,
+                  "timeoutSec": 1209600,
+                  "forfeit": "bfire@ambosspay.com",
+                  "forfeitAddress": "bfire@ambosspay.com",
+                  "forfeitLabel": "₿Fire Protocol Maintainers",
+                  "expiration": 1799719759,
+                  "image": "/listings/camera.svg",
+                  "images": [
+                    "/listings/camera.svg"
+                  ],
+                  "category": "cameras",
+                  "arkServer": "https://arkade.computer",
+                  "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                  "fulfillment": "both",
+                  "shippingRegion": "us",
+                  "customRegion": "",
+                  "radiusKm": 15,
+                  "scenarioId": "reliable",
+                  "scenarioBadge": "Reliable Trader",
+                  "reputationAttached": true,
+                  "market": "goods"
+                },
+                "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "priceSats": 1850000,
+                "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+                "buyerLud16": "buyer@wallet.com",
+                "sellerLud16": "seller@wallet.com",
+                "buyerDisplayName": "",
+                "sellerDisplayName": ""
+              }
+            }
+          },
+          {
+            "id": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "type": "trade.accept",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.accept",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 2,
+              "prev": null,
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+                "acceptedAt": 1798510159
+              }
+            }
+          },
+          {
+            "id": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "type": "trade.fund_psbt",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 3,
+              "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "buyer",
+                "sats": 3700000
+              }
+            }
+          },
+          {
+            "id": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "type": "trade.fund_psbt",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 4,
+              "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "seller",
+                "sats": 1850000
+              }
+            }
+          },
+          {
+            "id": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "type": "trade.fund_finalize",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_finalize",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 5,
+              "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "timeoutAt": 1799719759
+              }
+            }
+          },
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "type": "trade.delivery_info",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.delivery_info",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 6,
+              "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+              "ackSeq": 3,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "mode": "ship",
+                "details": "88 Valencia Street, San Francisco, CA 94103"
+              }
+            }
+          },
+          {
+            "id": "100c9d52e3133dda7b2c7d28f153017c8f43d47cbaeed4ac4a5d4ac35ee589c8",
+            "type": "trade.split_propose",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.split_propose",
+              "tradeId": "trade_compat_v1",
+              "seq": 4,
+              "lamport": 7,
+              "prev": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+              "ackSeq": 3,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "buyerSats": 1855000,
+                "sellerSats": 3695000
+              }
+            }
+          },
+          {
+            "id": "fd2036584e14a11a4f505120f96fbe04ec113a1b8336dffa9d53ec3344604b36",
+            "type": "trade.split_accept",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.split_accept",
+              "tradeId": "trade_compat_v1",
+              "seq": 4,
+              "lamport": 8,
+              "prev": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+              "ackSeq": 4,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {}
+            }
+          }
+        ],
+        "log": [
+          "Buyer sent an offer.",
+          "Seller accepted the offer.",
+          "Buyer locked a deposit.",
+          "Seller locked a deposit.",
+          "Both deposits are locked.",
+          "Buyer shared delivery details.",
+          "A split proposal is waiting.",
+          "Both sides agreed to a split."
+        ],
+        "invoices": {},
+        "payouts": {
+          "buyer": "buyer@wallet.com",
+          "seller": "seller@wallet.com"
+        },
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": false,
+        "shipped": false,
+        "offerMethod": "delivery",
+        "offerTerms": null,
+        "receivedAt": null,
+        "handoffPhotos": [],
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "offerExpiresAt": 1798596559,
+        "lockDeadline": null,
+        "acceptedAt": 1798510159,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+        "settledAt": null
+      },
+      "bufferedEvents": [],
+      "lamport": 8
+    }
+  },
+  "snapshots": {
+    "idle": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "idle",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerBoarded": false,
+        "sellerBoarded": false,
+        "flakeDeadline": null,
+        "timeoutAt": null,
+        "handoffMode": "meetup",
+        "handoffDetails": "San Francisco public meetup",
+        "deliveryMode": "meetup",
+        "deliveryDetails": "",
+        "deliveryReady": false,
+        "deliveryHistory": [],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 0,
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [],
+        "log": [],
+        "invoices": {},
+        "payouts": {},
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": false,
+        "shipped": false,
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754"
+      }
+    },
+    "offered": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [
+        {
+          "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.offer",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 1,
+            "prev": null,
+            "ackSeq": 0,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "method": "delivery",
+              "listing": {
+                "d": "leica-m6",
+                "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "title": "Leica M6 TTL, black chrome",
+                "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                "priceSats": 1850000,
+                "geohash": "9q8yy",
+                "location": "San Francisco",
+                "bondRatio": 1,
+                "timeoutSec": 1209600,
+                "forfeit": "bfire@ambosspay.com",
+                "forfeitAddress": "bfire@ambosspay.com",
+                "forfeitLabel": "₿Fire Protocol Maintainers",
+                "expiration": 1799719759,
+                "image": "/listings/camera.svg",
+                "images": [
+                  "/listings/camera.svg"
+                ],
+                "category": "cameras",
+                "arkServer": "https://arkade.computer",
+                "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "fulfillment": "both",
+                "shippingRegion": "us",
+                "customRegion": "",
+                "radiusKm": 15,
+                "scenarioId": "reliable",
+                "scenarioBadge": "Reliable Trader",
+                "reputationAttached": true,
+                "market": "goods"
+              },
+              "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "priceSats": 1850000,
+              "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+              "buyerLud16": "buyer@wallet.com",
+              "sellerLud16": "seller@wallet.com",
+              "buyerDisplayName": "",
+              "sellerDisplayName": ""
+            }
+          }
+        }
+      ],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "offered",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "",
+        "buyerBoarded": false,
+        "sellerBoarded": false,
+        "flakeDeadline": null,
+        "timeoutAt": null,
+        "handoffMode": "meetup",
+        "handoffDetails": "San Francisco public meetup",
+        "deliveryMode": "meetup",
+        "deliveryDetails": "",
+        "deliveryReady": false,
+        "deliveryHistory": [],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 0,
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [
+          {
+            "id": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "type": "trade.offer",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.offer",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 1,
+              "prev": null,
+              "ackSeq": 0,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "method": "delivery",
+                "listing": {
+                  "d": "leica-m6",
+                  "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                  "title": "Leica M6 TTL, black chrome",
+                  "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                  "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                  "priceSats": 1850000,
+                  "geohash": "9q8yy",
+                  "location": "San Francisco",
+                  "bondRatio": 1,
+                  "timeoutSec": 1209600,
+                  "forfeit": "bfire@ambosspay.com",
+                  "forfeitAddress": "bfire@ambosspay.com",
+                  "forfeitLabel": "₿Fire Protocol Maintainers",
+                  "expiration": 1799719759,
+                  "image": "/listings/camera.svg",
+                  "images": [
+                    "/listings/camera.svg"
+                  ],
+                  "category": "cameras",
+                  "arkServer": "https://arkade.computer",
+                  "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                  "fulfillment": "both",
+                  "shippingRegion": "us",
+                  "customRegion": "",
+                  "radiusKm": 15,
+                  "scenarioId": "reliable",
+                  "scenarioBadge": "Reliable Trader",
+                  "reputationAttached": true,
+                  "market": "goods"
+                },
+                "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "priceSats": 1850000,
+                "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+                "buyerLud16": "buyer@wallet.com",
+                "sellerLud16": "seller@wallet.com",
+                "buyerDisplayName": "",
+                "sellerDisplayName": ""
+              }
+            }
+          }
+        ],
+        "log": [
+          "Buyer sent an offer."
+        ],
+        "invoices": {},
+        "payouts": {},
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": false,
+        "shipped": false,
+        "offerMethod": "delivery",
+        "offerTerms": null,
+        "receivedAt": null,
+        "handoffPhotos": [],
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "offerExpiresAt": 1798596559,
+        "lockDeadline": null,
+        "acceptedAt": null,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+        "settledAt": null
+      },
+      "bufferedEvents": [],
+      "lamport": 1
+    },
+    "locked": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [
+        {
+          "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.offer",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 1,
+            "prev": null,
+            "ackSeq": 0,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "method": "delivery",
+              "listing": {
+                "d": "leica-m6",
+                "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "title": "Leica M6 TTL, black chrome",
+                "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                "priceSats": 1850000,
+                "geohash": "9q8yy",
+                "location": "San Francisco",
+                "bondRatio": 1,
+                "timeoutSec": 1209600,
+                "forfeit": "bfire@ambosspay.com",
+                "forfeitAddress": "bfire@ambosspay.com",
+                "forfeitLabel": "₿Fire Protocol Maintainers",
+                "expiration": 1799719759,
+                "image": "/listings/camera.svg",
+                "images": [
+                  "/listings/camera.svg"
+                ],
+                "category": "cameras",
+                "arkServer": "https://arkade.computer",
+                "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "fulfillment": "both",
+                "shippingRegion": "us",
+                "customRegion": "",
+                "radiusKm": 15,
+                "scenarioId": "reliable",
+                "scenarioBadge": "Reliable Trader",
+                "reputationAttached": true,
+                "market": "goods"
+              },
+              "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "priceSats": 1850000,
+              "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+              "buyerLud16": "buyer@wallet.com",
+              "sellerLud16": "seller@wallet.com",
+              "buyerDisplayName": "",
+              "sellerDisplayName": ""
+            }
+          }
+        },
+        {
+          "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.accept",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 2,
+            "prev": null,
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+              "acceptedAt": 1798510159
+            }
+          }
+        },
+        {
+          "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 3,
+            "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "buyer",
+              "sats": 3700000
+            }
+          }
+        },
+        {
+          "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 4,
+            "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "seller",
+              "sats": 1850000
+            }
+          }
+        },
+        {
+          "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_finalize",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 5,
+            "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "timeoutAt": 1799719759
+            }
+          }
+        }
+      ],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "locked",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerBoarded": true,
+        "sellerBoarded": true,
+        "flakeDeadline": null,
+        "timeoutAt": 1799719759,
+        "handoffMode": "meetup",
+        "handoffDetails": "San Francisco public meetup",
+        "deliveryMode": "meetup",
+        "deliveryDetails": "",
+        "deliveryReady": false,
+        "deliveryHistory": [],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 0,
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [
+          {
+            "id": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "type": "trade.offer",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.offer",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 1,
+              "prev": null,
+              "ackSeq": 0,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "method": "delivery",
+                "listing": {
+                  "d": "leica-m6",
+                  "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                  "title": "Leica M6 TTL, black chrome",
+                  "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                  "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                  "priceSats": 1850000,
+                  "geohash": "9q8yy",
+                  "location": "San Francisco",
+                  "bondRatio": 1,
+                  "timeoutSec": 1209600,
+                  "forfeit": "bfire@ambosspay.com",
+                  "forfeitAddress": "bfire@ambosspay.com",
+                  "forfeitLabel": "₿Fire Protocol Maintainers",
+                  "expiration": 1799719759,
+                  "image": "/listings/camera.svg",
+                  "images": [
+                    "/listings/camera.svg"
+                  ],
+                  "category": "cameras",
+                  "arkServer": "https://arkade.computer",
+                  "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                  "fulfillment": "both",
+                  "shippingRegion": "us",
+                  "customRegion": "",
+                  "radiusKm": 15,
+                  "scenarioId": "reliable",
+                  "scenarioBadge": "Reliable Trader",
+                  "reputationAttached": true,
+                  "market": "goods"
+                },
+                "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "priceSats": 1850000,
+                "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+                "buyerLud16": "buyer@wallet.com",
+                "sellerLud16": "seller@wallet.com",
+                "buyerDisplayName": "",
+                "sellerDisplayName": ""
+              }
+            }
+          },
+          {
+            "id": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "type": "trade.accept",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.accept",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 2,
+              "prev": null,
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+                "acceptedAt": 1798510159
+              }
+            }
+          },
+          {
+            "id": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "type": "trade.fund_psbt",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 3,
+              "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "buyer",
+                "sats": 3700000
+              }
+            }
+          },
+          {
+            "id": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "type": "trade.fund_psbt",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 4,
+              "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "seller",
+                "sats": 1850000
+              }
+            }
+          },
+          {
+            "id": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "type": "trade.fund_finalize",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_finalize",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 5,
+              "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "timeoutAt": 1799719759
+              }
+            }
+          }
+        ],
+        "log": [
+          "Buyer sent an offer.",
+          "Seller accepted the offer.",
+          "Buyer locked a deposit.",
+          "Seller locked a deposit.",
+          "Both deposits are locked."
+        ],
+        "invoices": {},
+        "payouts": {},
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": false,
+        "shipped": false,
+        "offerMethod": "delivery",
+        "offerTerms": null,
+        "receivedAt": null,
+        "handoffPhotos": [],
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "offerExpiresAt": 1798596559,
+        "lockDeadline": null,
+        "acceptedAt": 1798510159,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+        "settledAt": null
+      },
+      "bufferedEvents": [],
+      "lamport": 5
+    },
+    "delivered": {
+      "id": "trade_compat_v1",
+      "demo": false,
+      "userRole": "buyer",
+      "updatedAt": 1798510159,
+      "events": [
+        {
+          "rumorId": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.offer",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 1,
+            "prev": null,
+            "ackSeq": 0,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "method": "delivery",
+              "listing": {
+                "d": "leica-m6",
+                "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "title": "Leica M6 TTL, black chrome",
+                "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                "priceSats": 1850000,
+                "geohash": "9q8yy",
+                "location": "San Francisco",
+                "bondRatio": 1,
+                "timeoutSec": 1209600,
+                "forfeit": "bfire@ambosspay.com",
+                "forfeitAddress": "bfire@ambosspay.com",
+                "forfeitLabel": "₿Fire Protocol Maintainers",
+                "expiration": 1799719759,
+                "image": "/listings/camera.svg",
+                "images": [
+                  "/listings/camera.svg"
+                ],
+                "category": "cameras",
+                "arkServer": "https://arkade.computer",
+                "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "fulfillment": "both",
+                "shippingRegion": "us",
+                "customRegion": "",
+                "radiusKm": 15,
+                "scenarioId": "reliable",
+                "scenarioBadge": "Reliable Trader",
+                "reputationAttached": true,
+                "market": "goods"
+              },
+              "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+              "priceSats": 1850000,
+              "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+              "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+              "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+              "buyerLud16": "buyer@wallet.com",
+              "sellerLud16": "seller@wallet.com",
+              "buyerDisplayName": "",
+              "sellerDisplayName": ""
+            }
+          }
+        },
+        {
+          "rumorId": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.accept",
+            "tradeId": "trade_compat_v1",
+            "seq": 1,
+            "lamport": 2,
+            "prev": null,
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+              "acceptedAt": 1798510159
+            }
+          }
+        },
+        {
+          "rumorId": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 3,
+            "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "ackSeq": 1,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "buyer",
+              "sats": 3700000
+            }
+          }
+        },
+        {
+          "rumorId": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_psbt",
+            "tradeId": "trade_compat_v1",
+            "seq": 2,
+            "lamport": 4,
+            "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "role": "seller",
+              "sats": 1850000
+            }
+          }
+        },
+        {
+          "rumorId": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+          "authorTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.fund_finalize",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 5,
+            "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "ackSeq": 2,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "timeoutAt": 1799719759
+            }
+          }
+        },
+        {
+          "rumorId": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+          "authorTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+          "createdAt": 1798510159,
+          "envelope": {
+            "bf": "0.2",
+            "type": "trade.delivery_info",
+            "tradeId": "trade_compat_v1",
+            "seq": 3,
+            "lamport": 6,
+            "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "ackSeq": 3,
+            "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+            "body": {
+              "mode": "ship",
+              "details": "88 Valencia Street, San Francisco, CA 94103"
+            }
+          }
+        }
+      ],
+      "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+      "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+      "actors": {
+        "buyerSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7",
+        "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerArkSecret": "efeb2f1601ca4d330ab531302f394a36e8668740e14a9028ced4e6fcd78d3e55",
+        "sellerArkSecret": "2c3fd8929c1fd3a7ea0db58cccb2673ee53a012f90a6752f4a040fc496e5ac08",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "buyerTradeSecret": "6ecae6d0c119c15197265934f5f6a259b39755e9a85519c099a2a3b1a37c50c3",
+        "sellerTradeSecret": "9ae0b5e28d17d74a349bd4b6b46ccb1ec74d24d0b055ccdabcc00e1ca49c0bf7"
+      },
+      "trade": {
+        "tradeId": "trade_compat_v1",
+        "listing": {
+          "id": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa:leica-m6",
+          "d": "leica-m6",
+          "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "title": "Leica M6 TTL, black chrome",
+          "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+          "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+          "priceSats": 1850000,
+          "geohash": "9q8yy",
+          "location": "San Francisco",
+          "status": "active",
+          "arkServer": "https://arkade.computer",
+          "bondRatio": 1,
+          "timeoutSec": 1209600,
+          "forfeit": "bfire@ambosspay.com",
+          "forfeitAddress": "bfire@ambosspay.com",
+          "forfeitLabel": "₿Fire Protocol Maintainers",
+          "expiration": 1799719759,
+          "image": "/listings/camera.svg",
+          "images": [
+            "/listings/camera.svg"
+          ],
+          "category": "cameras",
+          "market": "goods",
+          "fulfillment": "both",
+          "shippingRegion": "us",
+          "customRegion": "",
+          "radiusKm": 15,
+          "approxLat": 37.77099609375,
+          "approxLng": -122.40966796875,
+          "scenarioId": "reliable",
+          "scenarioBadge": "Reliable Trader",
+          "reputationAttached": true,
+          "tradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+          "event": {
+            "kind": 30402,
+            "created_at": 1798506559,
+            "content": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+            "tags": [
+              [
+                "d",
+                "leica-m6"
+              ],
+              [
+                "title",
+                "Leica M6 TTL, black chrome"
+              ],
+              [
+                "summary",
+                "Practice scenario: the seller accepts, locks, and hands off cleanly."
+              ],
+              [
+                "price",
+                "1850000",
+                "sat"
+              ],
+              [
+                "g",
+                "9q8yy"
+              ],
+              [
+                "location",
+                "San Francisco"
+              ],
+              [
+                "status",
+                "active"
+              ],
+              [
+                "ark_server",
+                "https://arkade.computer"
+              ],
+              [
+                "bond_ratio",
+                "1"
+              ],
+              [
+                "timeout_sec",
+                "1209600"
+              ],
+              [
+                "forfeit",
+                "bfire@ambosspay.com"
+              ],
+              [
+                "forfeit_label",
+                "₿Fire Protocol Maintainers"
+              ],
+              [
+                "image",
+                "/listings/camera.svg"
+              ],
+              [
+                "t",
+                "cameras"
+              ],
+              [
+                "t",
+                "bfire"
+              ],
+              [
+                "fulfillment",
+                "both"
+              ],
+              [
+                "region",
+                "us"
+              ],
+              [
+                "radius",
+                "15"
+              ],
+              [
+                "scenario",
+                "reliable"
+              ],
+              [
+                "scenario_badge",
+                "Reliable Trader"
+              ],
+              [
+                "published_at",
+                "1798506559"
+              ],
+              [
+                "expiration",
+                "1799719759"
+              ],
+              [
+                "alt",
+                "BFire practice scenario: Reliable Trader"
+              ]
+            ],
+            "pubkey": "4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa",
+            "id": "aaafd982538287928c3a7caa7d042569ed6e612b9f94cfd11bea156167d5cc21",
+            "sig": "38aeae071d78813a9eb704f8437c8d9ea419cc4dbb6c7ec50d6f0cdc3f076412a05a5168855225b484805cdb4f8e63de3f09fed4fc2a08733c6594b35e9ccd13"
+          },
+          "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+          "sample": true
+        },
+        "stage": "locked",
+        "sandbox": false,
+        "buyerLud16": "buyer@wallet.com",
+        "sellerLud16": "seller@wallet.com",
+        "buyerDisplayName": "",
+        "sellerDisplayName": "",
+        "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+        "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+        "buyerBoarded": true,
+        "sellerBoarded": true,
+        "flakeDeadline": null,
+        "timeoutAt": 1799719759,
+        "handoffMode": "meetup",
+        "handoffDetails": "San Francisco public meetup",
+        "deliveryMode": "ship",
+        "deliveryDetails": "88 Valencia Street, San Francisco, CA 94103",
+        "deliveryReady": true,
+        "deliveryHistory": [
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "mode": "ship",
+            "details": "88 Valencia Street, San Francisco, CA 94103",
+            "createdAt": 1798510159,
+            "seq": 3
+          }
+        ],
+        "partialDelta": 0,
+        "escrow": null,
+        "payoff": {
+          "priceSats": 1850000,
+          "bondRatio": 1,
+          "sellerBond": 1850000,
+          "buyerBond": 1850000,
+          "buyerLock": 3700000,
+          "totalLocked": 5550000,
+          "happy": {
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "partial": {
+            "delta": 0,
+            "seller": 3700000,
+            "buyer": 1850000
+          },
+          "cancel": {
+            "seller": 1850000,
+            "buyer": 3700000
+          },
+          "forfeit": {
+            "donation": 5550000,
+            "seller": 0,
+            "buyer": 0
+          }
+        },
+        "handshake": [
+          {
+            "id": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+            "type": "trade.offer",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.offer",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 1,
+              "prev": null,
+              "ackSeq": 0,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "method": "delivery",
+                "listing": {
+                  "d": "leica-m6",
+                  "pubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                  "title": "Leica M6 TTL, black chrome",
+                  "summary": "Practice scenario: the seller accepts, locks, and hands off cleanly.",
+                  "description": "Honest 0.72 finder, light brassing on the baseplate. Meetup in the Mission or insured ship.",
+                  "priceSats": 1850000,
+                  "geohash": "9q8yy",
+                  "location": "San Francisco",
+                  "bondRatio": 1,
+                  "timeoutSec": 1209600,
+                  "forfeit": "bfire@ambosspay.com",
+                  "forfeitAddress": "bfire@ambosspay.com",
+                  "forfeitLabel": "₿Fire Protocol Maintainers",
+                  "expiration": 1799719759,
+                  "image": "/listings/camera.svg",
+                  "images": [
+                    "/listings/camera.svg"
+                  ],
+                  "category": "cameras",
+                  "arkServer": "https://arkade.computer",
+                  "naddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                  "fulfillment": "both",
+                  "shippingRegion": "us",
+                  "customRegion": "",
+                  "radiusKm": 15,
+                  "scenarioId": "reliable",
+                  "scenarioBadge": "Reliable Trader",
+                  "reputationAttached": true,
+                  "market": "goods"
+                },
+                "listingNaddr": "naddr1qvzqqqrkcgpzqne4t0wt0nq27u5w70xwh9s4myrgfw6m9jjlskdtpu9hqsr4sud2qqyxcetfvdsj6mfkugc2cl",
+                "priceSats": 1850000,
+                "buyerPubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerPubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+                "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+                "buyerArkPk": "4e62c15eddbf6205c08c2f54715d8ce7e5b24bd0a812fa4643d89efc2433c750",
+                "buyerLud16": "buyer@wallet.com",
+                "sellerLud16": "seller@wallet.com",
+                "buyerDisplayName": "",
+                "sellerDisplayName": ""
+              }
+            }
+          },
+          {
+            "id": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+            "type": "trade.accept",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.accept",
+              "tradeId": "trade_compat_v1",
+              "seq": 1,
+              "lamport": 2,
+              "prev": null,
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "sellerArkPk": "762df3394b9582459a089858ca577e1c3a2ad9c84995aa8fb74e254a2e569750",
+                "acceptedAt": 1798510159
+              }
+            }
+          },
+          {
+            "id": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+            "type": "trade.fund_psbt",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 3,
+              "prev": "4249001cfc11b44955e0014e03172f585135e3a3c0547667486310fb096e7921",
+              "ackSeq": 1,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "buyer",
+                "sats": 3700000
+              }
+            }
+          },
+          {
+            "id": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+            "type": "trade.fund_psbt",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_psbt",
+              "tradeId": "trade_compat_v1",
+              "seq": 2,
+              "lamport": 4,
+              "prev": "735a9c886f3d1702e83c193a39dd172e836f3fe3dbb4ae8a2fbb9a155c343af9",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "role": "seller",
+                "sats": 1850000
+              }
+            }
+          },
+          {
+            "id": "c5b17346f49032907bbbd30e23c7c5782a517abbdbcbb9ce49dea8447ffe2707",
+            "type": "trade.fund_finalize",
+            "from": "seller",
+            "to": "buyer",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.fund_finalize",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 5,
+              "prev": "b362f6f3ccdcbb7b4997b7bb660ffc859dbfbe302e94f1191121e42ee5d98ece",
+              "ackSeq": 2,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "timeoutAt": 1799719759
+              }
+            }
+          },
+          {
+            "id": "e55471622c4d56c7bad4dba7075defe6ae2d11656501db65aa2867ad605f6534",
+            "type": "trade.delivery_info",
+            "from": "buyer",
+            "to": "seller",
+            "createdAt": 1798510159,
+            "payload": {
+              "bf": "0.2",
+              "type": "trade.delivery_info",
+              "tradeId": "trade_compat_v1",
+              "seq": 3,
+              "lamport": 6,
+              "prev": "dddb53270d4671e49341e5c43649dfb86d8dbcfc7d65995422bf95d8105744b6",
+              "ackSeq": 3,
+              "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+              "body": {
+                "mode": "ship",
+                "details": "88 Valencia Street, San Francisco, CA 94103"
+              }
+            }
+          }
+        ],
+        "log": [
+          "Buyer sent an offer.",
+          "Seller accepted the offer.",
+          "Buyer locked a deposit.",
+          "Seller locked a deposit.",
+          "Both deposits are locked.",
+          "Buyer shared delivery details."
+        ],
+        "invoices": {},
+        "payouts": {},
+        "clock": 1798510159,
+        "clockAt": 1798510159,
+        "detailsReady": false,
+        "shipped": false,
+        "offerMethod": "delivery",
+        "offerTerms": null,
+        "receivedAt": null,
+        "handoffPhotos": [],
+        "chat": [],
+        "cancelRequest": null,
+        "partialRequest": null,
+        "splitRequest": null,
+        "offerExpiresAt": 1798596559,
+        "lockDeadline": null,
+        "acceptedAt": 1798510159,
+        "buyerTradePubkey": "ba30854b93f13a2bad50d382124f925a0b7eb8c76f6e437934e27891bad37929",
+        "sellerTradePubkey": "d045d542691d51eda47d1039c643451aee55675512892e377e151154f6b2f751",
+        "termsHash": "1bacaf7997b323aad5b1b5be56eef1b136ef08d7ec60907882bb5390c5161754",
+        "settledAt": null
+      },
+      "bufferedEvents": [],
+      "lamport": 6
+    }
+  }
+}

@@ -317,6 +317,7 @@ export async function handleStartTrade(
   input: {
     naddr: string
     method?: OfferMethod
+    shippingZone?: string
     dry_run?: boolean
     lud16?: string
   },
@@ -374,6 +375,7 @@ export async function handleStartTrade(
       buyerArkPk: ark.pubkey,
       buyerLud16: lud16,
       method: input.method ?? null,
+      shippingZone: input.method === 'delivery' ? input.shippingZone : undefined,
     }),
   })
   const wrap = wrapTradeMessage(buyerTradeSecretHex, sellerTradePubkey, envelope)

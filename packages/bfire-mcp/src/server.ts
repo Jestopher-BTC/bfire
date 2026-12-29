@@ -129,7 +129,7 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
     'bfire_start_trade',
     {
       description:
-        'Validate a listing against policy, generate an ephemeral trade keypair, and plan a trade.offer. dry_run defaults to true. Live offers are disabled in v1.',
+        'Validate a listing against policy, generate an ephemeral trade keypair, and plan a trade.offer. Optional shippingZone is forwarded only for delivery. dry_run defaults to true. Live offers are disabled in v1.',
       inputSchema: startTradeSchema,
     },
     async (args) => asContent(await handleStartTrade(runtime, args)),

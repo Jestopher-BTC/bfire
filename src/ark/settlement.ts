@@ -8,7 +8,7 @@ import {
   type OperatorProvider,
 } from '@arkade-os/sdk'
 import { bytesToHex } from '../lib/bytes'
-import { computePayoff, isValidPartialDelta } from '../protocol/payoff'
+import { computePayoff, isValidPartialDelta, isValidSplitPayout } from '../protocol/payoff'
 import { operatorUrlFor, type ArkadeNetworkName } from '../protocol/constants'
 import type { StoredTrade } from '../types'
 import { decodeArkPayout, madEscrowPayoff } from './madEscrow'
@@ -74,6 +74,8 @@ export interface SettlementContext {
   buyerAddress: string
   sellerAddress: string
   partialDelta?: number
+  buyerSats?: number
+  sellerSats?: number
   now?: number
 }
 
@@ -138,8 +140,8 @@ export function expectedSettlementOutputs(input: {
   if (input.action === 'partial') {
     const split = partialSplit(input)
     return [
-      payoutMeta(input.sellerAddress, input.network, split.sellerSats, 'seller'),
-      payoutMeta(input.buyerAddress, input.network, split.buyerSats, 'buyer'),
+      ...(split.sellerSats > 0 ? [payoutMeta(input.sellerAddress, input.network, split.sellerSats, 'seller')] : []),
+      ...(split.buyerSats > 0 ? [payoutMeta(input.buyerAddress, input.network, split.buyerSats, 'buyer')] : []),
     ]
   }
   return [payoutMeta(input.forfeitAddress, input.network, payoff.forfeit.destinationSats, 'forfeit')]
@@ -168,10 +170,13 @@ function partialSplit(input: {
     if (input.buyerSats + input.sellerSats !== total) {
       throw new Error('Partial refund outputs must sum to the locked escrow total')
     }
+    if (!isValidSplitPayout(input.priceSats, input.bondRatio, input.buyerSats, input.sellerSats, { live: true })) {
+      throw new Error('Split amounts must stay inside the locked pot.')
+    }
     return {
       buyerSats: input.buyerSats,
       sellerSats: input.sellerSats,
-      delta: input.partialDelta ?? Math.max(0, input.buyerSats - input.bondSats),
+      delta: input.partialDelta ?? input.buyerSats - input.bondSats,
     }
   }
   const delta = input.partialDelta ?? 0
@@ -234,6 +239,8 @@ async function buildActionTx(
     sellerAddress: ctx.sellerAddress,
     operator,
     partialDelta: ctx.partialDelta,
+    buyerSats: ctx.buyerSats,
+    sellerSats: ctx.sellerSats,
     exitDelay: ctx.escrow.exitDelay,
   })
   return { unsigned: built.unsigned, outputs: built.outputs, builtSettle: built }
@@ -463,6 +470,8 @@ export async function settlementContextFromTrade(input: {
     buyerAddress: live.buyer.address,
     sellerAddress: live.seller.address,
     partialDelta: input.partialDelta,
+    buyerSats: input.stored.trade.splitRequest?.buyerSats,
+    sellerSats: input.stored.trade.splitRequest?.sellerSats,
     now: input.now,
   }
 }

@@ -1,6 +1,6 @@
 import type { ArkTxInput, Identity, OperatorInfo, RelativeTimelock } from '@arkade-os/sdk'
 import { bytesToHex } from '../lib/bytes'
-import { computePayoff, isValidPartialDelta } from '../protocol/payoff'
+import { computePayoff, isValidPartialDelta, isValidSplitPayout } from '../protocol/payoff'
 import type { ArkadeNetworkName } from '../protocol/constants'
 import { decodeArkPayout, madEscrowPayoff } from './madEscrow'
 import { assertEscrowTimeout, buildMadEscrowVtxo, type MadEscrowVtxo } from './madVtxo'
@@ -65,6 +65,8 @@ export async function buildCooperativeSettleTx(input: {
   sellerAddress: string
   operator: Pick<OperatorInfo, 'checkpointTapscript' | 'forfeitPubkey' | 'network'>
   partialDelta?: number
+  buyerSats?: number
+  sellerSats?: number
   nextTimeoutAt?: number
   batchExpiry?: number
   exitDelay?: RelativeTimelock
@@ -89,16 +91,35 @@ export async function buildCooperativeSettleTx(input: {
     outputs.push(buyer.output, seller.output)
     meta.push(buyer.meta, seller.meta)
   } else if (input.action === 'partial') {
-    const delta = input.partialDelta ?? 0
-    if (!isValidPartialDelta(input.priceSats, delta)) {
-      throw new Error('A partial refund must be at least 1 sat and less than the item price.')
+    const bondRatio = input.bondSats / input.priceSats
+    let buyerSats: number
+    let sellerSats: number
+    if (input.buyerSats !== undefined && input.sellerSats !== undefined) {
+      buyerSats = input.buyerSats
+      sellerSats = input.sellerSats
+      if (!isValidSplitPayout(input.priceSats, bondRatio, buyerSats, sellerSats, { live: true })) {
+        throw new Error('Split amounts must stay inside the locked pot.')
+      }
+    } else {
+      const delta = input.partialDelta ?? 0
+      if (!isValidPartialDelta(input.priceSats, delta)) {
+        throw new Error('A partial refund must be at least 1 sat and less than the item price.')
+      }
+      const split = computePayoff(input.priceSats, bondRatio, delta)
+      if (!split.partial) throw new Error('Partial payoff missing')
+      buyerSats = split.partial.buyer
+      sellerSats = split.partial.seller
     }
-    const split = computePayoff(input.priceSats, input.bondSats / input.priceSats, delta)
-    if (!split.partial) throw new Error('Partial payoff missing')
-    const seller = payout(input.sellerAddress, network, split.partial.seller, 'seller')
-    const buyer = payout(input.buyerAddress, network, split.partial.buyer, 'buyer')
-    outputs.push(seller.output, buyer.output)
-    meta.push(seller.meta, buyer.meta)
+    if (sellerSats > 0) {
+      const seller = payout(input.sellerAddress, network, sellerSats, 'seller')
+      outputs.push(seller.output)
+      meta.push(seller.meta)
+    }
+    if (buyerSats > 0) {
+      const buyer = payout(input.buyerAddress, network, buyerSats, 'buyer')
+      outputs.push(buyer.output)
+      meta.push(buyer.meta)
+    }
   } else {
     const nextTimeoutAt = input.nextTimeoutAt
     if (!nextTimeoutAt) throw new Error('rollover requires nextTimeoutAt')

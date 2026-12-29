@@ -104,7 +104,8 @@ describe('live terms before sats lock', () => {
 
   it('allows only splits the settle transaction can build', () => {
     expect(() => assertSettleableSplit(listing, 15_000)).not.toThrow()
-    expect(() => assertSettleableSplit(listing, 0)).toThrow()
+    expect(() => assertSettleableSplit(listing, 8_000)).not.toThrow()
+    expect(() => assertSettleableSplit(listing, 0)).not.toThrow()
     expect(() => assertSettleableSplit(listing, 20_000)).toThrow()
   })
 })

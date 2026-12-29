@@ -1,4 +1,4 @@
-import { bondAmounts, computePayoff } from '../protocol/payoff'
+import { bondAmounts, computePayoff, splitPayoutError } from '../protocol/payoff'
 import { isBtcListing } from '../lib/btcOffers'
 import { TIER_TRUSTED } from '../protocol/reputation'
 import { ARKADE_DUST_SATS, MAX_TRADE_TIMEOUT_SEC } from '../protocol/constants'
@@ -44,14 +44,19 @@ export function assertSafeDeadline(timeoutAt: number | null, now = Math.floor(Da
   }
 }
 
-/** A live split can only move part of the item price. Both deposits return in full. */
+/**
+ * A live split can refund part of the item price or pay the seller extra from the buyer deposit.
+ * Both amounts must stay inside the locked pot, and a full refund still uses mutual cancel.
+ */
 export function assertSettleableSplit(listing: Pick<Listing, 'priceSats' | 'bondRatio'>, buyerSats: number): void {
   const payoff = computePayoff(listing.priceSats, listing.bondRatio)
-  const min = payoff.buyerBond + 1
-  const max = payoff.buyerBond + listing.priceSats - 1
-  if (!Number.isInteger(buyerSats) || buyerSats < min || buyerSats > max) {
+  const sellerSats = payoff.totalLocked - buyerSats
+  const error = splitPayoutError(listing.priceSats, listing.bondRatio, buyerSats, sellerSats, { live: true })
+  if (error) {
+    const min = 0
+    const max = payoff.buyerBond + listing.priceSats - 1
     throw new Error(
-      `A live split must give the buyer between ${min.toLocaleString()} and ${max.toLocaleString()} sats. Use mutual cancel for a full refund.`,
+      `${error} A live split must give the buyer between ${min.toLocaleString()} and ${max.toLocaleString()} sats. Use mutual cancel for a full refund.`,
     )
   }
 }

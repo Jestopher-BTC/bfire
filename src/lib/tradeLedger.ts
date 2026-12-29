@@ -1,5 +1,5 @@
 import { isBtcListing, listingPaymentRail, paymentRailLabel } from './btcOffers'
-import { formatChatWhen, lud16Handle } from './format'
+import { formatChatWhen, formatSats, lud16Handle } from './format'
 import { formatAmount } from './priceUnit'
 import {
   currentUserStep,
@@ -72,6 +72,31 @@ export function splitFromDiscount(trade: TradeState, delta: number): { buyerSats
     buyerSats: trade.payoff.happy.buyer + delta,
     sellerSats: trade.payoff.happy.seller - delta,
   }
+}
+
+export function extraToSellerFromSplit(trade: TradeState): number | null {
+  const split = trade.splitRequest
+  if (!split) return null
+  const extra = split.sellerSats - trade.payoff.happy.seller
+  if (extra < 1) return null
+  if (split.buyerSats !== trade.payoff.happy.buyer - extra) return null
+  if (split.buyerSats + split.sellerSats !== trade.payoff.totalLocked) return null
+  return extra
+}
+
+export function splitFromSellerExtra(trade: TradeState, extraSats: number): { buyerSats: number; sellerSats: number } {
+  return {
+    buyerSats: trade.payoff.happy.buyer - extraSats,
+    sellerSats: trade.payoff.happy.seller + extraSats,
+  }
+}
+
+export function payoutAdjustmentCopy(trade: TradeState, buyerSats: number, sellerSats: number): string {
+  const extra = sellerSats - trade.payoff.happy.seller
+  if (extra > 0) return `+${formatSats(extra)} to seller for shipping/tip`
+  const refund = buyerSats - trade.payoff.happy.buyer
+  if (refund > 0) return `−${formatSats(refund)} refund to buyer`
+  return 'No change from the original payout'
 }
 
 export function handoffSummary(trade: TradeState, previewMethod?: OfferMethod | null): string {

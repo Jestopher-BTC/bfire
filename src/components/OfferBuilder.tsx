@@ -3,7 +3,7 @@ import { isBtcListing } from '../lib/btcOffers'
 import { formatAmount } from '../lib/priceUnit'
 import { defaultHandoffMode } from '../lib/tradeGuide'
 import { listingFulfillment } from '../lib/listingLocation'
-import { MIN_OFFER_SATS } from '../protocol/offerTerms'
+import { MIN_OFFER_SATS, SHIPPING_ZONE_MAX_LEN, trimShippingZone } from '../protocol/offerTerms'
 import { bondAmounts } from '../protocol/payoff'
 import type { Listing, OfferMethod, OfferTerms } from '../types'
 import { AmountStepper } from './AmountStepper'
@@ -15,6 +15,7 @@ export interface OfferDraft {
   terms: OfferTerms
   method: OfferMethod | null
   message: string
+  shippingZone?: string
 }
 
 const METHODS: { id: OfferMethod; label: string; icon: LineIconName; hint: string }[] = [
@@ -58,6 +59,7 @@ export function OfferBuilder({
   const [deliverySats, setDeliverySats] = useState(0)
   const [bondRatio, setBondRatio] = useState(listing.bondRatio)
   const [message, setMessage] = useState('')
+  const [shippingZone, setShippingZone] = useState('')
   const btc = isBtcListing(listing)
   useEffect(() => {
     onDraftChange?.({ method })
@@ -73,7 +75,14 @@ export function OfferBuilder({
       data-offer-builder="true"
       onSubmit={(event) => {
         event.preventDefault()
-        onSend({ terms: { itemSats, extraSats, bondRatio }, method, message: message.trim() })
+        onSend({
+          terms: { itemSats, extraSats, bondRatio },
+          method,
+          message: message.trim(),
+          ...(method === 'delivery' && trimShippingZone(shippingZone)
+            ? { shippingZone: trimShippingZone(shippingZone) }
+            : {}),
+        })
       }}
     >
       {method && !btc ? (
@@ -119,6 +128,22 @@ export function OfferBuilder({
               step={5}
               onChange={setDeliverySats}
             />
+          ) : null}
+          {method === 'delivery' ? (
+            <label>
+              ZIP / city / state / country (optional)
+              <input
+                aria-label="ZIP / city / state / country (optional)"
+                value={shippingZone}
+                maxLength={SHIPPING_ZONE_MAX_LEN}
+                onChange={(event) => setShippingZone(event.target.value)}
+                placeholder="90210, CA, US"
+                autoComplete="off"
+              />
+              <span className="muted">
+                Helps the seller estimate shipping before accepting. Exact street address is only shared after both deposits lock.
+              </span>
+            </label>
           ) : null}
         </section>
       )}

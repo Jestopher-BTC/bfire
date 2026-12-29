@@ -65,6 +65,11 @@ export function ProtocolSyncLog({ stored }: { stored: StoredTrade }) {
           Resync {log.sequences.needsResync ? 'needed' : 'caught up'}
           {log.sequences.buffered ? ` · ${log.sequences.buffered} buffered` : ''}
         </p>
+        <p className="muted" data-peer-ack-detail="true">
+          Peer acked seq {log.sequences.peerAckSeq}
+          {log.sequences.pendingSeqs.length ? ` · pending ${log.sequences.pendingSeqs.join(', ')}` : ' · nothing pending'}
+          {` · republish attempts ${log.sequences.republishAttempts}`}
+        </p>
       </section>
       <section>
         <h3>Arkade transactions</h3>

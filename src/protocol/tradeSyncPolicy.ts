@@ -60,6 +60,9 @@ export interface TradeSyncPolicy {
   shouldReplay: (rumorId: string) => boolean
   /** Claim a rumor for a resync reply re-wrap. False when in flight or replayed/sent within the cooldown. */
   beginReplay: (rumorId: string) => boolean
+  /** Unacked state events keep retrying until the peer acks. Cooldown only, no attempt cap. */
+  shouldRepublishUnacked: (rumorId: string) => boolean
+  beginRepublish: (rumorId: string) => boolean
   wasPublished: (rumorId: string) => boolean
   canResend: (rumorId: string) => boolean
   shouldSend: (rumorId: string) => boolean
@@ -146,6 +149,17 @@ export function createTradeSyncPolicy(now: () => number = () => Date.now()): Tra
       if (!record) return true
       return now() - record.lastSentAt >= TRADE_RESEND_COOLDOWN_MS
     },
+    shouldRepublishUnacked(rumorId: string) {
+      if (inFlight.has(rumorId)) return false
+      const record = recordFor(rumorId)
+      if (!record) return true
+      return now() - record.lastSentAt >= TRADE_RESEND_COOLDOWN_MS
+    },
+    beginRepublish(rumorId: string) {
+      if (!this.shouldRepublishUnacked(rumorId)) return false
+      inFlight.add(rumorId)
+      return true
+    },
     selectSends(events: VerifiedTradeEvent[]) {
       return events.filter((event) => !isTradeControlType(event.envelope.type) && this.shouldSend(event.rumorId))
     },
@@ -189,8 +203,14 @@ export function decideIncomingTradeSync(options: {
   policy: TradeSyncPolicy
 }): IncomingTradeSyncDecision {
   const incoming = options.authorTradePubkey !== options.selfTradePubkey
-  if (options.duplicate || !incoming) {
+  if (!incoming) {
     return { incoming, duplicate: options.duplicate, ack: false, resync: false, respondToResync: false }
+  }
+  if (options.duplicate) {
+    // A republished state rumor the peer already applied still needs an ack, or the
+    // sender keeps retrying seqs the receiver already has. Control duplicates stay quiet.
+    const ack = options.envelope.type !== 'trade.ack' && options.envelope.type !== 'trade.resync'
+    return { incoming, duplicate: true, ack, resync: false, respondToResync: false }
   }
   if (options.envelope.type === 'trade.resync') {
     // A resync request must still replay this device's missing events, even if this
@@ -205,10 +225,11 @@ export function decideIncomingTradeSync(options: {
     }
   }
   if (options.needsResync) {
+    // Ack the highest contiguous seq already applied, and ask for the gap.
     return {
       incoming,
       duplicate: false,
-      ack: false,
+      ack: true,
       resync: options.policy.shouldEmitResync(options.stored.id),
       respondToResync: false,
     }

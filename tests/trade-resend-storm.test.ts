@@ -311,7 +311,7 @@ describe('trade resend storm protections', () => {
 
     const duplicate = ingest(seller, verifiedFrom(offer), policy, { rumorId: `${offer.rumorId}-resend` })
     expect(duplicate.duplicate).toBe(true)
-    expect(duplicate.decision.ack).toBe(false)
+    expect(duplicate.decision.ack).toBe(true)
     expect(duplicate.published).toEqual([])
     expect(flushAck(seller, policy)).toBeNull()
     expect(seller.publishes.filter((type) => type === 'trade.ack')).toHaveLength(1)

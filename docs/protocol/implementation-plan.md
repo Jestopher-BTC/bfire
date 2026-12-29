@@ -1,6 +1,6 @@
 # BFire v0.3: implementation and switchover plan
 
-**Status:** 2026-12-29. Work package 1 is complete. No v0.3 code runs in the live app yet.
+**Status:** 2026-12-29. Work packages 1 and 3 are complete, and cases 1 to 11 of Gate B pass. No v0.3 code runs in the live app yet.
 
 The specs are [BFire Protocol v0.3](bfire-protocol-v0.3.md) and [bond-escrow-arkade/1](bond-escrow-arkade-1.md).
 
@@ -34,7 +34,7 @@ Each package is one pull request.
 | --- | --- | --- | --- | --- |
 | 1 | Core, contract, specs, offline tests | Claude | Grok | None. **Done** |
 | 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
-| 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1 |
+| 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1. **Done** |
 | 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs | Claude | Grok | 3 |
 | 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
 | 5 | Listings: v0.3 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
@@ -71,11 +71,17 @@ Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 | An older contract output comes back after an amendment or a payout | Real operator data: the watch publishes the next transaction before the older fallback is valid | Package 3b |
 | App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
 
-The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove that the live operator accepts the `expire` leaf, or that Bitcoin accepts the on-chain fallback. Gate B proves that.
+The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove what the live operator and Bitcoin accept. Gate B proves that.
 
 ### Gate B: funded trades on Mutinynet (test coins)
 
-Run each case with two separate wallets. Save the transaction ids in the pull request.
+Run each case with two separate wallets. Save the transaction ids in the pull request. `tests/live/bond-escrow-mutinynet.test.ts` runs cases 1 to 11:
+
+```bash
+BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json BFIRE_FUNDED_REPORT=/path/report.json npx vitest run tests/live/
+```
+
+The first run prints the address that needs at least 60,000 test sats. Cases 12 and 13 come with package 3b.
 
 1. Lock, then release.
 2. Lock, then refund. Lock, then split, including a split that pays one side 0.
@@ -92,6 +98,8 @@ Run each case with two separate wallets. Save the transaction ids in the pull re
 13. Amend a trade, then publish the older contract output. The other device publishes the next transactions, and the older fallback fails.
 
 Pass: all 13 cases succeed, three runs in a row.
+
+**Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3.
 
 ### Gate C: independent review
 

@@ -1,0 +1,117 @@
+import {
+  RestIndexerProvider,
+  RestOperatorProvider,
+  Transaction,
+  getNormalizedVtxos,
+  isVtxoSpent,
+} from '@arkade-os/sdk'
+import { bytesToHex } from '../../lib/bytes'
+import type { FundingCoin } from '../funding'
+import { decodePsbt, submitSignedOffchainTx, type SignedOffchainTx } from '../offchain'
+import type { BondContract } from './contract'
+import { classifySpend, type SpendResult } from './status'
+import type { Live, LiveCoin, LiveOutpoint, Outpoint } from './transactions'
+
+export type ContractStatus =
+  | { kind: 'none' }
+  | { kind: 'locked'; contract: BondContract; coin: LiveOutpoint }
+  /** The operator took the output after its expiry. Tell the user and keep the keys. */
+  | { kind: 'swept'; contract: BondContract }
+  | { kind: 'spent'; contract: BondContract; txid: string; result: Exclude<SpendResult, { kind: 'amended' }> }
+
+type Provider = Pick<RestOperatorProvider, 'getInfo' | 'submitTx' | 'finalizeTx'>
+type Indexer = Pick<RestIndexerProvider, 'getVtxos' | 'getVirtualTxs'>
+
+function decodeTransaction(encoded: string): Transaction {
+  try {
+    return decodePsbt(encoded)
+  } catch {
+    return Transaction.fromRaw(Uint8Array.from(atob(encoded), (char) => char.charCodeAt(0)), { allowUnknownOutputs: true })
+  }
+}
+
+/** Not a number if the operator shows no time. Every expiry check then fails. */
+const seconds = (date: Date | undefined) => (date ? Math.floor(date.getTime() / 1000) : Number.NaN)
+
+/** The only v0.3 code that talks to the Arkade operator. It reads facts and submits. It holds no keys. */
+export class BondService {
+  private readonly provider: Provider
+  private readonly indexer: Indexer
+  private readonly clock: () => number
+
+  constructor(provider: Provider, indexer: Indexer, clock = () => Math.floor(Date.now() / 1000)) {
+    this.provider = provider
+    this.indexer = indexer
+    this.clock = clock
+  }
+
+  static connect(operatorUrl: string): BondService {
+    return new BondService(new RestOperatorProvider(operatorUrl), new RestIndexerProvider(operatorUrl))
+  }
+
+  /** Get new facts before every signature. The builders refuse to work if the operator changed. */
+  async live(): Promise<Live> {
+    return { operator: await this.provider.getInfo(), now: this.clock() }
+  }
+
+  private async find(outpoints: Outpoint[]) {
+    const { vtxos } = await getNormalizedVtxos(this.indexer, { outpoints: outpoints.map(({ txid, vout }) => ({ txid, vout })) })
+    return outpoints.map(({ txid, vout }) => vtxos.find((live) => live.txid === txid && live.vout === vout))
+  }
+
+  /** The traders' coins as the operator shows them now. This is the only correct source of `expiresAt`. */
+  async liveCoins(coins: FundingCoin[]): Promise<LiveCoin[]> {
+    const found = await this.find(coins)
+    return coins.map((coin, index) => {
+      const live = found[index]
+      if (!live || live.isSwept || live.isUnrolled || isVtxoSpent(live)) throw new Error('A coin is not available')
+      if (live.value !== coin.value) throw new Error('A coin has a different value')
+      return { ...coin, expiresAt: seconds(live.expiresAt) }
+    })
+  }
+
+  /**
+   * Follow the funds from the lock transaction to where they are now.
+   * `amendments` gives the contracts that this device knows for the current terms.
+   */
+  async status(
+    first: BondContract,
+    lockTxid: string,
+    amendments: (current: BondContract) => BondContract[] = () => [],
+  ): Promise<ContractStatus> {
+    let contract = first
+    let coin: Outpoint = { txid: lockTxid, vout: 0 }
+    for (;;) {
+      const [live] = await this.find([coin])
+      if (!live) return { kind: 'none' }
+      if (live.script !== bytesToHex(contract.pkScript) || live.value !== contract.total) throw new Error('The operator shows a different contract output')
+      if (!isVtxoSpent(live)) {
+        return live.isSwept ? { kind: 'swept', contract } : { kind: 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } }
+      }
+      const txid = live.arkTxId
+      if (!txid) return { kind: 'spent', contract, txid: live.spentBy ?? '', result: { kind: 'unknown' } }
+      const result = classifySpend(contract, { txid, outputs: await this.outputs(txid) }, amendments(contract))
+      if (result.kind !== 'amended') return { kind: 'spent', contract, txid, result }
+      contract = result.next
+      coin = { txid, vout: 0 }
+    }
+  }
+
+  private async outputs(txid: string): Promise<{ scriptHex: string; sats: number }[]> {
+    const { txs } = await this.indexer.getVirtualTxs([txid])
+    const tx = txs[0] ? decodeTransaction(txs[0]) : null
+    // The id covers the outputs, so the operator cannot show another transaction here.
+    if (!tx || tx.id !== txid) throw new Error('The operator did not show the payment transaction')
+    return Array.from({ length: tx.outputsLength }, (_, index) => {
+      const output = tx.getOutput(index)
+      return { scriptHex: bytesToHex(output.script ?? new Uint8Array()), sats: Number(output.amount ?? 0n) }
+    })
+  }
+
+  /** Submit again after a lost answer. The operator reports the same id for the same transaction. */
+  async submit(signed: SignedOffchainTx): Promise<string> {
+    const txid = await submitSignedOffchainTx({ provider: this.provider, signed })
+    if (txid !== signed.arkTx.id) throw new Error('The operator reported a different transaction')
+    return txid
+  }
+}

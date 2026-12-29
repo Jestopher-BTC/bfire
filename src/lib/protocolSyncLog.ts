@@ -4,6 +4,7 @@ import { loadPayoutSweep } from '../ark/payoutSweep'
 import { fundingTxidFromTrade } from '../ark/settlement'
 import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tradeRuntime'
 import { currentRelayPool, relayLastError } from '../nostr/relays'
+import { relayConnected } from '../nostr/relayStatus'
 import { activeRelays } from '../nostr/relayList'
 import type { StoredTrade } from '../types'
 
@@ -62,22 +63,6 @@ export function redactProtocolSyncLog(value: unknown): unknown {
   return output
 }
 
-/** nostr-tools stores pool keys as URL.toString(), which adds a trailing slash. */
-export function relayStatusLookupKeys(url: string): string[] {
-  const trimmed = url.replace(/\/+$/, '')
-  const keys = new Set<string>([url, trimmed, `${trimmed}/`])
-  try {
-    keys.add(new URL(url.includes('://') ? url : `wss://${url}`).toString())
-  } catch {
-    // Keep the raw forms when the relay string is not a URL.
-  }
-  return [...keys]
-}
-
-function statusConnected(status: Map<string, boolean>, url: string): boolean {
-  return relayStatusLookupKeys(url).some((key) => status.get(key) === true)
-}
-
 export function relayConnectionSnapshot(
   customRelays: string[] = [],
 ): Array<{ url: string; connected: boolean; lastError: string }> {
@@ -85,7 +70,7 @@ export function relayConnectionSnapshot(
   try {
     const status = currentRelayPool().listConnectionStatus()
     return urls.map((url) => {
-      const connected = statusConnected(status, url)
+      const connected = relayConnected(status, url)
       return {
         url,
         connected,

@@ -69,6 +69,7 @@ import {
   tradeNeedsDeliveryRetry,
 } from '../protocol/tradeOutbox'
 import { currentRelayPool, ensureRelayConnections, resetRelayConnections } from '../nostr/relays'
+import { shouldResetDisconnectedPool } from '../nostr/relayStatus'
 import {
   fetchTradeWraps,
   publishLiveTrade,
@@ -1240,8 +1241,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
     const timer = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
-      const status = [...currentRelayPool().listConnectionStatus().values()]
-      if (status.length > 0 && status.every((connected) => !connected)) {
+      const status = currentRelayPool().listConnectionStatus()
+      if (shouldResetDisconnectedPool(status, activeRelays(customRelaysRef.current))) {
         resetRelayConnections()
       }
       const currentSession = sessionRef.current

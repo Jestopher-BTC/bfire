@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { bytesToHex } from '../../src/lib/bytes'
-import { agreementFromOffer, applyAmend } from '../../src/protocol/v1/agreement'
+import { agreementFromOffer, applyAmend } from '../../src/protocol/v03/agreement'
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { classifySpend } from '../../src/ark/bondEscrow1/status'
 import { addressScript, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'

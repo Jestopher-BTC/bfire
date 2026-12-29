@@ -9,7 +9,7 @@ import { decodePsbt, encodePsbt } from '../../src/ark/offchain'
 import { buildBondContract, contractIdentity } from '../../src/ark/bondEscrow1/contract'
 import { defendExit, exitToFallback, exitVbytes, publishExit, saveExit, type Bitcoin, type ExitCopy, type ExitPlan } from '../../src/ark/bondEscrow1/exit'
 import { buildFallback, finalizeOnchainFallback, signFallback } from '../../src/ark/bondEscrow1/transactions'
-import { agreementFromOffer, parseOfferBody } from '../../src/protocol/v1/agreement'
+import { agreementFromOffer, parseOfferBody } from '../../src/protocol/v03/agreement'
 import data from './exit-mutinynet.json'
 import { DEADLINE, NOW, PROFILES, makeWorld } from './world'
 

@@ -15,8 +15,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { readOperatorInfo } from '../../src/ark/madEscrow'
 import { exitDelayFromOperator, walletVtxoAddress, walletVtxoScript } from '../../src/ark/madVtxo'
-import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v1/agreement'
-import type { Role } from '../../src/protocol/v1/types'
+import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v03/agreement'
+import type { Role } from '../../src/protocol/v03/types'
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { defendExit, exitToFallback, exitVbytes, publishExit, saveExit, type ExitPlan, type ExitStep } from '../../src/ark/bondEscrow1/exit'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
@@ -26,7 +26,7 @@ import {
   assertPeerFallback, buildAmend, buildLock, combineSignatures, completeBuyerLock, finalizeOnchainFallback, signAmend, signFallback, signSellerLock,
   type FallbackPlan, type FallbackSignature,
 } from '../../src/ark/bondEscrow1/transactions'
-import { PROFILES } from '../v1/world'
+import { PROFILES } from '../v03/world'
 
 const [PIN] = OPERATOR_PINS.mutinynet
 const OPERATOR = PIN!.operator

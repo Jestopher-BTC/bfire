@@ -1,7 +1,7 @@
 # Contract profile: bond-escrow-arkade/1
 
-**Status:** Draft 6, 2026-12-29
-**For:** [BFire Protocol v1](bfire-protocol-v1.md)
+**Status:** Draft 7, 2026-12-29. Beta software. Trade only amounts that you can afford to lose.
+**For:** [BFire Protocol v0.3](bfire-protocol-v0.3.md)
 
 Both traders lock a deposit. The buyer also locks the price. Both must sign to pay out the funds before the deadline. If they do not settle, all funds go to a fallback destination and neither trader gets them.
 
@@ -265,9 +265,35 @@ The parties SHOULD complete an amendment at least 24 hours before the current de
 
 After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline.
 
-If the operator does not respond, either trader can publish the contract output on Bitcoin. After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
+If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
 
 The `settle` leaf stays valid until a fallback transaction completes. The first transaction wins. Apps MUST tell users to settle before the deadline.
+
+### 8.2 Exit copy
+
+The contract output is usually only inside Arkade. To publish it on Bitcoin, a trader needs each transaction from the confirmed batch to that output, with all signatures. This set is the *exit copy*.
+
+- An app MUST save an exit copy after the lock, after each amendment and after the settlement. The operator can be gone when the copy is necessary.
+- Before it saves the copy, the app MUST check that each transaction spends an output of the one before it, and that each signature is correct.
+- For the newest contract output, the app also saves the `onchain` fallback with both signatures.
+- The transactions pay no miner fee. The publisher adds a fee transaction to each one, through the anchor. The publisher needs confirmed coins on Bitcoin for this.
+- An exit copy has no secret keys. Each transaction pays only what both traders agreed to. Any device can publish it.
+
+**Cost.** The shortest path has 4 transactions and the fallback. With the fee transactions, the total is approximately 1900 vB. A coin with a long history has a longer path. An app SHOULD show the cost if it is a large part of `T`. For a small trade, the exit can cost more than it saves.
+
+### 8.3 Replaced contract outputs
+
+An amendment or a settlement spends a contract output inside Arkade. It does not cancel the `onchain` fallback of that output, because a signature cannot be withdrawn. A trader can publish the older output on Bitcoin and wait. After the older deadline and `exitDelay`, that trader can complete the older fallback. All funds then go to `fallback`. The attacker gets nothing, but the other trader loses their funds, also after a settlement.
+
+The next transaction in the exit copy spends the older output through `settle`. It has no time lock, so it can always be first.
+
+An app MUST do these steps for each trade that has a replaced contract output, until the coins of the trade expire:
+
+1. Look on Bitcoin for the transactions of all older contract outputs. The time between two checks MUST be less than half of `exitDelay`.
+2. If one is there, publish all the remaining transactions of the newest exit copy, one after the other. If only a part is on Bitcoin, the funds are not safe.
+3. If a check fails because of a network fault, report it. It is not proof that the output is absent.
+
+One device that is online is sufficient, and the two traders' devices can both do this. The operator can also publish the next transaction, but an app MUST NOT depend on that.
 
 ## 9. Trust
 
@@ -283,7 +309,9 @@ The **Arkade operator** is the only third party.
 - **Recent transactions depend on the operator.** An Arkade transaction is final on Bitcoin only when its coins are in a confirmed batch. Until then, an operator that works together with a person who owned an input can cancel the lock. The operator then breaks its protocol, and its own signatures prove it. All Arkade transactions have this limit.
 - **If the operator stops,** neither trader can freeze the funds. The traders can agree on a payout through `exit`. If they do not agree, either trader can complete the `onchain` fallback after the deadline. This is possible only before the coins expire.
 - **If the operator changes its key or its checkpoint script,** it can refuse the saved `offchain` fallback. The `onchain` fallback stays valid.
-- **When the coins expire,** the operator can sweep them. The 48-hour margin in section 5 gives time for the `offchain` fallback. If the operator stops, a trader must publish the contract output before the coins expire.
+- **When the coins expire,** the operator can sweep them. The 48-hour margin in section 5 gives time for the `offchain` fallback. If the operator stops, a trader must publish the exit copy (section 8.2) before the coins expire.
+- **An older contract output can come back.** One device must look at Bitcoin at least two times in each `exitDelay` (section 8.3). If no device is online for that time, a trader can send all funds to the fallback, also after a settlement.
+- **The withdrawal of a lock needs the seller's app.** The seller withdraws after the 10-minute lock window (section 5). If the seller's app is closed, a buyer can complete an old lock until the seller's app opens again. The terms are still the agreed terms, but the time until the deadline is shorter, and can be zero. An app SHOULD ask the seller to keep it open until the lock is complete or withdrawn.
 - **Data loss.** The fallback needs the saved signatures. If both traders lose their data, the funds stay locked until the coins expire.
 
 ## 10. Worst case
@@ -303,15 +331,15 @@ This vector continues from Appendix B of the core. The operator values are from 
 
 | Item | Value |
 | --- | --- |
-| Agreement hash | `2aedffccf4d16719463466acc885d2e079b18eaae7b17e85bcf8e74e5b1d2597` |
+| Agreement hash | `ae13cf05aa67760a1d604bedb672cc9e397511bd8190a57e37216d274c6705f6` |
 | Total `T` | 250000 |
-| Buyer script key | `6fbf932cf4271d4f3e3cdffaffc1abb944730e5315f9838204652239e5336bd5` |
-| Seller script key | `143f0f236a723463f54660b9135bfde602d01252241eb9b3a3ef4e1ba0699ef2` |
-| `settle` leaf | `206fbf932cf4271d4f3e3cdffaffc1abb944730e5315f9838204652239e5336bd5ad20143f0f236a723463f54660b9135bfde602d01252241eb9b3a3ef4e1ba0699ef2ad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
-| `expire` leaf | `0400d2496bb175206fbf932cf4271d4f3e3cdffaffc1abb944730e5315f9838204652239e5336bd5ad20143f0f236a723463f54660b9135bfde602d01252241eb9b3a3ef4e1ba0699ef2ad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
-| `exit` leaf | `03040040b275206fbf932cf4271d4f3e3cdffaffc1abb944730e5315f9838204652239e5336bd5ad20143f0f236a723463f54660b9135bfde602d01252241eb9b3a3ef4e1ba0699ef2ac` |
-| Output script | `5120cda24cda592b9b51980cdeebf50878ebabf168e4c856e54ca01a017f2917f504` |
-| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84ndzfnd9j2um2xvqehht75y836at795wfjzku4x2qxsp0u530agyafdq36` |
+| Buyer script key | `bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41` |
+| Seller script key | `82ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091b` |
+| `settle` leaf | `20bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `expire` leaf | `0400d2496bb17520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `exit` leaf | `03040040b27520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bac` |
+| Output script | `51203eaf066be333e191a5542122fbd4b49dcd77664b417341426c00f1e7ec0aa8a9` |
+| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85040qe47xvlpjxj4ggfzl02tf8wdwanykstng9pxcq83ulkq429fk3xv2j` |
 
 **Amendment** from Appendix B of the core:
 
@@ -319,13 +347,13 @@ This vector continues from Appendix B of the core. The operator values are from 
 | --- | --- |
 | New total `T` | 245000 |
 | Early payout to the seller | 5000 |
-| Amended agreement hash | `6a441ec7f053f72241aed525881ff2e6d9bdd5a85c148f34ada098dce48d423c` |
-| Buyer script key | `e10a69e4ce6382d94bc9df6396621e3efab30d08471a3f893ec2e3bb87467ae4` |
-| Seller script key | `6a277da8b2be5d35e04ef2b7ddf952d8fb6c45f5bbcbed88af3897d1cde4424d` |
-| `settle` leaf | `20e10a69e4ce6382d94bc9df6396621e3efab30d08471a3f893ec2e3bb87467ae4ad206a277da8b2be5d35e04ef2b7ddf952d8fb6c45f5bbcbed88af3897d1cde4424dad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
-| `expire` leaf | `04800c536bb17520e10a69e4ce6382d94bc9df6396621e3efab30d08471a3f893ec2e3bb87467ae4ad206a277da8b2be5d35e04ef2b7ddf952d8fb6c45f5bbcbed88af3897d1cde4424dad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
-| `exit` leaf | `03040040b27520e10a69e4ce6382d94bc9df6396621e3efab30d08471a3f893ec2e3bb87467ae4ad206a277da8b2be5d35e04ef2b7ddf952d8fb6c45f5bbcbed88af3897d1cde4424dac` |
-| Output script | `51205d8c9bcfe78eda9fc48392efffa735282fb0d1c704479bf238dd6eda7dbac33f` |
-| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85hvvn0870rk6nlzg8yh0l7nn22p0krguwpz8n0er3htwmf7m4selys68p4` |
+| Amended agreement hash | `fb8917be41d9137f1f8542c3ac1fa3a693894e50094dde2e4d95e53931970ed2` |
+| Buyer script key | `c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30c` |
+| Seller script key | `1d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bd` |
+| `settle` leaf | `20c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `expire` leaf | `04800c536bb17520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `exit` leaf | `03040040b27520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdac` |
+| Output script | `51205e2ebe0da1c5456309b9549c28a5844cef4a239a3e020f25a211cea9914c82f5` |
+| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85h3whcx6r329vvymj4yu9zjcgn80fg3e50szpuj6yyww4xg5eqh4appvzj` |
 
-**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. **Mutinynet tests are still necessary.** They must show that the live operator accepts the `expire` leaf, and that Bitcoin accepts the `onchain` fallback. Do not use this profile with real funds before that.
+**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. Funded tests on Mutinynet show that the live operator accepts the `settle` and `expire` leaves. **A test of the `onchain` fallback on Bitcoin is still necessary.** Do not use this profile with real funds before that.

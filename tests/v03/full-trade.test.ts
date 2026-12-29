@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
-import type { Trade } from '../../src/protocol/v1/trade'
+import type { Trade } from '../../src/protocol/v03/trade'
 import { BadRelay, Device } from './device'
 import { DEADLINE, LedgerOperator, NOW, makeWorld, rng, type World } from './world'
 

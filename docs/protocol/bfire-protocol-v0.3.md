@@ -1,6 +1,6 @@
-# BFire Protocol v1
+# BFire Protocol v0.3
 
-**Status:** Draft 6, 2026-12-29
+**Status:** Draft 7, 2026-12-29. Beta software. The protocol can change, and it can lose funds. Trade only amounts that you can afford to lose.
 **Replaces:** protocol version 0.2 (see [Appendix A](#appendix-a-migration-from-v02))
 **License:** MIT
 
@@ -53,7 +53,7 @@ A listing is a NIP-99 event of `kind 30402`, signed by the seller's identity key
 
 | Tag | Required | Meaning |
 | --- | --- | --- |
-| `["bf", "1", "<trade key>"]` | Yes | Protocol version, and the key that receives offers. |
+| `["bf", "0.3", "<trade key>"]` | Yes | Protocol version, and the key that receives offers. |
 | `["contract", "<profile id>", "<params>"]` | Yes, 1 or more | A contract that the seller accepts. `<params>` is a JSON object that the profile defines. The seller's first choice comes first. |
 | `["relays", "<url>", ...]` | Yes | 1 to 3 relays where the seller reads offers. |
 | `["t", "bfire"]` | Yes | Lets apps find BFire listings. |
@@ -72,7 +72,7 @@ A listing is a NIP-99 event of `kind 30402`, signed by the seller's identity key
     ["status", "active"],
     ["expiration", "1800000000"],
     ["t", "bfire"],
-    ["bf", "1", "<seller trade key>"],
+    ["bf", "0.3", "<seller trade key>"],
     ["relays", "wss://relay.example.com"],
     ["contract", "bond-escrow-arkade/1", "{\"network\":\"bitcoin\", ...}"]
   ],
@@ -83,7 +83,7 @@ A listing is a NIP-99 event of `kind 30402`, signed by the seller's identity key
 Rules:
 
 - A listing is an invitation to make an offer. It commits no funds and reserves no item.
-- **Each listing expires.** After `expiration`, an app MUST NOT show the listing as available or send an offer for it, even if a relay still returns it. A listing without a valid `expiration` tag is not a BFire v1 listing.
+- **Each listing expires.** After `expiration`, an app MUST NOT show the listing as available or send an offer for it, even if a relay still returns it. A listing without a valid `expiration` tag is not a BFire v0.3 listing.
 - `expiration` SHOULD be at most 30 days after `created_at`. To keep an item on the market, the seller publishes the listing again with a new `expiration`.
 - When a trade locks, the seller's app SHOULD publish the listing again with `status` set to `sold`.
 - The `price` tag is the asking price. It MAY use a different unit from the contract, such as USD. The agreement sets the price that applies.
@@ -97,7 +97,7 @@ The agreement is one JSON object. The offer proposes it and the accept message c
 
 ```json
 {
-  "bf": "1",
+  "bf": "0.3",
   "offer": "<id of the offer message>",
   "listing": {"id": "<listing event id>", "address": "30402:<identity key>:<d>"},
   "price": 100000,
@@ -140,7 +140,7 @@ Each message is an unsigned event (a rumor) of `kind 3402`. It travels in a NIP-
 The rumor `content` is a JSON object:
 
 ```json
-{"bf": "1", "type": "propose", "trade": "<offer id>", "re": "<message id>", "body": {}}
+{"bf": "0.3", "type": "propose", "trade": "<offer id>", "re": "<message id>", "body": {}}
 ```
 
 | Field | Meaning |
@@ -290,7 +290,7 @@ These rules protect funds. Every app MUST follow them.
 
 ### 8.1 Profile ids
 
-A profile id is `<name>/<version>`, for example `bond-escrow-arkade/1`.
+A profile id is `<name>/<revision>`, for example `bond-escrow-arkade/1`. The revision is a whole number that starts at 1. It says which document applies, and not that the profile is stable.
 
 - Names without a domain are listed in the `contracts/` directory of the BFire repository.
 - Any person can publish a profile without a listing. The name then starts with a domain that the author controls, for example `example.com:swap/1`.
@@ -354,13 +354,13 @@ These extensions come from features of the current app. Each one needs its own s
 
 ## 11. Conformance
 
-An app conforms to BFire v1 if it follows sections 3 to 8 and supports at least one contract profile. An app that only shows listings conforms if it follows sections 3 and 4.
+An app conforms to BFire v0.3 if it follows sections 3 to 8 and supports at least one contract profile. An app that only shows listings conforms if it follows sections 3 and 4.
 
 ## 12. Open questions
 
-1. **Arbiters.** v1 defines no arbiter and takes no position on profiles that include one. A decision is necessary before such a profile enters the repository.
-2. **Late deadlines and new funds.** In `bond-escrow-arkade/1`, the expiry of the Arkade coins limits a later deadline, and an amendment cannot add funds. A trade that needs more time needs a coin renewal that both traders sign. No v1 profile defines this yet.
-3. **Buyer-first listings.** v1 listings come from sellers. "Wanted" listings need a role field.
+1. **Arbiters.** v0.3 defines no arbiter and takes no position on profiles that include one. A decision is necessary before such a profile enters the repository.
+2. **Late deadlines and new funds.** In `bond-escrow-arkade/1`, the expiry of the Arkade coins limits a later deadline, and an amendment cannot add funds. A trade that needs more time needs a coin renewal that both traders sign. No v0.3 profile defines this yet.
+3. **Buyer-first listings.** v0.3 listings come from sellers. "Wanted" listings need a role field.
 4. **Several items or units.** One trade covers one agreement. Quantity needs an extension.
 5. **Event kind.** `kind 3402` is not in the public registry of Nostr kinds. Register it before release.
 
@@ -368,9 +368,9 @@ An app conforms to BFire v1 if it follows sections 3 to 8 and supports at least 
 
 ### A.1 Messages
 
-v0.2 has 19 message types and a separate settlement message. v1 has six.
+v0.2 has 19 message types and a separate settlement message. v0.3 has six.
 
-| v0.2 | v1 |
+| v0.2 | v0.3 |
 | --- | --- |
 | `trade.offer` | `offer` |
 | `trade.accept` | `accept` |
@@ -386,9 +386,9 @@ v0.2 has 19 message types and a separate settlement message. v1 has six.
 | `trade.chat` | `chat/1` |
 | `trade.delivery_info`, `trade.fulfill` | `delivery/1` |
 
-### A.2 Problems that v1 corrects
+### A.2 Problems that v0.3 corrects
 
-| v0.2 | v1 |
+| v0.2 | v0.3 |
 | --- | --- |
 | Receipts use `kind 30403`. NIP-99 assigns that kind to draft listings. | `reputation/1` must use a different kind. |
 | Trade data is JSON in `kind 14`. NIP-17 requires plain text there. | Trade messages use `kind 3402`. |
@@ -401,9 +401,9 @@ v0.2 has 19 message types and a separate settlement message. v1 has six.
 
 ### A.3 Steps
 
-1. Release an app that reads v0.2 and v1, and writes v0.2.
-2. Publish listings with both sets of tags. An app that supports v1 uses the `bf` tag. An older app uses the old tags.
-3. Send v1 offers to listings that have the `bf` tag.
+1. Release an app that reads v0.2 and v0.3, and writes v0.2.
+2. Publish listings with both sets of tags. An app that supports v0.3 uses the `bf` tag. An older app uses the old tags.
+3. Send v0.3 offers to listings that have the `bf` tag.
 4. Stop new v0.2 offers after a published date.
 5. Keep the v0.2 code until each open v0.2 trade is finished. An open trade MUST finish under the version that started it.
 
@@ -420,18 +420,18 @@ These values use fixed test keys. Never use them with real funds.
 - `content`:
 
 ```
-{"bf":"1","type":"offer","body":{"listing":{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","address":"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601"},"price":100000,"contract":"bond-escrow-arkade/1","params":{"network":"mutinynet","operator":"https://mutinynet.arkade.sh","operatorKey":"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a","exitDelay":2048,"buyerDeposit":50000,"sellerDeposit":100000,"deadline":1800000000,"advance":0,"fallback":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls"},"buyer":{"key":"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991","contract":{"key":"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8"}},"ext":{},"expires":1799100000,"relays":["wss://relay.example.com"]}}
+{"bf":"0.3","type":"offer","body":{"listing":{"id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","address":"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601"},"price":100000,"contract":"bond-escrow-arkade/1","params":{"network":"mutinynet","operator":"https://mutinynet.arkade.sh","operatorKey":"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a","exitDelay":2048,"buyerDeposit":50000,"sellerDeposit":100000,"deadline":1800000000,"advance":0,"fallback":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls"},"buyer":{"key":"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991","contract":{"key":"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8"}},"ext":{},"expires":1799100000,"relays":["wss://relay.example.com"]}}
 ```
 
-- Rumor id and trade id: `1afd32684d509cf135cc19b54d9a3910e12ac841345466cc6949292f2e1c54f2`
+- Rumor id and trade id: `ba4211b49cc8e1e7cdb90dbac8bcb5a57e973693a60046e033ffd7ffe89bf504`
 
 **Agreement in canonical form**
 
 ```
-{"bf":"1","buyer":{"contract":{"key":"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8"},"key":"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991"},"contract":"bond-escrow-arkade/1","ext":{},"listing":{"address":"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"offer":"1afd32684d509cf135cc19b54d9a3910e12ac841345466cc6949292f2e1c54f2","params":{"advance":0,"buyerDeposit":50000,"deadline":1800000000,"exitDelay":2048,"fallback":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls","network":"mutinynet","operator":"https://mutinynet.arkade.sh","operatorKey":"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a","sellerDeposit":100000},"price":100000,"seller":{"contract":{"key":"466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85nhlekza8yxakynjdsjlj4q80mke4unwgmr6j7fxmu8lavwaujmsqpf0ms"},"key":"9ac20335eb38768d2052be1dbbc3c8f6178407458e51e6b4ad22f1d91758895b"}}
+{"bf":"0.3","buyer":{"contract":{"key":"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8"},"key":"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991"},"contract":"bond-escrow-arkade/1","ext":{},"listing":{"address":"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601","id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"offer":"ba4211b49cc8e1e7cdb90dbac8bcb5a57e973693a60046e033ffd7ffe89bf504","params":{"advance":0,"buyerDeposit":50000,"deadline":1800000000,"exitDelay":2048,"fallback":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls","network":"mutinynet","operator":"https://mutinynet.arkade.sh","operatorKey":"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a","sellerDeposit":100000},"price":100000,"seller":{"contract":{"key":"466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27","payout":"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85nhlekza8yxakynjdsjlj4q80mke4unwgmr6j7fxmu8lavwaujmsqpf0ms"},"key":"9ac20335eb38768d2052be1dbbc3c8f6178407458e51e6b4ad22f1d91758895b"}}
 ```
 
-- Agreement hash: `2aedffccf4d16719463466acc885d2e079b18eaae7b17e85bcf8e74e5b1d2597`
+- Agreement hash: `ae13cf05aa67760a1d604bedb672cc9e397511bd8190a57e37216d274c6705f6`
 
 **Amendment**
 
@@ -441,6 +441,6 @@ The parties agree to 5000 sats more for shipping, pay that amount to the seller 
 {"amend":{"price":105000,"params":{"buyerDeposit":45000,"advance":5000,"deadline":1800604800}}}
 ```
 
-- Amended agreement hash: `6a441ec7f053f72241aed525881ff2e6d9bdd5a85c148f34ada098dce48d423c`
+- Amended agreement hash: `fb8917be41d9137f1f8542c3ac1fa3a693894e50094dde2e4d95e53931970ed2`
 
 The profile [bond-escrow-arkade/1](bond-escrow-arkade-1.md) continues with these agreements.

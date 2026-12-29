@@ -2,8 +2,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { getEventHash } from 'nostr-tools/pure'
 import { bytesToHex } from '../../src/lib/bytes'
 import { beforeAll, expect, it } from 'vitest'
-import { agreementFromOffer, applyAmend } from '../../src/protocol/v1/agreement'
-import { canonicalize } from '../../src/protocol/v1/canonical'
+import { agreementFromOffer, applyAmend } from '../../src/protocol/v03/agreement'
+import { canonicalize } from '../../src/protocol/v03/canonical'
 import { buildBondContract } from '../../src/ark/bondEscrow1/contract'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import { NOW, makeWorld, type World } from './world'
@@ -15,7 +15,7 @@ beforeAll(async () => { w = await makeWorld() })
 
 /** A change here changes contract addresses. It needs a new contract profile version. */
 it('matches the published test vectors', () => {
-  const content = JSON.stringify({ bf: '1', type: 'offer', body: w.offerBody({ expires: 1_799_100_000 }) })
+  const content = JSON.stringify({ bf: '0.3', type: 'offer', body: w.offerBody({ expires: 1_799_100_000 }) })
   const rumor = { kind: 3402, pubkey: w.buyer.tradeKey, created_at: NOW, tags: [['p', w.seller.tradeKey]], content }
   const offerId = getEventHash(rumor)
   const agreement = agreementFromOffer(offerId, w.offerBody(), w.sellerParty)
@@ -36,7 +36,7 @@ it('matches the published test vectors', () => {
 
 it('publishes the same vectors in the documents', () => {
   const v = JSON.parse(readFileSync(FILE, 'utf8'))
-  const core = doc('bfire-protocol-v1.md')
+  const core = doc('bfire-protocol-v0.3.md')
   const profile = doc('bond-escrow-arkade-1.md')
   for (const text of [v.content, v.offerId, v.first.canonical, v.first.hash, v.amended.hash]) expect(core).toContain(text)
   for (const part of [v.first, v.amended]) for (const text of [part.hash, part.address, part.pkScript, part.leaves.settle, part.leaves.expire, part.leaves.exit]) expect(profile).toContain(text)

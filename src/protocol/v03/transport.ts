@@ -69,7 +69,7 @@ export function wrapTradeRumor(input: {
   )
 }
 
-/** Decrypt and check a message. Returns null for anything that is not a valid v1 trade message. */
+/** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade message. */
 export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string): TradeMessage | null {
   try {
     if (wrap.kind !== 1059) return null

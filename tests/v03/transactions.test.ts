@@ -2,8 +2,8 @@ import { CLTVMultisigTapscript, CSVMultisigTapscript, MultisigTapscript, Transac
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bytesToHex } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt, type UnsignedOffchainTx } from '../../src/ark/offchain'
-import { agreementFromOffer, applyAmend } from '../../src/protocol/v1/agreement'
-import type { Agreement, Role } from '../../src/protocol/v1/types'
+import { agreementFromOffer, applyAmend } from '../../src/protocol/v03/agreement'
+import type { Agreement, Role } from '../../src/protocol/v03/types'
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { addressScript, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import {

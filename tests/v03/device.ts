@@ -1,9 +1,9 @@
 import type { Event as NostrEvent } from 'nostr-tools/pure'
-import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v1/agreement'
-import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v1/consent'
-import { readTrade, type Proposal, type Trade } from '../../src/protocol/v1/trade'
-import { createTradeRumor, openTradeWrap, parseRumor, wrapTradeRumor, type Rumor } from '../../src/protocol/v1/transport'
-import type { Agreement, ContractView, Role, TradeMessage } from '../../src/protocol/v1/types'
+import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v03/agreement'
+import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v03/consent'
+import { readTrade, type Proposal, type Trade } from '../../src/protocol/v03/trade'
+import { createTradeRumor, openTradeWrap, parseRumor, wrapTradeRumor, type Rumor } from '../../src/protocol/v03/transport'
+import type { Agreement, ContractView, Role, TradeMessage } from '../../src/protocol/v03/types'
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { classifySpend } from '../../src/ark/bondEscrow1/status'
 import {
@@ -62,7 +62,7 @@ export class Device {
       if (message.type === 'offer' && !this.tradeId) this.tradeId = message.id
       this.saved.received.push({
         id: message.id, pubkey: message.author, created_at: message.createdAt, kind: 3402, tags: [['p', message.recipient]],
-        content: JSON.stringify({ bf: '1', type: message.type, ...(message.re ? { trade: message.trade, re: message.re } : {}), body: message.body }),
+        content: JSON.stringify({ bf: '0.3', type: message.type, ...(message.re ? { trade: message.trade, re: message.re } : {}), body: message.body }),
       })
     }
     for (const rumor of this.saved.sent) {

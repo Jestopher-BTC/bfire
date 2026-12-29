@@ -1,6 +1,6 @@
 import { ItemPromises } from '../components/ItemPromises'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { RebroadcastListing } from '../components/RebroadcastListing'
 import { DepositLedger } from '../components/DepositLedger'
@@ -28,6 +28,7 @@ import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { ShelterCallout } from '../components/EscrowSeals'
 import { ListingGallery } from '../components/ListingGallery'
 import { SellerReputation } from '../components/SellerReputation'
+import { SellerSetupCard } from '../components/SellerSetupCard'
 import { useSellerReputation } from '../hooks/useSellerReputation'
 import { useCopyFeedback } from '../hooks/useCopyFeedback'
 import { useActionFeedback } from '../state/ActionFeedback'
@@ -61,6 +62,8 @@ export function ItemPage() {
   }, [itemId, routeDTag, routePubkey])
   const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox } = useAppState()
   const navigate = useNavigate()
+  const location = useLocation()
+  const justPublished = Boolean((location.state as { sellerSetup?: boolean } | null)?.sellerSetup)
   const { copied, copy } = useCopyFeedback()
   const { notify } = useActionFeedback()
   const [busy, setBusy] = useState(false)
@@ -207,6 +210,7 @@ export function ItemPage() {
 
   return (
     <section className="item-layout">
+      {justPublished && ownListing ? <SellerSetupCard /> : null}
       <ListingGallery images={listingImages(listing)} alt={listing.title} />
       <div className="stack">
         <div className="item-head">

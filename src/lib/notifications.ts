@@ -21,6 +21,11 @@ export function setTimerAlertsEnabled(value: boolean): void {
   saveJson(PREF_KEY, value)
 }
 
+/** Offer and trade alerts are ready when the browser granted permission and the seller turned them on. */
+export function offerAlertsReady(): boolean {
+  return notificationsSupported() && notificationPermission() === 'granted' && timerAlertsEnabled()
+}
+
 function firedMap(): Record<string, number> {
   return loadJson<Record<string, number>>(FIRED_KEY, {})
 }

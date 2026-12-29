@@ -281,6 +281,34 @@ input[type='number'] {
     align-items: center;
   }
 }
+.seller-setup {
+  display: grid;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--ember) 50%, var(--line));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--ember) 10%, var(--surface));
+}
+.seller-setup-copy { display: grid; gap: 4px; min-width: 0; }
+.seller-setup h2 { margin: 0; font-size: 20px; }
+.seller-setup h3 { margin: 0; font-size: 15px; }
+.seller-setup p { margin: 0; color: var(--muted); }
+.seller-setup-step {
+  display: grid;
+  gap: 8px;
+  padding: 10px 0 0;
+  border-top: 1px solid var(--line);
+}
+.seller-setup-step .primary,
+.seller-setup > .ghost { min-height: 44px; width: fit-content; max-width: 100%; }
+.seller-setup-done {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--good);
+}
+.seller-setup-done .line-icon { width: 18px; height: 18px; }
 .action-toast {
   position: fixed;
   /* Sit over the header, never over the form the person is filling in. */
@@ -3136,6 +3164,7 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 
 /* ---------- Item ---------- */
 .item-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; }
+.item-layout > .seller-setup { grid-column: 1 / -1; }
 .item-layout p { margin: 0; }
 .item-head { display: grid; gap: 6px; }
 .item-head .price { margin: 0; font-size: 22px; font-weight: 700; }

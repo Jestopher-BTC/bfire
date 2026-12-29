@@ -84,6 +84,12 @@ export function latestTradeDelivery(tradeId: string): TradeDeliveryRecord | null
   return records[0] ?? null
 }
 
+export function tradeDeliveriesFor(tradeId: string): TradeDeliveryRecord[] {
+  return Object.values(readOutbox())
+    .filter((item) => item.tradeId === tradeId)
+    .sort((a, b) => a.seq - b.seq || a.updatedAt - b.updatedAt)
+}
+
 export function undeliveredTradeIds(): string[] {
   return [
     ...new Set(

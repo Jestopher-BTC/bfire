@@ -6,12 +6,22 @@ import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tr
 import { currentRelayPool, relayLastError } from '../nostr/relays'
 import { relayConnected } from '../nostr/relayStatus'
 import { activeRelays } from '../nostr/relayList'
+import { deliveryLabel, tradeDeliveriesFor, type TradeDeliveryStatus } from '../protocol/tradeOutbox'
 import type { StoredTrade } from '../types'
 
 export interface ProtocolSyncLog {
   tradeId: string
   stage: string
   relays: Array<{ url: string; connected: boolean; lastError: string }>
+  deliveries: Array<{
+    rumorId: string
+    type: string
+    seq: number
+    status: TradeDeliveryStatus
+    okCount: number
+    relayCount: number
+    label: string
+  }>
   sequences: {
     buyerSeq: number
     sellerSeq: number
@@ -98,6 +108,15 @@ export function buildProtocolSyncLog(input: {
     tradeId: input.stored.id,
     stage: input.stored.trade.stage,
     relays: relayConnectionSnapshot(input.customRelays),
+    deliveries: tradeDeliveriesFor(input.stored.id).map((record) => ({
+      rumorId: record.rumorId,
+      type: record.type,
+      seq: record.seq,
+      status: record.status,
+      okCount: record.okCount,
+      relayCount: record.relayCount,
+      label: deliveryLabel(record),
+    })),
     sequences: {
       buyerSeq: reduced.lastSeqByAuthor[buyer] ?? 0,
       sellerSeq: reduced.lastSeqByAuthor[seller] ?? 0,

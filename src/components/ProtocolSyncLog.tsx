@@ -1,20 +1,24 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useAppState } from '../state/AppState'
 import { buildProtocolSyncLog, exportProtocolSyncLog } from '../lib/protocolSyncLog'
 import type { StoredTrade } from '../types'
 
 export function ProtocolSyncLog({ stored }: { stored: StoredTrade }) {
-  const { customRelays, session } = useAppState()
+  const { customRelays, session, reconnectRelays, retryTradeDelivery, outboxEpoch } = useAppState()
   const [copied, setCopied] = useState(false)
-  const log = useMemo(
-    () =>
-      buildProtocolSyncLog({
-        stored,
-        customRelays,
-        localTradePubkey: session?.tradePubkey,
-      }),
-    [stored, customRelays, session?.tradePubkey],
-  )
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const timer = window.setInterval(() => setTick((value) => value + 1), 2000)
+    return () => window.clearInterval(timer)
+  }, [])
+  void outboxEpoch
+  void tick
+  const log = buildProtocolSyncLog({
+    stored,
+    customRelays,
+    localTradePubkey: session?.tradePubkey,
+  })
+  const stuck = log.deliveries.some((record) => record.status === 'failed')
 
   return (
     <details className="panel advanced-box trade-more" data-disclosure="protocol-sync-log">
@@ -22,11 +26,34 @@ export function ProtocolSyncLog({ stored }: { stored: StoredTrade }) {
       <p className="muted">Power-user relay, sequence, Arkade, and Lightning swap status. Secrets stay off this panel.</p>
       <section>
         <h3>Nostr relays</h3>
+        <button type="button" className="ghost tap" onClick={() => reconnectRelays()}>
+          Reconnect
+        </button>
         {log.relays.map((relay) => (
           <p key={relay.url} className="muted">
             {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : relay.lastError || 'idle / disconnected'}
           </p>
         ))}
+      </section>
+      <section>
+        <h3>Outbox delivery</h3>
+        {log.deliveries.length ? (
+          log.deliveries.map((record) => (
+            <p key={record.rumorId} className="muted" data-delivery-detail="true">
+              seq {record.seq} · {record.type}: {record.label}
+              {record.status === 'sending'
+                ? ''
+                : ` · ${record.okCount} of ${record.relayCount} relays`}
+            </p>
+          ))
+        ) : (
+          <p className="muted">No outbound trade messages recorded on this device.</p>
+        )}
+        {stuck ? (
+          <button type="button" className="ghost tap" onClick={() => void retryTradeDelivery(stored.id)}>
+            Retry delivery
+          </button>
+        ) : null}
       </section>
       <section>
         <h3>Sequence & resync</h3>

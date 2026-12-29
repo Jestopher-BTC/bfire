@@ -150,10 +150,8 @@ export function createTradeSyncPolicy(now: () => number = () => Date.now()): Tra
       return now() - record.lastSentAt >= TRADE_RESEND_COOLDOWN_MS
     },
     shouldRepublishUnacked(rumorId: string) {
-      if (inFlight.has(rumorId)) return false
-      const record = recordFor(rumorId)
-      if (!record) return true
-      return now() - record.lastSentAt >= TRADE_RESEND_COOLDOWN_MS
+      // Timing is owned by the unacked backoff. Reconnect and trade open may retry immediately.
+      return !inFlight.has(rumorId)
     },
     beginRepublish(rumorId: string) {
       if (!this.shouldRepublishUnacked(rumorId)) return false

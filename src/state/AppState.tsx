@@ -66,9 +66,12 @@ import { isViewingTradeInForeground, shouldSurfaceTradeUpdate } from '../lib/tra
 import {
   markTradeDeliveryResult,
   markTradeDeliverySending,
+  publishedWrapsFor,
+  rememberPublishedWraps,
   tradeDeliveryFor,
-  tradeNeedsDeliveryRetry,
 } from '../protocol/tradeOutbox'
+import { nextUnackedRepublishAt } from '../protocol/unackedRepublish'
+import { wrapRelayOkCount } from '../nostr/wrapRelayAcks'
 import { currentRelayPool, ensureRelayConnections, resetRelayConnections } from '../nostr/relays'
 import { shouldResetDisconnectedPool } from '../nostr/relayStatus'
 import {
@@ -254,6 +257,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [outboxEpoch, setOutboxEpoch] = useState(0)
   const [tradeToast, setTradeToast] = useState<TradeToast | null>(null)
   const tradesRef = useRef(trades)
+  const upsertTradeRef = useRef<(stored: StoredTrade, options?: { publish?: boolean; created?: boolean }) => void>(
+    () => undefined,
+  )
   const listingsRef = useRef(listings)
   const sessionRef = useRef(session)
   const sandboxRef = useRef(sandbox)
@@ -671,14 +677,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           })
           setOutboxEpoch((value) => value + 1)
           try {
+            const storedWraps = publishedWrapsFor(event.rumorId)
             const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
               created,
               envelope: event.envelope,
+              wraps: storedWraps.length ? storedWraps : undefined,
             })
-            const okCount = new Set(result.results.flatMap((item) => item.ok)).size
+            if (!storedWraps.length && result.wraps.length) rememberPublishedWraps(event.rumorId, result.wraps)
+            const sessionOk = result.wraps.reduce((count, wrap) => Math.max(count, wrapRelayOkCount(wrap.id)), 0)
+            const okCount = Math.max(new Set(result.results.flatMap((item) => item.ok)).size, sessionOk)
             const relayCount = Math.max(
               result.results[0] ? result.results[0].ok.length + result.results[0].failed.length : 0,
               okCount,
+              activeRelays(customRelaysRef.current).length,
             )
             markTradeDeliveryResult(event.rumorId, { okCount, relayCount })
             setOutboxEpoch((value) => value + 1)
@@ -714,6 +725,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const upsertTrade = useCallback(
     (stored: StoredTrade, options?: { publish?: boolean; created?: boolean }) => {
       const now = Math.floor(Date.now() / 1000)
+      const prior = tradesRef.current.find((item) => item.id === stored.id)
       const stamped: StoredTrade = stampPeerAck(
         {
           ...stored,
@@ -722,6 +734,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         },
         sessionRef.current?.tradePubkey,
       )
+      const newLocalMessage = (stamped.lastSentSeq ?? 0) > (prior?.lastSentSeq ?? 0)
       const next = [stamped, ...tradesRef.current.filter((item) => item.id !== stamped.id)]
       persistTrades(next)
       tradesRef.current = next
@@ -731,11 +744,28 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setTradeToast((current) => (current?.tradeId === stamped.id ? null : current))
       }
       if (options?.publish !== false) {
-        void publishStoredTrade(stamped, options?.created)
+        void publishStoredTrade(stamped, options?.created).then(() => {
+          const currentSession = sessionRef.current
+          const latest = tradesRef.current.find((item) => item.id === stamped.id) ?? stamped
+          if (!currentSession?.tradePubkey || !newLocalMessage) return
+          if (!pendingResend(latest, currentSession.tradePubkey).length) return
+          // A new local message restarts the unacked backoff. Republish paths pass publish: false.
+          upsertTradeRef.current(
+            {
+              ...latest,
+              unackedBackoffStep: 0,
+              unackedBackoffAt: Date.now(),
+            },
+            { publish: false },
+          )
+        })
       }
     },
     [publishStoredTrade],
   )
+  useEffect(() => {
+    upsertTradeRef.current = upsertTrade
+  }, [upsertTrade])
 
   const getStoredTrade = useCallback((tradeId: string) => tradesRef.current.find((item) => item.id === tradeId), [])
 
@@ -1265,29 +1295,58 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (shouldResetDisconnectedPool(status, activeRelays(customRelaysRef.current))) {
         resetRelayConnections()
       }
-      const currentSession = sessionRef.current
-      if (!currentSession?.tradePubkey) return
+      setOutboxEpoch((value) => value + 1)
+    }, 12_000)
+    return () => window.clearInterval(timer)
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex])
+
+  useEffect(() => {
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
+    const currentSession = sessionRef.current
+    if (!currentSession?.tradePubkey) return
+    let dueAt: number | null = null
+    for (const stored of trades) {
+      if (stored.demo || stored.trade.sandbox || isTradeFinished(stored.trade)) continue
+      if (!pendingResend(stored, currentSession.tradePubkey).length) continue
+      if (stored.unackedBackoffAt == null) {
+        upsertTrade(
+          { ...stored, unackedBackoffAt: Date.now(), unackedBackoffStep: stored.unackedBackoffStep ?? 0 },
+          { publish: false },
+        )
+        return
+      }
+      const due = nextUnackedRepublishAt(stored.unackedBackoffAt, stored.unackedBackoffStep ?? 0)
+      dueAt = dueAt == null ? due : Math.min(dueAt, due)
+    }
+    if (dueAt == null) return
+    const timer = window.setTimeout(() => {
+      const liveSession = sessionRef.current
+      if (!liveSession?.tradePubkey) return
+      const now = Date.now()
       for (const stored of tradesRef.current) {
-        if (stored.demo || stored.trade.sandbox) continue
-        const pending = pendingResend(stored, currentSession.tradePubkey)
-        if (!pending.length && !tradeNeedsDeliveryRetry(stored.id)) continue
+        if (stored.demo || stored.trade.sandbox || isTradeFinished(stored.trade)) continue
+        const pending = pendingResend(stored, liveSession.tradePubkey)
+        if (!pending.length) continue
+        const anchor = stored.unackedBackoffAt ?? now
+        if (nextUnackedRepublishAt(anchor, stored.unackedBackoffStep ?? 0) > now) continue
         void publishTradeEvents(stored, pending, false, { untilAcked: true }).then(() => {
-          if (!pending.length) return
           const latest = tradesRef.current.find((item) => item.id === stored.id) ?? stored
+          if (!pendingResend(latest, liveSession.tradePubkey!).length) return
           upsertTrade(
             {
-              ...stampPeerAck(latest, currentSession.tradePubkey),
+              ...stampPeerAck(latest, liveSession.tradePubkey),
               republishAttempts: (latest.republishAttempts ?? 0) + 1,
               lastRepublishAt: Date.now(),
+              unackedBackoffStep: (latest.unackedBackoffStep ?? 0) + 1,
+              unackedBackoffAt: Date.now(),
             },
             { publish: false },
           )
         })
       }
-      setOutboxEpoch((value) => value + 1)
-    }, 12_000)
-    return () => window.clearInterval(timer)
-  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, publishTradeEvents, upsertTrade])
+    }, Math.max(0, dueAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, trades, publishTradeEvents, upsertTrade])
 
   useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
@@ -1450,6 +1509,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           ...stampPeerAck(latest, currentSession.tradePubkey),
           republishAttempts: (latest.republishAttempts ?? 0) + 1,
           lastRepublishAt: Date.now(),
+          unackedBackoffAt: latest.unackedBackoffAt ?? Date.now(),
+          unackedBackoffStep: latest.unackedBackoffStep ?? 0,
         },
         { publish: false },
       )

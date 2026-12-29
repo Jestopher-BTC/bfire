@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest'
+/**
+ * @vitest-environment jsdom
+ */
+import { beforeEach, describe, expect, it } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../src/lib/bytes'
 import { sampleListings } from '../src/sandbox/samples'
@@ -14,15 +17,18 @@ import {
   stampPeerAck,
 } from '../src/protocol/tradeRuntime'
 import { verifyTradeEvent, type VerifiedTradeEvent } from '../src/protocol/tradeReducer'
+import { createTradeSyncPolicy, decideIncomingTradeSync } from '../src/protocol/tradeSyncPolicy'
 import {
-  TRADE_RESEND_COOLDOWN_MS,
-  TRADE_RESEND_MAX_ATTEMPTS,
-  createTradeSyncPolicy,
-  decideIncomingTradeSync,
-} from '../src/protocol/tradeSyncPolicy'
-import { tradeDeliveriesFor } from '../src/protocol/tradeOutbox'
+  UNACKED_REPUBLISH_CAP_MS,
+  stuckMessageEventMath,
+  unackedRepublishDelayMs,
+} from '../src/protocol/unackedRepublish'
+import { markTradeDeliverySending, publishedWrapsFor, tradeDeliveriesFor } from '../src/protocol/tradeOutbox'
+import { publishLiveTrade } from '../src/nostr/tradeSync'
+import { resetWrapRelayAcks } from '../src/nostr/wrapRelayAcks'
+import type { RelayClient } from '../src/nostr/relays'
 import { buildProtocolSyncLog } from '../src/lib/protocolSyncLog'
-import type { StoredTrade } from '../src/types'
+import type { Session, StoredTrade } from '../src/types'
 
 const listing = sampleListings()[0]
 
@@ -112,7 +118,101 @@ function buyerThroughSeq10() {
   return { ...opened, buyerStored, sellerStored }
 }
 
+function buyerSession(buyer: { secret: string; pubkey: string }): Session {
+  return {
+    method: 'local',
+    pubkey: buyer.pubkey,
+    npub: 'npub1test',
+    lud16: 'buyer@wallet.com',
+    arkSecretHex: bytesToHex(generateSecretKey()),
+    arkPubkey: getPublicKey(generateSecretKey()),
+    tradeSecretHex: buyer.secret,
+    tradePubkey: buyer.pubkey,
+    vaultUnlocked: true,
+  }
+}
+
+function recordingClient(accept: (relay: string) => boolean) {
+  const calls: { id: string; relay: string }[] = []
+  const client: RelayClient = {
+    publish(relays, event) {
+      return relays.map((relay) => {
+        calls.push({ id: event.id, relay })
+        return accept(relay) ? Promise.resolve(relay) : Promise.reject(new Error('rejected'))
+      })
+    },
+    querySync: async () => [],
+  }
+  return { client, calls }
+}
+
 describe('peer ack republish', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    resetWrapRelayAcks()
+  })
+
+  it('reuses the same signed wrap ids on retry and does not create a new wrap', async () => {
+    const { buyer, buyerStored } = buyerThroughSeq10()
+    const offer = buyerStored.events!.find(
+      (event) => event.authorTradePubkey === buyer.pubkey && event.envelope.seq === 9,
+    )!
+    markTradeDeliverySending({
+      rumorId: offer.rumorId,
+      tradeId: buyerStored.id,
+      type: offer.envelope.type,
+      seq: offer.envelope.seq,
+    })
+    const relays = ['wss://relay.primal.net', 'wss://nos.lol']
+    const first = recordingClient(() => true)
+    const published = await publishLiveTrade(buyerStored, buyerSession(buyer), relays, {
+      envelope: offer.envelope,
+      client: first.client,
+    })
+    const ids = published.wraps.map((wrap) => wrap.id)
+    expect(ids.length).toBe(2)
+    expect(new Set(ids).size).toBe(2)
+    expect(publishedWrapsFor(offer.rumorId).map((wrap) => wrap.id)).toEqual(ids)
+
+    const second = recordingClient(() => true)
+    const again = await publishLiveTrade(buyerStored, buyerSession(buyer), relays, {
+      envelope: offer.envelope,
+      client: second.client,
+    })
+    expect(again.wraps.map((wrap) => wrap.id)).toEqual(ids)
+    expect(publishedWrapsFor(offer.rumorId).map((wrap: NostrEvent) => wrap.id)).toEqual(ids)
+    // Both relays already OK'd these event ids in this session, so the retry sends nothing.
+    expect(second.calls).toEqual([])
+  })
+
+  it('retries only relays that have not OK\'d that event id', async () => {
+    const { buyer, buyerStored } = buyerThroughSeq10()
+    const offer = buyerStored.events!.find(
+      (event) => event.authorTradePubkey === buyer.pubkey && event.envelope.seq === 9,
+    )!
+    markTradeDeliverySending({
+      rumorId: offer.rumorId,
+      tradeId: buyerStored.id,
+      type: offer.envelope.type,
+      seq: offer.envelope.seq,
+    })
+    const relays = ['wss://relay.primal.net', 'wss://nos.lol']
+    const first = recordingClient((relay) => relay.includes('primal'))
+    const published = await publishLiveTrade(buyerStored, buyerSession(buyer), relays, {
+      envelope: offer.envelope,
+      client: first.client,
+    })
+    const ids = new Set(published.wraps.map((wrap) => wrap.id))
+    const second = recordingClient(() => true)
+    await publishLiveTrade(buyerStored, buyerSession(buyer), relays, {
+      envelope: offer.envelope,
+      client: second.client,
+    })
+    expect(second.calls.length).toBeGreaterThan(0)
+    expect(second.calls.every((call) => ids.has(call.id))).toBe(true)
+    expect(second.calls.every((call) => call.relay.includes('nos.lol'))).toBe(true)
+  })
+
   it('republishes pre-outbox seqs 9 and 10 after an upgrade until the peer acks them', () => {
     const { buyer, buyerStored } = buyerThroughSeq10()
     const upgraded = stampPeerAck(healStoredTrade({ ...buyerStored, peerAckSeq: undefined }), buyer.pubkey)
@@ -201,17 +301,32 @@ describe('peer ack republish', () => {
     expect(decision.resync).toBe(true)
   })
 
-  it('keeps republishing an unacked rumor after the old three-attempt send cap', () => {
-    let now = 1_000_000
-    const policy = createTradeSyncPolicy(() => now)
-    const rumorId = 'rumor-seq-9'
-    for (let attempt = 0; attempt < TRADE_RESEND_MAX_ATTEMPTS + 2; attempt += 1) {
-      expect(policy.beginRepublish(rumorId)).toBe(true)
-      policy.markPublished(rumorId)
-      policy.endSend(rumorId)
-      now += TRADE_RESEND_COOLDOWN_MS
+  it('spaces unacked republishes at 30s, 2m, 10m, 30m, then every 30m', () => {
+    expect(unackedRepublishDelayMs(0)).toBe(30_000)
+    expect(unackedRepublishDelayMs(1)).toBe(120_000)
+    expect(unackedRepublishDelayMs(2)).toBe(600_000)
+    expect(unackedRepublishDelayMs(3)).toBe(1_800_000)
+    expect(unackedRepublishDelayMs(4)).toBe(1_800_000)
+    expect(unackedRepublishDelayMs(20)).toBe(UNACKED_REPUBLISH_CAP_MS)
+    const day = stuckMessageEventMath(24 * 60 * 60 * 1000)
+    expect(day.scheduledRepublishRounds).toBe(50)
+    expect(day.previousRepublishRounds).toBe(3600)
+    expect(day.previousNewEventIds).toBe(7200)
+    expect(day.reusedEventIds).toBe(2)
+  })
+
+  it('stops selecting a message once the peer ack covers it', () => {
+    const { buyer, buyerStored, sellerStored } = buyerThroughSeq10()
+    let seller = sellerStored
+    let buyerNext = buyerStored
+    for (const seq of [9, 10]) {
+      const missed = buyerStored.events!.find(
+        (event) => event.authorTradePubkey === buyer.pubkey && event.envelope.seq === seq,
+      )!
+      seller = applyVerifiedEvent(seller, verified(missed)).stored
     }
-    expect(policy.shouldSend(rumorId)).toBe(false)
-    expect(policy.shouldRepublishUnacked(rumorId)).toBe(true)
+    seller = applyLocalAction(seller, null, 'seller', 'trade.ack').stored
+    buyerNext = applyVerifiedEvent(buyerNext, verified(seller.events!.at(-1)!)).stored
+    expect(pendingResend(stampPeerAck(buyerNext, buyer.pubkey), buyer.pubkey)).toEqual([])
   })
 })

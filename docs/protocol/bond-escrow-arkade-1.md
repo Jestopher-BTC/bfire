@@ -356,4 +356,4 @@ This vector continues from Appendix B of the core. The operator values are from 
 | Output script | `51205e2ebe0da1c5456309b9549c28a5844cef4a239a3e020f25a211cea9914c82f5` |
 | Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85h3whcx6r329vvymj4yu9zjcgn80fg3e50szpuj6yyww4xg5eqh4appvzj` |
 
-**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. **Mutinynet tests are still necessary.** They must show that the live operator accepts the `expire` leaf, and that Bitcoin accepts the `onchain` fallback. Do not use this profile with real funds before that.
+**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. Funded tests on Mutinynet show that the live operator accepts the `settle` and `expire` leaves. **A test of the `onchain` fallback on Bitcoin is still necessary.** Do not use this profile with real funds before that.

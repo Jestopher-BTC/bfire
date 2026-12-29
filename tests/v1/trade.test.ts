@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { agreementFromOffer, agreementHash } from '../../src/protocol/v1/agreement'
 import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v1/consent'
 import { readTrade, type Trade } from '../../src/protocol/v1/trade'
 import type { Agreement, ContractView, TradeMessage } from '../../src/protocol/v1/types'
-import { DEADLINE, NOW, PROFILES, makeWorld, rng, type Person, type World } from './world'
+import { COIN_EXPIRY, DEADLINE, NOW, PROFILES, makeWorld, rng, type Person, type World } from './world'
 
 let w: World
 let agreement: Agreement
@@ -26,7 +26,6 @@ beforeAll(async () => {
   hash = agreementHash(agreement)
   accept = msg(w.seller, 'accept', offer.id, { agreement })
 })
-afterAll(() => w.client.dispose())
 
 describe('states', () => {
   it('follow the messages before the lock and the contract after it', () => {
@@ -132,10 +131,10 @@ describe('proposals', () => {
 })
 
 describe('signing without a new tap', () => {
-  const may = (from: Person, value: Record<string, unknown>, role: 'buyer' | 'seller', extra: { deadlineLimit?: number; more?: (p: TradeMessage) => TradeMessage[] } = {}) => {
+  const may = (from: Person, value: Record<string, unknown>, role: 'buyer' | 'seller', extra: { deadlineLimit?: number; now?: number; expiry?: number; more?: (p: TradeMessage) => TradeMessage[] } = {}) => {
     const p = msg(from, 'propose', accept.id, value)
     const trade = read([offer, accept, p, ...(extra.more?.(p) ?? [])], locked())!
-    return maySignWithoutAsking({ trade, proposal: trade.proposals[0]!, role, deadlineLimit: extra.deadlineLimit })
+    return maySignWithoutAsking({ trade, proposal: trade.proposals[0]!, role, deadlineLimit: extra.deadlineLimit, live: { now: extra.now ?? NOW, fundsExpireAt: extra.expiry ?? COIN_EXPIRY } })
   }
   const split = (buyer: number) => ({ allocation: { buyer, seller: 250_000 - buyer } })
   it('is allowed only when the user gains at least the full agreed amount', () => {
@@ -158,6 +157,12 @@ describe('signing without a new tap', () => {
     expect(may(w.seller, longer, 'buyer')).toBe(false)
     expect(may(w.seller, longer, 'buyer', { deadlineLimit: DEADLINE + 1000 })).toBe(true)
     expect(may(w.seller, longer, 'buyer', { deadlineLimit: DEADLINE + 999 })).toBe(false)
+    // M3: never past the expiry of the funds, and never after the present deadline.
+    const wide = { deadlineLimit: DEADLINE + 1000 }
+    expect(may(w.seller, longer, 'buyer', { ...wide, expiry: DEADLINE + 1000 + 172_800 })).toBe(true)
+    expect(may(w.seller, longer, 'buyer', { ...wide, expiry: DEADLINE + 1000 + 172_799 })).toBe(false)
+    expect(may(w.seller, longer, 'buyer', { ...wide, expiry: Number.NaN })).toBe(false)
+    expect(may(w.seller, longer, 'buyer', { ...wide, now: DEADLINE })).toBe(false)
     const hidden = { amend: { price: 105_000, params: { buyerDeposit: 45_000, deadline: DEADLINE + 1000 } } }
     expect(may(w.seller, hidden, 'buyer', { deadlineLimit: DEADLINE + 9999 })).toBe(false)
     const advance = { amend: { params: { advance: 5_000, deadline: DEADLINE + 1000 } } }

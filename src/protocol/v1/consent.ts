@@ -1,4 +1,5 @@
 import type { Proposal, Trade } from './trade'
+import type { LiveLimits } from './profile'
 import type { Role } from './types'
 import { agreementHash } from './agreement'
 import { canonicalize } from './canonical'
@@ -13,10 +14,18 @@ export function maySignWithoutAsking(input: {
   role: Role
   /** Latest deadline that the user approved in advance. */
   deadlineLimit?: number
+  /** Required, so that no amendment is signed without the clock and the expiry of the funds. */
+  live: LiveLimits
 }): boolean {
   const { trade, proposal, role } = input
   if (trade.state !== 'locked' || trade.unknownTerms || trade.conflict || !trade.agreement) return false
   if (!trade.proposals.includes(proposal) || proposal.rejected) return false
+  if (
+    proposal.action.kind === 'amend' &&
+    trade.profile.liveAmendError(trade.agreement, proposal.action.next, input.live) !== null
+  ) {
+    return false
+  }
   // The user's own proposal needs the other person's answer before this device completes it.
   if (proposal.from === role) return proposal.approved
 

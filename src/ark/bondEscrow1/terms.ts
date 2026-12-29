@@ -2,8 +2,9 @@ import { ArkAddress, networks } from '@arkade-os/sdk'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { closedSetError, isHex32, isUint, type JsonObject } from '../../protocol/v1/canonical'
-import type { ContractProfile, Terms } from '../../protocol/v1/profile'
+import type { ContractProfile, LiveLimits, Terms } from '../../protocol/v1/profile'
 import type { Agreement, Allocation } from '../../protocol/v1/types'
+import { OPERATOR_PINS } from './pins'
 
 export const BOND_ESCROW_1 = 'bond-escrow-arkade/1'
 export const DUST_SATS = 330
@@ -59,15 +60,8 @@ function decodeAddress(value: unknown, network: BondNetwork, operatorKey: string
   }
 }
 
-function isOperatorUrl(value: unknown): boolean {
-  if (typeof value !== 'string') return false
-  try {
-    const url = new URL(value)
-    return url.protocol === 'https:' && !url.username && !url.password && !url.search && !url.hash
-  } catch {
-    return false
-  }
-}
+const pinIndex = ({ network, operator, operatorKey, fallback }: BondParams): number =>
+  OPERATOR_PINS[network].findIndex((pin) => pin.operator === operator && pin.operatorKey === operatorKey && pin.fallback === fallback)
 
 function termsError(terms: Terms): string | null {
   const shape = closedSetError(terms.params, PARAM_FIELDS)
@@ -75,8 +69,7 @@ function termsError(terms: Terms): string | null {
   const params = bondParams(terms)
   const { network, operatorKey, exitDelay, buyerDeposit, sellerDeposit, deadline, advance, fallback } = params
   if (network !== 'bitcoin' && network !== 'mutinynet') return 'The network is not valid'
-  if (!isOperatorUrl(params.operator)) return 'The operator address is not valid'
-  if (!isCurveKey(operatorKey)) return 'The operator key is not valid'
+  if (pinIndex(params) < 0) return 'The operator or the fallback is not one that this contract accepts'
   if (!isUint(exitDelay) || exitDelay === 0) return 'The exit delay is not valid'
   if (![terms.price, buyerDeposit, sellerDeposit, advance].every((sats) => isUint(sats) && sats <= MAX_SATS)) {
     return 'An amount is not valid'
@@ -123,7 +116,10 @@ export const bondEscrow1: ContractProfile = {
   id: BOND_ESCROW_1,
   amendableParams: ['buyerDeposit', 'deadline', 'advance'],
   termsError,
-  offerError: (terms) => (bondParams(terms).advance === 0 ? null : 'An offer cannot include an early payout'),
+  offerError(terms) {
+    if (bondParams(terms).advance !== 0) return 'An offer cannot include an early payout'
+    return pinIndex(bondParams(terms)) === 0 ? null : 'New trades must use the present operator'
+  },
   amendError(current, next) {
     const before = bondParams(current)
     const after = bondParams(next)
@@ -131,6 +127,10 @@ export const bondEscrow1: ContractProfile = {
     if (after.deadline < before.deadline) return 'An amendment cannot move the deadline earlier'
     const paidNow = after.advance - before.advance
     return paidNow === 0 || paidNow >= DUST_SATS ? null : `An early payout must be at least ${DUST_SATS} sats`
+  },
+  liveAmendError(current, next, live) {
+    if (live.now >= bondParams(current).deadline) return 'The deadline has passed'
+    return expiryError(bondParams(next).deadline, live.fundsExpireAt)
   },
   allocationError(agreement, allocation) {
     if (!isUint(allocation.buyer) || !isUint(allocation.seller)) return 'The amounts are not valid'
@@ -143,21 +143,25 @@ export const bondEscrow1: ContractProfile = {
   lastLockTime: (agreement) => bondParams(agreement).deadline - DAY_SEC,
 }
 
-/** Facts that only the operator can confirm. Check them again before every signature. */
-export function liveOperatorError(
-  agreement: Pick<Agreement, 'params'>,
-  live: { signerKey: string; exitDelay: number; dust: number; network: string },
-): string | null {
+export interface LiveOperator {
+  signerPubkey: string
+  unilateralExitDelay: bigint | number | string
+  dust: bigint | number | string
+  network: string
+}
+
+/** Facts that only the operator can confirm. The lock and amendment builders call this. */
+export function liveOperatorError(agreement: Pick<Agreement, 'params'>, live: LiveOperator): string | null {
   const params = bondParams(agreement)
   if (live.network !== params.network) return 'The operator is on a different network'
-  if (live.signerKey !== params.operatorKey) return 'The operator changed its key'
-  if (live.exitDelay !== params.exitDelay) return 'The operator changed its exit delay'
-  return live.dust > DUST_SATS ? 'The operator raised its minimum amount' : null
+  if (live.signerPubkey.slice(-64) !== params.operatorKey) return 'The operator changed its key'
+  if (Number(live.unilateralExitDelay) !== params.exitDelay) return 'The operator changed its exit delay'
+  return Number(live.dust) <= DUST_SATS ? null : 'The operator raised its minimum amount'
 }
 
 /** `expiry` is the earliest expiry of the coins or the contract output, in Unix seconds. */
-export function expiryError(deadline: number, expiry: number | undefined): string | null {
-  if (expiry === undefined || !isUint(expiry)) return 'The operator does not show when these coins expire'
+export function expiryError(deadline: number, expiry: LiveLimits['fundsExpireAt'] | undefined): string | null {
+  if (!isUint(expiry)) return 'The operator does not show when these coins expire'
   return expiry >= deadline + EXPIRY_MARGIN_SEC ? null : 'These coins expire too soon for this deadline'
 }
 

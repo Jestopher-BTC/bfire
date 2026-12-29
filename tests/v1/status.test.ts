@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { bytesToHex } from '../../src/lib/bytes'
 import { agreementFromOffer, applyAmend } from '../../src/protocol/v1/agreement'
-import { buildBondContract, type BondContract } from '../../src/ark/bondEscrow1/contract'
+import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { classifySpend } from '../../src/ark/bondEscrow1/status'
 import { addressScript, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import { assertPeerSignature, buildSettleTx, signFor } from '../../src/ark/bondEscrow1/transactions'
@@ -15,10 +15,9 @@ beforeAll(async () => {
   const first = agreementFromOffer('cc'.repeat(32), w.offerBody(), w.sellerParty)
   const amended = applyAmend(first, { price: 105_000, params: { buyerDeposit: 45_000, advance: 5_000 } }, bondEscrow1)
   if (!amended.ok) throw new Error(amended.error)
-  now = await buildBondContract(first, w.client)
-  next = await buildBondContract(amended.value, w.client)
+  now = buildBondContract(first)
+  next = buildBondContract(amended.value)
 })
-afterAll(() => w.client.dispose())
 const read = (outputs: [string, number][], known = [next]) =>
   classifySpend(now, { txid: 'ab'.repeat(32), outputs: outputs.map(([address, sats]) => ({ scriptHex: bytesToHex(addressScript(address)), sats })) }, known)
 
@@ -47,6 +46,6 @@ describe('contract status', () => {
 it('names the reason when the other device signed a different payout', async () => {
   const coin = { txid: 'ab'.repeat(32), vout: 0 }
   const expected = buildSettleTx(now, coin, { buyer: 150_000, seller: 100_000 }, w.info)
-  const other = await signFor(buildSettleTx(now, coin, { buyer: 149_000, seller: 101_000 }, w.info), w.seller.identity, [0])
-  expect(() => assertPeerSignature({ expected, received: other, signers: new Map([[0, [w.seller.contractKey]]]) })).toThrow('different transaction')
+  const other = await signFor(buildSettleTx(now, coin, { buyer: 149_000, seller: 101_000 }, w.info), contractIdentity(w.seller.secret, now), [0])
+  expect(() => assertPeerSignature({ expected, received: other, signers: new Map([[0, [now.signers.seller]]]) })).toThrow('different transaction')
 })

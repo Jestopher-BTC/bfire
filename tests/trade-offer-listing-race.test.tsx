@@ -161,7 +161,8 @@ describe('trade.offer listing race', () => {
 
     releaseListings?.([listing.event])
     await waitFor(() => expect(document.querySelector('[data-testid="trades"]')?.textContent).toContain('trade_listing_race'))
-    expect(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])).toContain(wrap.id)
+    window.dispatchEvent(new Event('pagehide'))
+    await waitFor(() => expect(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, [])).toContain(wrap.id))
   })
 
   it('shows the message a buyer sent with an offer, even when the message arrives first', async () => {

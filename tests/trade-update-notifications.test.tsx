@@ -53,13 +53,13 @@ vi.mock('../src/ark/wallet', async (importOriginal) => {
 })
 
 const listing = sampleListings()[0]!
-const shownNotifications: { title: string; tag?: string }[] = []
+const shownNotifications: { title: string; tag?: string; renotify?: boolean }[] = []
 
 class FakeNotification {
   static permission: NotificationPermission = 'granted'
   onclick: ((this: Notification, ev: Event) => unknown) | null = null
   constructor(title: string, options?: NotificationOptions) {
-    shownNotifications.push({ title, tag: options?.tag })
+    shownNotifications.push({ title, tag: options?.tag, renotify: options?.renotify })
   }
   close() {}
 }
@@ -228,6 +228,30 @@ describe('trade update notifications', () => {
     })
     expect(screen.getByTestId('unread').textContent).toBe('trade_notify_away')
     await waitFor(() => expect(shownNotifications.some((item) => item.title === 'Trade update')).toBe(true))
+    expect(shownNotifications.some((item) => item.tag === 'trade:trade_notify_away' && item.renotify === true)).toBe(true)
+  })
+
+  it('renotifies when a later trade update reuses the same per-trade tag', async () => {
+    const { session, buyerSession, stored } = await seedAcceptedSellerTrade('trade_notify_renotify')
+    seedLiveTrades(session, [stored])
+    setPath('/listings')
+    await renderLiveApp()
+
+    const first = applyLocalAction(stored, buyerSession, 'buyer', 'trade.chat', {
+      text: 'First ping',
+      msgId: 'msg_renotify_1',
+    })
+    await deliver(buyerSession, session.tradePubkey!, first.event.envelope)
+    await waitFor(() => expect(shownNotifications).toHaveLength(1))
+
+    const second = applyLocalAction(first.stored, buyerSession, 'buyer', 'trade.chat', {
+      text: 'Second ping',
+      msgId: 'msg_renotify_2',
+    })
+    await deliver(buyerSession, session.tradePubkey!, second.event.envelope)
+    await waitFor(() => expect(shownNotifications.length).toBeGreaterThan(1))
+    expect(shownNotifications.every((item) => item.renotify === true)).toBe(true)
+    expect(shownNotifications.every((item) => item.tag === 'trade:trade_notify_renotify')).toBe(true)
   })
 
   it('suppresses trade-update toast, badge, and OS alert while viewing that trade in a visible tab', async () => {

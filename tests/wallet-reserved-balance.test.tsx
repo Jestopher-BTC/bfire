@@ -181,6 +181,13 @@ describe('summarizeWalletBalances', () => {
     }
   })
 
+  it('does not reserve sats for an unaccepted offer', () => {
+    const offered = storedTrade({ role: 'seller', stage: 'offered' })
+    const summary = summarizeWalletBalances(10_000, [offered], null)
+    expect(summary.reservedSats).toBe(0)
+    expect(summary.readyToWithdrawSats).toBe(10_000)
+  })
+
   it('reserves nothing for finished, canceled, demo, or expired trades', () => {
     const finished = storedTrade({ id: 'a', role: 'buyer', stage: 'closed', buyerBoarded: true })
     const canceled = storedTrade({ id: 'b', role: 'buyer', stage: 'canceled', buyerBoarded: true })

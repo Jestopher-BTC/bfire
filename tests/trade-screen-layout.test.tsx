@@ -124,7 +124,7 @@ describe('trade screen layout', () => {
     expect(screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded')).toBe('false')
 
     expect(screen.getByLabelText('Private trade chat')).toBeTruthy()
-    expect(screen.getByPlaceholderText('Message dan…')).toBeTruthy()
+    expect(screen.getByPlaceholderText('Message dan (Seller)…')).toBeTruthy()
     expect(screen.getByLabelText('Trade timeline')).toBeTruthy()
     expect(screen.getAllByText('Offer agreed').length).toBeGreaterThan(0)
     expect(screen.getAllByText('Handed off').length).toBeGreaterThan(0)

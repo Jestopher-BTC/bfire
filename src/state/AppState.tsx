@@ -75,7 +75,9 @@ import { wrapRelayOkCount } from '../nostr/wrapRelayAcks'
 import { currentRelayPool, ensureRelayConnections, resetRelayConnections } from '../nostr/relays'
 import { shouldResetDisconnectedPool } from '../nostr/relayStatus'
 import {
+  EARLY_TRADE_EVENT_LIMIT,
   fetchTradeWraps,
+  orderCatchUpWraps,
   publishLiveTrade,
   publishSettlementWrap,
   readSettlementWrap,
@@ -86,6 +88,7 @@ import {
   shouldRememberTradeWrap,
   subscribeTradeWraps,
   trimSeenTradeWrapIds,
+  type TradeWrapReadResult,
 } from '../nostr/tradeSync'
 import { arkadeNetwork } from '../ark/config'
 import {
@@ -221,7 +224,7 @@ function persistTrades(trades: StoredTrade[]): void {
 }
 
 /** Enough for a normal catch-up, and small enough that a stranger cannot fill memory. */
-const MAX_EARLY_WRAPS = 200
+const MAX_EARLY_WRAPS = EARLY_TRADE_EVENT_LIMIT
 
 export function AppStateProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => loadJson<Theme>(STORAGE_KEYS.theme, 'light'))
@@ -271,7 +274,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const inFlightWrapIds = useRef(new Set<string>())
   const pendingListingWraps = useRef(new Map<string, NostrEvent>())
   /** Messages that arrived before their offer. Replayed as soon as the offer creates the trade. */
-  const earlyWraps = useRef(new Map<string, { tradeId: string; wrap: NostrEvent }>())
+  const earlyWraps = useRef(new Map<string, { tradeId: string; seq: number; wrap: NostrEvent }>())
+  const wrapReadCache = useRef(new Map<string, TradeWrapReadResult>())
   const listingStatusAttempts = useRef(new Set(loadJson<string[]>(STORAGE_KEYS.listingStatusTrades, [])))
   const listingStatusInFlight = useRef(new Set<string>())
   const localListingsRef = useRef(localListings)
@@ -985,7 +989,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           }
           return
         }
-        const read = await readTradeWrap(currentSession, wrap)
+        const cachedRead = wrapReadCache.current.get(wrap.id)
+        wrapReadCache.current.delete(wrap.id)
+        const read = cachedRead ?? (await readTradeWrap(currentSession, wrap))
         if ('skipped' in read) {
           if (shouldRememberTradeWrap(read)) rememberWrapId(wrap.id)
           if (read.nip44 || read.retryable) setTradeSyncStatus(read.reason)
@@ -1028,7 +1034,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         if (!existing && read.payload.type !== 'trade.offer') {
           // Relays deliver in any order, so a chat or a control event can arrive before the offer.
           // Leave it unseen and hold it, so it applies once the offer creates the trade.
-          if (earlyWraps.current.size < MAX_EARLY_WRAPS) earlyWraps.current.set(wrap.id, { tradeId: read.payload.tradeId, wrap })
+          if (!earlyWraps.current.has(wrap.id) && earlyWraps.current.size >= MAX_EARLY_WRAPS) {
+            const oldest = earlyWraps.current.keys().next().value
+            if (oldest) earlyWraps.current.delete(oldest)
+          }
+          earlyWraps.current.set(wrap.id, { tradeId: read.payload.tradeId, seq: read.payload.seq, wrap })
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'unknown trade' })
           return null
         }
@@ -1131,8 +1141,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         })
         if (!locked) return
         if (!locked.existing) {
-          for (const [wrapId, early] of earlyWraps.current) {
-            if (early.tradeId !== locked.next.id) continue
+          const replay = [...earlyWraps.current.entries()]
+            .filter(([, early]) => early.tradeId === locked.next.id)
+            .sort((left, right) => left[1].seq - right[1].seq || left[1].wrap.created_at - right[1].wrap.created_at || left[0].localeCompare(right[0]))
+          for (const [wrapId, early] of replay) {
             earlyWraps.current.delete(wrapId)
             void ingestRef.current(early.wrap)
           }
@@ -1238,7 +1250,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       const wraps = await fetchTradeWraps(currentSession, customRelaysRef.current, undefined, undefined, {
         deep: tradesRef.current.length === 0,
       })
-      for (const wrap of wraps) {
+      const reads = new Map<string, TradeWrapReadResult>()
+      const ordered = await orderCatchUpWraps(currentSession, wraps, reads)
+      for (const [id, read] of reads) wrapReadCache.current.set(id, read)
+      for (const wrap of ordered) {
         await ingestTradeWrap(wrap)
       }
       flushSeenTradeWraps()

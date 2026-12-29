@@ -21,6 +21,7 @@ The specs are [BFire Protocol v0.3](bfire-protocol-v0.3.md) and [bond-escrow-ark
 | Core | `src/protocol/v03` | Offers, agreements, amendments, trade state, consent, encrypted messages. No network and no storage. |
 | Contract | `src/ark/bondEscrow1` | Pinned operators, limits, contract address, transactions, signing order, contract status. |
 | Operator service (new) | `src/ark/bondEscrow1/service.ts` | Reads and submits to the Arkade operator. |
+| Exit (new) | `src/ark/bondEscrow1/exit.ts` | Saves and publishes the path to Bitcoin. Watches for replaced contract outputs. |
 | Trade store (new) | `src/state/v03` | Saves the trade record before each signature. Sends and repeats messages. |
 | Interface (new) | `src/components/v03` | The screens. |
 
@@ -35,7 +36,7 @@ Each package is one pull request.
 | 1 | Core, contract, specs, offline tests | Claude | Grok | None. **Done** |
 | 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
 | 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1. **Done** |
-| 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs | Claude | Grok | 3 |
+| 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs | Claude | Grok | 3. **Code ready** |
 | 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
 | 5 | Listings: v0.3 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
 | 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v03Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
@@ -68,7 +69,8 @@ Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 | The buyer holds a complete lock | 10-minute window, then the seller takes a coin back | Pass |
 | An amendment goes past the expiry of the coins | Limit tested to the second, for the builders and for automatic signing | Pass |
 | The tests miss a fault | 39 safety rules broken on purpose | 36 caught at once. For 2 of the others I added a direct test. The last one repeats a check that the signature test also makes |
-| An older contract output comes back after an amendment or a payout | Real operator data: the watch publishes the next transaction before the older fallback is valid | Package 3b |
+| An older contract output comes back after an amendment or a payout | Real operator data: the watch publishes the next transaction before the older fallback is valid | Pass |
+| A saved path is not complete | Each transaction and each signature damaged or removed. 16 rules of the exit code broken on purpose | Pass. 13 caught at once, 3 got a direct test |
 | App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
 
 The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove what the live operator and Bitcoin accept. Gate B proves that.
@@ -81,7 +83,11 @@ Run each case with two separate wallets. Save the transaction ids in the pull re
 BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json BFIRE_FUNDED_REPORT=/path/report.json npx vitest run tests/live/
 ```
 
-The first run prints the address that needs at least 60,000 test sats. Cases 12 and 13 come with package 3b.
+The first run prints the address that needs at least 60,000 test sats. `tests/live/bond-escrow-exit-mutinynet.test.ts` runs cases 12 and 13. It needs 21,000 test sats and takes about 45 minutes:
+
+```bash
+BFIRE_LIVE_TESTS=1 BFIRE_LIVE_EXIT=1 BFIRE_FUNDED_KEYS=/path/keys.json npx vitest run tests/live/bond-escrow-exit
+```
 
 1. Lock, then release.
 2. Lock, then refund. Lock, then split, including a split that pays one side 0.
@@ -99,7 +105,7 @@ The first run prints the address that needs at least 60,000 test sats. Cases 12 
 
 Pass: all 13 cases succeed, three runs in a row.
 
-**Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3.
+**Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3. Case 12 passed three times. In case 13, the watch stopped the attack in every run. The transaction ids are in the pull request of package 3b.
 
 ### Gate C: independent review
 
@@ -154,6 +160,8 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 | **Fallback owner.** The fallback is fixed to the BFire maintainer address (decided 2026-12-29). A person who controls that address must not trade with this contract. Review this when a neutral charity publishes an Arkade address. | Jesse | Later review |
 | **Operator key.** Confirm the pinned mainnet operator key against `https://arkade.computer/v1/info`. A wrong pin stops all trades, and loses no funds. | Claude | Gate D |
 | **Operator key change.** Each change needs a new pin and an app release before new trades can start. | Jesse | Always |
+| **Agreed payout on Bitcoin.** After the contract output is on Bitcoin, the traders can still agree on a payout through the `exit` leaf. No code builds that transaction yet. Without it, only the fallback is possible. | Claude | Gate D |
+| **Fee coins.** The exit and the watch need confirmed coins on Bitcoin for the miner fees. The app has no such wallet yet. | Claude | Package 4 |
 | Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
 | A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
 | The Arkade SDK version stays pinned. A change must keep the test vectors the same. | Both | Always |

@@ -15,6 +15,8 @@ import type { Live, LiveCoin, LiveOutpoint, Outpoint } from './transactions'
 export type ContractStatus =
   | { kind: 'none' }
   | { kind: 'locked'; contract: BondContract; coin: LiveOutpoint }
+  /** The output is on Bitcoin. The operator cannot move it. From now on, only Bitcoin shows how it is spent. */
+  | { kind: 'published'; contract: BondContract; coin: LiveOutpoint }
   /** The operator took the output after its expiry. Tell the user and keep the keys. */
   | { kind: 'swept'; contract: BondContract }
   | { kind: 'spent'; contract: BondContract; txid: string; result: Exclude<SpendResult, { kind: 'amended' }> }
@@ -86,7 +88,8 @@ export class BondService {
       if (!live) return { kind: 'none' }
       if (live.script !== bytesToHex(contract.pkScript) || live.value !== contract.total) throw new Error('The operator shows a different contract output')
       if (!isVtxoSpent(live)) {
-        return live.isSwept ? { kind: 'swept', contract } : { kind: 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } }
+        if (live.isSwept) return { kind: 'swept', contract }
+        return { kind: live.isUnrolled ? 'published' : 'locked', contract, coin: { ...coin, expiresAt: seconds(live.expiresAt) } }
       }
       const txid = live.arkTxId
       if (!txid) return { kind: 'spent', contract, txid: live.spentBy ?? '', result: { kind: 'unknown' } }

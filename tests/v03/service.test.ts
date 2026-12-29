@@ -44,6 +44,7 @@ describe('operator service', () => {
     expect(await service([]).status(first, LOCK)).toEqual({ kind: 'none' })
     expect(await service([coin(first, LOCK)]).status(first, LOCK)).toMatchObject({ kind: 'locked', coin: { txid: LOCK, expiresAt: DEADLINE + 200_000 } })
     expect((await service([coin(first, LOCK, { isSwept: true })]).status(first, LOCK)).kind).toBe('swept')
+    expect((await service([coin(first, LOCK, { isUnrolled: true })]).status(first, LOCK)).kind).toBe('published')
   })
   it('follows an amendment and then a settlement', async () => {
     const move = await signed(buildAmend(first, next, { txid: LOCK, vout: 0, expiresAt: DEADLINE + 200_000 }, w.live()).tx, first)

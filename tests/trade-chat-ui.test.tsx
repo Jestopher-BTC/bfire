@@ -108,7 +108,7 @@ describe('trade chat and delivery UI', () => {
 
     await user.click(screen.getByRole('button', { name: 'Seller' }))
     expect(screen.getByText('Can we meet Saturday?')).toBeTruthy()
-    expect(screen.getByText('buyer')).toBeTruthy()
+    expect(screen.getByText('buyer (Buyer)')).toBeTruthy()
     await user.type(screen.getByLabelText('Message'), 'Saturday works.')
     await user.click(screen.getByRole('button', { name: 'Send' }))
     expect(screen.getByText('Saturday works.')).toBeTruthy()

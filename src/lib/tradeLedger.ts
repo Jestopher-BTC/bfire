@@ -33,12 +33,13 @@ export function partyDisplayName(trade: TradeState, role: Role): string {
 }
 
 export function partyHandle(trade: TradeState, role: Role): string {
+  const label = roleLabel(role)
   const display = partyDisplayName(trade, role)
-  if (display) return display
+  if (display) return `${display} (${label})`
   const lud16 = role === 'buyer' ? trade.buyerLud16 : trade.sellerLud16
   const handle = lud16Handle(lud16)
-  if (!handle || handle === 'you') return roleLabel(role)
-  return handle
+  if (!handle || handle === 'you') return label
+  return `${handle} (${label})`
 }
 
 export function partyLud16(trade: TradeState, role: Role): string {

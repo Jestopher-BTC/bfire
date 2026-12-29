@@ -68,7 +68,11 @@ function storedTrade(options: {
 describe('shouldPauseAutoWithdraw', () => {
   it('pauses for an open live trade awaiting the buyer deposit', () => {
     expect(shouldPauseAutoWithdraw([storedTrade({ role: 'buyer', stage: 'accepted' })])).toBe(true)
+  })
+
+  it('lets a stranger’s offer pause only the buyer who made it', () => {
     expect(shouldPauseAutoWithdraw([storedTrade({ role: 'buyer', stage: 'offered' })])).toBe(true)
+    expect(shouldPauseAutoWithdraw([storedTrade({ role: 'seller', stage: 'offered' })])).toBe(false)
   })
 
   it('pauses for an open live trade awaiting the seller deposit', () => {

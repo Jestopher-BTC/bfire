@@ -46,7 +46,7 @@ import {
   shouldSynthesizeFundFinalize,
 } from '../protocol/tradeSyncPolicy'
 import { listingFromTradeSync, type TradeSyncListingMeta } from '../protocol/tradeSync'
-import { verifyTradeEvent } from '../protocol/tradeReducer'
+import { trimDisplayName, verifyTradeEvent } from '../protocol/tradeReducer'
 import { randomId } from '../nostr/keys'
 import { loadLocalListings, mergeListings, saveLocalListings } from '../lib/listingsStore'
 import { pruneGhostTrades, sameListingTrade, shouldPersistLiveTrade } from '../lib/tradeVisibility'
@@ -81,6 +81,7 @@ import {
   readSettlementWrap,
   readTradeWrap,
   rememberSeenTradeWrapId,
+  SEEN_TRADE_WRAP_FLUSH_MS,
   SEEN_TRADE_WRAP_LIMIT,
   shouldRememberTradeWrap,
   subscribeTradeWraps,
@@ -265,6 +266,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const sandboxRef = useRef(sandbox)
   const customRelaysRef = useRef(customRelays)
   const seenWrapIds = useRef(new Set(trimSeenTradeWrapIds(loadJson<string[]>(STORAGE_KEYS.seenTradeWraps, []))))
+  const seenWrapDirty = useRef(false)
+  const seenWrapFlushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const inFlightWrapIds = useRef(new Set<string>())
   const pendingListingWraps = useRef(new Map<string, NostrEvent>())
   /** Messages that arrived before their offer. Replayed as soon as the offer creates the trade. */
@@ -588,11 +591,38 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [setListingStatus],
   )
 
+  const flushSeenTradeWraps = useCallback(() => {
+    if (seenWrapFlushTimer.current) {
+      clearTimeout(seenWrapFlushTimer.current)
+      seenWrapFlushTimer.current = null
+    }
+    if (!seenWrapDirty.current) return
+    seenWrapDirty.current = false
+    saveJson(
+      STORAGE_KEYS.seenTradeWraps,
+      trimSeenTradeWrapIds(seenWrapIds.current, SEEN_TRADE_WRAP_LIMIT),
+    )
+  }, [])
+
   const rememberWrapId = useCallback((id: string) => {
     const next = rememberSeenTradeWrapId(seenWrapIds.current, id, SEEN_TRADE_WRAP_LIMIT)
     seenWrapIds.current = new Set(next)
-    saveJson(STORAGE_KEYS.seenTradeWraps, next)
-  }, [])
+    seenWrapDirty.current = true
+    if (seenWrapFlushTimer.current) clearTimeout(seenWrapFlushTimer.current)
+    seenWrapFlushTimer.current = setTimeout(() => {
+      seenWrapFlushTimer.current = null
+      flushSeenTradeWraps()
+    }, SEEN_TRADE_WRAP_FLUSH_MS)
+  }, [flushSeenTradeWraps])
+
+  useEffect(() => {
+    const onPageHide = () => flushSeenTradeWraps()
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      window.removeEventListener('pagehide', onPageHide)
+      flushSeenTradeWraps()
+    }
+  }, [flushSeenTradeWraps])
 
   const rememberListingStatusAttempt = useCallback((key: string) => {
     listingStatusAttempts.current.add(key)
@@ -1025,8 +1055,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             actors: createLiveActors(cachedListing!, currentSession, 'seller'),
             buyerLud16: typeof read.payload.body.buyerLud16 === 'string' ? read.payload.body.buyerLud16 : '',
             sellerLud16: currentSession.lud16 || '',
-            buyerDisplayName: typeof read.payload.body.buyerDisplayName === 'string' ? read.payload.body.buyerDisplayName : '',
-            sellerDisplayName: displayNameRef.current,
+            buyerDisplayName: trimDisplayName(read.payload.body.buyerDisplayName),
+            sellerDisplayName: trimDisplayName(displayNameRef.current),
           })
         const applied = applyVerifiedEvent(base, verified, currentSession)
         if (!applied.buffered) rememberWrapId(wrap.id)
@@ -1211,10 +1241,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       for (const wrap of wraps) {
         await ingestTradeWrap(wrap)
       }
+      flushSeenTradeWraps()
     } finally {
       catchUpInFlight.current = false
     }
-  }, [ingestTradeWrap])
+  }, [flushSeenTradeWraps, ingestTradeWrap])
 
   useEffect(() => {
     catchUpRef.current = catchUpTradeWraps

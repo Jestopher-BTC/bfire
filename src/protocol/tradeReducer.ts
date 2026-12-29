@@ -52,7 +52,12 @@ export const TRADE_DISPLAY_NAME_MAX_LEN = 80
 
 export function trimDisplayName(value: unknown): string {
   if (typeof value !== 'string') return ''
-  return value.trim().slice(0, TRADE_DISPLAY_NAME_MAX_LEN)
+  return value
+    // Strip C0/C1 control characters from peer-supplied display names.
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001F\u007F-\u009F]/g, '')
+    .trim()
+    .slice(0, TRADE_DISPLAY_NAME_MAX_LEN)
 }
 
 export interface VerifiedTradeEvent {
@@ -545,8 +550,9 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.buyerArkPk = bodyString(envelope.body, 'buyerArkPk')
       next.buyerLud16 = bodyString(envelope.body, 'buyerLud16')
       next.sellerLud16 = bodyString(envelope.body, 'sellerLud16')
+      // Only the buyer's own signed offer may set the buyer name. A buyer must never
+      // overwrite the seller's display name with a value such as "BFire Support".
       next.buyerDisplayName = trimDisplayName(envelope.body.buyerDisplayName) || next.buyerDisplayName
-      next.sellerDisplayName = trimDisplayName(envelope.body.sellerDisplayName) || next.sellerDisplayName
       next.stage = 'offered'
       next.offerAt = event.createdAt
       next.offerExpiresAt = event.createdAt + OFFER_EXPIRE_SEC

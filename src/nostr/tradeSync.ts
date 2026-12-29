@@ -60,6 +60,8 @@ export const TRADE_WRAP_COLD_BOOT_WINDOW_SEC = 14 * 24 * 60 * 60
 export const TRADE_WRAP_MAX_PAGES = 10
 /** Persist enough wrap IDs to cover a full catch-up window without re-decrypting on every pageshow. */
 export const SEEN_TRADE_WRAP_LIMIT = 8_000
+/** Coalesce seen-wrap localStorage writes so catch-up does not rewrite ~8,000 IDs per wrap. */
+export const SEEN_TRADE_WRAP_FLUSH_MS = 500
 
 export function tradeWrapFilter(tradePubkey: string, until?: number): Filter {
   // Gift-wrap timestamps are randomized, so catch-up always re-reads recent history

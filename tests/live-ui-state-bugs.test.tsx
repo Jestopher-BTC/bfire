@@ -204,12 +204,12 @@ describe('chat display names', () => {
     }).stored
     stored = applyLocalAction(stored, null, 'buyer', 'trade.chat', { text: 'On my way', msgId: 'msg_buyer' }).stored
 
-    expect(partyHandle(stored.trade, 'buyer')).toBe('Greg Test Buyer')
-    expect(partyHandle(stored.trade, 'seller')).toBe('Greg Test Seller')
+    expect(partyHandle(stored.trade, 'buyer')).toBe('Greg Test Buyer (Buyer)')
+    expect(partyHandle(stored.trade, 'seller')).toBe('Greg Test Seller (Seller)')
 
     render(<TradeChat trade={stored.trade} role="seller" />)
-    expect(screen.getByText('Encrypted trade chat · Greg Test Buyer & Greg Test Seller')).toBeTruthy()
-    expect(screen.getByText('Greg Test Buyer')).toBeTruthy()
+    expect(screen.getByText('Encrypted trade chat · Greg Test Buyer (Buyer) & Greg Test Seller (Seller)')).toBeTruthy()
+    expect(screen.getByText('Greg Test Buyer (Buyer)')).toBeTruthy()
     expect(screen.queryByText('treasury')).toBeNull()
 
     stored = {
@@ -218,13 +218,13 @@ describe('chat display names', () => {
     }
     cleanup()
     render(<TradeChat trade={stored.trade} role="seller" />)
-    expect(screen.getByText('Encrypted trade chat · treasury & treasury')).toBeTruthy()
+    expect(screen.getByText('Encrypted trade chat · treasury (Buyer) & treasury (Seller)')).toBeTruthy()
 
     const unnamed = practice({ buyerDisplayName: '', sellerDisplayName: '', sellerLud16: '' })
     unnamed.trade.stage = 'offered'
     cleanup()
     render(<TradeChat trade={unnamed.trade} role="buyer" localDisplayName="Greg Test Buyer" />)
-    expect(screen.getByText('Encrypted trade chat · Greg Test Buyer & Seller')).toBeTruthy()
+    expect(screen.getByText('Encrypted trade chat · Greg Test Buyer (Buyer) & Seller')).toBeTruthy()
   })
 })
 

@@ -7,7 +7,7 @@ import type { StoredTrade, TradeStage } from '../types'
 export const AUTO_WITHDRAW_PAUSED_NOTE =
   'Auto-withdraw is paused while a trade is locking deposits.'
 
-/** Stages before the escrow funding transaction is finalized (`locked`). */
+/** Stages before the escrow funding transaction is finalized (`locked`). `offered` counts only for the buyer who made the offer. */
 const PRE_LOCK_STAGES = new Set<TradeStage | 'funding' | 'expired'>([
   'offered',
   'accepted',
@@ -41,6 +41,8 @@ function tradeExpired(stored: StoredTrade, now?: number): boolean {
 function tradeAwaitsEscrowLock(stored: StoredTrade, now?: number): boolean {
   if (stored.demo || stored.trade.sandbox) return false
   if (isTradeFinished(stored.trade) || tradeExpired(stored, now)) return false
+  // Anyone can send an offer, so it must not stop the seller's withdrawals before the seller accepts it.
+  if (stored.trade.stage === 'offered' && stored.userRole === 'seller') return false
   return PRE_LOCK_STAGES.has(stored.trade.stage as TradeStage | 'funding' | 'expired')
 }
 
@@ -51,7 +53,8 @@ function hasOpenIncomingSwapIn(pendingSwapIns: PendingSwapRecord[] | undefined):
 
 /**
  * Pause auto-withdraw while a live trade has not finished locking its escrow, or while
- * an incoming Lightning swap-in is still funding that lock.
+ * an incoming Lightning swap-in is still funding that lock. An offer that the seller has
+ * not accepted pauses only the buyer who made it.
  */
 export function shouldPauseAutoWithdraw(
   trades: StoredTrade[],

@@ -132,7 +132,7 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 
 | Item | Owner | Needed for |
 | --- | --- | --- |
-| **Neutral fallback.** The default fallback belongs to the BFire maintainers (`bfire@ambosspay.com`). If a person who controls that address is also a trader, the deposits do not protect the other trader. Choose a default that no trader controls, or block those accounts from trades that use it. | Jesse | Gate D |
+| **Neutral fallback.** Decided 2026-12-29: the default stays the BFire maintainer address (`bfire@ambosspay.com`) for now. A person who controls that address gets the funds at the deadline, so the deposits do not protect the other trader in that person's own trades. Review this when a neutral charity publishes an Arkade address. | Jesse | Later review |
 | Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
 | A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
 | The Arkade SDK and compiler versions stay pinned. A change must keep the test vectors the same. | Both | Always |

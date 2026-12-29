@@ -33,7 +33,8 @@ Each package is one pull request.
 | 1 | Core, contract, specs, offline tests | Claude | Grok | None. **Done** |
 | 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
 | 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1 |
-| 4 | Trade store, message sending, backup and restore | Claude | Grok | 1 |
+| 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs | Claude | Grok | 3 |
+| 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
 | 5 | Listings: v1 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
 | 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v1Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
 | 7 | `bfire-mcp`: v1 offers in dry-run mode | Grok | Claude | 1 |
@@ -41,6 +42,8 @@ Each package is one pull request.
 | 9 | Stop new v0.2 trades | Grok | Claude | Gate E |
 
 Chat and delivery details are optional in the protocol, but the current app uses both. The app needs package 2 before it can switch.
+
+**The watch needs a decision before Gate D.** A phone app cannot check Bitcoin while it is closed. An exit copy has no secret keys, so a small server can hold copies and publish them. This gives the server the trade amounts. The alternative is that each trader opens the app at least two times in each exit delay.
 
 Bitcoin-for-cash offers stay in Practice mode. v1 covers goods only.
 
@@ -63,6 +66,7 @@ Bitcoin-for-cash offers stay in Practice mode. v1 covers goods only.
 | The buyer holds a complete lock | 10-minute window, then the seller takes a coin back | Pass |
 | An amendment goes past the expiry of the coins | Limit tested to the second, for the builders and for automatic signing | Pass |
 | The tests miss a fault | 39 safety rules broken on purpose | 36 caught at once. For 2 of the others I added a direct test. The last one repeats a check that the signature test also makes |
+| An older contract output comes back after an amendment or a payout | Real operator data: the watch publishes the next transaction before the older fallback is valid | Package 3b |
 | App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
 
 The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove that the live operator accepts the `expire` leaf, or that Bitcoin accepts the on-chain fallback. Gate B proves that.
@@ -83,8 +87,9 @@ Run each case with two separate wallets. Save the transaction ids in the pull re
 10. Lose the connection after submit, then restart. The app must find the result.
 11. The buyer stops after the seller signs the lock. The seller withdraws, and the old lock fails.
 12. Publish the contract output on the test network. After the deadline and the exit delay, one trader alone completes the `onchain` fallback.
+13. Amend a trade, then publish the older contract output. The other device publishes the next transactions, and the older fallback fails.
 
-Pass: all 12 cases succeed, three runs in a row.
+Pass: all 13 cases succeed, three runs in a row.
 
 ### Gate C: independent review
 

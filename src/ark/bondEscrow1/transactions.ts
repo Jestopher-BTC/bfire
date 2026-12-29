@@ -1,65 +1,197 @@
 import {
-  EmulatorPacket,
-  Extension,
   MultisigTapscript,
+  P2A,
+  Transaction,
+  timelockToSequence,
   verifyTapscriptSignatures,
   type ArkTxInput,
   type Identity,
   type OperatorInfo,
 } from '@arkade-os/sdk'
-import { bytesToHex } from '../../lib/bytes'
+import { tapLeafHash } from '@scure/btc-signer/payment.js'
+import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { agreementHash } from '../../protocol/v1/agreement'
 import type { Agreement, Allocation, Role } from '../../protocol/v1/types'
 import type { FundingCoin } from '../funding'
 import {
   buildUnsignedOffchainTx,
-  combineSignedOffchainTx,
   decodePsbt,
+  encodePsbt,
   serverUnrollFromInfo,
   signOffchainTx,
-  signedOffchainFromPsbts,
   type SignedOffchainTx,
   type UnsignedOffchainTx,
 } from '../offchain'
 import type { BondContract } from './contract'
-import { DUST_SATS, addressScript, bondEscrow1, bondParams, partyData } from './terms'
+import {
+  DUST_SATS,
+  addressScript,
+  bondEscrow1,
+  bondParams,
+  expiryError,
+  liveOperatorError,
+  partyData,
+  type LiveOperator,
+} from './terms'
 
 export type OperatorTxInfo = Pick<OperatorInfo, 'checkpointTapscript' | 'forfeitPubkey' | 'network'>
 export interface Outpoint {
   txid: string
   vout: number
 }
-export interface LockShare {
-  coins: FundingCoin[]
+/** `expiresAt` must come from this device's own operator query, not from the other trader. */
+export type LiveCoin = FundingCoin & { expiresAt: number }
+export type LiveOutpoint = Outpoint & { expiresAt: number }
+/** Fresh facts. Every builder that leads to a new lock needs them. */
+export interface Live {
+  operator: OperatorTxInfo & LiveOperator
+  now: number
+}
+export interface LockShare<C extends FundingCoin = LiveCoin> {
+  coins: C[]
   change: string
 }
 export interface SignatureData {
   tx: string
   checkpoints: string[]
 }
+/** Signatures for the two ways to pay the fallback after the deadline. */
+export interface FallbackSignature {
+  /** With the operator, inside Arkade. */
+  offchain: SignatureData
+  /** Without the operator, on Bitcoin, after the contract output is there. */
+  onchain: string
+}
+
+/** How long the buyer has to complete a lock after the seller signs. Then the seller withdraws. */
+export const LOCK_WINDOW_SEC = 10 * 60
 
 const network = (contract: BondContract) => bondParams(contract.agreement).network
 const pay = (address: string, sats: number) => ({ script: addressScript(address), amount: BigInt(sats) })
 const sum = (coins: FundingCoin[]) => coins.reduce((total, coin) => total + coin.value, 0)
+const refuse = (error: string | null) => {
+  if (error) throw new Error(error)
+}
 
 export function lockAmounts(agreement: Agreement): Record<Role, number> {
   const { buyerDeposit, sellerDeposit } = bondParams(agreement)
   return { buyer: agreement.price + buyerDeposit, seller: sellerDeposit }
 }
 
-/** Every listed coin is spent, so both devices build the same transaction with no coin selection. */
-export function buildLockTx(
-  contract: BondContract,
-  shares: Record<Role, LockShare>,
-  operator: OperatorTxInfo,
-): UnsignedOffchainTx {
-  if (bondParams(contract.agreement).advance !== 0 || contract.agreement.prior) {
-    throw new Error('Only the first agreement can lock funds')
+function contractInput(contract: BondContract, coin: Outpoint, leaf: 'settle' | 'expire'): ArkTxInput {
+  return { txid: coin.txid, vout: coin.vout, value: contract.total, tapLeafScript: contract.leaves[leaf], tapTree: contract.script.encode() }
+}
+
+// ---------------------------------------------------------------------------
+// Fallback: the deadline payout that both traders sign before any funds move
+// ---------------------------------------------------------------------------
+
+export interface FallbackPlan {
+  contract: BondContract
+  coin: Outpoint
+  offchain: UnsignedOffchainTx
+  onchain: Transaction
+}
+
+export function buildFallback(contract: BondContract, coin: Outpoint, operator: OperatorTxInfo): FallbackPlan {
+  const { deadline, fallback } = bondParams(contract.agreement)
+  const output = pay(fallback, contract.total)
+  const offchain = buildUnsignedOffchainTx(
+    [contractInput(contract, coin, 'expire')],
+    [output],
+    serverUnrollFromInfo(operator, network(contract)),
+  )
+  // Bitcoin checks both locks: the absolute deadline and the exit delay.
+  const onchain = new Transaction({ version: 3, lockTime: deadline })
+  onchain.addInput({
+    txid: coin.txid,
+    index: coin.vout,
+    sequence: timelockToSequence(contract.exitDelay),
+    witnessUtxo: { script: contract.pkScript, amount: BigInt(contract.total) },
+    tapLeafScript: [contract.leaves.exit],
+  })
+  onchain.addOutput(output)
+  onchain.addOutput(P2A)
+  return { contract, coin, offchain, onchain }
+}
+
+export async function signFallback(plan: FallbackPlan, identity: Identity): Promise<FallbackSignature> {
+  const onchain = await identity.sign(plan.onchain.clone(), [0])
+  return { offchain: await signFor(plan.offchain, identity, [0]), onchain: encodePsbt(onchain) }
+}
+
+const verified = Symbol('verified fallback')
+/** Proof that the other trader signed the fallback for one exact contract output. */
+export interface VerifiedFallback {
+  readonly [verified]: string
+  readonly signature: FallbackSignature
+}
+
+const outpointId = (plan: FallbackPlan) => `${plan.contract.hash}:${plan.coin.txid}:${plan.coin.vout}`
+
+export function assertPeerFallback(plan: FallbackPlan, received: unknown, peer: Role): VerifiedFallback {
+  const data = received as Partial<FallbackSignature> | null
+  if (!data || typeof data !== 'object' || typeof data.onchain !== 'string') throw new Error('The fallback signature is missing')
+  const key = plan.contract.signers[peer]
+  const offchain = assertPeerSignature({ expected: plan.offchain, received: data.offchain, signers: new Map([[0, [key]]]) })
+  const theirs = decodePsbt(data.onchain)
+  if (theirs.id !== plan.onchain.id) throw new Error('The other device signed a different fallback')
+  const onchain = plan.onchain.clone()
+  copySignature(theirs, onchain, 0, key)
+  return { [verified]: outpointId(plan), signature: { offchain, onchain: encodePsbt(onchain) } }
+}
+
+function requireFallback(plan: FallbackPlan, proof: VerifiedFallback) {
+  if (proof?.[verified] !== outpointId(plan)) throw new Error('Get the fallback signature of the other trader first')
+}
+
+/** The signed on-chain fallback. Bitcoin accepts it only after the deadline and the exit delay. */
+export function finalizeOnchainFallback(plan: FallbackPlan, parts: FallbackSignature[]): Transaction {
+  const tx = plan.onchain.clone()
+  const { buyer, seller } = plan.contract.signers
+  for (const [index, key] of [buyer, seller].entries()) {
+    const source = parts.map((part) => decodePsbt(part.onchain)).find((part) => readSignature(part, 0, key))
+    if (!source || source.id !== tx.id) throw new Error(`The ${index === 0 ? 'buyer' : 'seller'} signature is missing`)
+    copySignature(source, tx, 0, key)
   }
+  const [controlBlock, leaf] = plan.contract.leaves.exit
+  const { version, internalKey, merklePath } = controlBlock
+  const control = Uint8Array.from([version, ...internalKey, ...merklePath.flatMap((node) => [...node])])
+  // The script checks the buyer key first, so the buyer signature is on top of the stack.
+  tx.updateInput(0, {
+    finalScriptWitness: [readSignature(tx, 0, seller)!, readSignature(tx, 0, buyer)!, leaf.subarray(0, leaf.length - 1), control],
+  })
+  return tx
+}
+
+// ---------------------------------------------------------------------------
+// Lock
+// ---------------------------------------------------------------------------
+
+export interface LockPlan {
+  contract: BondContract
+  tx: UnsignedOffchainTx
+  /** The contract output that this transaction creates. */
+  coin: Outpoint
+  inputs: Record<Role, number[]>
+  signers: Record<Role, ReadonlyMap<number, string[]>>
+  fallback: FallbackPlan
+}
+
+/** Every listed coin is spent, so both devices build the same transaction with no coin selection. */
+export function buildLock(contract: BondContract, shares: Record<Role, LockShare>, live: Live): LockPlan {
+  const { agreement } = contract
+  const params = bondParams(agreement)
+  if (params.advance !== 0 || agreement.prior) throw new Error('Only the first agreement can lock funds')
+  refuse(bondEscrow1.offerError(agreement))
+  refuse(liveOperatorError(agreement, live.operator))
+  if (live.now >= bondEscrow1.lastLockTime(agreement)) throw new Error('It is too late to lock this trade safely')
   const coins = [...shares.seller.coins, ...shares.buyer.coins]
   if (new Set(coins.map(({ txid, vout }) => `${txid}:${vout}`)).size !== coins.length) throw new Error('A coin is listed two times')
   if (!coins.every(({ value }) => Number.isSafeInteger(value) && value > 0)) throw new Error('A coin value is not valid')
-  const amounts = lockAmounts(contract.agreement)
+  for (const coin of coins) refuse(expiryError(params.deadline, coin.expiresAt))
+
+  const amounts = lockAmounts(agreement)
   const outputs = [{ script: contract.pkScript, amount: BigInt(contract.total) }]
   for (const role of ['seller', 'buyer'] as const) {
     if (shares[role].coins.length === 0) throw new Error(`The ${role} listed no coins`)
@@ -68,30 +200,71 @@ export function buildLockTx(
     if (change > 0 && change < DUST_SATS) throw new Error(`The ${role} change is too small`)
     if (change > 0) outputs.push(pay(shares[role].change, change))
   }
-  return buildUnsignedOffchainTx(
+  const tx = buildUnsignedOffchainTx(
     coins.map(({ txid, vout, value, tapLeafScript, tapTree }) => ({ txid, vout, value, tapLeafScript, tapTree })),
     outputs,
-    serverUnrollFromInfo(operator, network(contract)),
+    serverUnrollFromInfo(live.operator, network(contract)),
+  )
+  const coin = { txid: tx.arkTx.id, vout: 0 }
+  const indexes = (role: Role) => shares[role].coins.map((_, i) => (role === 'seller' ? i : shares.seller.coins.length + i))
+  const inputs = { buyer: indexes('buyer'), seller: indexes('seller') }
+  const signers = (role: Role) =>
+    new Map(inputs[role].map((index, i) => [index, coinSigners(shares[role].coins[i]!, params.operatorKey)]))
+  return {
+    contract, tx, coin, inputs,
+    signers: { buyer: signers('buyer'), seller: signers('seller') },
+    fallback: buildFallback(contract, coin, live.operator),
+  }
+}
+
+/** The seller signs first, and only after the buyer signed the fallback. */
+export function signSellerLock(plan: LockPlan, wallet: Identity, buyerFallback: VerifiedFallback): Promise<SignatureData> {
+  requireFallback(plan.fallback, buyerFallback)
+  return signFor(plan.tx, wallet, plan.inputs.seller)
+}
+
+/**
+ * The buyer signs last. The result is complete: submit it now and do not send it to the seller.
+ * Only the buyer can then hold a complete lock, and only for a short time.
+ */
+export async function completeBuyerLock(input: {
+  plan: LockPlan
+  wallet: Identity
+  sellerFallback: VerifiedFallback
+  sellerSignature: unknown
+  sellerSignedAt: number
+  now: number
+}): Promise<SignedOffchainTx> {
+  const { plan, now, sellerSignedAt } = input
+  requireFallback(plan.fallback, input.sellerFallback)
+  if (now >= sellerSignedAt + LOCK_WINDOW_SEC) throw new Error('The time to lock is over. Start the lock again')
+  const theirs = assertPeerSignature({ expected: plan.tx, received: input.sellerSignature, signers: plan.signers.seller })
+  return combineSignatures(plan.tx, [theirs, await signFor(plan.tx, input.wallet, plan.inputs.buyer)])
+}
+
+/** The seller must now take back a coin, unless the operator shows the lock. */
+export const mustWithdrawLock = (signedAt: number, now: number) => now >= signedAt + LOCK_WINDOW_SEC
+
+/** Spend one coin of a signed lock to its owner. The old lock signature is then useless. */
+export function buildWithdraw(plan: LockPlan, role: Role, coin: FundingCoin, address: string, live: Live): UnsignedOffchainTx {
+  const listed = plan.inputs[role].some((index) => {
+    const input = plan.tx.checkpoints[index]!.getInput(0)
+    return bytesToHex(input.txid!) === coin.txid && input.index === coin.vout
+  })
+  if (!listed) throw new Error('This coin is not in the lock')
+  const { txid, vout, value, tapLeafScript, tapTree } = coin
+  return buildUnsignedOffchainTx(
+    [{ txid, vout, value, tapLeafScript, tapTree }], [pay(address, value)], serverUnrollFromInfo(live.operator, network(plan.contract)),
   )
 }
 
-export function lockInputIndexes(shares: Record<Role, LockShare>, role: Role): number[] {
-  const offset = role === 'seller' ? 0 : shares.seller.coins.length
-  return shares[role].coins.map((_, index) => offset + index)
-}
+// ---------------------------------------------------------------------------
+// Settlement and amendment
+// ---------------------------------------------------------------------------
 
-function contractInput(contract: BondContract, coin: Outpoint, leaf: 'settle' | 'expire'): ArkTxInput {
-  return { ...coin, value: contract.total, tapLeafScript: contract.leaves[leaf], tapTree: contract.script.encode() }
-}
-
-export function buildSettleTx(
-  contract: BondContract,
-  coin: Outpoint,
-  allocation: Allocation,
-  operator: OperatorTxInfo,
-): UnsignedOffchainTx {
-  const error = bondEscrow1.allocationError(contract.agreement, allocation)
-  if (error) throw new Error(error)
+/** A settlement stays possible after an operator change, so that the traders can always finish. */
+export function buildSettleTx(contract: BondContract, coin: Outpoint, allocation: Allocation, operator: OperatorTxInfo): UnsignedOffchainTx {
+  refuse(bondEscrow1.allocationError(contract.agreement, allocation))
   const { buyer, seller } = contract.agreement
   const outputs = [pay(partyData(seller).payout, allocation.seller), pay(partyData(buyer).payout, allocation.buyer)]
   return buildUnsignedOffchainTx(
@@ -101,38 +274,40 @@ export function buildSettleTx(
   )
 }
 
+export interface AmendPlan {
+  current: BondContract
+  next: BondContract
+  tx: UnsignedOffchainTx
+  coin: Outpoint
+  fallback: FallbackPlan
+}
+
 /** Move the funds to the amended terms. The seller is paid now only if `advance` goes up. */
-export function buildAmendTx(
-  current: BondContract,
-  next: BondContract,
-  coin: Outpoint,
-  operator: OperatorTxInfo,
-): UnsignedOffchainTx {
+export function buildAmend(current: BondContract, next: BondContract, coin: LiveOutpoint, live: Live): AmendPlan {
   if (next.agreement.prior !== agreementHash(current.agreement)) throw new Error('The amendment does not follow the current terms')
-  const error = bondEscrow1.amendError(current.agreement, next.agreement)
-  if (error) throw new Error(error)
+  refuse(bondEscrow1.amendError(current.agreement, next.agreement))
+  refuse(liveOperatorError(current.agreement, live.operator))
+  refuse(bondEscrow1.liveAmendError(current.agreement, next.agreement, { now: live.now, fundsExpireAt: coin.expiresAt }))
   const paidNow = bondParams(next.agreement).advance - bondParams(current.agreement).advance
   if (next.total + paidNow !== current.total) throw new Error('The amendment does not keep the total')
   const outputs = [{ script: next.pkScript, amount: BigInt(next.total) }]
   if (paidNow > 0) outputs.push(pay(partyData(current.agreement.seller).payout, paidNow))
-  return buildUnsignedOffchainTx([contractInput(current, coin, 'settle')], outputs, serverUnrollFromInfo(operator, network(current)))
+  const tx = buildUnsignedOffchainTx(
+    [contractInput(current, coin, 'settle')], outputs, serverUnrollFromInfo(live.operator, network(current)),
+  )
+  const created = { txid: tx.arkTx.id, vout: 0 }
+  return { current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator) }
 }
 
-export function buildExpireTx(
-  contract: BondContract,
-  coin: Outpoint,
-  operator: OperatorTxInfo,
-  now: number,
-): UnsignedOffchainTx {
-  const { deadline, fallback } = bondParams(contract.agreement)
-  if (now < deadline) throw new Error('The deadline is not reached')
-  const packet = EmulatorPacket.create([{ vin: 0, script: contract.expireArkadeScript, witness: new Uint8Array([0]) }])
-  return buildUnsignedOffchainTx(
-    [contractInput(contract, coin, 'expire')],
-    [pay(fallback, contract.total), Extension.create([packet]).txOut()],
-    serverUnrollFromInfo(operator, network(contract)),
-  )
+/** Sign an amendment only after the other trader signed the fallback of the new contract. */
+export function signAmend(plan: AmendPlan, identity: Identity, peerFallback: VerifiedFallback): Promise<SignatureData> {
+  requireFallback(plan.fallback, peerFallback)
+  return signFor(plan.tx, identity, [0])
 }
+
+// ---------------------------------------------------------------------------
+// Signatures
+// ---------------------------------------------------------------------------
 
 export async function signFor(unsigned: UnsignedOffchainTx, identity: Identity, inputs: number[]): Promise<SignatureData> {
   const signed = await signOffchainTx(unsigned, identity, inputs)
@@ -148,9 +323,33 @@ export function coinSigners(coin: Pick<FundingCoin, 'tapLeafScript'>, operatorKe
   return owners
 }
 
+/** The one leaf that this input spends. A signature for another leaf is useless and must be refused. */
+function leafHashOf(tx: Transaction, index: number): Uint8Array {
+  const leaves = tx.getInput(index).tapLeafScript ?? []
+  if (leaves.length !== 1) throw new Error('An input must use exactly one spend path')
+  const script = leaves[0]![1]
+  return tapLeafHash(script.subarray(0, script.length - 1), script[script.length - 1])
+}
+
+function readSignature(tx: Transaction, index: number, key: string): Uint8Array | undefined {
+  return tx.getInput(index).tapScriptSig?.find(([data]) => bytesToHex(data.pubKey) === key)?.[1]
+}
+
+/** Copy one signature and nothing else, then check it against this device's own transaction. */
+function copySignature(from: Transaction, to: Transaction, index: number, key: string) {
+  const leafHash = leafHashOf(to, index)
+  const wanted = bytesToHex(leafHash)
+  const match = from.getInput(index).tapScriptSig?.find(
+    ([data]) => bytesToHex(data.pubKey) === key && bytesToHex(data.leafHash) === wanted,
+  )
+  if (!match) throw new Error('A signature is missing or is for a different spend path')
+  to.updateInput(index, { tapScriptSig: [[{ pubKey: hexToBytes(key), leafHash }, match[1]]] })
+  verifyTapscriptSignatures(to, index, [key], [], undefined, leafHash)
+}
+
 /**
  * Check data from the other device against the transaction that this device built.
- * The ids cover every input and output. The signatures also cover the input amounts and scripts.
+ * The result has this device's transaction and only the checked signatures.
  */
 export function assertPeerSignature(input: {
   expected: UnsignedOffchainTx
@@ -167,24 +366,31 @@ export function assertPeerSignature(input: {
   ) {
     throw new Error('The signature data is not valid')
   }
-  const tx = decodePsbt(received.tx)
-  const checkpoints = received.checkpoints.map(decodePsbt)
-  if (tx.id !== expected.arkTx.id || checkpoints.some((item, index) => item.id !== expected.checkpoints[index]!.id)) {
+  if (signers.size === 0) throw new Error('No signature was expected')
+  const theirTx = decodePsbt(received.tx)
+  const theirCheckpoints = received.checkpoints.map(decodePsbt)
+  if (theirTx.id !== expected.arkTx.id || theirCheckpoints.some((item, index) => item.id !== expected.checkpoints[index]!.id)) {
     throw new Error('The other device signed a different transaction')
   }
-  // Merge into this device's own copy, so that only signatures come from the other device.
-  const merged = signedOffchainFromPsbts({ unsigned: expected, arkTxPsbt: received.tx, checkpointPsbts: received.checkpoints })
-  if (signers.size === 0) throw new Error('No signature was expected')
+  const tx = expected.arkTx.clone()
+  const checkpoints = expected.checkpoints.map((checkpoint) => checkpoint.clone())
   for (const [index, keys] of signers) {
-    verifyTapscriptSignatures(merged.arkTx, index, keys)
-    verifyTapscriptSignatures(merged.checkpoints[index]!, 0, keys)
+    for (const key of keys) {
+      copySignature(theirTx, tx, index, key)
+      copySignature(theirCheckpoints[index]!, checkpoints[index]!, 0, key)
+    }
   }
-  return { tx: received.tx, checkpoints: received.checkpoints }
+  return { tx: encodePsbt(tx), checkpoints: checkpoints.map(encodePsbt) }
 }
 
+/** Put checked parts together. Parts from the other device must come from `assertPeerSignature`. */
 export function combineSignatures(unsigned: UnsignedOffchainTx, parts: SignatureData[]): SignedOffchainTx {
-  return combineSignedOffchainTx(
-    unsigned,
-    parts.map((part) => signedOffchainFromPsbts({ unsigned, arkTxPsbt: part.tx, checkpointPsbts: part.checkpoints })),
-  )
+  const merge = (base: Transaction, signed: string[]) => {
+    const tx = base.clone()
+    for (const psbt of signed) tx.combine(decodePsbt(psbt))
+    return tx
+  }
+  const arkTx = merge(unsigned.arkTx, parts.map((part) => part.tx))
+  const checkpoints = unsigned.checkpoints.map((checkpoint, index) => merge(checkpoint, parts.map((part) => part.checkpoints[index]!)))
+  return { arkTx, checkpoints, arkTxPsbt: encodePsbt(arkTx), checkpointPsbts: checkpoints.map(encodePsbt) }
 }

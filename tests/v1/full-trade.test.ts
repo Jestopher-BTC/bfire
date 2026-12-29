@@ -1,12 +1,11 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import type { Trade } from '../../src/protocol/v1/trade'
 import { BadRelay, Device } from './device'
-import { LedgerOperator, makeWorld, rng, type World } from './world'
+import { DEADLINE, LedgerOperator, NOW, makeWorld, rng, type World } from './world'
 
 let w: World
 beforeAll(async () => { w = await makeWorld() })
-afterAll(() => w.client.dispose())
 
 function setup(seed: number, loss = 0.4) {
   const r = rng(seed)
@@ -27,7 +26,7 @@ function setup(seed: number, loss = 0.4) {
         if (r.chance(0.8)) await device.work()
         expect(total(), `seed ${seed}: no sats appear or vanish`).toBe(260_000)
       }
-      const [b, s] = [(await buyer.look()).trade, (await seller.look()).trade]
+      const [b, s] = [buyer.look().trade, seller.look().trade]
       if (done(b, s)) return [b!, s!] as const
     }
     throw new Error(`seed ${seed}: the trade did not finish`)
@@ -91,6 +90,40 @@ describe('two devices on a bad relay', () => {
     expect(balances(ledger).reduce((a, c) => a + c, 0)).toBe(260_000)
   }, 60_000)
 
+  it.each([51, 52, 53])('one device pays the fallback alone after an amendment (seed %i)', async (seed) => {
+    const { ledger, buyer, seller, run, lock } = setup(seed)
+    await lock()
+    await seller.propose({ amend: { price: 105_000, params: { buyerDeposit: 45_000, deadline: DEADLINE + 1_000 } } })
+    await run((x) => x?.proposals.length === 1)
+    await buyer.approveAll()
+    await run((x, y) => x?.agreement?.price === 105_000 && y?.agreement?.price === 105_000)
+    const alone = seed % 2 ? buyer : seller
+    alone.restart()
+    ledger.now = DEADLINE + 999
+    await expect(alone.expire()).rejects.toThrow('TIMELOCK_NOT_REACHED')
+    ledger.now = DEADLINE + 1_000
+    await alone.expire()
+    expect(ledger.balance(w.fallback)).toBe(250_000)
+    expect(buyer.look().trade?.state).toBe('expired')
+    expect(seller.look().trade?.state).toBe('expired')
+  }, 60_000)
+
+  it('the seller takes coins back when the buyer stops at the last step (M5)', async () => {
+    const { ledger, buyer, seller, run } = setup(61, 0)
+    buyer.stopped = true
+    buyer.offer()
+    await run((_, s) => s?.state === 'offered')
+    seller.accept()
+    await run((b) => Boolean(b?.locks.some((m) => (m.body.contract as { step: string }).step === 'sign')))
+    ledger.now = NOW + 3_600
+    seller.sync()
+    await seller.work()
+    buyer.stopped = false
+    await expect(buyer.work()).rejects.toThrow('time to lock is over')
+    expect(balances(ledger)).toEqual([160_000, 100_000])
+    expect(buyer.look().trade?.state).not.toBe('locked')
+  }, 60_000)
+
   it('a seller who asks for release gets nothing until the buyer taps', async () => {
     const { ledger, buyer, seller, run, lock } = setup(41, 0)
     const [b] = await lock()
@@ -98,6 +131,6 @@ describe('two devices on a bad relay', () => {
     await run((trade) => trade?.proposals.length === 1)
     for (let i = 0; i < 5; i++) { buyer.sync(); await buyer.work(); seller.sync(); await seller.work() }
     expect(balances(ledger)).toEqual([10_000, 0])
-    expect((await buyer.look()).trade?.state).toBe('locked')
+    expect(buyer.look().trade?.state).toBe('locked')
   }, 60_000)
 })

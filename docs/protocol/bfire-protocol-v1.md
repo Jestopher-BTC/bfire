@@ -1,6 +1,6 @@
 # BFire Protocol v1
 
-**Status:** Draft 5, 2026-12-29
+**Status:** Draft 6, 2026-12-29
 **Replaces:** protocol version 0.2 (see [Appendix A](#appendix-a-migration-from-v02))
 **License:** MIT
 
@@ -182,14 +182,14 @@ A message that fails a check MUST NOT change the state of the trade. Unknown mes
 
 **accept.** The seller returns the full agreement. The buyer MUST verify that it repeats every term from the offer and adds only `bf`, `offer` and `seller`. `seller.key` MUST be the trade key in the listing. The seller MUST send only one accept for each offer. An app that sees two different agreements for one offer MUST NOT sign a lock. If the accept arrives after `expires`, the buyer's app MUST ask the buyer again before it continues.
 
-**lock.** The parties exchange the data that the contract needs to lock funds. The profile defines the steps.
+**lock.** The parties exchange the data that the contract needs to lock funds. The profile defines the steps and their order.
 
 **propose.** A party proposes one action on the locked funds. The body MUST contain exactly one of these fields:
 
 - `allocation`: **settle.** Pay out all the funds and end the trade. A release, a refund and a split differ only in the allocation.
 - `amend`: **change the terms.** The trade continues. The funds stay locked, except for an early payout that the amendment states (section 6.5).
 
-The proposer MAY include its signature in `contract`. Several proposals MAY be open at the same time. The locked funds can move one time only, so at most one of them completes.
+The proposer MAY include its signature in `contract`. The profile can require other data there, such as signatures for the new contract instance of an amendment. Several proposals MAY be open at the same time. The locked funds can move one time only, so at most one of them completes.
 
 **approve.** The other party agrees and sends its signature. The party that then holds all signatures completes the settlement or the amendment.
 
@@ -282,6 +282,8 @@ These rules protect funds. Every app MUST follow them.
    - It is a settlement, the user is the seller, and the seller amount is at least the release amount.
    - It is a settlement, the user is the buyer, and the buyer amount is at least the refund amount.
    - It is an amendment that changes only the deadline, and the user approved a limit in advance that covers it.
+
+   An app MUST NOT sign an amendment without a new check of the clock and of the expiry of the funds, also in these cases.
 5. **Verify before each signature.** Build the expected transaction from the agreement and the proposal. Sign only if the received transaction matches.
 
 ## 8. Contract profiles
@@ -318,7 +320,9 @@ Each profile MUST have these properties:
 - **Same terms.** The contract instance depends on the agreement hash.
 - **No partial lock.** The funds of one party alone do not enter the contract, or the profile gives that party a way to recover them alone.
 - **No single-party payout.** Before the deadline, neither trader can move the locked funds alone.
-- **Known deadline outcome.** The outcome at the deadline is fixed when the funds lock. Only both traders together can change it.
+- **Known deadline outcome.** The outcome at the deadline is fixed when the funds lock. Only both traders together can change it. Each trader can enforce it alone.
+- **No trader benefits from the deadline.** The profile fixes who gets the funds at the deadline, or gives a rule that keeps a trader from choosing it.
+- **No third party alone.** No third party can move the locked funds alone, at any time.
 
 A new technology needs only a new profile. Examples are a different Bitcoin layer, a different signature scheme, or different deposit rules. The listing format and the six messages stay the same.
 

@@ -1,29 +1,28 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { CLTVMultisigTapscript, CSVMultisigTapscript, MultisigTapscript, Transaction } from '@arkade-os/sdk'
+import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { bytesToHex } from '../../src/lib/bytes'
+import { decodePsbt, encodePsbt, type UnsignedOffchainTx } from '../../src/ark/offchain'
 import { agreementFromOffer, applyAmend } from '../../src/protocol/v1/agreement'
-import type { Agreement } from '../../src/protocol/v1/types'
-import { buildBondContract, type BondContract } from '../../src/ark/bondEscrow1/contract'
-import { bondEscrow1, bondParams } from '../../src/ark/bondEscrow1/terms'
+import type { Agreement, Role } from '../../src/protocol/v1/types'
+import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
+import { addressScript, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import {
-  assertPeerSignature, buildAmendTx, buildExpireTx, buildLockTx, buildSettleTx, coinSigners, combineSignatures,
-  lockInputIndexes, signFor, type LockShare,
+  LOCK_WINDOW_SEC, assertPeerFallback, assertPeerSignature, buildAmend, buildLock, buildSettleTx, buildWithdraw, combineSignatures,
+  completeBuyerLock, finalizeOnchainFallback, mustWithdrawLock, signAmend, signFallback, signFor, signSellerLock,
+  type AmendPlan, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
 } from '../../src/ark/bondEscrow1/transactions'
-import type { UnsignedOffchainTx } from '../../src/ark/offchain'
-import type { Role } from '../../src/protocol/v1/types'
-import { DEADLINE, LedgerOperator, makeWorld, type Person, type World } from './world'
+import { COIN_EXPIRY, DEADLINE, LedgerOperator, NOW, makeWorld, type World } from './world'
 
 let w: World
 let first: Agreement
 let contract: BondContract
 let ledger: LedgerOperator
 let shares: Record<Role, LockShare>
-let traders: string[]
 beforeAll(async () => {
   w = await makeWorld()
   first = agreementFromOffer('cc'.repeat(32), w.offerBody(), w.sellerParty)
-  contract = await buildBondContract(first, w.client)
-  traders = [w.buyer.contractKey, w.seller.contractKey]
+  contract = buildBondContract(first)
 })
-afterAll(() => w.client.dispose())
 beforeEach(() => {
   ledger = new LedgerOperator(w.operatorKey)
   shares = {
@@ -34,54 +33,162 @@ beforeEach(() => {
   shares.seller.coins.forEach((coin) => ledger.mint(coin, w.seller.payout))
 })
 
-const coinKeys = (role: Role) => new Map(lockInputIndexes(shares, role).map((index, i) => [index, coinSigners(shares[role].coins[i]!, w.operatorKey)]))
-async function lock(): Promise<string> {
-  const tx = buildLockTx(contract, shares, w.info)
-  const [b, s] = await Promise.all([
-    signFor(tx, w.buyer.identity, lockInputIndexes(shares, 'buyer')),
-    signFor(tx, w.seller.identity, lockInputIndexes(shares, 'seller')),
-  ])
-  assertPeerSignature({ expected: tx, received: b, signers: coinKeys('buyer') })
-  assertPeerSignature({ expected: tx, received: s, signers: coinKeys('seller') })
-  return ledger.submit(combineSignatures(tx, [b, s]), [[w.seller.contractKey], [w.buyer.contractKey], [w.buyer.contractKey]])
-}
-const both = async (tx: UnsignedOffchainTx) =>
-  combineSignatures(tx, [await signFor(tx, w.buyer.identity, [0]), await signFor(tx, w.seller.identity, [0])])
-const check = (tx: UnsignedOffchainTx, received: unknown, signer: Person) =>
-  assertPeerSignature({ expected: tx, received, signers: new Map([[0, [signer.contractKey]]]) })
-async function amended(value: unknown, from = first) {
+const id = (role: Role, c: BondContract) => contractIdentity(w[role].secret, c)
+const other = (role: Role): Role => (role === 'buyer' ? 'seller' : 'buyer')
+const fallbackFrom = async (plan: LockPlan | AmendPlan, role: Role) =>
+  assertPeerFallback(plan.fallback, await signFallback(plan.fallback, id(role, plan.fallback.contract)), role)
+const amended = (value: unknown, from = first) => {
   const next = applyAmend(from, value, bondEscrow1)
   if (!next.ok) throw new Error(next.error)
-  return buildBondContract(next.value, w.client)
+  return buildBondContract(next.value)
+}
+async function signedLock(plan: LockPlan) {
+  const seller = await signSellerLock(plan, w.seller.identity, await fallbackFrom(plan, 'buyer'))
+  return completeBuyerLock({ plan, wallet: w.buyer.identity, sellerFallback: await fallbackFrom(plan, 'seller'), sellerSignature: seller, sellerSignedAt: NOW, now: NOW })
+}
+async function lock(): Promise<LiveOutpoint> {
+  const plan = buildLock(contract, shares, w.live())
+  expect(ledger.submit(await signedLock(plan))).toBe(plan.coin.txid)
+  return { ...plan.coin, expiresAt: COIN_EXPIRY }
+}
+const both = async (tx: UnsignedOffchainTx, c: BondContract) =>
+  combineSignatures(tx, [await signFor(tx, id('buyer', c), [0]), await signFor(tx, id('seller', c), [0])])
+async function amend(next: BondContract, coin: LiveOutpoint, from = contract) {
+  const plan = buildAmend(from, next, coin, w.live())
+  const parts = []
+  for (const role of ['buyer', 'seller'] as const) parts.push(await signAmend(plan, id(role, from), await fallbackFrom(plan, other(role))))
+  ledger.submit(combineSignatures(plan.tx, parts))
+  return { plan, coin: { ...plan.coin, expiresAt: COIN_EXPIRY } }
 }
 
 describe('contract', () => {
-  it('commits to every term', async () => {
-    const same = await buildBondContract(structuredClone(first), w.client)
-    expect(same.address).toBe(contract.address)
-    const other = agreementFromOffer('cd'.repeat(32), w.offerBody(), w.sellerParty)
-    expect((await buildBondContract(other, w.client)).address).not.toBe(contract.address)
-    expect((await amended({ params: { deadline: DEADLINE + 1 } })).address).not.toBe(contract.address)
+  const leaf = (name: 'settle' | 'expire' | 'exit') => contract.leaves[name][1].subarray(0, -1)
+  it('needs both traders on every path (C1)', () => {
+    const traders = [contract.signers.buyer, contract.signers.seller]
+    const keys = (pubkeys: Uint8Array[]) => pubkeys.map((key) => bytesToHex(key))
+    const expire = CLTVMultisigTapscript.decode(leaf('expire')).params
+    expect(keys(MultisigTapscript.decode(leaf('settle')).params.pubkeys)).toEqual([...traders, w.operatorKey])
+    expect(keys(expire.pubkeys)).toEqual([...traders, w.operatorKey])
+    expect(expire.absoluteTimelock).toBe(BigInt(DEADLINE))
+    expect(keys(CSVMultisigTapscript.decode(leaf('exit')).params.pubkeys)).toEqual(traders)
+    expect(contract.script.scripts).toHaveLength(3)
+  })
+  it('commits to every term', () => {
+    expect(buildBondContract(structuredClone(first)).address).toBe(contract.address)
+    const same = agreementFromOffer('cd'.repeat(32), w.offerBody(), w.sellerParty)
+    expect(buildBondContract(same).address).not.toBe(contract.address)
+    expect(amended({ price: 105_000, params: { buyerDeposit: 45_000 } }).address).not.toBe(contract.address)
+    expect(contract.signers.buyer).not.toBe(w.buyer.contractKey)
+  })
+  it('gives the traders keys that they can sign with', async () => {
+    for (const role of ['buyer', 'seller'] as const) {
+      expect(bytesToHex(await id(role, contract).xOnlyPublicKey())).toBe(contract.signers[role])
+    }
+  })
+})
+
+describe('fallback', () => {
+  it('pays only the fallback, only after the deadline, with signatures made before the lock', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    const parts = [(await fallbackFrom(plan, 'buyer')).signature, (await fallbackFrom(plan, 'seller')).signature]
+    ledger.submit(await signedLock(plan))
+    const expire = combineSignatures(plan.fallback.offchain, parts.map((part) => part.offchain))
+    ledger.now = DEADLINE - 1
+    expect(() => ledger.submit(expire)).toThrow('TIMELOCK_NOT_REACHED')
+    ledger.now = DEADLINE
+    ledger.submit(expire)
+    expect(ledger.balance(w.fallback)).toBe(250_000)
+  })
+  it('cannot be made by the operator, one trader or a stranger', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    ledger.submit(await signedLock(plan))
+    ledger.now = DEADLINE
+    const { offchain } = plan.fallback
+    expect(() => ledger.submit(combineSignatures(offchain, []))).toThrow()
+    for (const role of ['buyer', 'seller'] as const) {
+      const one = await signFor(offchain, id(role, contract), [0])
+      expect(() => ledger.submit(combineSignatures(offchain, [one]))).toThrow()
+    }
+    expect(ledger.balance(contract.address)).toBe(250_000)
+  })
+  it('has a Bitcoin version that needs no operator and holds both time locks (M4)', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    const parts = [(await fallbackFrom(plan, 'buyer')).signature, (await fallbackFrom(plan, 'seller')).signature]
+    const tx = finalizeOnchainFallback(plan.fallback, parts)
+    const input = tx.getInput(0)
+    expect([bytesToHex(input.txid!), input.index]).toEqual([plan.coin.txid, 0])
+    expect(tx.lockTime).toBe(DEADLINE)
+    expect(input.sequence).toBe(0x400000 | (2048 / 512))
+    expect(bytesToHex(tx.getOutput(0).script!)).toBe(bytesToHex(addressScript(w.fallback)))
+    expect(tx.getOutput(0).amount).toBe(250_000n)
+    expect(tx.outputsLength).toBe(2)
+    expect(input.finalScriptWitness!.map((item) => item.length)).toEqual([64, 64, contract.leafScripts.exit.length / 2, 33 + 32 * contract.leaves.exit[0].merklePath.length])
+    expect(Transaction.fromRaw(tx.extract(), { allowUnknownOutputs: true }).id).toBe(plan.fallback.onchain.id)
+    expect(() => finalizeOnchainFallback(plan.fallback, [parts[0]!])).toThrow('seller signature is missing')
+  })
+  it('is refused if any part is missing, false, or for another contract output', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    const good = await signFallback(plan.fallback, id('seller', contract))
+    const other = buildLock(buildBondContract(agreementFromOffer('cd'.repeat(32), w.offerBody(), w.sellerParty)), shares, w.live())
+    const wrong = await signFallback(other.fallback, id('seller', other.contract))
+    // Valid signatures for this fallback, but from the buyer.
+    const buyer = await signFallback(plan.fallback, id('buyer', contract))
+    for (const bad of [null, {}, { offchain: good.offchain }, { onchain: good.onchain }, wrong, buyer, { ...good, onchain: wrong.onchain }, { ...good, offchain: wrong.offchain }, { ...good, onchain: encodePsbt(plan.fallback.onchain) }]) {
+      expect(() => assertPeerFallback(plan.fallback, bad, 'seller')).toThrow()
+    }
+    expect(() => assertPeerFallback(plan.fallback, good, 'buyer')).toThrow()
   })
 })
 
 describe('lock', () => {
   it('moves both deposits together and returns change', async () => {
-    const txid = await lock()
-    expect(ledger.has(contract, txid)).toBe(true)
+    const coin = await lock()
+    expect(ledger.has(contract, coin.txid)).toBe(true)
     expect(ledger.balance(contract.address)).toBe(250_000)
     expect(ledger.balance(w.buyer.payout)).toBe(10_000)
-    expect(ledger.balance(w.seller.payout)).toBe(0)
   })
-  it('cannot complete with one trader', async () => {
-    const tx = buildLockTx(contract, shares, w.info)
-    const b = await signFor(tx, w.buyer.identity, lockInputIndexes(shares, 'buyer'))
-    expect(() => ledger.submit(combineSignatures(tx, [b]), [[w.seller.contractKey], [w.buyer.contractKey], [w.buyer.contractKey]])).toThrow()
-    expect(() => assertPeerSignature({ expected: tx, received: b, signers: coinKeys('seller') })).toThrow()
-    expect(ledger.balance(contract.address)).toBe(0)
+  it('gets no signature before the other trader signed the fallback', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    const retry = buildLock(contract, { ...shares, buyer: { ...shares.buyer, coins: [w.coin(w.buyer, 150_000, 'b9')] } }, w.live())
+    const old = await fallbackFrom(retry, 'buyer')
+    expect(() => signSellerLock(plan, w.seller.identity, old)).toThrow('fallback signature')
+    expect(() => signSellerLock(plan, w.seller.identity, undefined as unknown as VerifiedFallback)).toThrow('fallback signature')
+    const seller = await signSellerLock(plan, w.seller.identity, await fallbackFrom(plan, 'buyer'))
+    const complete = (over: object) => completeBuyerLock({ plan, wallet: w.buyer.identity, sellerFallback: old, sellerSignature: seller, sellerSignedAt: NOW, now: NOW, ...over })
+    await expect(complete({})).rejects.toThrow('fallback signature')
+    const sellerFallback = await fallbackFrom(plan, 'seller')
+    await expect(complete({ sellerFallback, sellerSignature: null })).rejects.toThrow()
+    await expect(complete({ sellerFallback, now: NOW + LOCK_WINDOW_SEC })).rejects.toThrow('time to lock is over')
+    await expect(complete({ sellerFallback })).resolves.toBeTruthy()
+  })
+  it('cannot be submitted late, because the seller takes a coin back (M5)', async () => {
+    const plan = buildLock(contract, shares, w.live())
+    const held = await signedLock(plan)
+    expect(mustWithdrawLock(NOW, NOW + LOCK_WINDOW_SEC - 1)).toBe(false)
+    expect(mustWithdrawLock(NOW, NOW + LOCK_WINDOW_SEC)).toBe(true)
+    const coin = shares.seller.coins[0]!
+    const back = buildWithdraw(plan, 'seller', coin, w.seller.payout, w.live())
+    ledger.submit(combineSignatures(back, [await signFor(back, w.seller.identity, [0])]))
+    expect(() => ledger.submit(held)).toThrow('VTXO_ALREADY_SPENT')
+    expect(ledger.balance(w.seller.payout)).toBe(100_000)
+    expect(ledger.balance(w.buyer.payout)).toBe(160_000)
+    expect(() => buildWithdraw(plan, 'seller', w.coin(w.seller, 100_000, 'c9'), w.seller.payout, w.live())).toThrow('not in the lock')
+  })
+  it('stops when a live check fails (M3)', () => {
+    const build = (over: object, at = NOW, s = shares) => () => buildLock(contract, s, { operator: { ...w.info, ...over }, now: at })
+    expect(build({})).not.toThrow()
+    expect(build({ signerPubkey: `02${w.buyer.contractKey}` })).toThrow('changed its key')
+    expect(build({ unilateralExitDelay: 512n })).toThrow('exit delay')
+    expect(build({ dust: 331n })).toThrow('minimum amount')
+    expect(build({ network: 'bitcoin' })).toThrow('different network')
+    expect(build({}, DEADLINE - 86_400)).toThrow('too late')
+    for (const expiry of [DEADLINE + 172_799, Number.NaN, undefined as unknown as number]) {
+      const seller = { ...shares.seller, coins: [{ ...shares.seller.coins[0]!, expiresAt: expiry }] }
+      expect(build({}, NOW, { ...shares, seller })).toThrow(/expire/)
+    }
   })
   it('refuses a short, dusty, repeated or empty coin list', () => {
-    const build = (buyer: LockShare) => () => buildLockTx(contract, { ...shares, buyer }, w.info)
+    const build = (buyer: LockShare) => () => buildLock(contract, { ...shares, buyer }, w.live())
     const change = w.buyer.payout
     expect(build({ coins: [w.coin(w.buyer, 149_999, 'b1')], change })).toThrow('do not cover')
     expect(build({ coins: [w.coin(w.buyer, 150_100, 'b1')], change })).toThrow('too small')
@@ -90,16 +197,12 @@ describe('lock', () => {
     expect(build({ coins: [], change })).toThrow('no coins')
   })
   it('lets only one of two attempts succeed when they share a coin', async () => {
-    const old = buildLockTx(contract, shares, w.info)
-    const sign = async (tx: UnsignedOffchainTx, s: typeof shares) =>
-      combineSignatures(tx, [await signFor(tx, w.buyer.identity, lockInputIndexes(s, 'buyer')), await signFor(tx, w.seller.identity, lockInputIndexes(s, 'seller'))])
-    const oldSigned = await sign(old, shares)
+    const old = await signedLock(buildLock(contract, shares, w.live()))
     const extra = w.coin(w.buyer, 100_000, 'b3')
     ledger.mint(extra, w.buyer.payout)
     const retry = { ...shares, buyer: { ...shares.buyer, coins: [shares.buyer.coins[0]!, extra] } }
-    const paths = [[w.seller.contractKey], [w.buyer.contractKey], [w.buyer.contractKey]]
-    ledger.submit(await sign(buildLockTx(contract, retry, w.info), retry), paths)
-    expect(() => ledger.submit(oldSigned, paths)).toThrow('VTXO_ALREADY_SPENT')
+    ledger.submit(await signedLock(buildLock(contract, retry, w.live())))
+    expect(() => ledger.submit(old)).toThrow('VTXO_ALREADY_SPENT')
     expect(ledger.balance(contract.address)).toBe(250_000)
   })
 })
@@ -110,17 +213,17 @@ describe('settlement', () => {
     ['refund', { buyer: 150_000, seller: 100_000 }],
     ['all to the seller', { buyer: 0, seller: 250_000 }],
   ])('pays a %s exactly', async (_, allocation) => {
-    const coin = { txid: await lock(), vout: 0 }
-    ledger.submit(await both(buildSettleTx(contract, coin, allocation, w.info)), [traders])
+    const coin = await lock()
+    ledger.submit(await both(buildSettleTx(contract, coin, allocation, w.info), contract))
     expect(ledger.balance(w.buyer.payout)).toBe(10_000 + allocation.buyer)
     expect(ledger.balance(w.seller.payout)).toBe(allocation.seller)
     expect(ledger.balance(contract.address)).toBe(0)
   })
   it('needs both traders', async () => {
-    const tx = buildSettleTx(contract, { txid: await lock(), vout: 0 }, { buyer: 50_000, seller: 200_000 }, w.info)
-    for (const person of [w.buyer, w.seller, w.stranger]) {
-      const one = combineSignatures(tx, [await signFor(tx, person.identity, [0]).catch(() => ({ tx: '', checkpoints: [] }))].filter((s) => s.tx))
-      expect(() => ledger.submit(one, [traders])).toThrow()
+    const tx = buildSettleTx(contract, await lock(), { buyer: 50_000, seller: 200_000 }, w.info)
+    for (const role of ['buyer', 'seller'] as const) {
+      const one = await signFor(tx, id(role, contract), [0])
+      expect(() => ledger.submit(combineSignatures(tx, [one]))).toThrow()
     }
   })
   it('refuses amounts that do not match the locked total', () => {
@@ -134,67 +237,99 @@ describe('settlement', () => {
 describe('data from the other device', () => {
   const coin = { txid: 'ab'.repeat(32), vout: 0 }
   const agreed = { buyer: 150_000, seller: 100_000 }
+  const check = (expected: UnsignedOffchainTx, received: unknown, role: Role) =>
+    assertPeerSignature({ expected, received, signers: new Map([[0, [contract.signers[role]]]]) })
   it('is refused when any part of the transaction differs', async () => {
     const expected = buildSettleTx(contract, coin, agreed, w.info)
-    const bad: UnsignedOffchainTx[] = [
-      buildSettleTx(contract, coin, { buyer: 149_999, seller: 100_001 }, w.info),
-      buildSettleTx(contract, { ...coin, vout: 1 }, agreed, w.info),
-      buildSettleTx(await amended({ params: { deadline: DEADLINE + 1 } }), coin, agreed, w.info),
+    const later = amended({ params: { deadline: DEADLINE + 1 } })
+    const bad: [UnsignedOffchainTx, BondContract][] = [
+      [buildSettleTx(contract, coin, { buyer: 149_999, seller: 100_001 }, w.info), contract],
+      [buildSettleTx(contract, { ...coin, vout: 1 }, agreed, w.info), contract],
+      [buildSettleTx(later, coin, agreed, w.info), later],
     ]
-    for (const tx of bad) await expect((async () => check(expected, await signFor(tx, w.seller.identity, [0]), w.seller))()).rejects.toThrow()
-    expect(() => check(expected, null, w.seller)).toThrow()
-    expect(() => check(expected, { tx: 'x', checkpoints: [] }, w.seller)).toThrow()
+    for (const [tx, c] of bad) await expect((async () => check(expected, await signFor(tx, id('seller', c), [0]), 'seller'))()).rejects.toThrow()
+    expect(() => check(expected, null, 'seller')).toThrow()
+    expect(() => check(expected, { tx: 'x', checkpoints: [] }, 'seller')).toThrow()
   })
   it('is refused without a valid signature from the correct key', async () => {
     const expected = buildSettleTx(contract, coin, agreed, w.info)
-    const good = await signFor(expected, w.seller.identity, [0])
-    expect(check(expected, good, w.seller)).toEqual(good)
-    expect(() => check(expected, good, w.buyer)).toThrow()
-    const unsigned = await signFor(expected, w.seller.identity, [])
-    expect(() => check(expected, { ...good, checkpoints: unsigned.checkpoints }, w.seller)).toThrow()
-    expect(() => check(expected, { ...good, tx: unsigned.tx }, w.seller)).toThrow()
+    const good = await signFor(expected, id('seller', contract), [0])
+    expect(() => check(expected, good, 'seller')).not.toThrow()
+    expect(() => check(expected, good, 'buyer')).toThrow()
+    const unsigned = await signFor(expected, id('seller', contract), [])
+    expect(() => check(expected, { ...good, checkpoints: unsigned.checkpoints }, 'seller')).toThrow()
+    expect(() => check(expected, { ...good, tx: unsigned.tx }, 'seller')).toThrow()
+  })
+  it('is refused when it signs another leaf, and adds nothing else (L6)', async () => {
+    const expected = buildSettleTx(contract, coin, agreed, w.info)
+    const good = await signFor(expected, id('seller', contract), [0])
+    // Sign the same transaction through a different leaf of the same contract.
+    const swapLeaf = async (tx: Transaction, leaf: 'exit' | 'expire') => {
+      const copy = Transaction.fromPSBT(tx.toPSBT())
+      copy.updateInput(0, { tapLeafScript: undefined }, true)
+      copy.updateInput(0, { tapLeafScript: [contract.leaves[leaf]] }, true)
+      expect(copy.getInput(0).tapLeafScript).toHaveLength(1)
+      return encodePsbt(await id('seller', contract).sign(copy, [0]))
+    }
+    for (const leaf of ['exit', 'expire'] as const) {
+      const wrong = await swapLeaf(expected.checkpoints[0]!, leaf)
+      expect(decodePsbt(wrong).id).toBe(expected.checkpoints[0]!.id)
+      expect(() => check(expected, { ...good, checkpoints: [wrong] }, 'seller')).toThrow('different spend path')
+    }
+    const noisy = decodePsbt(good.tx)
+    noisy.updateInput(0, { unknown: [[{ type: 0xfc, key: new Uint8Array([1, 2, 3]) }, new Uint8Array([9])]] } as never, true)
+    const clean = check(expected, { ...good, tx: encodePsbt(noisy) }, 'seller')
+    expect(clean.tx).toBe(check(expected, good, 'seller').tx)
   })
 })
 
 describe('amendment', () => {
   it('adjusts the payout with no payment', async () => {
-    const coin = { txid: await lock(), vout: 0 }
-    const next = await amended({ price: 105_000, params: { buyerDeposit: 45_000 } })
-    const txid = ledger.submit(await both(buildAmendTx(contract, next, coin, w.info)), [traders])
+    const next = amended({ price: 105_000, params: { buyerDeposit: 45_000 } })
+    const { coin } = await amend(next, await lock())
     expect(ledger.balance(next.address)).toBe(250_000)
     expect(ledger.balance(w.seller.payout)).toBe(0)
-    ledger.submit(await both(buildSettleTx(next, { txid, vout: 0 }, bondEscrow1.release(next.agreement), w.info)), [traders])
+    ledger.submit(await both(buildSettleTx(next, coin, bondEscrow1.release(next.agreement), w.info), next))
     expect([ledger.balance(w.buyer.payout), ledger.balance(w.seller.payout)]).toEqual([55_000, 205_000])
   })
-  it('pays a partial amount early, stays locked, and makes old signatures useless', async () => {
-    const coin = { txid: await lock(), vout: 0 }
-    const oldRelease = await both(buildSettleTx(contract, coin, bondEscrow1.release(first), w.info))
-    const next = await amended({ price: 105_000, params: { buyerDeposit: 45_000, advance: 5_000, deadline: DEADLINE + 604_800 } })
-    const txid = ledger.submit(await both(buildAmendTx(contract, next, coin, w.info)), [traders])
+  it('pays a partial amount early, stays locked, makes old signatures useless, and has a new fallback', async () => {
+    const locked = await lock()
+    const oldRelease = await both(buildSettleTx(contract, locked, bondEscrow1.release(first), w.info), contract)
+    const next = amended({ price: 105_000, params: { buyerDeposit: 45_000, advance: 5_000, deadline: DEADLINE + 604_800 } })
+    const { plan } = await amend(next, locked)
     expect(ledger.balance(w.seller.payout)).toBe(5_000)
     expect(ledger.balance(next.address)).toBe(245_000)
-    expect(() => ledger.submit(oldRelease, [traders])).toThrow('VTXO_ALREADY_SPENT')
-    ledger.submit(await both(buildSettleTx(next, { txid, vout: 0 }, bondEscrow1.release(next.agreement), w.info)), [traders])
-    expect([ledger.balance(w.buyer.payout), ledger.balance(w.seller.payout)]).toEqual([55_000, 205_000])
+    expect(() => ledger.submit(oldRelease)).toThrow('VTXO_ALREADY_SPENT')
+    const parts = [(await fallbackFrom(plan, 'buyer')).signature.offchain, (await fallbackFrom(plan, 'seller')).signature.offchain]
+    const expire = combineSignatures(plan.fallback.offchain, parts)
+    ledger.now = DEADLINE + 1
+    expect(() => ledger.submit(expire)).toThrow('TIMELOCK_NOT_REACHED')
+    ledger.now = DEADLINE + 604_800
+    ledger.submit(expire)
+    expect(ledger.balance(w.fallback)).toBe(245_000)
   })
-  it('refuses terms that do not follow the current ones', async () => {
-    const one = await amended({ price: 105_000, params: { buyerDeposit: 45_000 } })
-    const two = await amended({ price: 106_000, params: { buyerDeposit: 44_000 } }, one.agreement)
-    expect(() => buildAmendTx(contract, two, { txid: 'ab'.repeat(32), vout: 0 }, w.info)).toThrow('does not follow')
-    expect(() => buildLockTx(one, shares, w.info)).toThrow('first agreement')
+  it('gets no signature before the other trader signed the new fallback', async () => {
+    const coin = await lock()
+    const plan = buildAmend(contract, amended({ params: { deadline: DEADLINE + 1 } }), coin, w.live())
+    const old = await fallbackFrom(buildLock(contract, shares, w.live()), 'seller')
+    expect(() => signAmend(plan, id('buyer', contract), old)).toThrow('fallback signature')
   })
-})
-
-describe('deadline', () => {
-  it('pays only the fallback, and only after the deadline', async () => {
-    const coin = { txid: await lock(), vout: 0 }
-    const rule = { deadline: DEADLINE, fallback: bondParams(first).fallback }
-    expect(() => buildExpireTx(contract, coin, w.info, DEADLINE - 1)).toThrow('not reached')
-    const tx = combineSignatures(buildExpireTx(contract, coin, w.info, DEADLINE), [])
-    expect(() => ledger.submit(tx, [[]], rule)).toThrow('DEADLINE_NOT_REACHED')
-    ledger.now = DEADLINE
-    ledger.submit(tx, [[]], rule)
-    expect(ledger.balance(w.fallback)).toBe(250_000)
-    expect(ledger.balance(w.seller.payout)).toBe(0)
+  it('stops when a live check fails (M3, L7)', () => {
+    const coin = { txid: 'ab'.repeat(32), vout: 0, expiresAt: COIN_EXPIRY }
+    const late = COIN_EXPIRY - 172_800
+    const build = (deadline: number, over: object = {}, at = NOW) => () =>
+      buildAmend(contract, amended({ params: { deadline } }), { ...coin, ...over }, { operator: w.info, now: at })
+    expect(build(late)).not.toThrow()
+    expect(build(late + 1)).toThrow('expire too soon')
+    expect(build(DEADLINE + 1, { expiresAt: undefined })).toThrow('does not show')
+    expect(build(DEADLINE + 1, {}, DEADLINE)).toThrow('deadline has passed')
+    expect(() => buildAmend(contract, amended({ params: { deadline: DEADLINE + 1 } }), coin, { operator: { ...w.info, signerPubkey: `02${w.buyer.contractKey}` }, now: NOW })).toThrow('changed its key')
+  })
+  it('refuses terms that do not follow the current ones', () => {
+    const coin = { txid: 'ab'.repeat(32), vout: 0, expiresAt: COIN_EXPIRY }
+    const one = amended({ price: 105_000, params: { buyerDeposit: 45_000 } })
+    const two = amended({ price: 106_000, params: { buyerDeposit: 44_000 } }, one.agreement)
+    expect(() => buildAmend(contract, two, coin, w.live())).toThrow('does not follow')
+    expect(() => buildLock(one, shares, w.live())).toThrow('first agreement')
   })
 })

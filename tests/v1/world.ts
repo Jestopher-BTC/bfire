@@ -1,9 +1,11 @@
-import { ArkAddress, MultisigTapscript, SingleKey, networks, toXOnly, verifyTapscriptSignatures, type Arkade } from '@arkade-os/sdk'
+import { ArkAddress, CLTVMultisigTapscript, MultisigTapscript, SingleKey, toXOnly, verifyTapscriptSignatures } from '@arkade-os/sdk'
+import { tapLeafHash } from '@scure/btc-signer/payment.js'
 import { getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
-import { connectMadEscrowClient, readOperatorInfo } from '../../src/ark/madEscrow'
+import { readOperatorInfo } from '../../src/ark/madEscrow'
 import { exitDelayFromOperator, walletVtxoAddress, walletVtxoScript } from '../../src/ark/madVtxo'
 import type { FundingCoin } from '../../src/ark/funding'
+import type { Live, LiveCoin } from '../../src/ark/bondEscrow1/transactions'
 import type { SignedOffchainTx } from '../../src/ark/offchain'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import type { BondContract } from '../../src/ark/bondEscrow1/contract'
@@ -13,11 +15,15 @@ import type { OfferBody } from '../../src/protocol/v1/types'
 
 export const NOW = 1_799_000_000
 export const DEADLINE = 1_800_000_000
+export const COIN_EXPIRY = DEADLINE + 1_000_000
 export const PROFILES: ReadonlyMap<string, ContractProfile> = new Map([[bondEscrow1.id, bondEscrow1]])
 
 export interface Person {
   tradeSecret: Uint8Array
   tradeKey: string
+  /** Secret of the party key. The contract uses it only after the tweak. */
+  secret: string
+  /** Signs for wallet coins. */
   identity: SingleKey
   contractKey: string
   payout: string
@@ -33,13 +39,12 @@ export async function makeWorld() {
     const identity = SingleKey.fromHex(contractByte.repeat(32))
     const contractKey = bytesToHex(await identity.xOnlyPublicKey())
     const tradeSecret = hexToBytes(tradeByte.repeat(32))
-    return { identity, contractKey, tradeSecret, tradeKey: getPublicKey(tradeSecret), payout: wallet(contractKey) }
+    return { secret: contractByte.repeat(32), identity, contractKey, tradeSecret, tradeKey: getPublicKey(tradeSecret), payout: wallet(contractKey) }
   }
   const buyer = await person('11', '44')
   const seller = await person('22', '55')
   const stranger = await person('77', '88')
   const fallback = wallet(bytesToHex(await SingleKey.fromHex('33'.repeat(32)).xOnlyPublicKey()))
-  const client: Arkade = await connectMadEscrowClient({ network: 'mutinynet' })
   const params = {
     network: 'mutinynet', operator: 'https://mutinynet.arkade.sh', operatorKey, exitDelay: Number(info.unilateralExitDelay),
     buyerDeposit: 50_000, sellerDeposit: 100_000, deadline: DEADLINE, advance: 0, fallback,
@@ -56,32 +61,43 @@ export async function makeWorld() {
     ...over,
   })
   const sellerParty = { key: seller.tradeKey, contract: { key: seller.contractKey, payout: seller.payout } }
-  const coin = (owner: Person, value: number, tag: string): FundingCoin => {
+  const coin = (owner: Person, value: number, tag: string, expiresAt = COIN_EXPIRY): LiveCoin => {
     const script = walletVtxoScript({ ownerPubkey: owner.contractKey, serverPubkey: operatorKey, exitDelay })
     const leaf = MultisigTapscript.encode({ pubkeys: [owner.contractKey, operatorKey].map(hexToBytes) }).script
-    return { txid: tag.repeat(32), vout: 0, value, tapLeafScript: script.findLeaf(bytesToHex(leaf)), tapTree: script.encode() }
+    return { txid: tag.repeat(32), vout: 0, value, tapLeafScript: script.findLeaf(bytesToHex(leaf)), tapTree: script.encode(), expiresAt }
   }
-  return { info, operatorKey, exitDelay, wallet, buyer, seller, stranger, fallback, client, params, offerBody, sellerParty, coin }
+  const live = (now = NOW): Live => ({ operator: info, now })
+  return { info, operatorKey, exitDelay, wallet, buyer, seller, stranger, fallback, live, params, offerBody, sellerParty, coin }
 }
 export type World = Awaited<ReturnType<typeof makeWorld>>
 
 /**
- * An offline operator. It keeps the unspent outputs, checks every signature with the SDK,
- * keeps the total constant, and enforces the deadline rule. It has no network access and no funds.
+ * An offline operator. It reads the required signers and the time lock from the script that the coin commits to,
+ * checks every signature with the SDK, and keeps the total constant. It has no network access and no funds.
  */
 export class LedgerOperator {
   readonly coins = new Map<string, { value: number; script: string }>()
   /** Which transaction spent an output, as an indexer reports it. */
   readonly spends = new Map<string, ContractSpend>()
   now = NOW
-  constructor(readonly operatorKey: string) {}
+  readonly operatorKey: string
+  constructor(operatorKey: string) {
+    this.operatorKey = operatorKey
+  }
 
   mint(coin: FundingCoin, address: string) {
     this.coins.set(`${coin.txid}:${coin.vout}`, { value: coin.value, script: bytesToHex(ArkAddress.decode(address).pkScript) })
   }
 
-  /** `paths` names the keys that the leaf of each input needs. */
-  submit(signed: SignedOffchainTx, paths: string[][], expire?: { deadline: number; fallback: string }): string {
+  private rules(leaf: Uint8Array): { signers: string[]; after: number } {
+    const timed = CLTVMultisigTapscript.isScriptValid(leaf) === true
+    const { params } = timed ? CLTVMultisigTapscript.decode(leaf) : MultisigTapscript.decode(leaf)
+    const keys = params.pubkeys.map((key) => bytesToHex(key))
+    if (!keys.includes(this.operatorKey)) throw new Error('OPERATOR_NOT_IN_LEAF')
+    return { signers: keys.filter((key) => key !== this.operatorKey), after: timed ? Number((params as { absoluteTimelock: bigint }).absoluteTimelock) : 0 }
+  }
+
+  submit(signed: SignedOffchainTx): string {
     const spent: string[] = []
     let input = 0
     signed.checkpoints.forEach((checkpoint, index) => {
@@ -94,23 +110,22 @@ export class LedgerOperator {
       }
       const link = signed.arkTx.getInput(index)
       if (bytesToHex(link.txid!) !== checkpoint.id) throw new Error('CHECKPOINT_MISMATCH')
-      const signers = paths[index]!
-      if (signers.length > 0) {
-        verifyTapscriptSignatures(checkpoint, 0, signers)
-        verifyTapscriptSignatures(signed.arkTx, index, signers)
+      const withVersion = source.tapLeafScript![0]![1]
+      const leaf = withVersion.subarray(0, withVersion.length - 1)
+      const hash = tapLeafHash(leaf)
+      const { signers, after } = this.rules(leaf)
+      if (after > this.now) throw new Error('TIMELOCK_NOT_REACHED')
+      if (checkpoint.lockTime < after || signed.arkTx.lockTime < after) throw new Error('LOCKTIME_MISSING')
+      for (const signer of signers) {
+        verifyTapscriptSignatures(checkpoint, 0, [signer], [], undefined, hash)
+        verifyTapscriptSignatures(signed.arkTx, index, [signer], [], undefined, hash)
       }
       spent.push(key)
       input += coin.value
     })
     if (new Set(spent).size !== spent.length) throw new Error('DUPLICATE_INPUT')
     const outputs = Array.from({ length: signed.arkTx.outputsLength }, (_, index) => signed.arkTx.getOutput(index))
-    const total = outputs.reduce((value, output) => value + Number(output.amount), 0)
-    if (total !== input) throw new Error('VALUE_NOT_CONSERVED')
-    if (expire) {
-      if (this.now < expire.deadline) throw new Error('DEADLINE_NOT_REACHED')
-      if (outputs.length !== 3 || Number(outputs[0]!.amount) < input) throw new Error('FALLBACK_UNDERPAID')
-      if (bytesToHex(outputs[0]!.script!) !== bytesToHex(ArkAddress.decode(expire.fallback).pkScript)) throw new Error('WRONG_FALLBACK')
-    }
+    if (outputs.reduce((value, output) => value + Number(output.amount), 0) !== input) throw new Error('VALUE_NOT_CONSERVED')
     const spend = { txid: signed.arkTx.id, outputs: outputs.map((o) => ({ scriptHex: bytesToHex(o.script!), sats: Number(o.amount) })) }
     for (const key of spent) {
       this.coins.delete(key)
@@ -133,8 +148,6 @@ export class LedgerOperator {
     return this.coins.get(`${txid}:0`)?.script === bytesToHex(contract.pkScript)
   }
 }
-
-export const hrp = networks.mutinynet.hrp
 
 /** Small deterministic generator, so a failed case can be run again from its seed. */
 export function rng(seed: number) {

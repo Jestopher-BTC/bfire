@@ -1,9 +1,13 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ArkAddress } from '@arkade-os/sdk'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { canonicalize, hashHex } from '../../src/protocol/v1/canonical'
 import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../src/protocol/v1/agreement'
 import { readV1Listing, v1ListingTags } from '../../src/protocol/v1/listing'
 import type { Agreement } from '../../src/protocol/v1/types'
 import { bondEscrow1, bondParams, expiryError, liveOperatorError, lockedTotal } from '../../src/ark/bondEscrow1/terms'
+import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
+import { bytesToHex } from '../../src/lib/bytes'
+import { BFIRE_MAINTAINERS_FORFEIT_ARK, operatorUrlFor } from '../../src/protocol/constants'
 import { DEADLINE, NOW, PROFILES, makeWorld, rng, type World } from './world'
 
 let w: World
@@ -12,7 +16,6 @@ beforeAll(async () => {
   w = await makeWorld()
   first = agreementFromOffer('cc'.repeat(32), w.offerBody(), w.sellerParty)
 })
-afterAll(() => w.client.dispose())
 
 describe('canonical form', () => {
   it('sorts keys by code unit and refuses values that differ between languages', () => {
@@ -45,7 +48,9 @@ describe('offer', () => {
     ['a second param set', params({ bond_ratio: 1 })],
     ['a deadline in milliseconds', params({ deadline: DEADLINE * 1000 })],
     ['an insecure operator', params({ operator: 'http://mutinynet.arkade.sh' })],
-    ['an operator key that is not on the curve', params({ operatorKey: 'ff'.repeat(32) })],
+    ['an operator that is not pinned', params({ operator: 'https://arkade.example.com' })],
+    ['an operator key that is not pinned', params({ operatorKey: 'ff'.repeat(32) })],
+    ['a second wallet of the buyer as fallback (H2)', () => w.offerBody({ params: { ...w.params, fallback: w.stranger.payout } })],
     ['a fallback for another operator', params({ fallback: 'tark1qqqq' })],
     ['a Lightning Address as fallback', params({ fallback: 'bfire@ambosspay.com' })],
     ['a fallback in upper case', () => w.offerBody({ params: { ...w.params, fallback: w.fallback.toUpperCase() } })],
@@ -54,6 +59,23 @@ describe('offer', () => {
     ['the operator key as buyer key', () => w.offerBody({ buyer: { key: w.buyer.tradeKey, contract: { key: w.operatorKey, payout: w.buyer.payout } } })],
   ]
   it.each(cases)('refuses %s', (_, body) => expect(parseOfferBody(body(), PROFILES).ok).toBe(false))
+})
+
+describe('pinned operators and fallbacks (H2)', () => {
+  it('apply to every agreement, not only to offers', () => {
+    expect(bondEscrow1.termsError(first)).toBeNull()
+    for (const change of [{ fallback: w.stranger.payout }, { operator: 'https://arkade.example.com' }, { operatorKey: w.stranger.contractKey }]) {
+      expect(bondEscrow1.termsError({ ...first, params: { ...first.params, ...change } })).toContain('not one that this contract accepts')
+    }
+  })
+  it('keep the mainnet pin equal to the published maintainer address', () => {
+    const [pin] = OPERATOR_PINS.bitcoin
+    expect(pin!.fallback).toBe(BFIRE_MAINTAINERS_FORFEIT_ARK)
+    expect(pin!.operator).toBe(operatorUrlFor('bitcoin'))
+    for (const pins of Object.values(OPERATOR_PINS)) {
+      for (const { operatorKey, fallback } of pins) expect(bytesToHex(ArkAddress.decode(fallback).serverPubKey)).toBe(operatorKey)
+    }
+  })
 })
 
 describe('accept', () => {
@@ -162,9 +184,9 @@ describe('live checks', () => {
     expect(expiryError(DEADLINE, DEADLINE + 172_800)).toBeNull()
     expect(expiryError(DEADLINE, DEADLINE + 172_799)).toBeTruthy()
     expect(expiryError(DEADLINE, undefined)).toBeTruthy()
-    const live = { signerKey: w.operatorKey, exitDelay: 2048, dust: 330, network: 'mutinynet' }
+    const live = { signerPubkey: `03${w.operatorKey}`, unilateralExitDelay: 2048n, dust: 330n, network: 'mutinynet' }
     expect(liveOperatorError(first, live)).toBeNull()
-    for (const change of [{ signerKey: 'aa'.repeat(32) }, { exitDelay: 1024 }, { dust: 1000 }, { network: 'bitcoin' }]) {
+    for (const change of [{ signerPubkey: `03${'aa'.repeat(32)}` }, { unilateralExitDelay: 1024n }, { dust: 1000n }, { network: 'bitcoin' }]) {
       expect(liveOperatorError(first, { ...live, ...change })).toBeTruthy()
     }
   })

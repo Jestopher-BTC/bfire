@@ -1,7 +1,7 @@
 import { createSeal } from 'nostr-tools/nip59'
 import { encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { finalizeEvent, generateSecretKey, getEventHash } from 'nostr-tools/pure'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import { createTradeRumor, openTradeWrap, wrapTradeRumor, type Rumor } from '../../src/protocol/v1/transport'
 import { NOW, makeWorld, type World } from './world'
 
@@ -12,7 +12,6 @@ beforeAll(async () => {
   w = await makeWorld()
   rumor = createTradeRumor({ secret: w.buyer.tradeSecret, recipient: w.seller.tradeKey, createdAt: NOW, type: 'offer', body: { price: 1 } })
 })
-afterAll(() => w.client.dispose())
 const wrap = (r = rumor, secret = w.buyer.tradeSecret) => wrapTradeRumor({ rumor: r, secret, recipient: w.seller.tradeKey, keepUntil: NOW, now: NOW })
 const open = (event: Parameters<typeof openTradeWrap>[0]) => openTradeWrap(event, w.seller.tradeSecret, w.seller.tradeKey)
 const altered = (over: Partial<Rumor>) => { const r = { ...rumor, ...over }; return { ...r, id: getEventHash(r) } }

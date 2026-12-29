@@ -1,19 +1,17 @@
 import {
-  ArkAddress,
+  CLTVMultisigTapscript,
   CSVMultisigTapscript,
   MultisigTapscript,
+  SingleKey,
   VtxoScript,
   networks,
-  type Arkade,
   type RelativeTimelock,
   type TapLeafScript,
 } from '@arkade-os/sdk'
-import { compile, type CompileOutput } from '@arkade-os/sdk/compiler'
-import source from '../../../contracts/bond-escrow-arkade-1.ark?raw'
-import { bytesToHex } from '../../lib/bytes'
+import { taprootTweakPrivKey, taprootTweakPubkey } from '@scure/btc-signer/utils.js'
+import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { agreementHash } from '../../protocol/v1/agreement'
-import type { Agreement } from '../../protocol/v1/types'
-import { ARKADE_WITNESS_VERSION } from '../madEscrow'
+import type { Agreement, Role } from '../../protocol/v1/types'
 import { BOND_ESCROW_1, bondEscrow1, bondParams, keyBytes, lockedTotal, partyData } from './terms'
 
 export type LeafName = 'settle' | 'expire' | 'exit'
@@ -25,45 +23,39 @@ export interface BondContract {
   pkScript: Uint8Array
   address: string
   total: number
+  exitDelay: RelativeTimelock
+  /** The traders' keys in the scripts. Each one is the party key, tweaked with the agreement hash. */
+  signers: Record<Role, string>
   leaves: Record<LeafName, TapLeafScript>
   leafScripts: Record<LeafName, string>
-  expireArkadeScript: Uint8Array
 }
-
-const PATH = 'contracts/bond-escrow-arkade-1.ark'
-let program: Promise<CompileOutput> | null = null
-const compiledProgram = () => (program ??= compile({ entry: PATH, files: { [PATH]: source } }))
 
 /** The same rule as the SDK: a raw operator value of 512 or more is seconds, otherwise blocks. */
 export function exitTimelock(exitDelay: number): RelativeTimelock {
   return { value: BigInt(exitDelay), type: exitDelay >= 512 ? 'seconds' : 'blocks' }
 }
 
-/** Build the contract from the agreement alone. Both devices must get the same address. */
-export async function buildBondContract(agreement: Agreement, client: Arkade): Promise<BondContract> {
+/**
+ * Build the contract from the agreement alone. It needs no network and no compiler.
+ * Every path needs both traders, and Bitcoin itself enforces every rule.
+ */
+export function buildBondContract(agreement: Agreement): BondContract {
   if (agreement.contract !== BOND_ESCROW_1) throw new Error('This agreement uses a different contract')
   const error = bondEscrow1.termsError(agreement)
   if (error) throw new Error(error)
   const params = bondParams(agreement)
-  if (bytesToHex(client.emulatorKey).slice(-64) !== params.operatorKey) throw new Error('The operator changed its key')
-  const buyer = keyBytes(partyData(agreement.buyer).key)
-  const seller = keyBytes(partyData(agreement.seller).key)
-  const operator = keyBytes(params.operatorKey)
   const hash = agreementHash(agreement)
-  const compiled = client.contract((await compiledProgram()).program, {
-    buyerPk: buyer,
-    sellerPk: seller,
-    agreementHash: keyBytes(hash),
-    deadline: BigInt(params.deadline),
-    fallbackScript: { program: ArkAddress.decode(params.fallback).vtxoTaprootKey, version: ARKADE_WITNESS_VERSION },
-  })
-  const expire = compiled.vtxoScript.compiled.find((leaf) => leaf.name === 'expire')
-  if (!expire?.arkadeScript) throw new Error('The compiled contract has no deadline path')
+  // BIP 341 tweak: the script keys commit to the agreement, so no signature fits another agreement.
+  const tweak = (key: string) => taprootTweakPubkey(keyBytes(key), keyBytes(hash))[0]
+  const buyer = tweak(partyData(agreement.buyer).key)
+  const seller = tweak(partyData(agreement.seller).key)
+  const operator = keyBytes(params.operatorKey)
+  const exitDelay = exitTimelock(params.exitDelay)
 
   const scripts = {
     settle: MultisigTapscript.encode({ pubkeys: [buyer, seller, operator] }).script,
-    expire: expire.leafScript,
-    exit: CSVMultisigTapscript.encode({ pubkeys: [buyer, seller], timelock: exitTimelock(params.exitDelay) }).script,
+    expire: CLTVMultisigTapscript.encode({ pubkeys: [buyer, seller, operator], absoluteTimelock: BigInt(params.deadline) }).script,
+    exit: CSVMultisigTapscript.encode({ pubkeys: [buyer, seller], timelock: exitDelay }).script,
   }
   const script = new VtxoScript([scripts.settle, scripts.expire, scripts.exit])
   const leafScripts = {
@@ -78,12 +70,18 @@ export async function buildBondContract(agreement: Agreement, client: Arkade): P
     pkScript: script.pkScript,
     address: script.address(networks[params.network].hrp, operator).encode(),
     total: lockedTotal(agreement),
+    exitDelay,
+    signers: { buyer: bytesToHex(buyer), seller: bytesToHex(seller) },
     leaves: {
       settle: script.findLeaf(leafScripts.settle),
       expire: script.findLeaf(leafScripts.expire),
       exit: script.findLeaf(leafScripts.exit),
     },
     leafScripts,
-    expireArkadeScript: expire.arkadeScript,
   }
+}
+
+/** The signing key for one contract. `secret` belongs to the party `key` in the agreement. */
+export function contractIdentity(secretHex: string, contract: BondContract): SingleKey {
+  return SingleKey.fromPrivateKey(taprootTweakPrivKey(hexToBytes(secretHex), keyBytes(contract.hash)))
 }

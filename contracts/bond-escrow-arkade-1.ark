@@ -1,0 +1,28 @@
+pragma arkade ^0.2.0;
+
+// bond-escrow-arkade/1
+contract BondEscrow(
+  pubkey buyerPk,
+  pubkey sellerPk,
+  bytes32 agreementHash,
+  int deadline,
+  ScriptPubKey fallbackScript
+) {
+  function settle(signature buyerSig, signature sellerSig, signature operatorSig) tapscript {
+    require(checkMultisig([buyerPk, sellerPk, operator], [buyerSig, sellerSig, operatorSig]));
+  }
+
+  function expire() {
+    require(tx.numInputs == 1, "single-input spend required");
+    require(tx.numOutputs == 3, "fallback payout plus extension and anchor");
+    require(size(agreementHash) == 32, "agreementHash must be 32 bytes");
+    require(checkTime(deadline), "deadline not reached");
+    require(tx.outputs[0].value >= tx.input.current.value, "fallback underpaid");
+    require(tx.outputs[0].script == fallbackScript, "output 0 is not the fallback");
+  }
+
+  function exit(signature buyerSig, signature sellerSig) tapscript {
+    require(older(operatorExitDelay));
+    require(checkMultisig([buyerPk, sellerPk], [buyerSig, sellerSig]));
+  }
+}

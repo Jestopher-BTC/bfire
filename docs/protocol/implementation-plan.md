@@ -1,0 +1,145 @@
+# BFire v1: implementation and switchover plan
+
+**Status:** 2026-12-29. Work package 1 is complete. No v1 code runs in the live app yet.
+
+The specs are [BFire Protocol v1](bfire-protocol-v1.md) and [bond-escrow-arkade/1](bond-escrow-arkade-1.md).
+
+## 1. Rules for the work
+
+1. **v1 is separate from v0.2.** v1 has its own folders, messages, contract and storage. No shared code changes in place.
+2. **An open trade finishes under the version that started it.**
+3. **The agent that writes a money path does not approve it.** The other agent reviews it, and Jesse merges it.
+4. **Money code has one home.** The interface calls `readTrade`, `maySignWithoutAsking`, `lockBlocker` and the builders in `src/ark/bondEscrow1`. It does not calculate amounts or build transactions itself.
+5. **A gate is a test result, not a date.** If a gate fails, the switchover stops.
+
+## 2. Structure
+
+| Layer | Location | Job |
+| --- | --- | --- |
+| Core | `src/protocol/v1` | Offers, agreements, amendments, trade state, consent, encrypted messages. No network and no storage. |
+| Contract | `src/ark/bondEscrow1` | Limits, contract address, transactions, signature checks, contract status. |
+| Operator service (new) | `src/ark/bondEscrow1/service.ts` | Reads and submits to the Arkade operator. |
+| Trade store (new) | `src/state/v1` | Saves the trade record before each signature. Sends and repeats messages. |
+| Interface (new) | `src/components/v1` | The screens. |
+
+`readTrade` calculates a trade from its messages, the contract and the clock. The result is the same for any message order. This replaces the counters, acknowledgements and resync messages of v0.2.
+
+## 3. Work packages
+
+Each package is one pull request.
+
+| # | Package | Writer | Reviewer | Depends on |
+| --- | --- | --- | --- | --- |
+| 1 | Core, contract, specs, offline tests | Claude | Grok | None. **Done** |
+| 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
+| 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1 |
+| 4 | Trade store, message sending, backup and restore | Claude | Grok | 1 |
+| 5 | Listings: v1 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
+| 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v1Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
+| 7 | `bfire-mcp`: v1 offers in dry-run mode | Grok | Claude | 1 |
+| 8 | Turn on v1 for new trades | Grok | Claude | Gates A to D |
+| 9 | Stop new v0.2 trades | Grok | Claude | Gate E |
+
+Chat and delivery details are optional in the protocol, but the current app uses both. The app needs package 2 before it can switch.
+
+Bitcoin-for-cash offers stay in Practice mode. v1 covers goods only.
+
+## 4. Safety gates
+
+### Gate A: offline tests
+
+| Risk | Test | Result |
+| --- | --- | --- |
+| Terms change without consent | Changes to 13 agreement fields, 21 bad offers | Pass |
+| Sats appear or vanish | 2,000 random amendment chains. Total checked at each step of each full trade | Pass |
+| A signature for the wrong payout | Different amounts, coin, contract, key, or a missing signature | Pass |
+| The app signs without the user | Limits for release, refund, own proposal and deadline | Pass |
+| Devices disagree | 1,500 random histories with repeats, disorder and hostile messages | Pass |
+| Lost messages, restarts, simultaneous proposals | 23 full trades between two devices, most with 40% message loss | Pass |
+| Funds lock two times | Two attempts that share a coin | Pass |
+| Payment at the deadline goes elsewhere | Before and after the deadline, fallback only | Pass with the test operator |
+| The tests miss a fault | 19 safety rules broken on purpose | All 19 caught |
+| App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
+
+The offline operator checks real signatures and keeps the total constant. It **does not run Arkade Script**, so it cannot prove that the real operator enforces the deadline path. Gate B proves that.
+
+### Gate B: funded trades on Mutinynet (test coins)
+
+Run each case with two separate wallets. Save the transaction ids in the pull request.
+
+1. Lock, then release.
+2. Lock, then refund. Lock, then split, including a split that pays one side 0.
+3. Amend the payout only. Then release.
+4. Amend with an early payout. Then release.
+5. Extend the deadline two times. Then release.
+6. **Expiry, early:** submit before the deadline. The operator must refuse.
+7. **Expiry, wrong address:** pay another address after the deadline. The operator must refuse.
+8. **Expiry, correct:** the fallback gets the full amount.
+9. Submit an old release after an amendment. The operator must refuse.
+10. Lose the connection after submit, then restart. The app must find the result.
+11. One trader stops during the lock. The other trader recovers all coins.
+12. Use the `exit` path on the test network after the exit delay.
+
+Pass: all 12 cases succeed, three runs in a row.
+
+### Gate C: independent review
+
+- The other agent reviews packages 1, 3, 4 and 6 against the specs, with the goal to steal or freeze funds.
+- A person with Arkade experience reviews the contract source and the `expire` path. Ask the Arkade team.
+- No open finding can cause a loss of funds.
+
+### Gate D: small mainnet trades
+
+Jesse and one trusted person run these with their own funds. An agent does not send funds.
+
+- 10 trades of 1,000 to 5,000 sats: 4 releases, 2 refunds, 2 amendments with an early payout, 1 extension, 1 expiry.
+- At least 3 trades use two phones and a restart in the middle.
+- Pass: each payout is correct to the sat, and no trade needs manual repair.
+
+An early payout must be at least 330 sats and less than the seller deposit.
+
+### Gate E: v1 in use
+
+- 14 days with v1 on by default.
+- At least 25 completed trades by real users.
+- No stuck funds and no address mismatch.
+
+## 5. Switchover
+
+| Stage | What changes | How to undo it |
+| --- | --- | --- |
+| 1. Read | The app can finish v1 trades. New trades use v0.2. | Not needed |
+| 2. Test users | Listings carry both tag sets. Testers turn on `v1Trades`. | Turn the switch off |
+| 3. Default | New offers use v1 if the listing supports it. | Turn the switch off |
+| 4. Stop v0.2 | No new v0.2 listings or offers. | Turn v0.2 creation on again |
+| 5. Drain | Open v0.2 trades finish. | None |
+| 6. Clean up | Remove the v0.2 creation code. | Restore from git |
+
+**The switch controls only new offers. It never hides or stops an open v1 trade.**
+
+**Drain time: 23 days after stage 4.** This is the sum of the current limits: 7 days for a listing, 1 day for an offer, 12 hours for the lock and 14 days for the deadline, or 22.5 days.
+
+Keep the v0.2 settlement and recovery code for at least 90 days after the drain. A user who returns late still needs the old keys and the old contract code. Remove it only after a separate decision.
+
+**Stop and turn the switch off if:**
+
+- two devices calculate a different contract address
+- a payout differs from the approved amount
+- a v1 trade holds funds that the app cannot explain
+- the operator changes its key, exit delay or minimum amount
+
+## 6. Open items
+
+| Item | Owner | Needed for |
+| --- | --- | --- |
+| **Neutral fallback.** The default fallback belongs to the BFire maintainers (`bfire@ambosspay.com`). If a person who controls that address is also a trader, the deposits do not protect the other trader. Choose a default that no trader controls, or block those accounts from trades that use it. | Jesse | Gate D |
+| Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
+| A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
+| The Arkade SDK and compiler versions stay pinned. A change must keep the test vectors the same. | Both | Always |
+| Correct the essay. It says that the timeout path can pay only the trail fund. The operator's software enforces this rule, not Bitcoin. | Jesse | Publication |
+
+## 7. Instructions for the implementing agent
+
+Copy this into each task:
+
+> Read `docs/protocol/bfire-protocol-v1.md`, `docs/protocol/bond-escrow-arkade-1.md` and section 1 of `docs/protocol/implementation-plan.md`. Do only package N. Keep v0.2 behavior the same. Use the functions in `src/protocol/v1` and `src/ark/bondEscrow1` for all terms, amounts, state, consent and transactions. If the spec and the code disagree, stop and report it. Do not change `tests/v1/vectors.json`, the contract source or an existing test to make a check pass. Run `npm run lint`, `npm test` and `npm run build`, and put the results in the pull request.

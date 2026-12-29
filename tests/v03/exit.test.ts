@@ -14,6 +14,8 @@ import data from './exit-mutinynet.json'
 import { DEADLINE, NOW, PROFILES, makeWorld } from './world'
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
+/** Enough that the fee limits do not matter, except in their own tests. */
+const VALUE = 1_000_000
 const at = (txid: string) => ({ txid, vout: 0 })
 
 /** Data from the recorded operator. `change` damages one transaction. */
@@ -106,7 +108,13 @@ class TestBitcoin implements Bitcoin {
 }
 
 /** The batch transaction on Bitcoin proves the first signature in the path. */
-const batch = { getRawTransaction: async () => hexToBytes(data.batch) }
+const batch = {
+  getRawTransaction: async () => hexToBytes(data.batch),
+  getTxStatus: async (txid: string) => {
+    if (txid !== root) throw new HttpResponseError('Failed', new Response('', { status: 404 }))
+    return { confirmed: true as const, blockHeight: 1, blockTime: 1 }
+  },
+}
 const root = data.chains[data.locked as keyof typeof data.chains].find(({ type }) => type.endsWith('COMMITMENT'))!.txid
 let bitcoin: TestBitcoin
 let locked: ExitCopy
@@ -114,9 +122,9 @@ let amended: ExitCopy
 let paid: ExitCopy
 beforeEach(async () => {
   bitcoin = new TestBitcoin(root)
-  locked = await saveExit(indexer(), at(data.locked))
-  amended = await saveExit(indexer(), at(data.amended))
-  paid = await saveExit(indexer(), at(data.paid))
+  locked = await saveExit(indexer(), at(data.locked), batch)
+  amended = await saveExit(indexer(), at(data.amended), batch)
+  paid = await saveExit(indexer(), at(data.paid), batch)
 })
 const publishAll = async (copy: ExitCopy) => {
   for (let i = 0; i < 100; i++) {
@@ -143,16 +151,12 @@ describe('save', () => {
     expect(JSON.parse(JSON.stringify(amended))).toEqual(amended)
   })
 
-  it('gives the same copy with a check of the batch transaction', async () => {
-    expect(await saveExit(indexer(), at(data.amended), batch)).toEqual(amended)
-  })
-
   it('reads every page', async () => {
-    expect(await saveExit(indexer(undefined, 3), at(data.amended))).toEqual(amended)
+    expect(await saveExit(indexer(undefined, 3), at(data.amended), batch)).toEqual(amended)
   })
 
   it('refuses a missing transaction', async () => {
-    for (const { txid } of amended.txs) await expect(saveExit(indexer((tx) => (tx.id === txid ? null : tx)), at(data.amended))).rejects.toThrow(/did not show/)
+    for (const { txid } of amended.txs) await expect(saveExit(indexer((tx) => (tx.id === txid ? null : tx)), at(data.amended), batch)).rejects.toThrow(/did not show/)
   })
 
   it('refuses a changed signature', async () => {
@@ -168,9 +172,16 @@ describe('save', () => {
     }
   })
 
+  it('refuses a batch that is not confirmed on Bitcoin', async () => {
+    const pending = { ...batch, getTxStatus: async () => ({ confirmed: false as const }) }
+    await expect(saveExit(indexer(), at(data.amended), pending)).rejects.toThrow(/not confirmed/)
+    const offline = { ...batch, getTxStatus: async () => Promise.reject(new TypeError('fetch failed')) }
+    await expect(saveExit(indexer(), at(data.amended), offline)).rejects.toThrow('fetch failed')
+  })
+
   it('refuses a batch transaction that is not the correct one', async () => {
     const other = hexToBytes(amended.txs[1]!.hex)
-    await expect(saveExit(indexer(), at(data.amended), { getRawTransaction: async () => other })).rejects.toThrow(/different batch/)
+    await expect(saveExit(indexer(), at(data.amended), { ...batch, getRawTransaction: async () => other })).rejects.toThrow(/different batch/)
   })
 
   it('refuses a transaction that names a different value for its input', async () => {
@@ -178,7 +189,7 @@ describe('save', () => {
       if (tx.id === data.amended) tx.updateInput(0, { witnessUtxo: { ...tx.getInput(0).witnessUtxo!, amount: 1n } }, true)
       return tx
     }
-    await expect(saveExit(indexer(change), at(data.amended))).rejects.toThrow(/does not spend/)
+    await expect(saveExit(indexer(change), at(data.amended), batch)).rejects.toThrow(/does not spend/)
   })
 })
 
@@ -214,7 +225,7 @@ describe('publish', () => {
 })
 
 describe('defense against an older contract output', () => {
-  const plan = (copy: ExitCopy, replaced: string[]): ExitPlan => ({ copy, replaced })
+  const plan = (copy: ExitCopy, replaced: string[]): ExitPlan => ({ value: VALUE, copy, replaced })
 
   it('does nothing while the older outputs are not on Bitcoin', async () => {
     expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).toEqual({ kind: 'quiet' })
@@ -246,6 +257,71 @@ describe('defense against an older contract output', () => {
     expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).toEqual({ kind: 'waiting', txid: data.locked })
   })
 
+  /** Publish the path up to one transaction, as another owner of an older coin can do. */
+  const publishUpTo = (copy: ExitCopy, count: number) => {
+    for (const { hex } of copy.txs.slice(0, count)) {
+      bitcoin.send(hex)
+      bitcoin.mine()
+    }
+  }
+
+  it('answers every checkpoint, because the operator alone can take it later, and nothing else', async () => {
+    const answered: number[] = []
+    for (let count = 1; count < amended.txs.length; count++) {
+      bitcoin = new TestBitcoin(root)
+      publishUpTo(amended, count)
+      const first = await defendExit(plan(amended, []), bitcoin, bitcoin.fees)
+      if (first.kind === 'quiet') continue
+      answered.push(count)
+      const step = async (): Promise<string> => (await defendExit(plan(amended, []), bitcoin, bitcoin.fees)).kind
+      for (let i = 0; i < 20 && (bitcoin.mine(), await step()) !== 'quiet'; i++);
+      // Each checkpoint on Bitcoin is now spent by our own next transaction.
+      for (const { txid, hex } of amended.txs) {
+        const next = amended.txs.find((tx) => bytesToHex(read(tx.hex).getInput(0).txid!) === txid || (read(tx.hex).inputsLength > 1 && bytesToHex(read(tx.hex).getInput(1).txid!) === txid))
+        const isCheckpoint = read(hex).getInput(0).finalScriptWitness!.length > 1 && data.chains[data.amended as keyof typeof data.chains].find((c) => c.txid === txid)!.type.endsWith('CHECKPOINT')
+        if (isCheckpoint && bitcoin.confirmed.has(txid)) expect(bitcoin.spends.get(`${txid}:0`), txid).toBe(next!.txid)
+      }
+    }
+    // Positions of the path that end with an open checkpoint. The first is the tree, then transfers are safe.
+    const types = amended.txs.map(({ txid }) => data.chains[data.amended as keyof typeof data.chains].find((c) => c.txid === txid)!.type)
+    const open = types.map((type, i) => (type.endsWith('CHECKPOINT') ? i + 1 : 0)).filter(Boolean)
+    expect(answered).toEqual(open)
+  })
+
+  it('leaves the trade inside Arkade if the first transfer answers the checkpoint', async () => {
+    publishUpTo(amended, 2)
+    for (let i = 0; i < 20 && (await defendExit(plan(amended, []), bitcoin, bitcoin.fees)).kind !== 'quiet'; i++) bitcoin.mine()
+    expect([...bitcoin.confirmed.keys(), ...bitcoin.mempool].slice(1)).toEqual(amended.txs.slice(0, 3).map(({ txid }) => txid))
+  })
+
+  it('counts only the necessary transactions against the fee limit', async () => {
+    publishUpTo(amended, 2)
+    const size = read(amended.txs[2]!.hex).vsize + 155
+    expect((await defendExit(plan(amended, []), bitcoin, bitcoin.fees, { maxFee: size })).kind).toBe('published')
+  })
+
+  it('says so if the operator took a checkpoint', async () => {
+    publishUpTo(amended, 2)
+    bitcoin.spends.set(`${amended.txs[1]!.txid}:0`, 'ee'.repeat(32))
+    expect(await defendExit(plan(amended, []), bitcoin, bitcoin.fees)).toEqual({ kind: 'lost', txid: 'ee'.repeat(32) })
+  })
+
+  it('spends at most half of the trade value, and asks the user above that', async () => {
+    await publishAll(locked)
+    bitcoin.rates.length = 0
+    const size = amended.txs.slice(locked.txs.length).reduce((sum, { hex }) => sum + read(hex).vsize + 155, 0)
+    const small = (value: number) => ({ ...plan(amended, [data.locked]), value })
+    const tooSmall = small(size * 2 - 2)
+    expect(await defendExit(tooSmall, bitcoin, bitcoin.fees, { rate: 50 })).toEqual({ kind: 'costly', sats: size })
+    expect(await defendExit({ ...tooSmall, value: Number.NaN }, bitcoin, bitcoin.fees)).toEqual({ kind: 'costly', sats: size })
+    expect(bitcoin.rates).toEqual([])
+    expect((await defendExit(small(size * 20), bitcoin, bitcoin.fees, { rate: 50 })).kind).toBe('published')
+    expect(bitcoin.rates).toEqual([10])
+    bitcoin.mine()
+    expect((await defendExit(tooSmall, bitcoin, bitcoin.fees, { maxFee: size * 5, rate: 2 })).kind).toBe('published')
+    expect(bitcoin.rates).toEqual([10, 2])
+  })
+
   it('reports a network fault, and never calls it quiet', async () => {
     bitcoin.online = false
     await expect(defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).rejects.toThrow()
@@ -273,7 +349,7 @@ describe('fallback on Bitcoin', () => {
     const parts = [await signFallback(fallback, contractIdentity(w.buyer.secret, contract)), await signFallback(fallback, contractIdentity(w.seller.secret, contract))]
     const hex = finalizeOnchainFallback(fallback, parts).hex
     const exitDelay = Number(w.info.unilateralExitDelay)
-    return { txid: read(hex).id, exitDelay, plan: { copy: locked, replaced: [], fallback: { hex, deadline: DEADLINE, exitDelay } } satisfies ExitPlan }
+    return { txid: read(hex).id, exitDelay, plan: { value: VALUE, copy: locked, replaced: [], fallback: { hex, deadline: DEADLINE, exitDelay } } satisfies ExitPlan }
   }
 
   it('pays the fallback after the deadline and the exit delay, with no operator', async () => {
@@ -291,6 +367,27 @@ describe('fallback on Bitcoin', () => {
     expect(await exitToFallback(plan, bitcoin, bitcoin.fees, { rate: 50, replace: true })).toEqual({ kind: 'published', txid })
     bitcoin.mine()
     expect(await step()).toEqual({ kind: 'done', txid })
+  })
+
+  it('publishes nothing before the deadline, unless the user says that the operator is gone', async () => {
+    const { plan } = await openTrade()
+    bitcoin.time = DEADLINE
+    expect(await exitToFallback(plan, bitcoin, bitcoin.fees)).toEqual({ kind: 'locked' })
+    expect(await exitToFallback(plan, bitcoin, bitcoin.fees, { operatorGone: false })).toEqual({ kind: 'locked' })
+    expect(bitcoin.mempool.size).toBe(0)
+    expect((await exitToFallback(plan, bitcoin, bitcoin.fees, { operatorGone: true })).kind).toBe('published')
+    bitcoin = new TestBitcoin(root)
+    bitcoin.time = DEADLINE + 1
+    expect((await exitToFallback(plan, bitcoin, bitcoin.fees)).kind).toBe('published')
+  })
+
+  it('spends at most a tenth of the trade value on the fallback', async () => {
+    const { plan } = await openTrade()
+    bitcoin.time = DEADLINE + 1
+    const size = exitVbytes(plan)
+    expect(await exitToFallback({ ...plan, value: size * 10 - 10 }, bitcoin, bitcoin.fees)).toEqual({ kind: 'costly', sats: size })
+    expect((await exitToFallback({ ...plan, value: size * 20 }, bitcoin, bitcoin.fees)).kind).toBe('published')
+    expect(bitcoin.rates).toEqual([2])
   })
 
   it('waits for the full exit delay if the output comes after the deadline', async () => {
@@ -325,14 +422,14 @@ describe('fallback on Bitcoin', () => {
     for (const [txid, block] of bitcoin.confirmed) defended.confirmed.set(txid, block)
     // Nobody watches: the older fallback succeeds.
     expect((await exitToFallback(plan, bitcoin, bitcoin.fees)).kind).toBe('published')
-    expect((await defendExit({ copy: amended, replaced: [data.locked] }, bitcoin, bitcoin.fees)).kind).toBe('lost')
+    expect((await defendExit({ value: VALUE, copy: amended, replaced: [data.locked] }, bitcoin, bitcoin.fees)).kind).toBe('lost')
     // One device watches: the older fallback fails.
-    expect((await defendExit({ copy: amended, replaced: [data.locked] }, defended, defended.fees)).kind).toBe('published')
+    expect((await defendExit({ value: VALUE, copy: amended, replaced: [data.locked] }, defended, defended.fees)).kind).toBe('published')
     expect((await exitToFallback(plan, defended, defended.fees)).kind).toBe('lost')
   })
 
   it('refuses a settled trade, and shows the cost', async () => {
-    await expect(exitToFallback({ copy: paid, replaced: [] }, bitcoin, bitcoin.fees)).rejects.toThrow(/no open/)
+    await expect(exitToFallback({ value: VALUE, copy: paid, replaced: [] }, bitcoin, bitcoin.fees)).rejects.toThrow(/no open/)
     const { plan } = await openTrade()
     expect(exitVbytes(plan)).toBeGreaterThan(exitVbytes({ copy: locked, replaced: [] }))
     expect(exitVbytes({ copy: amended, replaced: [] })).toBe(amended.txs.reduce((sum, { hex }) => sum + read(hex).vsize + 155, 0))

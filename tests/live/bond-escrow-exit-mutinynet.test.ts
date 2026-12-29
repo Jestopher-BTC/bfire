@@ -34,6 +34,8 @@ const EXPLORER = 'https://mempool.mutinynet.arkade.sh/api'
 const KEYS = process.env.BFIRE_FUNDED_KEYS
 const RUN = process.env.BFIRE_LIVE_TESTS === '1' && process.env.BFIRE_LIVE_EXIT === '1' && Boolean(KEYS)
 const HOUR = 3_600_000
+/** These trades are smaller than their exit costs, so the test gives the approval that a user would give. */
+const SMALL = { maxFee: 4_000 }
 const now = () => Math.floor(Date.now() / 1000)
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -156,10 +158,12 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
 
   it.concurrent('12: one trader completes the deadline without the operator', async () => {
     const trade = await lock('fallback', now() + 120)
-    const plan: ExitPlan = { copy: await save('fallback', trade.coin), replaced: [], fallback: trade.onchain }
+    const plan: ExitPlan = { value: trade.contract.total, copy: await save('fallback', trade.coin), replaced: [], fallback: trade.onchain }
     log('fallback', 'cost in vB', exitVbytes(plan))
     const fees = await feeWallet('fallback')
-    const end = await drive('fallback', () => exitToFallback(plan, bitcoin, fees))
+    expect(await exitToFallback(plan, bitcoin, fees), 'before the deadline').toEqual({ kind: 'locked' })
+    const end = await drive('fallback', () => exitToFallback(plan, bitcoin, fees, SMALL))
+    expect((await service.status(trade.contract, trade.coin.txid)).kind).toBe('published')
     // The fallback address owns the output on Bitcoin.
     const response = await fetch(`${EXPLORER}/tx/${(end as { txid: string }).txid}`)
     const { vout } = (await response.json()) as { vout: { scriptpubkey: string; value: number }[] }
@@ -169,7 +173,7 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
   it.concurrent('13: an older contract output on Bitcoin cannot pay its fallback', async () => {
     const test = 'defense'
     const trade = await lock(test, now() + 120)
-    const old: ExitPlan = { copy: await save(test, trade.coin), replaced: [], fallback: trade.onchain }
+    const old: ExitPlan = { value: trade.contract.total, copy: await save(test, trade.coin), replaced: [], fallback: trade.onchain }
     const next = applyAmend(trade.contract.agreement, { params: { deadline: now() + 90_000 } }, bondEscrow1)
     if (!next.ok) throw new Error(next.error)
     const target: BondContract = buildBondContract(next.value)
@@ -178,13 +182,16 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
     const id = (role: Role) => contractIdentity(trade.traders[role].secret, trade.contract)
     const amended = await service.submit(combineSignatures(amend.tx, [await signAmend(amend, id('buyer'), saved.seller), await signAmend(amend, id('seller'), saved.buyer)]))
     log(test, 'amend', amended)
-    const plan: ExitPlan = { copy: await save(test, { txid: amended, vout: 0 }), replaced: [trade.coin.txid], fallback: onchain(amend.fallback, saved) }
+    const plan: ExitPlan = { value: trade.contract.total, copy: await save(test, { txid: amended, vout: 0 }), replaced: [trade.coin.txid], fallback: onchain(amend.fallback, saved) }
     const mine = await feeWallet(test)
     expect(await defendExit(plan, bitcoin, mine)).toEqual({ kind: 'quiet' })
+    expect(await service.status(trade.contract, trade.coin.txid, () => [target])).not.toHaveProperty('exposed')
 
     const attacker = await feeWallet('attacker')
     await drive('attacker', () => publishExit(old.copy, bitcoin, attacker))
-    await drive(test, () => defendExit(plan, bitcoin, mine))
-    expect(await exitToFallback(old, bitcoin, attacker)).toMatchObject({ kind: 'lost' })
+    const attacked = await service.status(trade.contract, trade.coin.txid, () => [target])
+    log(test, 'status during the attack', { kind: attacked.kind, exposed: attacked.exposed })
+    await drive(test, () => defendExit(plan, bitcoin, mine, SMALL))
+    expect(await exitToFallback(old, bitcoin, attacker, SMALL)).toMatchObject({ kind: 'lost' })
   }, 2 * HOUR)
 })

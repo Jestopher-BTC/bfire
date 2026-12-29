@@ -1,6 +1,6 @@
 import { CLTVMultisigTapscript, CSVMultisigTapscript, MultisigTapscript, Transaction } from '@arkade-os/sdk'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { bytesToHex } from '../../src/lib/bytes'
+import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt, type UnsignedOffchainTx } from '../../src/ark/offchain'
 import { agreementFromOffer, applyAmend } from '../../src/protocol/v03/agreement'
 import type { Agreement, Role } from '../../src/protocol/v03/types'
@@ -313,6 +313,19 @@ describe('amendment', () => {
     const plan = buildAmend(contract, amended({ params: { deadline: DEADLINE + 1 } }), coin, w.live())
     const old = await fallbackFrom(buildLock(contract, shares, w.live()), 'seller')
     expect(() => signAmend(plan, id('buyer', contract), old)).toThrow('fallback signature')
+  })
+  it('stops when the operator could take a published checkpoint sooner than the exit delay', () => {
+    const pubkeys = [hexToBytes(w.info.forfeitPubkey).subarray(-32)]
+    const live = (value: bigint) => {
+      const checkpointTapscript = bytesToHex(CSVMultisigTapscript.encode({ pubkeys, timelock: { type: 'seconds', value } }).script)
+      return { ...w.live(), operator: { ...w.info, checkpointTapscript } }
+    }
+    const coin = { txid: 'ab'.repeat(32), vout: 0, expiresAt: COIN_EXPIRY }
+    const later = amended({ params: { deadline: DEADLINE + 1 } })
+    expect(() => buildLock(contract, shares, live(1536n))).toThrow('checkpoint delay')
+    expect(() => buildAmend(contract, later, coin, live(1536n))).toThrow('checkpoint delay')
+    expect(buildLock(contract, shares, live(2048n)).contract).toBe(contract)
+    expect(buildAmend(contract, later, coin, live(2048n)).fallback).toBeTruthy()
   })
   it('stops when a live check fails (M3, L7)', () => {
     const coin = { txid: 'ab'.repeat(32), vout: 0, expiresAt: COIN_EXPIRY }

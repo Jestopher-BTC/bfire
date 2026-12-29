@@ -24,6 +24,8 @@ export interface ExitCopy {
 
 /** What one device saves for one trade. */
 export interface ExitPlan {
+  /** The sats that the trade locks or paid out. The fee limits are a share of it. */
+  value: number
   /** For the newest contract output or, after a settlement, for the settlement transaction. */
   copy: ExitCopy
   /** Transactions of the older contract outputs: the lock and earlier amendments. */
@@ -39,8 +41,10 @@ export type ExitStep =
   | { kind: 'published'; txid: string }
   /** This transaction waits for a block. */
   | { kind: 'waiting'; txid: string }
-  /** Bitcoin does not accept the fallback before the deadline and the exit delay. */
+  /** It is too early: before the deadline, or before the exit delay ends. */
   | { kind: 'locked' }
+  /** The remaining steps cost at least `sats`, which is more than the limit. Ask the user, then set `maxFee`. */
+  | { kind: 'costly'; sats: number }
   | { kind: 'done'; txid: string }
   /** The contract output was spent in a different way. Tell the user. Some explorers do not name the transaction. */
   | { kind: 'lost'; txid?: string }
@@ -57,10 +61,16 @@ export interface FeeOptions {
   rate?: number
   /** Send a new fee transaction for the step that waits. The rate must be higher, and the fee wallet needs a coin that is not in use. */
   replace?: boolean
+  /** The most sats for all the remaining steps. Without it, the limit is a share of the trade value. */
+  maxFee?: number
 }
 
 const MAX_PAGES = 100
 const MAX_FEE_RATE = 1_000
+/** The fallback pays neither trader, so an app must not spend much on it without a question to the user. */
+export const FALLBACK_FEE_SHARE = 0.1
+/** The defense saves the full value for the traders. */
+export const DEFENSE_FEE_SHARE = 0.5
 /** One anchor input, one key-path input and one change output. */
 const FEE_CHILD_VBYTES = 155
 /** The SDK rule: an exit delay of 512 or more is seconds, otherwise blocks. */
@@ -85,9 +95,9 @@ async function chainOf(indexer: Indexer, tip: Outpoint) {
 const parents = (tx: Transaction) => Array.from({ length: tx.inputsLength }, (_, index) => bytesToHex(tx.getInput(index).txid!))
 
 /** The operator's tree transactions do not name the output that they spend, so `output` gives it. */
-type SpentOutput = { script: Uint8Array; amount: bigint } | null
+type SpentOutput = { script: Uint8Array; amount: bigint }
 
-/** Check every signature, then put the witness in its place. `null` means that the batch transaction is not available. */
+/** Check every signature, then put the witness in its place. */
 function complete(tx: Transaction, spent: SpentOutput[]): Transaction {
   for (let index = 0; index < tx.inputsLength; index++) {
     const input = tx.getInput(index)
@@ -100,9 +110,9 @@ function complete(tx: Transaction, spent: SpentOutput[]): Transaction {
       continue
     }
     const signature = input.tapKeySig
-    const output = spent[index]
+    const output = spent[index]!
     if (tx.inputsLength !== 1 || !signature) throw new Error('A signature is missing')
-    if (output && !schnorr.verify(signature, tx.preimageWitnessV1(0, [output.script], 0, [output.amount]), output.script.subarray(2))) {
+    if (!schnorr.verify(signature, tx.preimageWitnessV1(0, [output.script], 0, [output.amount]), output.script.subarray(2))) {
       throw new Error('A signature is not correct')
     }
     tx.updateInput(0, { finalScriptWitness: [signature] })
@@ -113,9 +123,10 @@ function complete(tx: Transaction, spent: SpentOutput[]): Transaction {
 /**
  * Get and check the full path from a confirmed batch to `tip`.
  * It throws if one transaction, link or signature is missing, so a saved copy is always complete.
- * `bitcoin` gives the batch transaction. Without it, the first signature in the path is present but not checked.
+ * `bitcoin` proves that the path starts at a confirmed batch. The operator's own word is not sufficient: it could
+ * call a virtual transaction a batch, and the copy could then never start.
  */
-export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin?: Pick<OnchainProvider, 'getRawTransaction'>): Promise<ExitCopy> {
+export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin: Pick<OnchainProvider, 'getRawTransaction' | 'getTxStatus'>): Promise<ExitCopy> {
   const { commitments, wanted } = await chainOf(indexer, tip)
   const psbts = new Map<string, Transaction>()
   for (let start = 0; start < wanted.length; start += 50) {
@@ -124,8 +135,10 @@ export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin?: Pick<O
   }
   const batches = new Map<string, Transaction>()
   const batch = async (txid: string) => {
-    if (!bitcoin) return null
-    const tx = batches.get(txid) ?? Transaction.fromRaw(await bitcoin.getRawTransaction(txid), { allowUnknownOutputs: true })
+    const known = batches.get(txid)
+    if (known) return known
+    if (!(await look(bitcoin, txid))?.confirmed) throw new Error('The batch transaction is not confirmed on Bitcoin')
+    const tx = Transaction.fromRaw(await bitcoin.getRawTransaction(txid), { allowUnknownOutputs: true })
     if (tx.id !== txid) throw new Error('The explorer showed a different batch transaction')
     batches.set(txid, tx)
     return tx
@@ -152,10 +165,10 @@ export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin?: Pick<O
     for (const [index, parent] of parents(tx).entries()) {
       const { index: vout, witnessUtxo } = tx.getInput(index)
       const source = psbts.get(parent) ?? (await batch(parent))
-      const { script, amount } = source?.getOutput(vout!) ?? {}
-      const output = script && amount !== undefined ? { script, amount } : null
-      if (source && !output) throw new Error('A transaction spends an output that does not exist')
-      if (output && witnessUtxo && (witnessUtxo.amount !== output.amount || bytesToHex(witnessUtxo.script) !== bytesToHex(output.script))) {
+      const { script, amount } = vout! < source.outputsLength ? source.getOutput(vout!) : {}
+      if (!script || amount === undefined) throw new Error('A transaction spends an output that does not exist')
+      const output = { script, amount }
+      if (witnessUtxo && (witnessUtxo.amount !== output.amount || bytesToHex(witnessUtxo.script) !== bytesToHex(output.script))) {
         throw new Error('A transaction does not spend the output that it names')
       }
       spent.push(output)
@@ -167,10 +180,9 @@ export async function saveExit(indexer: Indexer, tip: Outpoint, bitcoin?: Pick<O
 }
 
 /** The most virtual bytes that a device pays for, with one fee transaction for each step. */
-export function exitVbytes(plan: ExitPlan): number {
-  const all = [...plan.copy.txs.map(({ hex }) => hex), ...(plan.fallback ? [plan.fallback.hex] : [])]
-  return all.reduce((total, hex) => total + read(hex).vsize + FEE_CHILD_VBYTES, 0)
-}
+export const exitVbytes = (plan: Pick<ExitPlan, 'copy' | 'fallback'>): number =>
+  vbytes([...plan.copy.txs.map(({ hex }) => hex), ...(plan.fallback ? [plan.fallback.hex] : [])])
+const vbytes = (all: string[]) => all.reduce((total, hex) => total + read(hex).vsize + FEE_CHILD_VBYTES, 0)
 
 // ---------------------------------------------------------------------------
 // Publish
@@ -181,7 +193,7 @@ const read = (hex: string) => Transaction.fromRaw(Uint8Array.from(hex.match(/../
 type Seen = Awaited<ReturnType<Bitcoin['getTxStatus']>> | null
 
 /** `null` only if the explorer says that it does not know the transaction. A network fault throws, and never looks like "not there". */
-async function look(bitcoin: Bitcoin, txid: string): Promise<Seen> {
+async function look(bitcoin: Pick<Bitcoin, 'getTxStatus'>, txid: string): Promise<Seen> {
   try {
     return await bitcoin.getTxStatus(txid)
   } catch (error) {
@@ -192,47 +204,99 @@ async function look(bitcoin: Bitcoin, txid: string): Promise<Seen> {
 
 const lost = ({ txid }: { txid?: string }): ExitStep => (txid ? { kind: 'lost', txid } : { kind: 'lost' })
 
-async function publish(tx: { txid: string; hex: string }, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
-  const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), MAX_FEE_RATE)
+type SavedTx = ExitCopy['txs'][number]
+
+/** `remaining` has the transactions that this device still pays for, with `tx` first. */
+async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions): Promise<ExitStep> {
+  const size = vbytes(remaining)
+  // At 1 sat for each vB, the size is also the lowest cost.
+  const highest = Math.min(MAX_FEE_RATE, (options.maxFee ?? Infinity) / size)
+  // This form also refuses a limit that is not a number.
+  if (!(highest >= 1)) return { kind: 'costly', sats: size }
+  const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), highest)
   await bitcoin.broadcastTransaction(...(await fees.bumpAnchor(tx.hex, rate)))
   return { kind: 'published', txid: tx.txid }
 }
 
-/** Send the next transaction of the path. Call it again after each block. It continues from any point after a restart. */
-export async function publishExit(copy: ExitCopy, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
-  if ((await look(bitcoin, copy.tip.txid))?.confirmed) return { kind: 'done', txid: copy.tip.txid }
-  for (const tx of copy.txs) {
+/** `later` has transactions that follow this path. They count for the fee limit only. */
+async function advance(txs: SavedTx[], later: string[], bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions): Promise<ExitStep> {
+  const target = txs.at(-1)
+  if (!target) throw new Error('The saved exit is not complete')
+  if ((await look(bitcoin, target.txid))?.confirmed) return { kind: 'done', txid: target.txid }
+  for (const [index, tx] of txs.entries()) {
     const seen = await look(bitcoin, tx.txid)
-    if (!seen || (!seen.confirmed && options.replace)) return publish(tx, bitcoin, fees, options)
+    if (!seen || (!seen.confirmed && options.replace)) {
+      return publish(tx, [...txs.slice(index).map(({ hex }) => hex), ...later], bitcoin, fees, options)
+    }
     if (!seen.confirmed) return { kind: 'waiting', txid: tx.txid }
   }
   throw new Error('The saved exit is not complete')
 }
 
+/** Send the next transaction of the path. Call it again after each block. It continues from any point after a restart. */
+export const publishExit = (copy: ExitCopy, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> =>
+  advance(copy.txs, [], bitcoin, fees, options)
+
+interface PathStep {
+  saved: SavedTx
+  parents: string[]
+  /** The operator alone can take the output of a checkpoint after the checkpoint delay. */
+  checkpoint: boolean
+}
+
 /**
- * Protect a trade from an older contract output.
+ * The structure of the path, from the transactions and not from the operator's labels. A tree transaction has one
+ * key-path signature. After the tree, checkpoints and Arkade transactions alternate.
+ */
+function pathSteps(copy: ExitCopy): PathStep[] {
+  const checkpoints = new Set<string>()
+  return copy.txs.map((saved) => {
+    const tx = read(saved.hex)
+    const from = parents(tx)
+    const tree = tx.getInput(0).finalScriptWitness?.length === 1
+    const checkpoint = !tree && !from.some((parent) => checkpoints.has(parent))
+    if (checkpoint) checkpoints.add(saved.txid)
+    return { saved, parents: from, checkpoint }
+  })
+}
+
+/** `target` and everything that must be on Bitcoin before it, in order. */
+function pathTo(steps: PathStep[], target: string): SavedTx[] {
+  const wanted = new Set([target])
+  for (const step of [...steps].reverse()) if (wanted.has(step.saved.txid)) step.parents.forEach((parent) => wanted.add(parent))
+  return steps.filter(({ saved }) => wanted.has(saved.txid)).map(({ saved }) => saved)
+}
+
+/**
+ * Protect the funds of a trade when another person publishes a part of its history.
  *
- * An amendment or a settlement does not cancel the on-chain fallback of the output that it spends. A trader who
- * publishes the older output can still use that fallback after the older deadline and the exit delay. The next
- * transaction in the path has no delay, so it always wins if this device publishes it in time.
+ * 1. An older contract output. An amendment or a settlement does not cancel its on-chain fallback. A trader can still
+ *    use that fallback after the older deadline and the exit delay.
+ * 2. A checkpoint. After the checkpoint delay, the operator alone can take its output.
  *
- * Call this more often than the exit delay, until the coins of the trade expire. It does nothing while the older
- * outputs are not on Bitcoin.
+ * In both cases, the next transaction in the path has no delay, so it always wins if this device publishes it in time.
+ *
+ * Call this for every trade, from the lock until its coins expire, and more often than the shorter of the two delays.
+ * It does nothing while neither case is on Bitcoin.
  */
 export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
+  const steps = pathSteps(plan.copy)
+  const child = (txid: string) => steps.find((step) => step.parents.includes(txid))?.saved.txid
   let found: string | undefined
-  for (const txid of plan.replaced) if (await look(bitcoin, txid)) found = txid
-  if (!found) return { kind: 'quiet' }
+  let target: string | undefined
+  for (const txid of plan.replaced) if (await look(bitcoin, txid)) [found, target] = [txid, plan.copy.tip.txid]
+  for (const { saved, checkpoint } of target ? [] : steps) {
+    const next = checkpoint ? child(saved.txid) : undefined
+    if (next && !target && (await look(bitcoin, saved.txid)) && !(await look(bitcoin, next))) [found, target] = [saved.txid, next]
+  }
+  if (!found || !target) return { kind: 'quiet' }
   try {
-    return await publishExit(plan.copy, bitcoin, fees, options)
+    return await advance(pathTo(steps, target), [], bitcoin, fees, { ...options, maxFee: options.maxFee ?? plan.value * DEFENSE_FEE_SHARE })
   } catch (error) {
-    // The contract output is always output 0. If our own next transaction is not there, a different one spent it.
-    const next = plan.copy.txs.find(({ hex }) => {
-      const tx = read(hex)
-      return parents(tx).some((parent, index) => parent === found && tx.getInput(index).index === 0)
-    })
+    // The output that matters is always output 0. If our own next transaction is not there, a different one spent it.
+    const next = child(found)
     const [spend] = await bitcoin.getTxOutspends(found).catch(() => [])
-    if (next && spend?.spent && !(await look(bitcoin, next.txid))) return lost(spend)
+    if (next && spend?.spent && !(await look(bitcoin, next))) return lost(spend)
     throw error
   }
 }
@@ -246,19 +310,30 @@ async function fallbackIsOpen(fallback: NonNullable<ExitPlan['fallback']>, contr
   return tip.time >= start + fallback.exitDelay
 }
 
-/** Complete the deadline without the operator: publish the contract output, wait, then publish the fallback. */
-export async function exitToFallback(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
+/**
+ * Complete the deadline without the operator: publish the contract output, wait, then publish the fallback.
+ *
+ * To publish the contract output cannot be undone, and it ends every settlement inside Arkade. Before the deadline this
+ * does nothing, unless the user confirmed that the operator is gone (`operatorGone`).
+ */
+export async function exitToFallback(
+  plan: ExitPlan,
+  bitcoin: Bitcoin,
+  fees: FeeWallet,
+  options: FeeOptions & { operatorGone?: boolean } = {},
+): Promise<ExitStep> {
   const { fallback, copy } = plan
   if (!fallback) throw new Error('This trade has no open contract output')
-  const step = await publishExit(copy, bitcoin, fees, options)
-  if (step.kind !== 'done') return step
-  const txid = read(fallback.hex).id
-  const seen = await look(bitcoin, txid)
-  if (seen?.confirmed) return { kind: 'done', txid }
-  if (seen) return options.replace ? publish({ txid, hex: fallback.hex }, bitcoin, fees, options) : { kind: 'waiting', txid }
-  const [spend] = await bitcoin.getTxOutspends(copy.tip.txid)
-  if (spend?.spent && spend.txid !== txid) return lost(spend)
   const contract = await look(bitcoin, copy.tip.txid)
-  if (!contract?.confirmed || !(await fallbackIsOpen(fallback, contract, bitcoin))) return { kind: 'locked' }
-  return publish({ txid, hex: fallback.hex }, bitcoin, fees, options)
+  if (!contract && !options.operatorGone && (await bitcoin.getChainTip()).time <= fallback.deadline) return { kind: 'locked' }
+  const limits = { ...options, maxFee: options.maxFee ?? plan.value * FALLBACK_FEE_SHARE }
+  if (!contract?.confirmed) return advance(copy.txs, [fallback.hex], bitcoin, fees, limits)
+  const saved = { txid: read(fallback.hex).id, hex: fallback.hex }
+  const seen = await look(bitcoin, saved.txid)
+  if (seen?.confirmed) return { kind: 'done', txid: saved.txid }
+  if (seen) return options.replace ? publish(saved, [saved.hex], bitcoin, fees, limits) : { kind: 'waiting', txid: saved.txid }
+  const [spend] = await bitcoin.getTxOutspends(copy.tip.txid)
+  if (spend?.spent && spend.txid !== saved.txid) return lost(spend)
+  if (!(await fallbackIsOpen(fallback, contract, bitcoin))) return { kind: 'locked' }
+  return publish(saved, [saved.hex], bitcoin, fees, limits)
 }

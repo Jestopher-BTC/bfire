@@ -1,0 +1,32 @@
+{
+  "name": "bfire-og",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Read-only listing Open Graph preview service for ₿Fire",
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json --noEmit && node scripts/build.mjs",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "oxlint src tests scripts",
+    "render-samples": "tsx scripts/render-samples.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@jsquash/webp": "^1.5.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "nostr-tools": "^2.26.1"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.27.2",
+    "oxlint": "^1.98.0",
+    "tsx": "^4.21.0",
+    "typescript": "~7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

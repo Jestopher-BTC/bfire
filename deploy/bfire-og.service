@@ -1,0 +1,30 @@
+[Unit]
+Description=BFire listing Open Graph preview service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/opt/bfire-og
+Environment=NODE_ENV=production
+Environment=HOST=127.0.0.1
+Environment=PORT=8796
+Environment=CACHE_DIR=/opt/bfire-og/cache
+Environment=NODE_OPTIONS=--max-old-space-size=96
+ExecStart=/usr/bin/node /opt/bfire-og/dist/index.js
+Restart=on-failure
+RestartSec=2
+MemoryHigh=96M
+MemoryMax=140M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/bfire-og/cache
+LockPersonality=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

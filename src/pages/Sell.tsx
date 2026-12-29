@@ -25,7 +25,7 @@ import { listingSharePath } from '../lib/lightning'
 import { PriceField } from '../components/PriceField'
 import { PriceAmount } from '../components/PriceAmount'
 import { ListingPhotoComposer, PhotoLinkField } from '../components/ListingPhotoComposer'
-import { PwaInstallPrompt } from '../components/PwaInstallPrompt'
+import { SellerSetupCard } from '../components/SellerSetupCard'
 import { SaveAccountCard } from '../components/SaveAccountCard'
 import { bondAmounts } from '../protocol/payoff'
 import {
@@ -111,6 +111,7 @@ export function SellPage() {
   const [share, setShare] = useState('')
   const [busy, setBusy] = useState(false)
   const [savedListing, setSavedListing] = useState<Listing | null>(null)
+  const [setupDismissed, setSetupDismissed] = useState(false)
   const [snapOpen, setSnapOpen] = useState(false)
   const [snapLoaded, setSnapLoaded] = useState(false)
   const [snapQueue, setSnapQueue] = useState<SnapDraft[]>([])
@@ -406,7 +407,11 @@ export function SellPage() {
               <button type="button" className="primary tap" onClick={() => void copy(share)}>
                 {copied ? 'Copied ✓' : 'Copy the link'}
               </button>
-              <Link className="ghost tap" to={share.replace(window.location.origin, '')}>
+              <Link
+                className="ghost tap"
+                to={share.replace(window.location.origin, '')}
+                state={setupDismissed ? undefined : { sellerSetup: true }}
+              >
                 See your item
               </Link>
               {snapQueue.length ? (
@@ -425,7 +430,7 @@ export function SellPage() {
           )}
         </div>
         {live ? <SaveAccountCard /> : null}
-        {live ? <PwaInstallPrompt /> : null}
+        {live && !setupDismissed ? <SellerSetupCard onDismiss={() => setSetupDismissed(true)} /> : null}
       </section>
     )
   }

@@ -12,6 +12,7 @@ export interface OgMeta {
   description: string
   url: string
   image: string
+  imageAlt: string
   imageType: string
   imageWidth: string
   imageHeight: string
@@ -35,6 +36,7 @@ export function listingOgMeta(listing: OgListing, usdPerBtc: number | null): OgM
     description: parts.join(' · '),
     url: listingPageUrl(listing.pubkey, listing.d),
     image: listingCardUrl(listing.pubkey, listing.d),
+    imageAlt: listing.title,
     imageType: 'image/png',
     imageWidth: '1200',
     imageHeight: '630',
@@ -47,6 +49,7 @@ export function fallbackOgMeta(pubkey: string, dTag: string): OgMeta {
     description: FALLBACK_DESCRIPTION,
     url: listingPageUrl(pubkey, dTag),
     image: FALLBACK_OG_IMAGE,
+    imageAlt: FALLBACK_TITLE,
     imageType: 'image/jpeg',
     imageWidth: '1200',
     imageHeight: '630',
@@ -58,6 +61,7 @@ export function renderOgHtml(meta: OgMeta): string {
   const description = escapeHtml(meta.description)
   const url = escapeHtml(meta.url)
   const image = escapeHtml(meta.image)
+  const imageAlt = escapeHtml(meta.imageAlt)
   const imageType = escapeHtml(meta.imageType)
   return `<!doctype html>
 <html lang="en">
@@ -66,12 +70,13 @@ export function renderOgHtml(meta: OgMeta): string {
     <title>${title}</title>
     <meta name="description" content="${description}" />
     <link rel="canonical" href="${url}" />
-    <meta property="og:type" content="product" />
+    <meta property="og:type" content="website" />
     <meta property="og:site_name" content="₿Fire" />
     <meta property="og:url" content="${url}" />
     <meta property="og:title" content="${title}" />
     <meta property="og:description" content="${description}" />
     <meta property="og:image" content="${image}" />
+    <meta property="og:image:alt" content="${imageAlt}" />
     <meta property="og:image:type" content="${imageType}" />
     <meta property="og:image:width" content="${escapeHtml(meta.imageWidth)}" />
     <meta property="og:image:height" content="${escapeHtml(meta.imageHeight)}" />
@@ -79,6 +84,7 @@ export function renderOgHtml(meta: OgMeta): string {
     <meta name="twitter:title" content="${title}" />
     <meta name="twitter:description" content="${description}" />
     <meta name="twitter:image" content="${image}" />
+    <meta name="twitter:image:alt" content="${imageAlt}" />
   </head>
   <body>
     <p><a href="${url}">${title}</a></p>

@@ -1,8 +1,25 @@
 import { describe, expect, it } from 'vitest'
+import { wrapTitle } from '../src/card.ts'
 import { pngSize, renderListingCard } from '../src/render.ts'
 import { sampleListing, TINY_PNG } from './helpers.ts'
 
 describe('PNG card rendering', () => {
+  it('keeps a long listing title on three lines and fills the last line', () => {
+    expect(wrapTitle("1. Peruvian Rocoto Hot Sauce - Misti-Uchu by Delgado's Fuego.", 22, 3)).toEqual([
+      '1. Peruvian Rocoto Hot',
+      'Sauce - Misti-Uchu by',
+      "Delgado's Fuego.",
+    ])
+  })
+
+  it('ends an overflow title with an ellipsis and no dangling word', () => {
+    const lines = wrapTitle('Vintage Leica M6 TTL camera body sold by a collector in the Mission', 22, 3)
+    expect(lines).toHaveLength(3)
+    expect(lines[2]?.endsWith('…')).toBe(true)
+    expect(lines[2]).not.toMatch(/\bby…$/)
+    expect(lines.join(' ')).not.toContain('Mission')
+  })
+
   it('renders a 1200×630 PNG with a product photo', async () => {
     const png = await renderListingCard({
       listing: sampleListing(),

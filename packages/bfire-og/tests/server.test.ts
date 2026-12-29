@@ -58,6 +58,46 @@ describe('HTTP server', () => {
     const html = await response.text()
     expect(html).toContain('og:title" content="Leica M6 TTL, black chrome — $16 | ₿Fire"')
     expect(html).toContain(`og:image" content="https://bfire.org/og/l/${PUBKEY}/${D_TAG}.png"`)
+    expect(html).toContain('twitter:card" content="summary_large_image"')
+    expect(html).toContain('og:image:alt" content="Leica M6 TTL, black chrome"')
+  })
+
+  it('pre-warms the PNG during crawler HTML and coalesces a concurrent card request', async () => {
+    let renders = 0
+    const runtime = await testRuntime(async () => sampleListing())
+    runtime.renderCard = async () => {
+      renders += 1
+      await new Promise((resolve) => setTimeout(resolve, 180))
+      return TINY_PNG
+    }
+    const origin = await listen(runtime)
+    const htmlStarted = Date.now()
+    const htmlResponse = await fetch(`${origin}/l/${PUBKEY}/${D_TAG}`, {
+      headers: { 'User-Agent': 'Twitterbot/1.0' },
+    })
+    expect(htmlResponse.status).toBe(200)
+    expect(Date.now() - htmlStarted).toBeLessThan(150)
+    const pngResponse = await fetch(`${origin}/og/l/${PUBKEY}/${D_TAG}.png`)
+    expect(pngResponse.status).toBe(200)
+    expect(Buffer.from(await pngResponse.arrayBuffer()).equals(TINY_PNG)).toBe(true)
+    expect(renders).toBe(1)
+  })
+
+  it('logs one stdout line per request', async () => {
+    const lines: string[] = []
+    const original = console.log
+    console.log = (line?: unknown) => {
+      lines.push(String(line ?? ''))
+    }
+    try {
+      const origin = await listen(await testRuntime(async () => sampleListing()))
+      await fetch(`${origin}/l/${PUBKEY}/${D_TAG}`, { headers: { 'User-Agent': 'Twitterbot/1.0' } })
+      expect(lines.some((line) => line.includes(`GET /l/${PUBKEY}/${D_TAG} 200`) && line.includes('ua="Twitterbot/1.0"'))).toBe(
+        true,
+      )
+    } finally {
+      console.log = original
+    }
   })
 
   it('falls back without a 500 when relays miss the listing', async () => {

@@ -255,7 +255,9 @@ export function applyVerifiedEvent(stored: StoredTrade, event: VerifiedTradeEven
   applied: boolean
   duplicate: boolean
   buffered: boolean
+  ignored: boolean
   needsResync: boolean
+  reason?: string
 } {
   const reduced = reducedFromStored(stored)
   const result = reduceTradeEvent(
@@ -269,7 +271,9 @@ export function applyVerifiedEvent(stored: StoredTrade, event: VerifiedTradeEven
       applied: false,
       duplicate: result.duplicate,
       buffered: result.buffered,
+      ignored: result.ignored,
       needsResync: result.needsResync,
+      reason: result.reason,
     }
   }
   return {
@@ -277,7 +281,9 @@ export function applyVerifiedEvent(stored: StoredTrade, event: VerifiedTradeEven
     applied: result.applied,
     duplicate: result.duplicate,
     buffered: result.buffered,
+    ignored: result.ignored,
     needsResync: result.needsResync,
+    reason: result.reason,
   }
 }
 
@@ -287,10 +293,10 @@ export function applyLocalAction(
   role: Role,
   type: TradeEventType,
   body: Record<string, unknown> = {},
-): { stored: StoredTrade; event: VerifiedTradeEvent } {
+): { stored: StoredTrade; event: VerifiedTradeEvent; applied: boolean; reason?: string } {
   const event = makeLocalEvent(stored, session, role, type, body)
   const applied = applyVerifiedEvent(stored, event, session)
-  return { stored: applied.stored, event }
+  return { stored: applied.stored, event, applied: applied.applied, reason: applied.reason }
 }
 
 export function createOfferTrade(options: {

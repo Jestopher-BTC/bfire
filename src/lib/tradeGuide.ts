@@ -134,6 +134,11 @@ export function whoseTurnLabel(trade: TradeState, role: Role): string {
   if (trade.cancelRequest) {
     return trade.cancelRequest.from === role ? `Waiting for the ${them} to agree to a refund` : `The ${them} asks to cancel and refund everyone`
   }
+  if (trade.splitRequest?.amendRelease) {
+    return trade.splitRequest.from === role
+      ? `Waiting for the ${them} to answer extra shipping`
+      : `The ${them} asks for extra shipping`
+  }
   if (trade.splitRequest) {
     return trade.splitRequest.from === role ? `Waiting for the ${them} to answer your request` : `The ${them} proposes a new price`
   }

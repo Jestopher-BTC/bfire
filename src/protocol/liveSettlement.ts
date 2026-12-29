@@ -10,7 +10,7 @@ import {
 } from '../ark/settlement'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from './constants'
 import type { Role, Session, StoredTrade } from '../types'
-import { sellerTopUpError } from './payoutAdjust'
+import { agreedSettlementSplit, sellerTopUpError } from './payoutAdjust'
 import { countersignRefusal } from './settlementPolicy'
 
 export type { SettlementAction }
@@ -54,13 +54,13 @@ export function markTradeSettled(stored: StoredTrade, action: SettlementAction, 
       splitRequest: action === 'partial' ? null : stored.trade.splitRequest,
       cancelRequest: action === 'cancel' ? null : stored.trade.cancelRequest,
       payoff:
-        action === 'partial' && stored.trade.splitRequest
+        action === 'partial' && agreedSettlementSplit(stored.trade)
           ? {
               ...stored.trade.payoff,
               partial: {
-                delta: Math.max(0, stored.trade.payoff.happy.buyer - stored.trade.splitRequest.buyerSats),
-                buyer: stored.trade.splitRequest.buyerSats,
-                seller: stored.trade.splitRequest.sellerSats,
+                delta: Math.max(0, stored.trade.payoff.happy.buyer - agreedSettlementSplit(stored.trade)!.buyerSats),
+                buyer: agreedSettlementSplit(stored.trade)!.buyerSats,
+                seller: agreedSettlementSplit(stored.trade)!.sellerSats,
               },
             }
           : stored.trade.payoff,
@@ -72,8 +72,9 @@ export function markTradeSettled(stored: StoredTrade, action: SettlementAction, 
 function partialDeltaFor(stored: StoredTrade, action: SettlementAction, partialDelta?: number): number | undefined {
   if (action !== 'partial') return undefined
   if (partialDelta !== undefined) return partialDelta
-  if (stored.trade.splitRequest) {
-    return stored.trade.splitRequest.buyerSats - stored.trade.payoff.happy.buyer
+  const split = agreedSettlementSplit(stored.trade)
+  if (split) {
+    return split.buyerSats - stored.trade.payoff.happy.buyer
   }
   return stored.trade.partialDelta
 }
@@ -149,9 +150,16 @@ export async function beginLiveSettlement(input: {
       }) as SettlementWrapPayload,
     }
   }
-  if (input.action === 'partial' && input.stored.trade.splitRequest) {
-    const topUpError = sellerTopUpError(input.stored.trade, input.stored.trade.splitRequest.sellerSats)
+  if (input.action === 'partial' && input.stored.trade.splitRequest?.amendRelease) {
+    throw new Error('Approving extra shipping does not settle the escrow')
+  }
+  const settlingSplit = agreedSettlementSplit(input.stored.trade)
+  if (input.action === 'partial' && settlingSplit) {
+    const topUpError = sellerTopUpError(input.stored.trade, settlingSplit.sellerSats)
     if (topUpError) throw new Error(topUpError)
+  }
+  if (input.action === 'close' && input.stored.trade.agreedReleaseSplit) {
+    throw new Error('Release must pay the agreed shipping amendment')
   }
   const network = input.network ?? ARKADE_NETWORK
   const ctx = await settlementContextFromTrade({
@@ -167,9 +175,9 @@ export async function beginLiveSettlement(input: {
     initiatorRole: input.role,
     identity,
   })
-  if (input.action === 'partial' && input.stored.trade.splitRequest) {
-    proposal.buyerSats = input.stored.trade.splitRequest.buyerSats
-    proposal.sellerSats = input.stored.trade.splitRequest.sellerSats
+  if (input.action === 'partial' && settlingSplit) {
+    proposal.buyerSats = settlingSplit.buyerSats
+    proposal.sellerSats = settlingSplit.sellerSats
     proposal.partialDelta = ctx.partialDelta
   }
   return {

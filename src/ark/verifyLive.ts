@@ -84,8 +84,14 @@ export async function verifyLiveSettlement(
   const timeoutAt = agreedTradeTimeoutAt(stored)
   if (!arkTxid || !TXID.test(arkTxid)) return rejected('The settlement txid is not valid')
   if (typeof fundingTxid !== 'string' || !timeoutAt) return rejected('This trade has no funded escrow')
-  const split = stored.trade.splitRequest
+  const split =
+    stored.trade.splitRequest && !stored.trade.splitRequest.amendRelease
+      ? stored.trade.splitRequest
+      : stored.trade.agreedReleaseSplit
   if (complete.action === 'partial' && !split) return rejected('No split was agreed on this device')
+  if (complete.action === 'close' && stored.trade.agreedReleaseSplit) {
+    return rejected('Release must pay the agreed shipping amendment')
+  }
   try {
     const context = await deriveEscrow(input, timeoutAt)
     const indexer = input.indexer ?? new RestIndexerProvider(operatorUrlFor(input.network))

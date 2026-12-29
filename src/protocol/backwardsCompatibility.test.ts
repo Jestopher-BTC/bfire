@@ -200,4 +200,49 @@ describe('backwards compatibility with the production v1 trade wire', () => {
     expect(validateTradeEnvelope(refundWire).ok).toBe(true)
     expect(Object.keys(refundWire.body).sort()).toEqual(['buyerSats', 'sellerSats'])
   })
+
+  it('accepts an amendRelease shipping request without settling, and older top-ups still wait for receipt', () => {
+    const bounds = fixture.productionSplitBounds
+    const extra = bounds.positiveSellerAdjustment
+    let stored = fixture.snapshots.locked
+    expect(stored.trade.receivedAt).toBeFalsy()
+
+    stored = applyLocalAction(stored, null, 'seller', 'trade.split_propose', {
+      ...extra,
+      amendRelease: true,
+      note: 'Postage went up',
+    }).stored
+    expect(stored.trade.splitRequest).toMatchObject({ ...extra, amendRelease: true, note: 'Postage went up' })
+    expect(stored.trade.stage).toBe('locked')
+    const wire = stored.events!.at(-1)!.envelope
+    expect(validateTradeEnvelope(wire).ok).toBe(true)
+    expect(wire.body).toEqual(expect.objectContaining({ ...extra, amendRelease: true }))
+
+    stored = applyLocalAction(stored, null, 'buyer', 'trade.split_accept').stored
+    expect(stored.trade.stage).toBe('locked')
+    expect(stored.trade.splitRequest).toBeNull()
+    expect(stored.trade.agreedReleaseSplit).toMatchObject(extra)
+    expect(stored.trade.settleArkTxid).toBeFalsy()
+
+    const older = applyLocalAction(fixture.snapshots.locked, null, 'seller', 'trade.split_propose', extra).stored
+    expect(older.trade.splitRequest).toBeNull()
+    expect(older.trade.ignoredProposal?.reason).toMatch(/receipt/)
+  })
+
+  it('lets a decline carry a reason that older clients can ignore', () => {
+    const refund = {
+      buyerSats: fixture.productionSplitBounds.happyBuyer + 1_000,
+      sellerSats: fixture.productionSplitBounds.happySeller - 1_000,
+    }
+    let stored = applyLocalAction(fixture.snapshots.locked, null, 'buyer', 'trade.split_propose', refund).stored
+    stored = applyLocalAction(stored, null, 'seller', 'trade.split_decline', {
+      reason: 'A seller top-up can settle only after the buyer confirms receipt',
+      notAccepted: true,
+    }).stored
+    expect(stored.trade.splitRequest).toBeNull()
+    expect(stored.trade.proposalRejection?.reason).toMatch(/receipt/)
+    const wire = stored.events!.at(-1)!.envelope
+    expect(validateTradeEnvelope(wire).ok).toBe(true)
+    expect(wire.type).toBe('trade.split_decline')
+  })
 })

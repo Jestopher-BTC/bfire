@@ -53,7 +53,7 @@ export interface TradeSyncPolicy {
   now: () => number
   markPublished: (rumorId: string) => void
   /** Claim a rumor for publishing. False when it is already being published or should not be sent. */
-  beginSend: (rumorId: string) => boolean
+  beginSend: (rumorId: string, delivered?: boolean) => boolean
   /** Release a claim taken with beginSend (call after the publish settles, success or failure). */
   endSend: (rumorId: string) => void
   /** Whether a resync reply may re-wrap this local event now (not in flight, and not sent within the resend cooldown). */
@@ -63,6 +63,7 @@ export interface TradeSyncPolicy {
   wasPublished: (rumorId: string) => boolean
   canResend: (rumorId: string) => boolean
   shouldSend: (rumorId: string) => boolean
+  needsRelayDelivery: (rumorId: string, delivered: boolean) => boolean
   selectSends: (events: VerifiedTradeEvent[]) => VerifiedTradeEvent[]
   noteAckNeeded: (tradeId: string, peerSeq: number) => void
   takeAckSeq: (tradeId: string) => number | null
@@ -119,8 +120,15 @@ export function createTradeSyncPolicy(now: () => number = () => Date.now()): Tra
       if (inFlight.has(rumorId)) return false
       return !publishes.has(rumorId) || this.canResend(rumorId)
     },
-    beginSend(rumorId: string) {
-      if (!this.shouldSend(rumorId)) return false
+    /** A publish that reached no relay must stay eligible, even after earlier attempts. */
+    needsRelayDelivery(rumorId: string, delivered: boolean) {
+      if (inFlight.has(rumorId)) return false
+      if (!delivered) return true
+      return this.shouldSend(rumorId)
+    },
+    beginSend(rumorId: string, delivered = true) {
+      if (inFlight.has(rumorId)) return false
+      if (delivered ? !this.shouldSend(rumorId) : false) return false
       inFlight.add(rumorId)
       return true
     },

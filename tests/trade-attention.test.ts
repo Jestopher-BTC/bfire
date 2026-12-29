@@ -165,6 +165,20 @@ describe('shouldSurfaceTradeUpdate', () => {
     ).toBe(true)
   })
 
+  it('surfaces an ignored payout proposal when the user is not looking at that trade', () => {
+    setPath('/listings')
+    setVisibility('visible')
+    const next = stubTrade()
+    expect(
+      shouldSurfaceTradeUpdate({
+        tradeId: next.id,
+        eventType: 'trade.split_propose',
+        applied: false,
+        next,
+      }),
+    ).toBe(true)
+  })
+
   it('does not gate actionable error or reload alerts', () => {
     setPath('/trades/trade_abc')
     expect(shouldSurfaceActionableAlert()).toBe(true)

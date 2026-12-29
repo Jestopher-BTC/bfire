@@ -470,8 +470,14 @@ export async function settlementContextFromTrade(input: {
     buyerAddress: live.buyer.address,
     sellerAddress: live.seller.address,
     partialDelta: input.partialDelta,
-    buyerSats: input.stored.trade.splitRequest?.buyerSats,
-    sellerSats: input.stored.trade.splitRequest?.sellerSats,
+    buyerSats:
+      input.stored.trade.splitRequest && !input.stored.trade.splitRequest.amendRelease
+        ? input.stored.trade.splitRequest.buyerSats
+        : input.stored.trade.agreedReleaseSplit?.buyerSats,
+    sellerSats:
+      input.stored.trade.splitRequest && !input.stored.trade.splitRequest.amendRelease
+        ? input.stored.trade.splitRequest.sellerSats
+        : input.stored.trade.agreedReleaseSplit?.sellerSats,
     now: input.now,
   }
 }

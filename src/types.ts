@@ -165,6 +165,32 @@ export interface SplitRequest {
   buyerSats: number
   sellerSats: number
   createdAt: number
+  /** Seller shipping amendment. Approval changes the later release split and does not settle. */
+  amendRelease?: boolean
+  note?: string
+}
+
+export interface AgreedReleaseSplit {
+  buyerSats: number
+  sellerSats: number
+  extraSats: number
+  note?: string
+  proposedBy: Role
+  agreedAt: number
+}
+
+export interface ProposalRejection {
+  reason: string
+  at: number
+  notAccepted?: boolean
+}
+
+export interface IgnoredProposal {
+  from: Role
+  buyerSats: number
+  sellerSats: number
+  reason: string
+  rumorId: string
 }
 
 export interface TradeEventRecord {
@@ -223,6 +249,14 @@ export interface TradeState {
   cancelRequest?: CancelRequest | null
   partialRequest?: PartialRefundRequest | null
   splitRequest?: SplitRequest | null
+  /** Buyer-approved shipping amendment used at the normal release. Funds stay locked until then. */
+  agreedReleaseSplit?: AgreedReleaseSplit | null
+  /** Shown to the proposer when the other app declined or could not accept the request. */
+  proposalRejection?: ProposalRejection | null
+  /** Last incoming proposal this device ignored, kept so a decline can be sent. */
+  ignoredProposal?: IgnoredProposal | null
+  /** Set when the other app tries to settle a payout this build will not co-sign. */
+  peerNeedsUpdate?: string | null
   offerExpiresAt?: number | null
   lockDeadline?: number | null
   acceptedAt?: number | null

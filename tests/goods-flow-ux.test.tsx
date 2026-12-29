@@ -14,6 +14,7 @@ import { lockedLiveTrade, type LockedLiveTrade } from './helpers/lockedLiveTrade
 
 let balance = 0
 let watcher: ((progress: SwapInProgress) => void) | null = null
+let watchedId = ''
 const invoices: number[] = []
 const collect = vi.fn()
 
@@ -47,8 +48,9 @@ vi.mock('../src/ark/swap', async (importOriginal) => ({
       return { invoice: `lnbc${id}`, amountSats, netSats: amountSats, invoiceSats: amountSats, feeSats: 0, mode: 'live', swapId: id }
     },
     listSwaps: async () => [],
-    watchSwapIn: (_id: string, listener: (progress: SwapInProgress) => void) => {
+    watchSwapIn: (id: string, listener: (progress: SwapInProgress) => void) => {
       watcher = listener
+      watchedId = id
       return () => undefined
     },
     dispose: async () => undefined,
@@ -63,6 +65,7 @@ beforeEach(() => {
   localStorage.clear()
   balance = 0
   watcher = null
+  watchedId = ''
   invoices.length = 0
   collect.mockReset()
 })
@@ -112,6 +115,8 @@ async function confirmPay() {
 async function payCurrentInvoice(newBalance: number) {
   balance = newBalance
   const id = `swap-${invoices.length}`
+  // The app connects the watcher after it gets the invoice. The real watcher also reads the current state. This one does not.
+  await waitFor(() => expect(watchedId).toBe(id))
   await act(async () => watcher!({ id, phase: 'credited', outcome: 'claimed' }))
   await tick(150)
 }
@@ -142,7 +147,7 @@ describe('pay and lock', () => {
     await waitFor(() => expect(invoices).toEqual([400_000, 200_000]), { timeout: 5_000 })
     expect(collect).not.toHaveBeenCalled()
     await payCurrentInvoice(600_000)
-    await waitFor(() => expect(collect).toHaveBeenCalledOnce(), { timeout: 5_000 })
+    await waitFor(() => expect(collect).toHaveBeenCalledOnce())
   }, 15_000)
 
   it('does not lock after the user stops the automatic lock', async () => {

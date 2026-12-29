@@ -19,7 +19,6 @@ import {
   reduceTradeEvent,
   reduceTradeEvents,
   tradeStateHash,
-  unackedEvents,
   verifyTradeEvent,
   viewTradeState,
   type ReducedTrade,
@@ -105,6 +104,15 @@ export function storedFromReduced(
       payouts: stored.trade.payouts,
     }
   }
+  const local =
+    session?.tradePubkey ||
+    (stored.userRole === 'seller'
+      ? reduced.sellerTradePubkey || stored.sellerTradePubkey || stored.actors.sellerTradePubkey || ''
+      : reduced.buyerTradePubkey || stored.buyerTradePubkey || stored.actors.buyerTradePubkey || '')
+  const peer =
+    local && local === (reduced.buyerTradePubkey || stored.buyerTradePubkey)
+      ? reduced.sellerTradePubkey || stored.sellerTradePubkey || ''
+      : reduced.buyerTradePubkey || stored.buyerTradePubkey || ''
   const next: StoredTrade = {
     ...stored,
     trade,
@@ -113,6 +121,9 @@ export function storedFromReduced(
     buyerTradePubkey: reduced.buyerTradePubkey,
     sellerTradePubkey: reduced.sellerTradePubkey,
     lamport: reduced.lamport,
+    lastSentSeq: local ? (reduced.lastSeqByAuthor[local] ?? stored.lastSentSeq ?? 0) : stored.lastSentSeq,
+    lastAckSeq: local ? (reduced.ackSeqByAuthor[local] ?? stored.lastAckSeq ?? 0) : stored.lastAckSeq,
+    peerAckSeq: peer ? (reduced.ackSeqByAuthor[peer] ?? 0) : (stored.peerAckSeq ?? 0),
     actors: {
       ...stored.actors,
       buyerTradePubkey: reduced.buyerTradePubkey || distinctBuyerTradeKey(stored),
@@ -400,11 +411,74 @@ export function offerBodyFor(
   })
 }
 
-export function pendingResend(stored: StoredTrade, authorTradePubkey: string): VerifiedTradeEvent[] {
+export function peerAckedSeq(stored: StoredTrade, authorTradePubkey: string): number {
   const reduced = reducedFromStored(stored)
   const peer = authorTradePubkey === reduced.buyerTradePubkey ? reduced.sellerTradePubkey : reduced.buyerTradePubkey
-  const ack = reduced.ackSeqByAuthor[peer] ?? 0
-  return unackedEvents(reduced, authorTradePubkey, ack).filter((event) => !isTradeControlType(event.envelope.type))
+  return reduced.ackSeqByAuthor[peer] ?? 0
+}
+
+/** Local state events from the reduced log, plus any stored envelopes the reducer did not keep. */
+export function localOutgoingEvents(stored: StoredTrade, authorTradePubkey: string): VerifiedTradeEvent[] {
+  const reduced = reducedFromStored(stored)
+  const byId = new Map<string, VerifiedTradeEvent>()
+  for (const event of reduced.applied) {
+    if (event.authorTradePubkey !== authorTradePubkey) continue
+    if (isTradeControlType(event.envelope.type)) continue
+    byId.set(event.rumorId, event)
+  }
+  for (const item of stored.events ?? []) {
+    if (item.authorTradePubkey !== authorTradePubkey) continue
+    if (isTradeControlType(item.envelope.type)) continue
+    if (byId.has(item.rumorId)) continue
+    const verified = verifyTradeEvent({
+      rumorId: item.rumorId,
+      authorTradePubkey: item.authorTradePubkey,
+      createdAt: item.createdAt,
+      payload: item.envelope,
+    })
+    if (verified) byId.set(verified.rumorId, verified)
+  }
+  return [...byId.values()].sort(
+    (a, b) => a.envelope.seq - b.envelope.seq || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId),
+  )
+}
+
+export function pendingResend(stored: StoredTrade, authorTradePubkey: string): VerifiedTradeEvent[] {
+  const ack = peerAckedSeq(stored, authorTradePubkey)
+  return localOutgoingEvents(stored, authorTradePubkey).filter((event) => event.envelope.seq > ack)
+}
+
+export function stampPeerAck(stored: StoredTrade, localTradePubkey?: string): StoredTrade {
+  if (stored.demo || stored.trade?.sandbox) return stored
+  try {
+    const reduced = reducedFromStored(stored)
+    const local =
+      localTradePubkey ||
+      (stored.userRole === 'seller'
+        ? reduced.sellerTradePubkey || stored.sellerTradePubkey || stored.actors.sellerTradePubkey || ''
+        : reduced.buyerTradePubkey || stored.buyerTradePubkey || stored.actors.buyerTradePubkey || '')
+    if (!local) return stored
+    const peer =
+      local === (reduced.buyerTradePubkey || stored.buyerTradePubkey)
+        ? reduced.sellerTradePubkey || stored.sellerTradePubkey || ''
+        : reduced.buyerTradePubkey || stored.buyerTradePubkey || ''
+    return {
+      ...stored,
+      lastSentSeq: reduced.lastSeqByAuthor[local] ?? stored.lastSentSeq ?? 0,
+      lastAckSeq: reduced.ackSeqByAuthor[local] ?? stored.lastAckSeq ?? 0,
+      peerAckSeq: peer ? (reduced.ackSeqByAuthor[peer] ?? 0) : (stored.peerAckSeq ?? 0),
+    }
+  } catch {
+    return stored
+  }
+}
+
+export function latestUnackedOutgoing(
+  stored: StoredTrade,
+  authorTradePubkey: string,
+): VerifiedTradeEvent | null {
+  const pending = pendingResend(stored, authorTradePubkey)
+  return pending.at(-1) ?? null
 }
 
 export function resyncMissingFrom(stored: StoredTrade, peerTradePubkey: string): number {

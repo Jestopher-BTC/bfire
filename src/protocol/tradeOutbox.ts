@@ -1,3 +1,4 @@
+import type { Event as NostrEvent } from 'nostr-tools'
 import { loadJson, saveJson, STORAGE_KEYS } from '../lib/storage'
 
 export type TradeDeliveryStatus = 'sending' | 'delivered' | 'failed'
@@ -11,6 +12,8 @@ export interface TradeDeliveryRecord {
   okCount: number
   relayCount: number
   updatedAt: number
+  /** Signed gift wraps for this rumor. Republish reuses these exact events. */
+  wraps?: NostrEvent[]
 }
 
 type OutboxMap = Record<string, TradeDeliveryRecord>
@@ -39,20 +42,37 @@ export function markTradeDeliverySending(input: {
   type: string
   seq: number
 }): TradeDeliveryRecord {
+  const next = readOutbox()
+  const previous = next[input.rumorId]
   const record: TradeDeliveryRecord = {
     rumorId: input.rumorId,
     tradeId: input.tradeId,
     type: input.type,
     seq: input.seq,
     status: 'sending',
-    okCount: 0,
-    relayCount: 0,
+    okCount: previous?.okCount ?? 0,
+    relayCount: previous?.relayCount ?? 0,
     updatedAt: Date.now(),
+    wraps: previous?.wraps,
   }
-  const next = readOutbox()
   next[input.rumorId] = record
   writeOutbox(next)
   return record
+}
+
+export function rememberPublishedWraps(rumorId: string, wraps: NostrEvent[]): NostrEvent[] {
+  const next = readOutbox()
+  const current = next[rumorId]
+  if (!current) return wraps
+  if (current.wraps?.length) return current.wraps
+  const record: TradeDeliveryRecord = { ...current, wraps, updatedAt: Date.now() }
+  next[rumorId] = record
+  writeOutbox(next)
+  return wraps
+}
+
+export function publishedWrapsFor(rumorId: string): NostrEvent[] {
+  return readOutbox()[rumorId]?.wraps ?? []
 }
 
 export function markTradeDeliveryResult(

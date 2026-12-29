@@ -36,6 +36,7 @@ import {
   peerTradeKey,
   pendingResend,
   resyncMissingFrom,
+  stampPeerAck,
 } from '../protocol/tradeRuntime'
 import {
   TRADE_ACK_DEBOUNCE_MS,
@@ -65,9 +66,12 @@ import { isViewingTradeInForeground, shouldSurfaceTradeUpdate } from '../lib/tra
 import {
   markTradeDeliveryResult,
   markTradeDeliverySending,
+  publishedWrapsFor,
+  rememberPublishedWraps,
   tradeDeliveryFor,
-  tradeNeedsDeliveryRetry,
 } from '../protocol/tradeOutbox'
+import { nextUnackedRepublishAt } from '../protocol/unackedRepublish'
+import { wrapRelayOkCount } from '../nostr/wrapRelayAcks'
 import { currentRelayPool, ensureRelayConnections, resetRelayConnections } from '../nostr/relays'
 import { shouldResetDisconnectedPool } from '../nostr/relayStatus'
 import {
@@ -149,6 +153,7 @@ interface AppStateValue {
   tradeSyncStatus: string
   outboxEpoch: number
   retryTradeDelivery: (tradeId: string) => Promise<void>
+  republishUnackedTrade: (tradeId: string) => Promise<void>
   reconnectRelays: () => void
   tradeToast: TradeToast | null
   dismissTradeToast: () => void
@@ -229,7 +234,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() => {
-    const loaded = loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).map((stored) => healStoredTrade(stored))
+    const loadedTradePubkey = readStoredSession()?.tradePubkey
+    const loaded = loadJson<StoredTrade[]>(STORAGE_KEYS.trades, []).map((stored) =>
+      stampPeerAck(healStoredTrade(stored), loadedTradePubkey),
+    )
     const kept = pruneGhostTrades(loaded)
     if (kept.length !== loaded.length) persistTrades(kept)
     return kept
@@ -249,6 +257,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [outboxEpoch, setOutboxEpoch] = useState(0)
   const [tradeToast, setTradeToast] = useState<TradeToast | null>(null)
   const tradesRef = useRef(trades)
+  const upsertTradeRef = useRef<(stored: StoredTrade, options?: { publish?: boolean; created?: boolean }) => void>(
+    () => undefined,
+  )
   const listingsRef = useRef(listings)
   const sessionRef = useRef(session)
   const sandboxRef = useRef(sandbox)
@@ -639,7 +650,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   }, [listings, rememberListingStatusAttempt, sandbox, session, setListingStatus, trades])
 
   const publishTradeEvents = useCallback(
-    async (stored: StoredTrade, events: { rumorId: string; envelope: TradeEnvelope }[], created = false) => {
+    async (
+      stored: StoredTrade,
+      events: { rumorId: string; envelope: TradeEnvelope }[],
+      created = false,
+      options?: { untilAcked?: boolean },
+    ) => {
       const currentSession = sessionRef.current
       if (!currentSession || stored.demo || stored.trade.sandbox || sandboxRef.current) return
       if (!currentSession.tradeSecretHex || !currentSession.tradePubkey) return
@@ -649,7 +665,10 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           if (event.envelope.type === 'trade.ack' || event.envelope.type === 'trade.resync') continue
           const delivery = tradeDeliveryFor(event.rumorId)
           const delivered = !delivery || delivery.status === 'delivered'
-          if (!policy.beginSend(event.rumorId, delivered)) continue
+          const claimed = options?.untilAcked
+            ? policy.beginRepublish(event.rumorId)
+            : policy.beginSend(event.rumorId, delivered)
+          if (!claimed) continue
           markTradeDeliverySending({
             rumorId: event.rumorId,
             tradeId: stored.id,
@@ -658,14 +677,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           })
           setOutboxEpoch((value) => value + 1)
           try {
+            const storedWraps = publishedWrapsFor(event.rumorId)
             const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
               created,
               envelope: event.envelope,
+              wraps: storedWraps.length ? storedWraps : undefined,
             })
-            const okCount = new Set(result.results.flatMap((item) => item.ok)).size
+            if (!storedWraps.length && result.wraps.length) rememberPublishedWraps(event.rumorId, result.wraps)
+            const sessionOk = result.wraps.reduce((count, wrap) => Math.max(count, wrapRelayOkCount(wrap.id)), 0)
+            const okCount = Math.max(new Set(result.results.flatMap((item) => item.ok)).size, sessionOk)
             const relayCount = Math.max(
               result.results[0] ? result.results[0].ok.length + result.results[0].failed.length : 0,
               okCount,
+              activeRelays(customRelaysRef.current).length,
             )
             markTradeDeliveryResult(event.rumorId, { okCount, relayCount })
             setOutboxEpoch((value) => value + 1)
@@ -701,11 +725,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const upsertTrade = useCallback(
     (stored: StoredTrade, options?: { publish?: boolean; created?: boolean }) => {
       const now = Math.floor(Date.now() / 1000)
-      const stamped: StoredTrade = {
-        ...stored,
-        updatedAt: options?.publish === false ? (stored.updatedAt ?? now) : now,
-        userRole: roleForStoredTrade(stored, sessionRef.current),
-      }
+      const prior = tradesRef.current.find((item) => item.id === stored.id)
+      const stamped: StoredTrade = stampPeerAck(
+        {
+          ...stored,
+          updatedAt: options?.publish === false ? (stored.updatedAt ?? now) : now,
+          userRole: roleForStoredTrade(stored, sessionRef.current),
+        },
+        sessionRef.current?.tradePubkey,
+      )
+      const newLocalMessage = (stamped.lastSentSeq ?? 0) > (prior?.lastSentSeq ?? 0)
       const next = [stamped, ...tradesRef.current.filter((item) => item.id !== stamped.id)]
       persistTrades(next)
       tradesRef.current = next
@@ -715,11 +744,28 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setTradeToast((current) => (current?.tradeId === stamped.id ? null : current))
       }
       if (options?.publish !== false) {
-        void publishStoredTrade(stamped, options?.created)
+        void publishStoredTrade(stamped, options?.created).then(() => {
+          const currentSession = sessionRef.current
+          const latest = tradesRef.current.find((item) => item.id === stamped.id) ?? stamped
+          if (!currentSession?.tradePubkey || !newLocalMessage) return
+          if (!pendingResend(latest, currentSession.tradePubkey).length) return
+          // A new local message restarts the unacked backoff. Republish paths pass publish: false.
+          upsertTradeRef.current(
+            {
+              ...latest,
+              unackedBackoffStep: 0,
+              unackedBackoffAt: Date.now(),
+            },
+            { publish: false },
+          )
+        })
       }
     },
     [publishStoredTrade],
   )
+  useEffect(() => {
+    upsertTradeRef.current = upsertTrade
+  }, [upsertTrade])
 
   const getStoredTrade = useCallback((tradeId: string) => tradesRef.current.find((item) => item.id === tradeId), [])
 
@@ -1187,14 +1233,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         for (const stored of tradesRef.current) {
           if (stored.demo || stored.trade.sandbox) continue
           const pending = pendingResend(stored, currentSession.tradePubkey)
-          const undelivered = pending.filter((event) => tradeDeliveryFor(event.rumorId)?.status !== 'delivered')
-          const unacked = [
-            ...undelivered,
-            ...tradeSyncPolicy.current.selectSends(
-              pending.filter((event) => tradeDeliveryFor(event.rumorId)?.status === 'delivered'),
-            ),
-          ]
-          await publishTradeEvents(stored, unacked)
+          await publishTradeEvents(stored, pending, false, { untilAcked: true })
+          if (pending.length) {
+            const latest = tradesRef.current.find((item) => item.id === stored.id) ?? stored
+            upsertTrade(
+              {
+                ...stampPeerAck(latest, currentSession.tradePubkey),
+                republishAttempts: (latest.republishAttempts ?? 0) + 1,
+                lastRepublishAt: Date.now(),
+              },
+              { publish: false },
+            )
+          }
           if (isTradeFinished(stored.trade)) continue
           if (!tradeSyncPolicy.current.shouldEmitResync(stored.id)) continue
           // Claim before awaiting the write lock so a concurrent ingest cannot emit a second resync.
@@ -1222,7 +1272,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
     }
-  }, [catchUpTradeWraps, publishTradeEvents])
+  }, [catchUpTradeWraps, publishTradeEvents, upsertTrade])
 
   useEffect(() => {
     if (sandbox) return
@@ -1245,17 +1295,72 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (shouldResetDisconnectedPool(status, activeRelays(customRelaysRef.current))) {
         resetRelayConnections()
       }
-      const currentSession = sessionRef.current
-      if (!currentSession?.tradePubkey) return
-      for (const stored of tradesRef.current) {
-        if (stored.demo || stored.trade.sandbox) continue
-        if (!tradeNeedsDeliveryRetry(stored.id)) continue
-        void publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey))
-      }
       setOutboxEpoch((value) => value + 1)
     }, 12_000)
     return () => window.clearInterval(timer)
-  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, publishTradeEvents])
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex])
+
+  useEffect(() => {
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
+    const currentSession = sessionRef.current
+    if (!currentSession?.tradePubkey) return
+    let dueAt: number | null = null
+    for (const stored of trades) {
+      if (stored.demo || stored.trade.sandbox || isTradeFinished(stored.trade)) continue
+      if (!pendingResend(stored, currentSession.tradePubkey).length) continue
+      if (stored.unackedBackoffAt == null) {
+        upsertTrade(
+          { ...stored, unackedBackoffAt: Date.now(), unackedBackoffStep: stored.unackedBackoffStep ?? 0 },
+          { publish: false },
+        )
+        return
+      }
+      const due = nextUnackedRepublishAt(stored.unackedBackoffAt, stored.unackedBackoffStep ?? 0)
+      dueAt = dueAt == null ? due : Math.min(dueAt, due)
+    }
+    if (dueAt == null) return
+    const timer = window.setTimeout(() => {
+      const liveSession = sessionRef.current
+      if (!liveSession?.tradePubkey) return
+      const now = Date.now()
+      for (const stored of tradesRef.current) {
+        if (stored.demo || stored.trade.sandbox || isTradeFinished(stored.trade)) continue
+        const pending = pendingResend(stored, liveSession.tradePubkey)
+        if (!pending.length) continue
+        const anchor = stored.unackedBackoffAt ?? now
+        if (nextUnackedRepublishAt(anchor, stored.unackedBackoffStep ?? 0) > now) continue
+        void publishTradeEvents(stored, pending, false, { untilAcked: true }).then(() => {
+          const latest = tradesRef.current.find((item) => item.id === stored.id) ?? stored
+          if (!pendingResend(latest, liveSession.tradePubkey!).length) return
+          upsertTrade(
+            {
+              ...stampPeerAck(latest, liveSession.tradePubkey),
+              republishAttempts: (latest.republishAttempts ?? 0) + 1,
+              lastRepublishAt: Date.now(),
+              unackedBackoffStep: (latest.unackedBackoffStep ?? 0) + 1,
+              unackedBackoffAt: Date.now(),
+            },
+            { publish: false },
+          )
+        })
+      }
+    }, Math.max(0, dueAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, trades, publishTradeEvents, upsertTrade])
+
+  useEffect(() => {
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
+    const onResume = () => {
+      if (typeof document !== 'undefined' && document.visibilityState && document.visibilityState !== 'visible') return
+      void refreshTradeSync()
+    }
+    document.addEventListener('visibilitychange', onResume)
+    window.addEventListener('pageshow', onResume)
+    return () => {
+      document.removeEventListener('visibilitychange', onResume)
+      window.removeEventListener('pageshow', onResume)
+    }
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, refreshTradeSync])
 
   useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
@@ -1379,6 +1484,40 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     [lud16Draft, persistSession, session],
   )
 
+  const retryTradeDelivery = useCallback(
+    async (tradeId: string) => {
+      const currentSession = sessionRef.current
+      const stored = tradesRef.current.find((item) => item.id === tradeId)
+      if (!currentSession?.tradePubkey || !stored) return
+      resetRelayConnections()
+      await publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey), false, { untilAcked: true })
+    },
+    [publishTradeEvents],
+  )
+
+  const republishUnackedTrade = useCallback(
+    async (tradeId: string) => {
+      const currentSession = sessionRef.current
+      const stored = tradesRef.current.find((item) => item.id === tradeId)
+      if (!currentSession?.tradePubkey || !stored || stored.demo || stored.trade.sandbox) return
+      const pending = pendingResend(stored, currentSession.tradePubkey)
+      if (!pending.length) return
+      await publishTradeEvents(stored, pending, false, { untilAcked: true })
+      const latest = tradesRef.current.find((item) => item.id === tradeId) ?? stored
+      upsertTrade(
+        {
+          ...stampPeerAck(latest, currentSession.tradePubkey),
+          republishAttempts: (latest.republishAttempts ?? 0) + 1,
+          lastRepublishAt: Date.now(),
+          unackedBackoffAt: latest.unackedBackoffAt ?? Date.now(),
+          unackedBackoffStep: latest.unackedBackoffStep ?? 0,
+        },
+        { publish: false },
+      )
+    },
+    [publishTradeEvents, upsertTrade],
+  )
+
   const value = useMemo<AppStateValue>(
     () => ({
       theme,
@@ -1417,13 +1556,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       refreshTradeSync,
       tradeSyncStatus,
       outboxEpoch,
-      retryTradeDelivery: async (tradeId: string) => {
-        const currentSession = sessionRef.current
-        const stored = tradesRef.current.find((item) => item.id === tradeId)
-        if (!currentSession?.tradePubkey || !stored) return
-        resetRelayConnections()
-        await publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey))
-      },
+      retryTradeDelivery,
+      republishUnackedTrade,
       reconnectRelays: () => {
         resetRelayConnections()
         ensureRelayConnections(customRelaysRef.current)
@@ -1487,6 +1621,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       refreshTradeSync,
       tradeSyncStatus,
       outboxEpoch,
+      retryTradeDelivery,
+      republishUnackedTrade,
       tradeToast,
       dismissTradeToast,
       lud16Draft,

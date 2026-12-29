@@ -340,7 +340,14 @@ export interface StoredTrade {
   sellerTradePubkey?: string
   lastSentSeq?: number
   lastAckSeq?: number
+  /** Highest local seq the peer has acknowledged via ackSeq on a peer message. */
   peerAckSeq?: number
+  republishAttempts?: number
+  lastRepublishAt?: number
+  /** Scheduled unacked republishes since the last new local message. */
+  unackedBackoffStep?: number
+  /** When the current backoff wait started. Reset only by a new local message. */
+  unackedBackoffAt?: number
   lamport?: number
   escrowCheck?: EscrowCheck
   /** The offer named a listing this device has not loaded, so its terms are the buyer's claim. */

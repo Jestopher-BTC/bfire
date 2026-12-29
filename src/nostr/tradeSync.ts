@@ -15,6 +15,8 @@ import { unwrapSettlementPayload, unwrapTradePayload, wrapSettlementPayload, wra
 import { isSettlementWrapPayload, type SettlementWrapPayload } from '../ark/settlement'
 import { peerTradeKey, pendingResend } from '../protocol/tradeRuntime'
 import { isTradeControlType } from '../protocol/tradeSyncPolicy'
+import { publishedWrapsFor, rememberPublishedWraps } from '../protocol/tradeOutbox'
+import { noteWrapRelayOk, relaysMissingWrapOk, wrapRelayOkCount } from './wrapRelayAcks'
 import type { Listing, Session, StoredTrade } from '../types'
 import { diagLog } from '../lib/diagLog'
 
@@ -170,7 +172,7 @@ export async function publishLiveTrade(
   stored: StoredTrade,
   session: Session,
   relays: string[],
-  options?: { created?: boolean; client?: RelayClient; envelope?: TradeEnvelope },
+  options?: { created?: boolean; client?: RelayClient; envelope?: TradeEnvelope; wraps?: NostrEvent[] },
 ): Promise<TradeSyncPublishResult> {
   if (stored.demo || stored.trade.sandbox) {
     return { wraps: [], results: [], live: true, message: '' }
@@ -187,16 +189,70 @@ export async function publishLiveTrade(
   const counterparty = peerTradeKey(stored, stored.userRole === 'buyer' ? 'buyer' : 'seller')
   const recipients = [...new Set([counterparty, selfTrade].filter((value): value is string => Boolean(value)))]
   let last: TradeSyncPublishResult = { wraps: [], results: [], live: true, message: '' }
+  const published: NostrEvent[] = []
   for (const envelope of envelopes) {
-    const createdAt = (stored.events ?? []).find(
+    const matched = (stored.events ?? []).find(
       (event) =>
         event.envelope.type === envelope.type &&
         event.envelope.seq === envelope.seq &&
         event.envelope.lamport === envelope.lamport,
-    )?.createdAt
-    last = await publishTradeEnvelope(session, envelope, recipients, relays, options?.client, createdAt)
+    )
+    const existing = options?.wraps?.length
+      ? options.wraps
+      : matched?.rumorId
+        ? publishedWrapsFor(matched.rumorId)
+        : []
+    const wraps = existing.length
+      ? existing
+      : await createTradeWraps(session, envelope, recipients, matched?.createdAt)
+    if (!existing.length && matched?.rumorId) rememberPublishedWraps(matched.rumorId, wraps)
+    last = await publishPreparedWraps(wraps, relays, options?.client)
+    published.push(...wraps)
   }
-  return last
+  return { ...last, wraps: published }
+}
+
+async function createTradeWraps(
+  session: Session,
+  envelope: TradeEnvelope,
+  recipients: string[],
+  createdAt?: number,
+): Promise<NostrEvent[]> {
+  const wraps: NostrEvent[] = []
+  for (const recipient of recipients) {
+    wraps.push(await wrapTradePayload(session, recipient, envelope, createdAt))
+  }
+  return wraps
+}
+
+/** Publish already-signed wraps, skipping relays that OK'd that event id this session. */
+export async function publishPreparedWraps(
+  wraps: NostrEvent[],
+  relays: string[],
+  client?: RelayClient,
+): Promise<TradeSyncPublishResult> {
+  const targets = activeRelays(relays)
+  const results: PublishResult[] = []
+  for (const wrap of wraps) {
+    const missing = relaysMissingWrapOk(wrap.id, targets)
+    if (!missing.length) continue
+    const [result] = client ? await publishWraps([wrap], missing, client) : await publishWraps([wrap], missing)
+    if (result) {
+      noteWrapRelayOk(wrap.id, result.ok)
+      results.push(result)
+    }
+  }
+  const okCount = wraps.reduce((sum, wrap) => sum + wrapRelayOkCount(wrap.id), 0)
+  const described = describeWrapPublish(results, targets.length)
+  if (!results.length) {
+    return {
+      wraps,
+      results,
+      live: okCount > 0,
+      message: '',
+    }
+  }
+  return { wraps, results, ...described }
 }
 
 export async function publishSettlementWrap(

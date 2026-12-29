@@ -7,7 +7,7 @@ import userEvent from '@testing-library/user-event'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../src/lib/bytes'
 import { sampleListings } from '../src/sandbox/samples'
-import { createOfferTrade } from '../src/protocol/tradeRuntime'
+import { applyLocalAction, createOfferTrade, offerBodyFor } from '../src/protocol/tradeRuntime'
 import { markTradeDeliveryResult, markTradeDeliverySending } from '../src/protocol/tradeOutbox'
 import { TradeHeader } from '../src/components/TradeHeader'
 import { TradeRelayIndicator } from '../src/components/TradeRelayIndicator'
@@ -100,7 +100,16 @@ describe('trade relay indicator', () => {
     render(
       <TradeHeader
         trade={stored.trade}
-        status={<TradeRelayIndicator tradeId={stored.id} customRelays={[]} epoch={0} onRetry={() => undefined} />}
+        status={
+          <TradeRelayIndicator
+            tradeId={stored.id}
+            stored={stored}
+            role="buyer"
+            customRelays={[]}
+            epoch={0}
+            onRetry={() => undefined}
+          />
+        }
       />,
     )
 
@@ -110,7 +119,34 @@ describe('trade relay indicator', () => {
     expect(screen.queryByText(/relay\.primal\.net/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Reconnect' })).toBeNull()
     expect(screen.queryByText('Not delivered, retry')).toBeNull()
+    expect(screen.queryByText(/Not received by/)).toBeNull()
     expect(document.querySelector('.relay-dot.on')).toBeTruthy()
+  })
+
+  it('shows a peer-receipt hint only after the latest message stays unacked', () => {
+    const created = storedTrade()
+    const stored = applyLocalAction(created, null, 'buyer', 'trade.offer', offerBodyFor(created, null)).stored
+    const buyer = stored.buyerTradePubkey || stored.actors.buyerTradePubkey || ''
+    const latest = stored.events?.at(-1)
+    expect(latest).toBeTruthy()
+    const aged: StoredTrade = {
+      ...stored,
+      events: stored.events?.map((event) =>
+        event.rumorId === latest?.rumorId ? { ...event, createdAt: Math.floor(Date.now() / 1000) - 180 } : event,
+      ),
+    }
+    render(
+      <TradeRelayIndicator
+        tradeId={aged.id}
+        stored={aged}
+        role="buyer"
+        localTradePubkey={buyer}
+        customRelays={[]}
+        epoch={0}
+        onRetry={() => undefined}
+      />,
+    )
+    expect(screen.getByText('Not received by seller yet')).toBeTruthy()
   })
 
   it('marks the indicator amber when no relay is connected', () => {
@@ -120,7 +156,16 @@ describe('trade relay indicator', () => {
       lastError: 'timed out',
     }))
     const stored = storedTrade()
-    render(<TradeRelayIndicator tradeId={stored.id} customRelays={[]} epoch={0} onRetry={() => undefined} />)
+    render(
+      <TradeRelayIndicator
+        tradeId={stored.id}
+        stored={stored}
+        role="buyer"
+        customRelays={[]}
+        epoch={0}
+        onRetry={() => undefined}
+      />,
+    )
 
     expect(screen.getByLabelText('0 of 5 relays connected')).toBeTruthy()
     expect(screen.getByText('0/5')).toBeTruthy()
@@ -139,7 +184,14 @@ describe('trade relay indicator', () => {
     })
     markTradeDeliveryResult('rumor-ok', { okCount: 4, relayCount: 5 })
     const { rerender } = render(
-      <TradeRelayIndicator tradeId={stored.id} customRelays={[]} epoch={1} onRetry={onRetry} />,
+      <TradeRelayIndicator
+        tradeId={stored.id}
+        stored={stored}
+        role="buyer"
+        customRelays={[]}
+        epoch={1}
+        onRetry={onRetry}
+      />,
     )
     expect(screen.queryByText('Not delivered, retry')).toBeNull()
     expect(screen.queryByText(/Delivered to/)).toBeNull()
@@ -151,11 +203,29 @@ describe('trade relay indicator', () => {
       type: 'trade.split_propose',
       seq: 10,
     })
-    rerender(<TradeRelayIndicator tradeId={stored.id} customRelays={[]} epoch={2} onRetry={onRetry} />)
+    rerender(
+      <TradeRelayIndicator
+        tradeId={stored.id}
+        stored={stored}
+        role="buyer"
+        customRelays={[]}
+        epoch={2}
+        onRetry={onRetry}
+      />,
+    )
     expect(screen.queryByText('Not delivered, retry')).toBeNull()
 
     markTradeDeliveryResult('rumor-miss', { okCount: 0, relayCount: 5 })
-    rerender(<TradeRelayIndicator tradeId={stored.id} customRelays={[]} epoch={3} onRetry={onRetry} />)
+    rerender(
+      <TradeRelayIndicator
+        tradeId={stored.id}
+        stored={stored}
+        role="buyer"
+        customRelays={[]}
+        epoch={3}
+        onRetry={onRetry}
+      />,
+    )
     await userEvent.click(screen.getByRole('button', { name: 'Not delivered, retry' }))
     expect(onRetry).toHaveBeenCalledOnce()
   })

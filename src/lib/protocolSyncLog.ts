@@ -2,7 +2,13 @@ import { sanitizeDiagValue } from './diagLog'
 import { loadPendingSwaps } from '../ark/recoveryStore'
 import { loadPayoutSweep } from '../ark/payoutSweep'
 import { fundingTxidFromTrade } from '../ark/settlement'
-import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tradeRuntime'
+import {
+  buyerTradeKey,
+  peerAckedSeq,
+  pendingResend,
+  reducedFromStored,
+  sellerTradeKey,
+} from '../protocol/tradeRuntime'
 import { currentRelayPool, relayLastError } from '../nostr/relays'
 import { relayConnected } from '../nostr/relayStatus'
 import { activeRelays } from '../nostr/relayList'
@@ -29,6 +35,9 @@ export interface ProtocolSyncLog {
     peerSeq: number
     needsResync: boolean
     buffered: number
+    peerAckSeq: number
+    pendingSeqs: number[]
+    republishAttempts: number
   }
   arkade: {
     fundingTxid: string | null
@@ -124,6 +133,9 @@ export function buildProtocolSyncLog(input: {
       peerSeq: peer ? (reduced.lastSeqByAuthor[peer] ?? 0) : 0,
       needsResync: reduced.needsResync || (input.stored.bufferedEvents?.length ?? 0) > 0,
       buffered: input.stored.bufferedEvents?.length ?? reduced.buffered.length,
+      peerAckSeq: local ? peerAckedSeq(input.stored, local) : (input.stored.peerAckSeq ?? 0),
+      pendingSeqs: local ? pendingResend(input.stored, local).map((event) => event.envelope.seq) : [],
+      republishAttempts: input.stored.republishAttempts ?? 0,
     },
     arkade: {
       fundingTxid: fundingTxidFromTrade(input.stored),

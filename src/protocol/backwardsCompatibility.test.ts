@@ -14,7 +14,9 @@ import {
   hashStoredTrade,
   healStoredTrade,
   offerBodyFor,
+  pendingResend,
   reducedFromStored,
+  stampPeerAck,
 } from './tradeRuntime'
 import type { StoredTrade } from '../types'
 
@@ -244,5 +246,26 @@ describe('backwards compatibility with the production v1 trade wire', () => {
     const wire = stored.events!.at(-1)!.envelope
     expect(validateTradeEnvelope(wire).ok).toBe(true)
     expect(wire.type).toBe('trade.split_decline')
+  })
+
+  it('still reads pre-upgrade ackSeq and republishes local seqs the peer has not acknowledged', () => {
+    const locked = fixture.snapshots.locked
+    for (const event of locked.events ?? []) {
+      const checked = validateTradeEnvelope(event.envelope)
+      expect(checked.ok).toBe(true)
+      expect(checked.ok && Number.isInteger(checked.envelope.ackSeq)).toBe(true)
+    }
+    const buyer = locked.buyerTradePubkey || locked.actors.buyerTradePubkey || ''
+    const stamped = stampPeerAck(healStoredTrade(locked), buyer)
+    const reduced = reducedFromStored(stamped)
+    const seller = stamped.sellerTradePubkey || stamped.actors.sellerTradePubkey || ''
+    expect(stamped.peerAckSeq).toBe(reduced.ackSeqByAuthor[seller] ?? 0)
+    const pending = pendingResend(stamped, buyer)
+    expect(pending.every((event) => event.envelope.seq > (stamped.peerAckSeq ?? 0))).toBe(true)
+    expect(pending.every((event) => event.authorTradePubkey === buyer)).toBe(true)
+
+    const older = locked.events![0]!.envelope as Record<string, unknown>
+    const withIgnoredField = { ...older, peerReceipt: 'ignored-by-older-shape-check' }
+    expect(validateTradeEnvelope(withIgnoredField).ok).toBe(true)
   })
 })

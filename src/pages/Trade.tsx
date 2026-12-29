@@ -129,7 +129,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, republishUnackedTrade } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -192,6 +192,13 @@ export function TradePage() {
     setTrade(stored.trade)
     markTradesRead(stored.id)
   }, [stored, setTrade, markTradesRead])
+
+  useEffect(() => {
+    if (!stored || stored.demo || sandbox) return
+    void republishUnackedTrade(stored.id)
+    // republishUnackedTrade is stable; re-running it whenever the trade record updates would loop.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stored?.id, stored?.demo, sandbox])
 
   useEffect(() => {
     const next = trades.find((item) => item.id === id)
@@ -700,6 +707,9 @@ export function TradePage() {
           !stored.demo && !sandbox ? (
             <TradeRelayIndicator
               tradeId={stored.id}
+              stored={stored}
+              role={role}
+              localTradePubkey={session?.tradePubkey}
               customRelays={customRelays}
               epoch={outboxEpoch}
               onRetry={() => void retryTradeDelivery(stored.id)}

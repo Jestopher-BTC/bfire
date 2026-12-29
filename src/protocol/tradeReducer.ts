@@ -1,4 +1,4 @@
-import { computePayoff } from './payoff'
+import { computePayoff, splitPayoutError } from './payoff'
 import { FLAKE_SEC, MAX_TRADE_TIMEOUT_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
 import {
   canonicalJson,
@@ -11,7 +11,14 @@ import {
   type TradeEnvelope,
   type TradeEventType,
 } from './tradeEnvelope'
-import { applyOfferTerms, offerMethodFromBody, offerTermsBody, offerTermsFromBody } from './offerTerms'
+import {
+  applyOfferTerms,
+  offerMethodFromBody,
+  offerShippingZoneBody,
+  offerTermsBody,
+  offerTermsFromBody,
+  shippingZoneFromBody,
+} from './offerTerms'
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
 import { parseCoordinatePair, parseWhat3Words } from '../lib/what3words'
 import { parseDeliveryPhotos } from '../lib/deliveryPhoto'
@@ -75,6 +82,7 @@ export interface ReducedTrade {
   shipped: boolean
   offerMethod: OfferMethod | null
   offerTerms: OfferTerms | null
+  shippingZone: string
   receivedAt: number | null
   detailsReady: boolean
   handoffPhotos: string[]
@@ -144,6 +152,7 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     shipped: false,
     offerMethod: null,
     offerTerms: null,
+    shippingZone: '',
     receivedAt: null,
     detailsReady: false,
     handoffPhotos: [],
@@ -424,11 +433,8 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       if (state.cancelRequest || state.splitRequest) return 'A request is already open'
       const buyerSats = bodyNumber(envelope.body, 'buyerSats')
       const sellerSats = bodyNumber(envelope.body, 'sellerSats')
-      const total = computePayoff(state.listing.priceSats, state.listing.bondRatio).totalLocked
       if (buyerSats === null || sellerSats === null) return 'Split amounts missing'
-      if (!Number.isInteger(buyerSats) || !Number.isInteger(sellerSats)) return 'Split amounts must be whole sats'
-      if (buyerSats < 0 || sellerSats < 0 || buyerSats + sellerSats !== total) return 'Split must add up to the locked total'
-      return null
+      return splitPayoutError(state.listing.priceSats, state.listing.bondRatio, buyerSats, sellerSats)
     }
     case 'trade.split_accept':
       if (!state.splitRequest) return 'No split to accept'
@@ -480,6 +486,7 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       const listing = applyOfferTerms(listingFromOfferBody(envelope.body, next.listing) ?? next.listing, terms)
       next.offerTerms = terms
       next.offerMethod = offerMethodFromBody(envelope.body)
+      next.shippingZone = shippingZoneFromBody(envelope.body, next.offerMethod)
       next.listing = listing
       next.buyerTradePubkey = event.authorTradePubkey
       next.sellerTradePubkey =
@@ -1204,6 +1211,7 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     shipped: reduced.shipped,
     offerMethod: reduced.offerMethod,
     offerTerms: reduced.offerTerms,
+    shippingZone: reduced.shippingZone || previous?.shippingZone || '',
     receivedAt: reduced.receivedAt,
     handoffPhotos: [...(reduced.handoffPhotos ?? [])],
     chat: reduced.chat,
@@ -1290,9 +1298,11 @@ export function offerBody(input: {
   sellerDisplayName?: string
   terms?: OfferTerms | null
   method?: OfferMethod | null
+  shippingZone?: string
 }): Record<string, unknown> {
   return {
     ...offerTermsBody(input.listing, input.terms, input.method),
+    ...offerShippingZoneBody(input.method, input.shippingZone),
     listing: listingMetaFromListing(input.listing),
     listingNaddr: input.listing.naddr,
     priceSats: input.listing.priceSats,

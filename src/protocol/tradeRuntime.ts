@@ -374,6 +374,7 @@ export function offerBodyFor(
   offer: {
     terms?: OfferTerms | null
     method?: OfferMethod | null
+    shippingZone?: string
     buyerDisplayName?: string
     sellerDisplayName?: string
   } = {},

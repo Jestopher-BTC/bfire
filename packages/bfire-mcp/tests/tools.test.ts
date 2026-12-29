@@ -125,6 +125,25 @@ describe('tool schemas and handlers', () => {
     expect(runtime.relays.published).toHaveLength(0)
   })
 
+  it('forwards shippingZone only on delivery offers', async () => {
+    const event = sampleListingEvent({ fulfillment: 'shipping' })
+    const listing = listingFromEvent(event)!
+    const runtime = testRuntime([event])
+    const delivery = await handleStartTrade(runtime, {
+      naddr: listing.naddr,
+      method: 'delivery',
+      shippingZone: '  90210, CA, US  ',
+    })
+    expect(delivery.ok).toBe(true)
+    expect((delivery.envelope as { body: { shippingZone?: string } }).body.shippingZone).toBe('90210, CA, US')
+    const meetup = await handleStartTrade(runtime, {
+      naddr: listing.naddr,
+      method: 'meetup',
+      shippingZone: '90210, CA, US',
+    })
+    expect((meetup.envelope as { body: { shippingZone?: string } }).body.shippingZone).toBeUndefined()
+  })
+
   it('refuses live offers, messages, escrow funding, and settlement', async () => {
     const event = sampleListingEvent()
     const listing = listingFromEvent(event)!

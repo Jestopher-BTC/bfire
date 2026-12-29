@@ -222,6 +222,17 @@ describe('offer form', () => {
     expect(terms.bondRatio).toBe(0.5)
   })
 
+  it('asks for an optional coarse destination only when Delivery is selected', () => {
+    setup()
+    fireEvent.click(screen.getByRole('button', { name: 'Delivery' }))
+    expect(screen.getByLabelText('ZIP / city / state / country (optional)')).toBeTruthy()
+    expect(screen.getByPlaceholderText('90210, CA, US')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Meetup' }))
+    expect(screen.queryByLabelText('ZIP / city / state / country (optional)')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Pickup' }))
+    expect(screen.queryByLabelText('ZIP / city / state / country (optional)')).toBeNull()
+  })
+
   it('drops the delivery pay when the buyer changes to a meetup', () => {
     const onSend = setup()
     fireEvent.click(screen.getByRole('button', { name: 'Delivery' }))
@@ -236,5 +247,20 @@ describe('offer form', () => {
     offer({ itemSats: 70_000, extraSats: 0, bondRatio: 0.25 }, 'meetup')
     render(<OfferReview trade={devices.seller.trade} asking={listing} />)
     expect(screen.getByRole('note').textContent).toMatch(/8,000 sats below your asking price.*25% deposit. You asked for 100%/)
+  })
+
+  it('shows the buyer shipping zone on a delivery offer', () => {
+    const { devices } = twoDevices()
+    devices.buyer = applyLocalAction(
+      devices.buyer,
+      null,
+      'buyer',
+      'trade.offer',
+      offerBodyFor(devices.buyer, null, { method: 'delivery', shippingZone: '90210, CA, US' }),
+    ).stored
+    devices.seller = applyVerifiedEvent(devices.seller, devices.buyer.events![0]!).stored
+    render(<OfferReview trade={devices.seller.trade} asking={listing} />)
+    expect(screen.getByText('90210, CA, US')).toBeTruthy()
+    expect(screen.getByText('Ships toward')).toBeTruthy()
   })
 })

@@ -273,12 +273,11 @@ describe('TradeStepper', () => {
 
     const user = userEvent.setup()
     renderStep(stored.trade, 'buyer')
-    await user.click(screen.getByText('Something is wrong'))
-    await user.click(screen.getByRole('button', { name: 'Propose your own split' }))
-    expect(screen.getByRole('dialog', { name: 'Propose this split?' })).toBeTruthy()
-    expect(screen.getByLabelText('You get')).toBeTruthy()
-    expect(screen.getByLabelText('Other side gets')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Confirm split' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Adjust payout (shipping, tip, or partial refund)' }))
+    expect(screen.getByRole('dialog', { name: 'Adjust payout (shipping, tip, or partial refund)?' })).toBeTruthy()
+    expect(screen.getByLabelText('Extra to seller (sats)')).toBeTruthy()
+    expect(screen.getByText(/\+[0-9,]+ sats to seller for shipping\/tip/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Confirm payout adjustment' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Cancel / Go back' }))
     if (screen.getByRole('button', { name: 'Something is wrong' }).getAttribute('aria-expanded') !== 'true') {
       await user.click(screen.getByRole('button', { name: 'Something is wrong' }))
@@ -340,7 +339,7 @@ describe('TradeStepper', () => {
 
     await user.click(screen.getByText('Something is wrong'))
     expect(screen.getByRole('button', { name: 'Ask for a full refund' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Propose your own split' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Adjust payout (shipping, tip, or partial refund)' })).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Ask for a full refund' }))
     await user.type(screen.getByLabelText('Reason (optional)'), "Can't ship to that address")
     await user.click(screen.getByRole('button', { name: 'Confirm refund request' }))

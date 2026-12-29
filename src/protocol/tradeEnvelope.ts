@@ -102,6 +102,12 @@ export function listingTradePubkey(listing: Pick<Listing, 'event' | 'tradePubkey
   return value.toLowerCase()
 }
 
+export function validateTradeEnvelope(value: unknown): { ok: true; envelope: TradeEnvelope } | { ok: false; error: string } {
+  if (envelopeHasForbiddenClockFields(value)) return { ok: false, error: 'Clock fields are not allowed on trade envelopes' }
+  if (!isTradeEnvelope(value)) return { ok: false, error: 'Trade envelope is not valid' }
+  return { ok: true, envelope: value }
+}
+
 export function isTradeEnvelope(value: unknown): value is TradeEnvelope {
   if (!value || typeof value !== 'object') return false
   const v = value as Partial<TradeEnvelope>

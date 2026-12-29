@@ -40,6 +40,12 @@ export function OfferReview({ trade, asking }: { trade: TradeState; asking?: { p
             <dd>{METHOD_LABEL[method]}</dd>
           </div>
         ) : null}
+        {method === 'delivery' && trade.shippingZone ? (
+          <div className="shipping-zone-callout" data-shipping-zone="true">
+            <dt>Ships toward</dt>
+            <dd>{trade.shippingZone}</dd>
+          </div>
+        ) : null}
         <div>
           <dt>Deposit from each side</dt>
           <dd>{Math.round(listing.bondRatio * 100)}%</dd>

@@ -3140,6 +3140,10 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .bond-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .bond-picker .pick { flex: 1 1 auto; }
 .offer-builder .money-lines { padding-top: 20px; border-top: 1px solid var(--line); }
+.shipping-zone-callout { padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--accent-soft); }
+.shipping-zone-callout dt { font-weight: 600; }
+.shipping-zone-callout dd { font-weight: 700; }
+.payout-adjust-delta { font-weight: 600; }
 .action-bar { display: grid; gap: 8px; text-align: center; font-size: 14px; }
 
 /* ---------- Trade ---------- */

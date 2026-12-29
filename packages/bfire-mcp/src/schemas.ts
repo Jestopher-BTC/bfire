@@ -44,6 +44,11 @@ export const createListingSchema = {
 export const startTradeSchema = {
   naddr: z.string().min(1),
   method: z.enum(['meetup', 'pickup', 'delivery']).optional(),
+  shippingZone: z
+    .string()
+    .max(120)
+    .optional()
+    .describe('Optional coarse delivery destination such as ZIP, city, state, or country. Forwarded only when method is delivery. Never a street address.'),
   lud16: z.string().optional(),
   dry_run: dryRunSchema,
 }

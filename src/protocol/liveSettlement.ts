@@ -61,10 +61,7 @@ function partialDeltaFor(stored: StoredTrade, action: SettlementAction, partialD
   if (action !== 'partial') return undefined
   if (partialDelta !== undefined) return partialDelta
   if (stored.trade.splitRequest) {
-    return Math.max(
-      1,
-      stored.trade.payoff.priceSats - (stored.trade.splitRequest.sellerSats - stored.trade.payoff.sellerBond),
-    )
+    return stored.trade.splitRequest.buyerSats - stored.trade.payoff.happy.buyer
   }
   return stored.trade.partialDelta
 }

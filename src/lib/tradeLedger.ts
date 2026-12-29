@@ -91,6 +91,27 @@ export function splitFromSellerExtra(trade: TradeState, extraSats: number): { bu
   }
 }
 
+export function agreedSplitPayout(trade: TradeState): { buyer: number; seller: number } | null {
+  if (trade.stage !== 'partial') return null
+  const partial = trade.payoff.partial
+  if (
+    partial &&
+    (partial.buyer !== trade.payoff.happy.buyer || partial.seller !== trade.payoff.happy.seller)
+  ) {
+    return { buyer: partial.buyer, seller: partial.seller }
+  }
+  const proposed = [...(trade.handshake ?? [])].reverse().find((event) => event.type === 'trade.split_propose')
+  const body =
+    proposed?.payload && typeof proposed.payload === 'object'
+      ? (proposed.payload as { body?: Record<string, unknown> }).body
+      : undefined
+  if (typeof body?.buyerSats === 'number' && typeof body?.sellerSats === 'number') {
+    return { buyer: body.buyerSats, seller: body.sellerSats }
+  }
+  if (partial) return { buyer: partial.buyer, seller: partial.seller }
+  return null
+}
+
 export function payoutAdjustmentCopy(trade: TradeState, buyerSats: number, sellerSats: number): string {
   const extra = sellerSats - trade.payoff.happy.seller
   if (extra > 0) return `+${formatSats(extra)} to seller for shipping/tip`
@@ -168,7 +189,8 @@ export function depositBackCopy(
       : `Settled. Your ${bond} deposit and the item payment are ready.${withdrawHint}`
   }
   if (trade.stage === 'partial') {
-    const mine = role === 'buyer' ? trade.payoff.partial?.buyer : trade.payoff.partial?.seller
+    const split = agreedSplitPayout(trade)
+    const mine = role === 'buyer' ? split?.buyer : split?.seller
     return `Settled with a split. ${formatAmount(mine ?? 0)} is ready.${withdrawHint}`
   }
   if (trade.stage === 'canceled' && tradeHasLockedSats(trade)) {
@@ -313,7 +335,12 @@ export function tradeMilestones(trade: TradeState): LedgerMilestone[] {
         ? `${splitAt ? `${formatChatWhen(splitAt)} · ` : ''}−${formatAmount(delta)}${trade.stage === 'partial' ? ' · done' : ' · active'}`
         : trade.splitRequest
           ? `Buyer ${formatAmount(trade.splitRequest.buyerSats)} · seller ${formatAmount(trade.splitRequest.sellerSats)}`
-          : 'Done',
+          : (() => {
+              const split = agreedSplitPayout(trade)
+              return split
+                ? `Buyer ${formatAmount(split.buyer)} · seller ${formatAmount(split.seller)} · done`
+                : 'Done'
+            })(),
       at: splitAt,
       status: trade.stage === 'partial' ? 'done' : 'active',
     })

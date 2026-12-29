@@ -1,4 +1,5 @@
 import { computePayoff, splitPayoutError } from './payoff'
+import { sellerTopUpError } from './payoutAdjust'
 import { FLAKE_SEC, MAX_TRADE_TIMEOUT_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
 import {
   canonicalJson,
@@ -434,12 +435,15 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       const buyerSats = bodyNumber(envelope.body, 'buyerSats')
       const sellerSats = bodyNumber(envelope.body, 'sellerSats')
       if (buyerSats === null || sellerSats === null) return 'Split amounts missing'
-      return splitPayoutError(state.listing.priceSats, state.listing.bondRatio, buyerSats, sellerSats)
+      return (
+        splitPayoutError(state.listing.priceSats, state.listing.bondRatio, buyerSats, sellerSats) ??
+        sellerTopUpError(state, sellerSats)
+      )
     }
     case 'trade.split_accept':
       if (!state.splitRequest) return 'No split to accept'
       if (!role || role === state.splitRequest.from) return 'The other person must accept the split'
-      return null
+      return sellerTopUpError(state, state.splitRequest.sellerSats)
     case 'trade.split_decline':
       if (!state.splitRequest) return 'No split to decline'
       if (!role || role === state.splitRequest.from) return 'The other person must decline the split'

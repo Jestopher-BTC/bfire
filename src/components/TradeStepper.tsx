@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { formatSatsWithUsd } from '../lib/btcPrice'
+import { formatSats } from '../lib/format'
 import { formatAmount } from '../lib/priceUnit'
 import { CashAppHint } from './CashAppHint'
 import { DepositLedger, PartialRefundLedgers } from './DepositLedger'
@@ -19,6 +20,7 @@ import {
   myLockAmount,
   partyHandle,
   partyLud16,
+  agreedSplitPayout,
   payoutAdjustmentCopy,
   payoutPreview,
   splitFromDiscount,
@@ -26,7 +28,8 @@ import {
   theirLockAmount,
   tradeEscrowCommitted,
 } from '../lib/tradeLedger'
-import { isValidPartialDelta, isValidSplitPayout } from '../protocol/payoff'
+import { isValidPartialDelta, isValidSplitPayout, splitPayoutError } from '../protocol/payoff'
+import { sellerTopUpAllowed } from '../protocol/payoutAdjust'
 import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint, listingFulfillment } from '../lib/listingLocation'
@@ -223,17 +226,33 @@ export function TradeStepper({
   const parsedDiscount = /^\d+$/.test(discountDraft.trim()) ? Number(discountDraft.trim()) : null
   const discountValid = parsedDiscount !== null && isValidPartialDelta(trade.listing.priceSats, parsedDiscount)
   const parsedAdjust = /^\d+$/.test(adjustDraft.trim()) ? Number(adjustDraft.trim()) : null
+  const topUpAllowed = sellerTopUpAllowed(trade)
+  const liveAdjust = !demo
   const adjustSplit =
     parsedAdjust !== null && parsedAdjust >= 1
       ? adjustDirection === 'seller'
         ? splitFromSellerExtra(trade, parsedAdjust)
         : splitFromDiscount(trade, parsedAdjust)
       : null
+  const adjustError =
+    adjustSplit &&
+    (adjustDirection === 'seller'
+      ? parsedAdjust !== null && parsedAdjust <= trade.payoff.buyerBond && topUpAllowed
+      : parsedAdjust !== null && isValidPartialDelta(trade.listing.priceSats, parsedAdjust))
+      ? splitPayoutError(trade.listing.priceSats, trade.listing.bondRatio, adjustSplit.buyerSats, adjustSplit.sellerSats, {
+          live: liveAdjust,
+        })
+      : adjustDirection === 'seller' && !topUpAllowed
+        ? 'A seller top-up can settle only after the buyer confirms receipt.'
+        : null
   const adjustValid = Boolean(
     adjustSplit &&
-      isValidSplitPayout(trade.listing.priceSats, trade.listing.bondRatio, adjustSplit.buyerSats, adjustSplit.sellerSats) &&
+      !adjustError &&
+      isValidSplitPayout(trade.listing.priceSats, trade.listing.bondRatio, adjustSplit.buyerSats, adjustSplit.sellerSats, {
+        live: liveAdjust,
+      }) &&
       (adjustDirection === 'seller'
-        ? parsedAdjust !== null && parsedAdjust <= trade.payoff.buyerBond
+        ? parsedAdjust !== null && parsedAdjust <= trade.payoff.buyerBond && topUpAllowed
         : parsedAdjust !== null && isValidPartialDelta(trade.listing.priceSats, parsedAdjust)),
   )
   const turn = whoseTurnLabel(trade, role)
@@ -272,8 +291,9 @@ export function TradeStepper({
       }
     }
     if (trade.stage === 'partial') {
-      const buyer = trade.payoff.partial?.buyer ?? trade.splitRequest?.buyerSats ?? 0
-      const seller = trade.payoff.partial?.seller ?? 0
+      const split = agreedSplitPayout(trade)
+      const buyer = split?.buyer ?? trade.payoff.partial?.buyer ?? trade.splitRequest?.buyerSats ?? 0
+      const seller = split?.seller ?? trade.payoff.partial?.seller ?? 0
       return {
         title: 'Trade complete',
         body: `Buyer gets ${formatAmount(buyer)}. Seller gets ${formatAmount(seller)}.`,
@@ -399,7 +419,7 @@ export function TradeStepper({
                           ? delta
                             ? `Approve the ${formatAmount(delta)} discount and release?`
                             : sellerExtra
-                              ? `Approve +${formatAmount(sellerExtra)} to seller for shipping/tip?`
+                              ? `Approve and release all funds (+${formatSats(sellerExtra)} to seller)?`
                               : 'Approve this payout adjustment and settle?'
                           : confirm === 'decline-split'
                             ? 'Decline this split?'
@@ -733,20 +753,6 @@ export function TradeStepper({
             <DeliveryPhotoGallery photos={trade.handoffPhotos} />
           ) : null}
 
-          {depositsLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
-            <button
-              type="button"
-              className="ghost tap"
-              disabled={busy}
-              onClick={() => {
-                setAdjustDirection('seller')
-                setConfirm('split')
-              }}
-            >
-              Adjust payout (shipping, tip, or partial refund)
-            </button>
-          ) : null}
-
           {showBuyerRelease ? (
             <>
               {escrowUnconfirmed ? (
@@ -845,7 +851,7 @@ export function TradeStepper({
                 {delta
                   ? `Approve ${formatAmount(delta)} discount & release`
                   : sellerExtra
-                    ? `Approve +${formatAmount(sellerExtra)} to seller`
+                    ? `Approve and release all funds (+${formatSats(sellerExtra)} to seller)`
                     : 'Accept'}
               </button>
               <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
@@ -871,6 +877,19 @@ export function TradeStepper({
               </button>
               {problemOpen ? (
                 <div id="trade-problem-actions" className="next-step-links">
+                  {depositsLocked && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+                    <button
+                      type="button"
+                      className="quiet-link tap"
+                      disabled={busy}
+                      onClick={() => {
+                        setAdjustDirection(topUpAllowed ? 'seller' : 'buyer')
+                        setConfirm('split')
+                      }}
+                    >
+                      Adjust payout (shipping, tip, or partial refund)
+                    </button>
+                  ) : null}
                   {lockedSats && (trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled') ? (
                     <button
                       type="button"
@@ -1005,14 +1024,16 @@ export function TradeStepper({
             <>
               <p>Adjust the locked payout for shipping, a fee, a tip, or a partial refund. The two amounts always add up to {formatAmount(total)}.</p>
               <div className="bond-picker" role="group" aria-label="Payout adjustment direction">
-                <button
-                  type="button"
-                  className={adjustDirection === 'seller' ? 'pick on' : 'pick'}
-                  aria-pressed={adjustDirection === 'seller'}
-                  onClick={() => setAdjustDirection('seller')}
-                >
-                  Add to seller
-                </button>
+                {topUpAllowed ? (
+                  <button
+                    type="button"
+                    className={adjustDirection === 'seller' ? 'pick on' : 'pick'}
+                    aria-pressed={adjustDirection === 'seller'}
+                    onClick={() => setAdjustDirection('seller')}
+                  >
+                    Add to seller
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className={adjustDirection === 'buyer' ? 'pick on' : 'pick'}
@@ -1022,6 +1043,9 @@ export function TradeStepper({
                   Refund buyer
                 </button>
               </div>
+              {!topUpAllowed ? (
+                <p className="muted">A seller top-up can settle only after the buyer confirms receipt. You can still refund the buyer now.</p>
+              ) : null}
               <label>
                 {adjustDirection === 'seller' ? 'Extra to seller (sats)' : 'Refund to buyer (sats)'}
                 <input
@@ -1041,12 +1065,17 @@ export function TradeStepper({
                 </>
               ) : (
                 <p className="error">
-                  {adjustDirection === 'seller'
-                    ? `Enter 1 to ${trade.payoff.buyerBond.toLocaleString()} sats from the buyer deposit.`
-                    : `Enter a refund of at least 1 sat and less than the item price.`}
+                  {adjustError ??
+                    (adjustDirection === 'seller'
+                      ? `Enter 1 to ${trade.payoff.buyerBond.toLocaleString()} sats from the buyer deposit.`
+                      : `Enter a refund of at least 1 sat and less than the item price.`)}
                 </p>
               )}
-              <p>This does not settle until the other person approves.</p>
+              <p>
+                {adjustDirection === 'seller'
+                  ? 'Approving this releases all locked funds, including the item payment.'
+                  : 'This does not settle until the other person approves.'}
+              </p>
             </>
           ) : null}
           {confirm === 'accept-split' && trade.splitRequest ? (

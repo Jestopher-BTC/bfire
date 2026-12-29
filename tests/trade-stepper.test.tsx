@@ -273,6 +273,7 @@ describe('TradeStepper', () => {
 
     const user = userEvent.setup()
     renderStep(stored.trade, 'buyer')
+    await user.click(screen.getByRole('button', { name: 'Something is wrong' }))
     await user.click(screen.getByRole('button', { name: 'Adjust payout (shipping, tip, or partial refund)' }))
     expect(screen.getByRole('dialog', { name: 'Adjust payout (shipping, tip, or partial refund)?' })).toBeTruthy()
     expect(screen.getByLabelText('Extra to seller (sats)')).toBeTruthy()

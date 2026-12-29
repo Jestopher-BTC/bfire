@@ -7,6 +7,7 @@ import { runLiveEscrowExclusively } from '../ark/liveEscrowRun'
 import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
+import { sellerTopUpError } from '../protocol/payoutAdjust'
 import { TradeStepper } from '../components/TradeStepper'
 import { TradeChat } from '../components/TradeChat'
 import { TradeLedgerStrip } from '../components/TradeLedgerStrip'
@@ -448,8 +449,13 @@ export function TradePage() {
       ) {
         throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
       }
-      if (type === 'trade.split_propose' && liveSettlementRequired(current)) {
-        assertSettleableSplit(current.trade.listing, Number(body.buyerSats))
+      if (type === 'trade.split_propose') {
+        const sellerSats = Number(body.sellerSats)
+        const topUpError = sellerTopUpError(current.trade, sellerSats)
+        if (topUpError) throw new Error(topUpError)
+        if (liveSettlementRequired(current)) {
+          assertSettleableSplit(current.trade.listing, Number(body.buyerSats))
+        }
       }
       if (!current.demo && type === 'trade.fund_psbt') {
         if (!arkWallet || !session?.arkPubkey) throw new Error('Open the live Arkade wallet before locking deposits.')
@@ -547,6 +553,10 @@ export function TradePage() {
       const current = getStoredTrade(stored.id) ?? stored
       if (action !== 'forfeit' && escrowNeedsCheck(current)) {
         throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
+      }
+      if (action === 'partial' && current.trade.splitRequest) {
+        const topUpError = sellerTopUpError(current.trade, current.trade.splitRequest.sellerSats)
+        if (topUpError) throw new Error(topUpError)
       }
       if (action === 'forfeit') {
         const finished = await executeLiveTimeoutForfeit({

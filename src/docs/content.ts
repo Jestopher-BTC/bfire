@@ -666,7 +666,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
             type: 'ol',
             items: [
               '**Cooperative release:** the buyer sends `trade.release`. Live committed escrow waits for `settleArkTxid`. Both devices co-sign the `settle` leaf. `verifyLiveSettlement` must see seller `price + bond` and buyer `bond`.',
-              '**Payout adjustment:** `trade.split_propose` carries `buyerSats` and `sellerSats` that sum to the locked total. Live splits may refund the buyer from the item price or pay the seller extra from `buyerBond`, so the buyer receives between `0` and `buyerBond + price - 1`. Both signatures are required.',
+              '**Payout adjustment:** `trade.split_propose` carries `buyerSats` and `sellerSats` that sum to the locked total. Live splits may refund the buyer from the item price or pay the seller extra from `buyerBond`, so the buyer receives between `0` and `buyerBond + price - 1`. A seller top-up on a shipping trade is accepted only after the buyer confirms receipt, because approving it releases every locked sat. Both signatures are required. The wire keys stay `buyerSats` and `sellerSats`.',
               '**Reload recovery:** pending swaps and trade Arkade backups reload from `recoveryStore.ts`. `recoverLiveFundingFromIndexer` can rediscover an unspent escrow coin if `fund_finalize` was missed.',
               '**Timeout forfeit:** after `timeoutAt`, `buildTimeoutForfeitTx` refuses an early spend and refuses any destination other than the pinned address. The default mainnet beneficiary is `bfire@ambosspay.com`, pinned to `ark1…flame`.',
             ],

@@ -176,13 +176,28 @@ describe('backwards compatibility with the production v1 trade wire', () => {
     expect(productionMainAcceptsLiveSplit(extra.buyerSats, bounds)).toBe(false)
     expect(productionMainAcceptsLiveSplit(bounds.happyBuyer + 1, bounds)).toBe(true)
 
+    // The frozen locked snapshot is a delivery trade. A seller top-up now waits until
+    // the buyer confirms receipt, so this older propose is ignored and funds stay locked.
     let stored = fixture.snapshots.locked
+    expect(stored.trade.offerMethod).toBe('delivery')
+    expect(stored.trade.receivedAt).toBeFalsy()
     stored = applyLocalAction(stored, null, 'seller', 'trade.split_propose', extra).stored
-    expect(stored.trade.splitRequest).toMatchObject(extra)
-    const wire = stored.events!.at(-1)!.envelope
-    expect(validateTradeEnvelope(wire).ok).toBe(true)
-    expect(wire.type).toBe('trade.split_propose')
-    expect(wire.body).toEqual(expect.objectContaining(extra))
-    expect(Object.keys(wire.body).sort()).toEqual(['buyerSats', 'sellerSats'])
+    expect(stored.trade.splitRequest).toBeNull()
+    expect(stored.trade.stage).toBe('locked')
+    const ignored = stored.events!.at(-1)!.envelope
+    expect(validateTradeEnvelope(ignored).ok).toBe(true)
+    expect(ignored.type).toBe('trade.split_propose')
+    expect(ignored.body).toEqual(expect.objectContaining(extra))
+    expect(Object.keys(ignored.body).sort()).toEqual(['buyerSats', 'sellerSats'])
+
+    const refund = {
+      buyerSats: bounds.happyBuyer + 1_000,
+      sellerSats: bounds.happySeller - 1_000,
+    }
+    stored = applyLocalAction(fixture.snapshots.locked, null, 'buyer', 'trade.split_propose', refund).stored
+    expect(stored.trade.splitRequest).toMatchObject(refund)
+    const refundWire = stored.events!.at(-1)!.envelope
+    expect(validateTradeEnvelope(refundWire).ok).toBe(true)
+    expect(Object.keys(refundWire.body).sort()).toEqual(['buyerSats', 'sellerSats'])
   })
 })

@@ -1,5 +1,6 @@
 import type { SettlementWrapPayload } from '../ark/settlement'
 import type { Listing, Role, Session, StoredTrade } from '../types'
+import { sellerTopUpError } from './payoutAdjust'
 import { peerTradeKey } from './tradeRuntime'
 
 /**
@@ -22,7 +23,9 @@ export function countersignRefusal(
       return cancelRequest?.from === localRole ? null : 'This device never asked to cancel the trade'
     case 'partial': {
       if (splitRequest?.from !== localRole) return 'This device never proposed a split'
-      const sats = (role: Role) => proposal.outputs.find((output) => output.role === role)?.sats
+      const topUpError = sellerTopUpError(stored.trade, splitRequest.sellerSats)
+      if (topUpError) return topUpError
+      const sats = (role: Role) => proposal.outputs.find((output) => output.role === role)?.sats ?? 0
       return sats('buyer') === splitRequest.buyerSats && sats('seller') === splitRequest.sellerSats
         ? null
         : 'The split amounts differ from the ones this device proposed'

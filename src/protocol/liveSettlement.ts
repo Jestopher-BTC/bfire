@@ -10,6 +10,7 @@ import {
 } from '../ark/settlement'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from './constants'
 import type { Role, Session, StoredTrade } from '../types'
+import { sellerTopUpError } from './payoutAdjust'
 import { countersignRefusal } from './settlementPolicy'
 
 export type { SettlementAction }
@@ -52,6 +53,17 @@ export function markTradeSettled(stored: StoredTrade, action: SettlementAction, 
       settledAt: stored.trade.settledAt ?? Math.floor(Date.now() / 1000),
       splitRequest: action === 'partial' ? null : stored.trade.splitRequest,
       cancelRequest: action === 'cancel' ? null : stored.trade.cancelRequest,
+      payoff:
+        action === 'partial' && stored.trade.splitRequest
+          ? {
+              ...stored.trade.payoff,
+              partial: {
+                delta: Math.max(0, stored.trade.payoff.happy.buyer - stored.trade.splitRequest.buyerSats),
+                buyer: stored.trade.splitRequest.buyerSats,
+                seller: stored.trade.splitRequest.sellerSats,
+              },
+            }
+          : stored.trade.payoff,
       log: [...stored.trade.log, `Arkade settlement broadcast ${arkTxid}.`],
     },
   }
@@ -136,6 +148,10 @@ export async function beginLiveSettlement(input: {
         arkTxid: input.stored.trade.settleArkTxid,
       }) as SettlementWrapPayload,
     }
+  }
+  if (input.action === 'partial' && input.stored.trade.splitRequest) {
+    const topUpError = sellerTopUpError(input.stored.trade, input.stored.trade.splitRequest.sellerSats)
+    if (topUpError) throw new Error(topUpError)
   }
   const network = input.network ?? ARKADE_NETWORK
   const ctx = await settlementContextFromTrade({

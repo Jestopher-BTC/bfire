@@ -10,8 +10,8 @@ import {
 } from '@arkade-os/sdk'
 import { taprootTweakPrivKey, taprootTweakPubkey } from '@scure/btc-signer/utils.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
-import { agreementHash } from '../../protocol/v1/agreement'
-import type { Agreement, Role } from '../../protocol/v1/types'
+import { agreementHash } from '../../protocol/v03/agreement'
+import type { Agreement, Role } from '../../protocol/v03/types'
 import { BOND_ESCROW_1, bondEscrow1, bondParams, keyBytes, lockedTotal, partyData } from './terms'
 
 export type LeafName = 'settle' | 'expire' | 'exit'

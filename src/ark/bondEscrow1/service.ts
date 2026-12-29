@@ -33,7 +33,7 @@ function decodeTransaction(encoded: string): Transaction {
 /** Not a number if the operator shows no time. Every expiry check then fails. */
 const seconds = (date: Date | undefined) => (date ? Math.floor(date.getTime() / 1000) : Number.NaN)
 
-/** The only v1 code that talks to the Arkade operator. It reads facts and submits. It holds no keys. */
+/** The only v0.3 code that talks to the Arkade operator. It reads facts and submits. It holds no keys. */
 export class BondService {
   private readonly provider: Provider
   private readonly indexer: Indexer

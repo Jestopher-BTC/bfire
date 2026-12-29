@@ -14,8 +14,8 @@ import { readOperatorInfo } from '../../src/ark/madEscrow'
 import { exitDelayFromOperator, walletVtxoAddress, walletVtxoScript } from '../../src/ark/madVtxo'
 import { buildUnsignedOffchainTx, serverUnrollFromInfo, type UnsignedOffchainTx } from '../../src/ark/offchain'
 import type { FundingCoin } from '../../src/ark/funding'
-import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v1/agreement'
-import type { Allocation, OfferBody, Role } from '../../src/protocol/v1/types'
+import { agreementFromOffer, applyAmend, parseOfferBody } from '../../src/protocol/v03/agreement'
+import type { Allocation, OfferBody, Role } from '../../src/protocol/v03/types'
 import { BondService } from '../../src/ark/bondEscrow1/service'
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
@@ -25,7 +25,7 @@ import {
   signAmend, signFallback, signFor, signSellerLock,
   type FallbackPlan, type LiveOutpoint, type LockPlan, type Outpoint,
 } from '../../src/ark/bondEscrow1/transactions'
-import { PROFILES } from '../v1/world'
+import { PROFILES } from '../v03/world'
 
 const [PIN] = OPERATOR_PINS.mutinynet
 const OPERATOR = PIN!.operator

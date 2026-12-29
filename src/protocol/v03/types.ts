@@ -1,6 +1,6 @@
 import type { JsonObject } from './canonical'
 
-export const BF_VERSION = '1'
+export const BF_VERSION = '0.3'
 export const TRADE_MESSAGE_KIND = 3402
 export const MAX_RUMOR_BYTES = 40_960
 

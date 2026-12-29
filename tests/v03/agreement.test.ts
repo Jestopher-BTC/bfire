@@ -1,9 +1,9 @@
 import { ArkAddress } from '@arkade-os/sdk'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { canonicalize, hashHex } from '../../src/protocol/v1/canonical'
-import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../src/protocol/v1/agreement'
-import { readV1Listing, v1ListingTags } from '../../src/protocol/v1/listing'
-import type { Agreement } from '../../src/protocol/v1/types'
+import { canonicalize, hashHex } from '../../src/protocol/v03/canonical'
+import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../src/protocol/v03/agreement'
+import { readV03Listing, v03ListingTags } from '../../src/protocol/v03/listing'
+import type { Agreement } from '../../src/protocol/v03/types'
 import { bondEscrow1, bondParams, expiryError, liveOperatorError, lockedTotal } from '../../src/ark/bondEscrow1/terms'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { bytesToHex } from '../../src/lib/bytes'
@@ -197,16 +197,16 @@ describe('listings', () => {
     kind: 30402,
     tags: [
       ['d', 'x'], ['status', 'active'], ['expiration', String(NOW + 100)],
-      ...v1ListingTags({ tradeKey: w.seller.tradeKey, relays: ['wss://r.example'], contracts: [{ id: bondEscrow1.id, params: {} }], requiredExt: [], expiration: 0 }),
+      ...v03ListingTags({ tradeKey: w.seller.tradeKey, relays: ['wss://r.example'], contracts: [{ id: bondEscrow1.id, params: {} }], requiredExt: [], expiration: 0 }),
     ].filter(([name]) => !drop.includes(name!)).concat(over),
   })
   it('leave the market when they expire', () => {
-    expect(readV1Listing(event(), NOW)).toMatchObject({ tradeKey: w.seller.tradeKey, expiration: NOW + 100 })
-    expect(readV1Listing(event(), NOW + 100)).toBeNull()
+    expect(readV03Listing(event(), NOW)).toMatchObject({ tradeKey: w.seller.tradeKey, expiration: NOW + 100 })
+    expect(readV03Listing(event(), NOW + 100)).toBeNull()
   })
   it('need an expiry, a trade key, a relay and a contract', () => {
-    for (const name of ['expiration', 'bf', 'relays', 'contract']) expect(readV1Listing(event([], [name]), NOW), name).toBeNull()
-    expect(readV1Listing(event([['expiration', 'never']], ['expiration']), NOW)).toBeNull()
-    expect(readV1Listing(event([['status', 'sold']], ['status']), NOW)).toBeNull()
+    for (const name of ['expiration', 'bf', 'relays', 'contract']) expect(readV03Listing(event([], [name]), NOW), name).toBeNull()
+    expect(readV03Listing(event([['expiration', 'never']], ['expiration']), NOW)).toBeNull()
+    expect(readV03Listing(event([['status', 'sold']], ['status']), NOW)).toBeNull()
   })
 })

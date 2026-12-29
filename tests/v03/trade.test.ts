@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { agreementFromOffer, agreementHash } from '../../src/protocol/v1/agreement'
-import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v1/consent'
-import { readTrade, type Trade } from '../../src/protocol/v1/trade'
-import type { Agreement, ContractView, TradeMessage } from '../../src/protocol/v1/types'
+import { agreementFromOffer, agreementHash } from '../../src/protocol/v03/agreement'
+import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v03/consent'
+import { readTrade, type Trade } from '../../src/protocol/v03/trade'
+import type { Agreement, ContractView, TradeMessage } from '../../src/protocol/v03/types'
 import { COIN_EXPIRY, DEADLINE, NOW, PROFILES, makeWorld, rng, type Person, type World } from './world'
 
 let w: World

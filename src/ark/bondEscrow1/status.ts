@@ -1,5 +1,5 @@
 import { bytesToHex } from '../../lib/bytes'
-import type { Allocation } from '../../protocol/v1/types'
+import type { Allocation } from '../../protocol/v03/types'
 import type { BondContract } from './contract'
 import { addressScript, bondParams, partyData } from './terms'
 

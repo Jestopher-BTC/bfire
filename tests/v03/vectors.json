@@ -1,0 +1,46 @@
+{
+  "buyerKey": "2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991",
+  "sellerKey": "9ac20335eb38768d2052be1dbbc3c8f6178407458e51e6b4ad22f1d91758895b",
+  "content": "{\"bf\":\"0.3\",\"type\":\"offer\",\"body\":{\"listing\":{\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"address\":\"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601\"},\"price\":100000,\"contract\":\"bond-escrow-arkade/1\",\"params\":{\"network\":\"mutinynet\",\"operator\":\"https://mutinynet.arkade.sh\",\"operatorKey\":\"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a\",\"exitDelay\":2048,\"buyerDeposit\":50000,\"sellerDeposit\":100000,\"deadline\":1800000000,\"advance\":0,\"fallback\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls\"},\"buyer\":{\"key\":\"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991\",\"contract\":{\"key\":\"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa\",\"payout\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8\"}},\"ext\":{},\"expires\":1799100000,\"relays\":[\"wss://relay.example.com\"]}}",
+  "offerId": "ba4211b49cc8e1e7cdb90dbac8bcb5a57e973693a60046e033ffd7ffe89bf504",
+  "first": {
+    "canonical": "{\"bf\":\"0.3\",\"buyer\":{\"contract\":{\"key\":\"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa\",\"payout\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8\"},\"key\":\"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991\"},\"contract\":\"bond-escrow-arkade/1\",\"ext\":{},\"listing\":{\"address\":\"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601\",\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"offer\":\"ba4211b49cc8e1e7cdb90dbac8bcb5a57e973693a60046e033ffd7ffe89bf504\",\"params\":{\"advance\":0,\"buyerDeposit\":50000,\"deadline\":1800000000,\"exitDelay\":2048,\"fallback\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls\",\"network\":\"mutinynet\",\"operator\":\"https://mutinynet.arkade.sh\",\"operatorKey\":\"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a\",\"sellerDeposit\":100000},\"price\":100000,\"seller\":{\"contract\":{\"key\":\"466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27\",\"payout\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85nhlekza8yxakynjdsjlj4q80mke4unwgmr6j7fxmu8lavwaujmsqpf0ms\"},\"key\":\"9ac20335eb38768d2052be1dbbc3c8f6178407458e51e6b4ad22f1d91758895b\"}}",
+    "hash": "ae13cf05aa67760a1d604bedb672cc9e397511bd8190a57e37216d274c6705f6",
+    "total": 250000,
+    "leaves": {
+      "settle": "20bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac",
+      "expire": "0400d2496bb17520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac",
+      "exit": "03040040b27520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bac"
+    },
+    "signers": {
+      "buyer": "bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41",
+      "seller": "82ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091b"
+    },
+    "pkScript": "51203eaf066be333e191a5542122fbd4b49dcd77664b417341426c00f1e7ec0aa8a9",
+    "address": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85040qe47xvlpjxj4ggfzl02tf8wdwanykstng9pxcq83ulkq429fk3xv2j"
+  },
+  "amend": {
+    "price": 105000,
+    "params": {
+      "buyerDeposit": 45000,
+      "advance": 5000,
+      "deadline": 1800604800
+    }
+  },
+  "amended": {
+    "canonical": "{\"bf\":\"0.3\",\"buyer\":{\"contract\":{\"key\":\"4f355bdcb7cc0af728ef3cceb9615d90684bb5b2ca5f859ab0f0b704075871aa\",\"payout\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85adwrp4gdmqf308zds68al0dllv3e9p3styaf7rwk95tf6yzmrh3c70xe8\"},\"key\":\"2c0b7cf95324a07d05398b240174dc0c2be444d96b159aa6c7f7b1e668680991\"},\"contract\":\"bond-escrow-arkade/1\",\"ext\":{},\"listing\":{\"address\":\"30402:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:bitaxe-601\",\"id\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"},\"offer\":\"ba4211b49cc8e1e7cdb90dbac8bcb5a57e973693a60046e033ffd7ffe89bf504\",\"params\":{\"advance\":5000,\"buyerDeposit\":45000,\"deadline\":1800604800,\"exitDelay\":2048,\"fallback\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls\",\"network\":\"mutinynet\",\"operator\":\"https://mutinynet.arkade.sh\",\"operatorKey\":\"301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a\",\"sellerDeposit\":100000},\"price\":105000,\"prior\":\"ae13cf05aa67760a1d604bedb672cc9e397511bd8190a57e37216d274c6705f6\",\"seller\":{\"contract\":{\"key\":\"466d7fcae563e5cb09a0d1870bb580344804617879a14949cf22285f1bae3f27\",\"payout\":\"tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85nhlekza8yxakynjdsjlj4q80mke4unwgmr6j7fxmu8lavwaujmsqpf0ms\"},\"key\":\"9ac20335eb38768d2052be1dbbc3c8f6178407458e51e6b4ad22f1d91758895b\"}}",
+    "hash": "fb8917be41d9137f1f8542c3ac1fa3a693894e50094dde2e4d95e53931970ed2",
+    "total": 245000,
+    "leaves": {
+      "settle": "20c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac",
+      "expire": "04800c536bb17520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac",
+      "exit": "03040040b27520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdac"
+    },
+    "signers": {
+      "buyer": "c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30c",
+      "seller": "1d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bd"
+    },
+    "pkScript": "51205e2ebe0da1c5456309b9549c28a5844cef4a239a3e020f25a211cea9914c82f5",
+    "address": "tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85h3whcx6r329vvymj4yu9zjcgn80fg3e50szpuj6yyww4xg5eqh4appvzj"
+  }
+}

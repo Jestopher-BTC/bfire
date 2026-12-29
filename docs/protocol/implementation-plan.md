@@ -1,6 +1,6 @@
 # BFire v1: implementation and switchover plan
 
-**Status:** 2026-12-29. Work package 1 is complete. No v1 code runs in the live app yet.
+**Status:** 2026-12-29. Work package 1 is complete. The code for package 3 is ready, and its funded tests wait for test coins. No v1 code runs in the live app yet.
 
 The specs are [BFire Protocol v1](bfire-protocol-v1.md) and [bond-escrow-arkade/1](bond-escrow-arkade-1.md).
 
@@ -32,7 +32,7 @@ Each package is one pull request.
 | --- | --- | --- | --- | --- |
 | 1 | Core, contract, specs, offline tests | Claude | Grok | None. **Done** |
 | 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
-| 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1 |
+| 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1. **Code ready** |
 | 4 | Trade store, message sending, backup and restore | Claude | Grok | 1 |
 | 5 | Listings: v1 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
 | 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v1Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
@@ -65,7 +65,13 @@ The offline operator checks real signatures and keeps the total constant. It **d
 
 ### Gate B: funded trades on Mutinynet (test coins)
 
-Run each case with two separate wallets. Save the transaction ids in the pull request.
+Run each case with two separate wallets. Save the transaction ids in the pull request. `tests/live/bond-escrow-mutinynet.test.ts` runs cases 1 to 11:
+
+```bash
+BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json BFIRE_FUNDED_REPORT=/path/report.json npx vitest run tests/live/
+```
+
+The first run prints the address that needs at least 100,000 test sats. Case 12 needs a separate on-chain script.
 
 1. Lock, then release.
 2. Lock, then refund. Lock, then split, including a split that pays one side 0.

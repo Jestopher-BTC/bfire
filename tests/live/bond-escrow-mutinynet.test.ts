@@ -4,11 +4,11 @@
  *   BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json npx vitest run tests/live/
  *
  * The key file has 32-byte hex keys for `treasury`, `buyer` and `seller`. Keep it outside the repository.
- * Send at least 100,000 test sats to the treasury address first. The report names every transaction.
+ * Send at least 60,000 test sats to the treasury address first. The report names every transaction.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { MultisigTapscript, SingleKey, RestIndexerProvider, getAllNormalizedVtxos, isVtxoSpent, toXOnly } from '@arkade-os/sdk'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { readOperatorInfo } from '../../src/ark/madEscrow'
 import { exitDelayFromOperator, walletVtxoAddress, walletVtxoScript } from '../../src/ark/madVtxo'
@@ -144,7 +144,8 @@ describe.skipIf(!RUN)('funded trades on Mutinynet', () => {
     expect(status.coin.txid).toBe(txid)
     return { contract: target, coin: status.coin, fallback: built.fallback, saved }
   }
-  const day = () => now() + 86_400
+  /** One hour more than the last lock time, which is 24 hours before the deadline. */
+  const day = () => now() + 90_000
 
   beforeAll(async () => {
     // The Mutinynet fallback key is public, so the test can use its coins again.
@@ -159,11 +160,19 @@ describe.skipIf(!RUN)('funded trades on Mutinynet', () => {
     expect(wallets.fallback.address).toBe(PIN!.fallback)
     service = BondService.connect(OPERATOR)
     if ((await balance(wallets.fallback)) > 0) await send(wallets.fallback, [[wallets.buyer, await balance(wallets.fallback)]])
-    const missing = async (wallet: Wallet, wanted: number) => ((await balance(wallet)) < wanted ? wanted : 0)
-    const outputs = [[wallets.buyer, await missing(wallets.buyer, 60_000)], [wallets.seller, await missing(wallets.seller, 30_000)]] as [Wallet, number][]
-    if (outputs.some(([, sats]) => sats > 0)) log('setup', 'fund', await send(wallets.treasury, outputs.filter(([, sats]) => sats > 0)))
-    for (let i = 0; i < 20 && (await balance(wallets.seller)) < 30_000; i++) await sleep(500)
+    // Fund only if the two traders together have too little. They keep their coins between runs.
+    if ((await balance(wallets.buyer)) + (await balance(wallets.seller)) < 60_000) {
+      log('setup', 'fund', await send(wallets.treasury, [[wallets.buyer, 40_000], [wallets.seller, 20_000]]))
+    }
+    for (let i = 0; i < 20 && (await balance(wallets.seller)) < 5_000; i++) await sleep(500)
   }, 120_000)
+  /** Releases move the buyer's coins to the seller. Move them back, so that every case can start. */
+  beforeEach(async () => {
+    const [buyer, seller] = [await balance(wallets.buyer), await balance(wallets.seller)]
+    if (buyer >= 30_000 || seller <= 20_000) return
+    await send(wallets.seller, [[wallets.buyer, seller - 20_000]])
+    await settledBalance(wallets.buyer, buyer + seller - 20_000)
+  }, 60_000)
   afterAll(() => {
     if (process.env.BFIRE_FUNDED_REPORT) writeFileSync(process.env.BFIRE_FUNDED_REPORT, `${JSON.stringify(report, null, 2)}\n`)
   })

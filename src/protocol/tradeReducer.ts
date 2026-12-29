@@ -992,6 +992,10 @@ function fillSkippedSeq(state: ReducedTrade, author: string, seq: number): Reduc
   return next
 }
 
+/** The app refuses these while a request is open, so they prove that the request of their author was closed. Chat proves nothing. */
+const CLOSED_REQUEST_TYPES = new Set<TradeEventType>(['trade.delivery_info', 'trade.fulfill', 'trade.release'])
+const provesRequestClosed = (event: VerifiedTradeEvent) => CLOSED_REQUEST_TYPES.has(event.envelope.type)
+
 let suppressedRequestIds: Set<string> | null = null
 
 function requestSupersededByEvents(event: VerifiedTradeEvent, known: VerifiedTradeEvent[]): boolean {
@@ -1007,9 +1011,7 @@ function requestSupersededByEvents(event: VerifiedTradeEvent, known: VerifiedTra
   const laterFromAuthor = known.some(
     (item) =>
       item.authorTradePubkey === event.authorTradePubkey &&
-      !isControlEvent(item) &&
-      item.envelope.type !== closer &&
-      item.envelope.type !== type &&
+      provesRequestClosed(item) &&
       item.envelope.seq > event.envelope.seq,
   )
   if (laterFromAuthor && !answered) return true
@@ -1040,8 +1042,7 @@ function lateRequestSuperseded(state: ReducedTrade, event: VerifiedTradeEvent): 
   const laterFromAuthor = state.applied.some(
     (item) =>
       item.authorTradePubkey === author &&
-      !isControlEvent(item) &&
-      item.envelope.type !== closer &&
+      provesRequestClosed(item) &&
       item.envelope.seq > event.envelope.seq,
   )
   if (laterFromAuthor) return true

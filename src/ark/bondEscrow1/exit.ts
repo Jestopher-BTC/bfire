@@ -42,14 +42,21 @@ export type ExitStep =
   /** Bitcoin does not accept the fallback before the deadline and the exit delay. */
   | { kind: 'locked' }
   | { kind: 'done'; txid: string }
-  /** An older contract output was spent in a different way. Tell the user. */
-  | { kind: 'lost'; txid: string }
+  /** The contract output was spent in a different way. Tell the user. Some explorers do not name the transaction. */
+  | { kind: 'lost'; txid?: string }
 
 type Indexer = Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>
 export type Bitcoin = Pick<OnchainProvider, 'getTxStatus' | 'getTxOutspends' | 'getChainTip' | 'getMedianTimePast' | 'getFeeRate' | 'broadcastTransaction'>
 /** Pays the miner fee through the anchor output. The SDK's `OnchainWallet` does this. It needs confirmed coins on Bitcoin. */
 export interface FeeWallet {
   bumpAnchor(parentHex: string, feeRate: number): Promise<[parent: string, child: string]>
+}
+
+export interface FeeOptions {
+  /** In sats for each vB. Without it, the explorer's estimate applies. */
+  rate?: number
+  /** Send a new fee transaction for the step that waits. The rate must be higher, and the fee wallet needs a coin that is not in use. */
+  replace?: boolean
 }
 
 const MAX_PAGES = 100
@@ -183,19 +190,20 @@ async function look(bitcoin: Bitcoin, txid: string): Promise<Seen> {
   }
 }
 
-async function publish(tx: { txid: string; hex: string }, bitcoin: Bitcoin, fees: FeeWallet, feeRate?: number): Promise<ExitStep> {
-  const rate = Math.min(Math.max(feeRate ?? (await bitcoin.getFeeRate()) ?? 1, 1), MAX_FEE_RATE)
+const lost = ({ txid }: { txid?: string }): ExitStep => (txid ? { kind: 'lost', txid } : { kind: 'lost' })
+
+async function publish(tx: { txid: string; hex: string }, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
+  const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), MAX_FEE_RATE)
   await bitcoin.broadcastTransaction(...(await fees.bumpAnchor(tx.hex, rate)))
   return { kind: 'published', txid: tx.txid }
 }
 
 /** Send the next transaction of the path. Call it again after each block. It continues from any point after a restart. */
-export async function publishExit(copy: ExitCopy, bitcoin: Bitcoin, fees: FeeWallet, feeRate?: number): Promise<ExitStep> {
-  const tip = await look(bitcoin, copy.tip.txid)
-  if (tip) return { kind: tip.confirmed ? 'done' : 'waiting', txid: copy.tip.txid }
+export async function publishExit(copy: ExitCopy, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
+  if ((await look(bitcoin, copy.tip.txid))?.confirmed) return { kind: 'done', txid: copy.tip.txid }
   for (const tx of copy.txs) {
     const seen = await look(bitcoin, tx.txid)
-    if (!seen) return publish(tx, bitcoin, fees, feeRate)
+    if (!seen || (!seen.confirmed && options.replace)) return publish(tx, bitcoin, fees, options)
     if (!seen.confirmed) return { kind: 'waiting', txid: tx.txid }
   }
   throw new Error('The saved exit is not complete')
@@ -211,17 +219,20 @@ export async function publishExit(copy: ExitCopy, bitcoin: Bitcoin, fees: FeeWal
  * Call this more often than the exit delay, until the coins of the trade expire. It does nothing while the older
  * outputs are not on Bitcoin.
  */
-export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, feeRate?: number): Promise<ExitStep> {
+export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
   let found: string | undefined
   for (const txid of plan.replaced) if (await look(bitcoin, txid)) found = txid
   if (!found) return { kind: 'quiet' }
   try {
-    return await publishExit(plan.copy, bitcoin, fees, feeRate)
+    return await publishExit(plan.copy, bitcoin, fees, options)
   } catch (error) {
-    const ours = new Set(plan.copy.txs.map(({ txid }) => txid))
-    // The contract output is always output 0.
+    // The contract output is always output 0. If our own next transaction is not there, a different one spent it.
+    const next = plan.copy.txs.find(({ hex }) => {
+      const tx = read(hex)
+      return parents(tx).some((parent, index) => parent === found && tx.getInput(index).index === 0)
+    })
     const [spend] = await bitcoin.getTxOutspends(found).catch(() => [])
-    if (spend?.spent && spend.txid && !ours.has(spend.txid)) return { kind: 'lost', txid: spend.txid }
+    if (next && spend?.spent && !(await look(bitcoin, next.txid))) return lost(spend)
     throw error
   }
 }
@@ -236,17 +247,18 @@ async function fallbackIsOpen(fallback: NonNullable<ExitPlan['fallback']>, contr
 }
 
 /** Complete the deadline without the operator: publish the contract output, wait, then publish the fallback. */
-export async function exitToFallback(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, feeRate?: number): Promise<ExitStep> {
+export async function exitToFallback(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
   const { fallback, copy } = plan
   if (!fallback) throw new Error('This trade has no open contract output')
-  const step = await publishExit(copy, bitcoin, fees, feeRate)
+  const step = await publishExit(copy, bitcoin, fees, options)
   if (step.kind !== 'done') return step
   const txid = read(fallback.hex).id
   const seen = await look(bitcoin, txid)
-  if (seen) return { kind: seen.confirmed ? 'done' : 'waiting', txid }
+  if (seen?.confirmed) return { kind: 'done', txid }
+  if (seen) return options.replace ? publish({ txid, hex: fallback.hex }, bitcoin, fees, options) : { kind: 'waiting', txid }
   const [spend] = await bitcoin.getTxOutspends(copy.tip.txid)
-  if (spend?.spent && spend.txid && spend.txid !== txid) return { kind: 'lost', txid: spend.txid }
+  if (spend?.spent && spend.txid !== txid) return lost(spend)
   const contract = await look(bitcoin, copy.tip.txid)
   if (!contract?.confirmed || !(await fallbackIsOpen(fallback, contract, bitcoin))) return { kind: 'locked' }
-  return publish({ txid, hex: fallback.hex }, bitcoin, fees, feeRate)
+  return publish({ txid, hex: fallback.hex }, bitcoin, fees, options)
 }

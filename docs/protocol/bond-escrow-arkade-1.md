@@ -163,6 +163,7 @@ An app reads the status from the operator's indexer.
 | Amended | That output is spent by a transaction whose output 0 pays the contract of an amended agreement. The app then reads the status of the new output. The trade stays Locked. |
 | Settled | That output is spent by a transaction that pays the `payout` addresses. The outputs give the allocation. A spend through `exit` is also Settled, and can pay any address that both parties signed for. |
 | Expired | That output is spent by a fallback transaction, and pays `fallback`. |
+| Published | That output is on Bitcoin. The operator cannot move it, so settlements and amendments inside Arkade are not possible. The app then reads the result from Bitcoin. |
 
 An app MUST ignore other outputs at the contract address. If it cannot explain how the output was spent, it MUST NOT report an outcome or sign.
 
@@ -277,6 +278,7 @@ The contract output is usually only inside Arkade. To publish it on Bitcoin, a t
 - Before it saves the copy, the app MUST check that each transaction spends an output of the one before it, and that each signature is correct.
 - For the newest contract output, the app also saves the `onchain` fallback with both signatures.
 - The transactions pay no miner fee. The publisher adds a fee transaction to each one, through the anchor. The publisher needs confirmed coins on Bitcoin for this.
+- These transactions can also hold other coins, for example the change of a trader or coins from the same batch transaction. To publish them moves those coins to Bitcoin too. The owners keep them, but must spend them on Bitcoin after `exitDelay`, and pay miner fees. A trader can cause this cost for the other trader.
 - An exit copy has no secret keys. Each transaction pays only what both traders agreed to. Any device can publish it.
 
 **Cost.** The shortest path has 4 transactions and the fallback. With the fee transactions, the total is approximately 1900 vB. A coin with a long history has a longer path. An app SHOULD show the cost if it is a large part of `T`. For a small trade, the exit can cost more than it saves.
@@ -356,4 +358,4 @@ This vector continues from Appendix B of the core. The operator values are from 
 | Output script | `51205e2ebe0da1c5456309b9549c28a5844cef4a239a3e020f25a211cea9914c82f5` |
 | Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85h3whcx6r329vvymj4yu9zjcgn80fg3e50szpuj6yyww4xg5eqh4appvzj` |
 
-**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. Funded tests on Mutinynet show that the live operator accepts the `settle` and `expire` leaves. **A test of the `onchain` fallback on Bitcoin is still necessary.** Do not use this profile with real funds before that.
+**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. Funded tests on Mutinynet show that the live operator accepts the `settle` and `expire` leaves, and that Bitcoin accepts the exit copy and the `onchain` fallback. No funded test on the main network exists yet.

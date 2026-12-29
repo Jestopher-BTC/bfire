@@ -44,6 +44,8 @@ class TestBitcoin implements Bitcoin {
   readonly mempool = new Set<string>()
   readonly spends = new Map<string, string>()
   readonly rates: number[] = []
+  /** Some explorers, such as the one for Mutinynet, do not say which transaction spent an output. */
+  namesSpender = true
 
   constructor(root: string) {
     this.confirmed.set(root, { height: 1, time: 1 })
@@ -88,7 +90,7 @@ class TestBitcoin implements Bitcoin {
   getTxOutspends = async (txid: string) => {
     this.check()
     const by = this.spends.get(`${txid}:0`)
-    return [by ? { spent: true, txid: by } : { spent: false }]
+    return [by ? { spent: true, ...(this.namesSpender ? { txid: by } : {}) } : { spent: false }]
   }
   getChainTip = async () => ({ height: this.height, time: this.time, hash: '' })
   getMedianTimePast = async (height: number) => [...this.confirmed.values()].find((block) => block.height === height + 1)!.time
@@ -96,7 +98,9 @@ class TestBitcoin implements Bitcoin {
   broadcastTransaction = async (...txs: string[]) => {
     this.check()
     expect(txs).toHaveLength(2)
-    return this.send(txs[0]!)
+    // A step that waits can get a new fee transaction.
+    const { id } = read(txs[0]!)
+    return this.mempool.has(id) ? id : this.send(txs[0]!)
   }
   fees = { bumpAnchor: async (hex: string, rate: number): Promise<[string, string]> => { this.rates.push(rate); return [hex, 'child'] } }
 }
@@ -194,10 +198,17 @@ describe('publish', () => {
     expect(await publishExit(restored, bitcoin, bitcoin.fees)).toEqual({ kind: 'published', txid: amended.txs[1]!.txid })
   })
 
+  it('pays a higher fee for a step that waits', async () => {
+    await publishExit(amended, bitcoin, bitcoin.fees)
+    expect(await publishExit(amended, bitcoin, bitcoin.fees, { rate: 40 })).toMatchObject({ kind: 'waiting' })
+    expect(await publishExit(amended, bitcoin, bitcoin.fees, { rate: 40, replace: true })).toEqual({ kind: 'published', txid: amended.txs[0]!.txid })
+    expect(bitcoin.rates).toEqual([3, 40])
+  })
+
   it('limits the fee rate', async () => {
-    await publishExit(amended, bitcoin, bitcoin.fees, 1e9)
+    await publishExit(amended, bitcoin, bitcoin.fees, { rate: 1e9 })
     bitcoin.mine()
-    await publishExit(amended, bitcoin, bitcoin.fees, 0)
+    await publishExit(amended, bitcoin, bitcoin.fees, { rate: 0 })
     expect(bitcoin.rates).toEqual([1_000, 1])
   })
 })
@@ -243,10 +254,11 @@ describe('defense against an older contract output', () => {
     await expect(defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).rejects.toThrow()
   })
 
-  it('says so if the older output is already lost', async () => {
+  it.each([true, false])('says so if the older output is already lost (explorer names the transaction: %s)', async (names) => {
+    bitcoin.namesSpender = names
     await publishAll(locked)
     bitcoin.spends.set(`${data.locked}:0`, 'ff'.repeat(32))
-    expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).toEqual({ kind: 'lost', txid: 'ff'.repeat(32) })
+    expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees)).toEqual(names ? { kind: 'lost', txid: 'ff'.repeat(32) } : { kind: 'lost' })
   })
 })
 
@@ -276,6 +288,7 @@ describe('fallback on Bitcoin', () => {
     bitcoin.time = DEADLINE + 1
     expect(await step()).toEqual({ kind: 'published', txid })
     expect(await step()).toEqual({ kind: 'waiting', txid })
+    expect(await exitToFallback(plan, bitcoin, bitcoin.fees, { rate: 50, replace: true })).toEqual({ kind: 'published', txid })
     bitcoin.mine()
     expect(await step()).toEqual({ kind: 'done', txid })
   })
@@ -303,11 +316,12 @@ describe('fallback on Bitcoin', () => {
     expect((await exitToFallback(inBlocks, bitcoin, bitcoin.fees)).kind).toBe('published')
   })
 
-  it('shows the attack that the defense stops: the older fallback is valid until the next transaction is on Bitcoin', async () => {
+  it.each([true, false])('shows the attack that the defense stops (explorer names the transaction: %s)', async (names) => {
+    bitcoin.namesSpender = names
     const { plan } = await openTrade()
     await publishAll(locked)
     bitcoin.time = DEADLINE + 1_000_000
-    const defended = Object.assign(new TestBitcoin(root), { height: bitcoin.height, time: bitcoin.time })
+    const defended = Object.assign(new TestBitcoin(root), { height: bitcoin.height, time: bitcoin.time, namesSpender: names })
     for (const [txid, block] of bitcoin.confirmed) defended.confirmed.set(txid, block)
     // Nobody watches: the older fallback succeeds.
     expect((await exitToFallback(plan, bitcoin, bitcoin.fees)).kind).toBe('published')

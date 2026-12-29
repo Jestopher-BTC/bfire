@@ -105,7 +105,7 @@ BFIRE_LIVE_TESTS=1 BFIRE_LIVE_EXIT=1 BFIRE_FUNDED_KEYS=/path/keys.json npx vites
 
 Pass: all 13 cases succeed, three runs in a row.
 
-**Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3.
+**Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3. Case 12 passed three times. In case 13, the watch stopped the attack in every run. The transaction ids are in the pull request of package 3b.
 
 ### Gate C: independent review
 
@@ -160,6 +160,8 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 | **Fallback owner.** The fallback is fixed to the BFire maintainer address (decided 2026-12-29). A person who controls that address must not trade with this contract. Review this when a neutral charity publishes an Arkade address. | Jesse | Later review |
 | **Operator key.** Confirm the pinned mainnet operator key against `https://arkade.computer/v1/info`. A wrong pin stops all trades, and loses no funds. | Claude | Gate D |
 | **Operator key change.** Each change needs a new pin and an app release before new trades can start. | Jesse | Always |
+| **Agreed payout on Bitcoin.** After the contract output is on Bitcoin, the traders can still agree on a payout through the `exit` leaf. No code builds that transaction yet. Without it, only the fallback is possible. | Claude | Gate D |
+| **Fee coins.** The exit and the watch need confirmed coins on Bitcoin for the miner fees. The app has no such wallet yet. | Claude | Package 4 |
 | Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
 | A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
 | The Arkade SDK version stays pinned. A change must keep the test vectors the same. | Both | Always |

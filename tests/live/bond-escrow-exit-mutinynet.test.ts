@@ -128,7 +128,12 @@ describe.skipIf(!RUN)('the exit to Bitcoin on Mutinynet', () => {
       operatorProvider: new RestOperatorProvider(OPERATOR), indexerProvider: indexer, onchainProvider: bitcoin,
       storage: { walletRepository: new InMemoryWalletRepository(), contractRepository: new InMemoryContractRepository() },
     })
-    const inputs = await wallet.getVtxos()
+    let inputs = await wallet.getVtxos()
+    // A new wallet can show no coins until its first sync is complete.
+    for (let i = 0; i < 12 && inputs.length === 0; i++) {
+      await sleep(5_000)
+      inputs = await wallet.getVtxos()
+    }
     const total = inputs.reduce((sum, { value }) => sum + value, 0)
     const outputs: { address: string; amount: bigint }[] = []
     for (const test of ['fallback', 'defense']) {

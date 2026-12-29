@@ -13,12 +13,12 @@
     "test:reload": "node scripts/reload.mjs"
   },
   "dependencies": {
-    "@arkade-os/compiler": "0.2.0",
+    "@arkade-os/compiler": "0.3.1",
     "@arkade-os/sdk": "^0.5.25",
     "@arkade-os/swap": "^0.1.27",
     "buffer": "^6.0.3",
     "leaflet": "^1.9.4",
-    "nostr-tools": "^2.26.1",
+    "nostr-tools": "^2.27.0",
     "qrcode": "^1.5.4",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
@@ -38,7 +38,7 @@
     "oxlint": "^1.98.0",
     "playwright-core": "^1.66.1",
     "typescript": "~7.1.2",
-    "vite": "^8.4.5",
+    "vite": "^8.4.6",
     "vite-plugin-pwa": "^2.0.0",
     "vitest": "^5.1.2"
   }

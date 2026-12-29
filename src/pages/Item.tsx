@@ -60,7 +60,7 @@ export function ItemPage() {
     }
     return itemId
   }, [itemId, routeDTag, routePubkey])
-  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setSandbox } = useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setListingRestock, setSandbox } = useAppState()
   const navigate = useNavigate()
   const location = useLocation()
   const justPublished = Boolean((location.state as { sellerSetup?: boolean } | null)?.sellerSetup)
@@ -73,6 +73,8 @@ export function ItemPage() {
   const [soldBusy, setSoldBusy] = useState(false)
   const [soldError, setSoldError] = useState('')
   const [soldDone, setSoldDone] = useState(false)
+  const [restockBusy, setRestockBusy] = useState(false)
+  const [restockError, setRestockError] = useState('')
 
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
@@ -231,11 +233,12 @@ export function ItemPage() {
             return distance ? ` · ${distance}` : ''
           })()}
         </p>
-          {ownListing || listing.scenarioBadge || isBtcListing(listing) ? (
+          {ownListing || listing.scenarioBadge || isBtcListing(listing) || listing.restock ? (
             <p className="tag-row">
               {ownListing ? <span className="listing-pill">Your listing</span> : null}
               {isBtcListing(listing) ? <span className="listing-pill">{btcSideLabel(listingBtcSide(listing))}</span> : null}
               {listing.scenarioBadge ? <span className="listing-pill">{listing.scenarioBadge}</span> : null}
+              {listing.restock ? <span className="listing-pill">More available</span> : null}
             </p>
           ) : null}
         </div>
@@ -262,6 +265,31 @@ export function ItemPage() {
             ) : listing.status === 'pending' ? (
               <p className="sold-note">This listing is hidden while a trade is in escrow.</p>
             ) : null}
+            {session?.pubkey && listing.pubkey === session.pubkey && !listing.sample ? (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={Boolean(listing.restock)}
+                  disabled={restockBusy}
+                  onChange={(event) => {
+                    const next = event.target.checked
+                    setRestockBusy(true)
+                    setRestockError('')
+                    notify(next ? 'Keeping this listing live…' : 'Updating this listing…', 'working')
+                    void setListingRestock(current, next)
+                      .then(() => notify('Updated ✓'))
+                      .catch((error) => {
+                        const message = error instanceof Error ? error.message : 'Could not update this listing.'
+                        setRestockError(message)
+                        notify(message, 'error')
+                      })
+                      .finally(() => setRestockBusy(false))
+                  }}
+                />
+                I have more of this item; don't remove this listing
+              </label>
+            ) : null}
+            {restockError ? <p className="error">{restockError}</p> : null}
             {canMarkSold ? (
               <button
                 type="button"

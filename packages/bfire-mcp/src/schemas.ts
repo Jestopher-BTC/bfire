@@ -38,6 +38,10 @@ export const createListingSchema = {
   shippingRegion: z.enum(['worldwide', 'us', 'eu', 'custom']).optional(),
   radiusKm: z.number().positive().optional(),
   expirationHours: z.number().int().positive().optional(),
+  restock: z
+    .boolean()
+    .optional()
+    .describe('When true, the listing stays published after offers and locked trades so more buyers can trade.'),
   dry_run: dryRunSchema,
 }
 

@@ -1,5 +1,5 @@
 import type { Listing } from '../types'
-import { listingImages } from '../protocol/listing'
+import { listingImages, listingRestockFromEvent } from '../protocol/listing'
 import { loadJson, saveJson, STORAGE_KEYS } from './storage'
 
 function slimListingImage(url: string): string {
@@ -12,6 +12,7 @@ export function normalizeStoredListing(item: Listing): Listing {
     ...item,
     images,
     image: images[0] ?? slimListingImage(item.image || ''),
+    restock: item.restock === true || listingRestockFromEvent(item.event),
   }
 }
 

@@ -1,0 +1,359 @@
+# Contract profile: bond-escrow-arkade/1
+
+**Status:** Draft 7, 2026-12-29. Beta software. Trade only amounts that you can afford to lose.
+**For:** [BFire Protocol v0.3](bfire-protocol-v0.3.md)
+
+Both traders lock a deposit. The buyer also locks the price. Both must sign to pay out the funds before the deadline. If they do not settle, all funds go to a fallback destination and neither trader gets them.
+
+The contract uses Arkade virtual outputs. Every path needs the signatures of both traders. Before any funds lock, both traders sign the payment to the fallback. Bitcoin itself enforces the signatures and the time locks. The contract uses no Arkade Script.
+
+## 1. Unit and networks
+
+The unit is the satoshi. `network` is `bitcoin` or `mutinynet` (test network).
+
+## 2. Listing params
+
+```json
+{
+  "network": "bitcoin",
+  "operator": "https://arkade.computer",
+  "buyerDeposit": 50000,
+  "sellerDeposit": 100000,
+  "window": 1209600,
+  "fallback": "ark1..."
+}
+```
+
+`window` is the time in seconds from the offer to the deadline. These values are the seller's request. The offer sets the final terms. `operator` and `fallback` must be a pinned pair (section 3).
+
+## 3. Agreement params and party data
+
+`params`:
+
+| Field | Meaning | Limit |
+| --- | --- | --- |
+| `network` | See section 1. | |
+| `operator` | URL of the Arkade operator. | Pinned |
+| `operatorKey` | The operator's signer key, x-only. | Pinned, and equal to the live key at lock time |
+| `exitDelay` | The operator's `unilateralExitDelay`. | Equal to the live value at lock time. |
+| `buyerDeposit` | Sats that the buyer locks in addition to the price. | At least the operator's `dust` |
+| `sellerDeposit` | Sats that the seller locks. | At least the operator's `dust` |
+| `deadline` | Unix time when the funds can go to the fallback. | At least 24 hours after the lock. Section 8 has the limit for a later deadline. |
+| `advance` | Total sats already paid to the seller as early payouts. | 0 in an offer. Section 8 has the limits. |
+| `fallback` | Arkade address that gets the funds at the deadline. | Pinned |
+
+`buyer.contract` and `seller.contract`:
+
+| Field | Meaning |
+| --- | --- |
+| `key` | An x-only key for this trade only. The two keys MUST differ. |
+| `payout` | The Arkade address that gets this party's payouts. |
+
+The agreement fixes `operatorKey` and `exitDelay`. Both apps can then build the same contract again after the operator changes its key.
+
+**Pinned values.** `operator`, `operatorKey` and `fallback` MUST together match one entry in this list. An app MUST refuse all other values. A trader who controls the fallback gets all funds at the deadline, so neither trader can choose it.
+
+| Network | Operator | Operator key | Fallback |
+| --- | --- | --- | --- |
+| `bitcoin` | `https://arkade.computer` | `8202bebddeb1f7442803897a85eaf3ce9254d07df0172fc3725ab5f0d097779c` | `ark1qzpq904am6clw3pgqwyh4p02708fy4xs0hcpwt7rwfdttuxsjamec47fusennvmyvdpzaev4sklu3tat85lpn490eyjmrcuv5cvsq2c7pflame` (BFire Protocol Maintainers) |
+| `mutinynet` | `https://mutinynet.arkade.sh` | `301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127a` | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls` (test key, public) |
+
+- An Arkade address contains the operator key. A new operator key needs a new entry, with a new fallback address.
+- The newest entry applies to new trades. Old entries stay in the list, so that open trades can finish.
+- A different operator or a different beneficiary needs a new entry in this profile, or a different profile.
+- The `fallback` MUST differ from both `payout` addresses.
+- A person who controls a pinned fallback must not trade with this profile, because the deposits do not protect the other trader.
+
+## 4. Construction
+
+The locked total is `T = price + buyerDeposit + sellerDeposit - advance`.
+
+**Script keys.** Each trader's script key is the party `key` with a BIP 341 tweak: `Q = P + H_TapTweak(P || agreementHash) * G`. A trader signs with the tweaked secret key. A change to any term then changes both script keys and the contract address. No signature fits another agreement.
+
+The contract is a Taproot output with three leaves, in this order:
+
+| Leaf | Signers | Condition | Use |
+| --- | --- | --- | --- |
+| `settle` | Buyer, seller, operator | None | Each settlement and amendment |
+| `expire` | Buyer, seller, operator | Absolute time lock at `deadline` | The fallback payment, inside Arkade |
+| `exit` | Buyer, seller | Relative time lock of `exitDelay` | The fallback payment or an agreed payout, on Bitcoin, without the operator |
+
+The scripts are the standard Arkade forms `MultisigTapscript`, `CLTVMultisigTapscript` and `CSVMultisigTapscript`, with the keys in the order of the table. The Taproot tree is the Arkade `VtxoScript` of the three leaves. An `exitDelay` of 512 or more is in seconds, and a smaller value is in blocks.
+
+### 4.1 The fallback signatures
+
+For each contract output, both traders sign two transactions before the output exists. Each one pays the full amount `T` to `fallback`.
+
+| Transaction | Path | Valid |
+| --- | --- | --- |
+| `offchain` | `expire`, as an Arkade transaction with one output of `T` and the anchor | From `deadline`, with the operator's signature |
+| `onchain` | `exit`, as a Bitcoin transaction of version 3 with `nLockTime = deadline`, the sequence for `exitDelay`, one output of `T` and the anchor | From `deadline`, and at least `exitDelay` after the contract output is on Bitcoin. No operator is necessary. |
+
+Both traders can calculate the outpoint in advance, because a transaction id does not include signatures. In messages, the signatures have this form:
+
+```json
+{"offchain": {"tx": "<PSBT, base64>", "checkpoints": ["<PSBT, base64>"]}, "onchain": "<PSBT, base64>"}
+```
+
+**A party MUST NOT sign a lock or an amendment before it has checked and saved the other trader's two fallback signatures for the new contract output.** Each trader can then enforce the deadline alone.
+
+## 5. Lock
+
+The parties fund the contract in one Arkade transaction. The funds of one party never enter the contract alone.
+
+**Step 1.** Each party sends `lock` with its coins:
+
+```json
+{
+  "step": "coins",
+  "attempt": 1,
+  "coins": [{"txid": "...", "vout": 0, "value": 160000, "leaf": "...", "tree": "..."}],
+  "change": "ark1..."
+}
+```
+
+`leaf` and `tree` are the spend path and the Taproot tree of the coin, in the encoding of the Arkade SDK. The buyer's coins MUST total at least `price + buyerDeposit`. The seller's coins MUST total at least `sellerDeposit`. Change MUST be 0 or at least `dust`.
+
+**Step 2.** Each party builds the same transaction:
+
+- Inputs: all of the seller's coins, then all of the buyer's coins, in the order sent.
+- Output 0: `T` to the contract.
+- Next outputs: seller change, then buyer change. Omit a change output of 0.
+- The Arkade SDK then adds its standard anchor output.
+
+**Step 3.** Each party does the checks below. Then it signs the fallback for output 0 of this transaction and sends it:
+
+```json
+{"step": "fallback", "attempt": 1, "offchain": {}, "onchain": "..."}
+```
+
+**Step 4.** The seller checks the buyer's fallback signatures. Then the seller signs its own inputs and sends:
+
+```json
+{"step": "sign", "attempt": 1, "tx": "<PSBT, base64>", "checkpoints": ["<PSBT, base64>"]}
+```
+
+**Step 5.** The buyer checks the seller's fallback signatures and the seller's lock signatures. Then the buyer signs its own inputs and submits the complete transaction to the operator at once. The buyer MUST NOT send its lock signature to the seller. Only the buyer can then hold a complete lock.
+
+**Lock window.** The buyer MUST NOT sign more than 10 minutes after the time of the seller's `sign` message. If the operator does not show the lock after 10 minutes, the seller's app MUST withdraw automatically, as described below. A late lock is then impossible.
+
+**Checks before a party signs:**
+
+1. The operator's live key, exit delay and dust limit agree with section 3.
+2. The deadline is at least 24 hours away.
+3. The operator shows each coin as unspent, with the stated value.
+4. Each coin expires at least 48 hours after the deadline. The contract gets the earliest expiry of its coins. Coins with a later expiry leave more time for a later deadline.
+5. The transaction matches step 2 exactly.
+6. The keys, the agreement and the signed data are saved.
+
+The times and values in checks 1, 3 and 4 MUST come from the app's own query to the operator, and not from the other trader. If the operator does not show an expiry, the check fails.
+
+**Last lock time.** This is `deadline - 86400`. An accepted trade lapses at this time if the funds are not locked.
+
+**Retry and withdrawal.** Both parties use the same `attempt` number in one transaction. A signed attempt stays valid until one of its coins is spent. A new attempt has a higher `attempt` number. It MUST include at least one of the same party's coins from each attempt that the party signed. Only one attempt can then succeed. To withdraw after signing, a party spends one of its own coins from that attempt to itself. The app MUST do this for each signed attempt before it marks a lapsed trade as Ended.
+
+## 6. Status
+
+An app reads the status from the operator's indexer.
+
+| Status | Evidence |
+| --- | --- |
+| Not locked | The operator does not show the lock transaction. |
+| Locked | Output 0 of the lock transaction, or of the last amendment, is unspent. Both apps know the transaction id, because they build the same transaction. |
+| Amended | That output is spent by a transaction whose output 0 pays the contract of an amended agreement. The app then reads the status of the new output. The trade stays Locked. |
+| Settled | That output is spent by a transaction that pays the `payout` addresses. The outputs give the allocation. A spend through `exit` is also Settled, and can pay any address that both parties signed for. |
+| Expired | That output is spent by a fallback transaction, and pays `fallback`. |
+
+An app MUST ignore other outputs at the contract address. If it cannot explain how the output was spent, it MUST NOT report an outcome or sign.
+
+While a trade is Locked, an app SHOULD read the status at least one time each day. It MUST save the result when it first sees a settlement or an expiry, because the operator is not an archive.
+
+## 7. Allocations and settlement
+
+| Allocation | Buyer | Seller |
+| --- | --- | --- |
+| Release | `buyerDeposit` | `price - advance + sellerDeposit` |
+| Refund | `price - advance + buyerDeposit` | `sellerDeposit` |
+
+Any other split is valid if the two amounts total `T` and each amount is 0 or at least `dust`.
+
+After an early payout, a refund does not return the advance. The seller keeps it, unless the parties agree to a split that repays it. An app MUST show this before the user approves an early payout.
+
+The settlement transaction spends the `settle` leaf:
+
+- Output 0 pays the seller's `payout`. Output 1 pays the buyer's `payout`.
+- Omit an output of 0.
+- The Arkade SDK then adds its standard anchor output.
+
+`contract` in `propose` and `approve` has the signer's data:
+
+```json
+{"tx": "<PSBT, base64>", "checkpoints": ["<PSBT, base64>"]}
+```
+
+| Action | Flow |
+| --- | --- |
+| Release | The buyer sends `propose` with a signature. The seller's app checks it, signs and submits. |
+| Refund or split | A party sends `propose` without a signature. The other party sends `approve` with a signature. The proposer signs and submits. |
+
+A signature in `propose` lets the other party choose the time of the payout. For this reason, refund and split proposals SHOULD omit it.
+
+This profile assumes that the operator charges no fee for these transactions. An operator with a fee needs a new profile version.
+
+## 8. Amendments
+
+An amendment follows section 6.5 of the core. It spends the `settle` leaf and moves the locked funds to a new contract, built from the amended agreement (section 4).
+
+**What can change:** `price`, `buyerDeposit`, `deadline` and `advance`. All other values stay the same.
+
+| Purpose | Change |
+| --- | --- |
+| Raise the payout to the seller by `n` | `price` + `n`, `buyerDeposit` - `n` |
+| Lower the payout to the seller by `n` | `price` - `n`, `buyerDeposit` + `n` |
+| Pay `n` to the seller now | `advance` + `n` |
+| Add time | Later `deadline` |
+
+One amendment can include several changes.
+
+**Limits:**
+
+1. `price + buyerDeposit` stays the same. An amendment moves funds that are already locked, and cannot add funds.
+2. `buyerDeposit` is at least `dust`. It is the most that an amendment can use to raise the price.
+3. `advance` does not decrease. An increase is at least `dust`.
+4. `advance` is at most `price` and less than `sellerDeposit`. A seller who takes an early payout and does not ship then loses more than the seller gains.
+5. The deadline does not become earlier. A later deadline is at least 48 hours before the expiry of the contract output. The new output keeps that expiry, because an amendment does not renew the coins.
+
+**Example.** The price is 100000, the buyer deposit is 50000 and the seller deposit is 100000. Shipping costs 5000 more than expected.
+
+| | Before | Adjust the payout only | Adjust and pay 5000 now |
+| --- | --- | --- | --- |
+| `price` | 100000 | 105000 | 105000 |
+| `buyerDeposit` | 50000 | 45000 | 45000 |
+| `advance` | 0 | 0 | 5000 |
+| Seller gets now | 0 | 0 | 5000 |
+| Stays locked | 250000 | 250000 | 245000 |
+| Seller gets at release | 200000 | 205000 | 200000 |
+| Buyer gets at release | 50000 | 45000 | 45000 |
+
+**Transaction:**
+
+- Input: the current contract output.
+- Output 0: the new `T` to the new contract.
+- Output 1: the increase in `advance` to the seller's `payout`. Omit it if the increase is 0.
+- The Arkade SDK then adds its standard anchor output.
+
+**Messages:**
+
+1. `propose` has `contract: {"fallback": {...}}`, with the proposer's fallback signatures for the new contract output. The proposer omits its signature for the amendment.
+2. `approve` has the approver's signature for the amendment in the form of section 7, and its own `fallback` signatures.
+3. The proposer checks both, signs last and submits.
+
+Neither trader can then complete an amendment that leaves the other trader without a fallback.
+
+**Checks before a party signs:**
+
+1. The current contract output is unspent, and the current deadline is not reached.
+2. The amended agreement obeys the limits above.
+3. The operator's live key, exit delay and dust limit agree with the agreement, and the operator shows the expiry of the current contract output. If they changed, the trade cannot be amended, and the parties must settle before the current deadline.
+4. The transaction matches the structure above exactly.
+5. The other trader's fallback signatures for the new contract output are correct and saved.
+6. The amended agreement and the signed data are saved.
+
+The parties SHOULD complete an amendment at least 24 hours before the current deadline, because both devices must be online.
+
+### 8.1 Deadline outcome
+
+After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline.
+
+If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
+
+The `settle` leaf stays valid until a fallback transaction completes. The first transaction wins. Apps MUST tell users to settle before the deadline.
+
+### 8.2 Exit copy
+
+The contract output is usually only inside Arkade. To publish it on Bitcoin, a trader needs each transaction from the confirmed batch to that output, with all signatures. This set is the *exit copy*.
+
+- An app MUST save an exit copy after the lock, after each amendment and after the settlement. The operator can be gone when the copy is necessary.
+- Before it saves the copy, the app MUST check that each transaction spends an output of the one before it, and that each signature is correct.
+- For the newest contract output, the app also saves the `onchain` fallback with both signatures.
+- The transactions pay no miner fee. The publisher adds a fee transaction to each one, through the anchor. The publisher needs confirmed coins on Bitcoin for this.
+- An exit copy has no secret keys. Each transaction pays only what both traders agreed to. Any device can publish it.
+
+**Cost.** The shortest path has 4 transactions and the fallback. With the fee transactions, the total is approximately 1900 vB. A coin with a long history has a longer path. An app SHOULD show the cost if it is a large part of `T`. For a small trade, the exit can cost more than it saves.
+
+### 8.3 Replaced contract outputs
+
+An amendment or a settlement spends a contract output inside Arkade. It does not cancel the `onchain` fallback of that output, because a signature cannot be withdrawn. A trader can publish the older output on Bitcoin and wait. After the older deadline and `exitDelay`, that trader can complete the older fallback. All funds then go to `fallback`. The attacker gets nothing, but the other trader loses their funds, also after a settlement.
+
+The next transaction in the exit copy spends the older output through `settle`. It has no time lock, so it can always be first.
+
+An app MUST do these steps for each trade that has a replaced contract output, until the coins of the trade expire:
+
+1. Look on Bitcoin for the transactions of all older contract outputs. The time between two checks MUST be less than half of `exitDelay`.
+2. If one is there, publish all the remaining transactions of the newest exit copy, one after the other. If only a part is on Bitcoin, the funds are not safe.
+3. If a check fails because of a network fault, report it. It is not proof that the output is absent.
+
+One device that is online is sufficient, and the two traders' devices can both do this. The operator can also publish the next transaction, but an app MUST NOT depend on that.
+
+## 9. Trust
+
+The **Arkade operator** is the only third party.
+
+| The operator can | The operator cannot |
+| --- | --- |
+| Refuse or delay a settlement, an amendment or the `offchain` fallback | Spend the contract output through any leaf without the signatures of both traders |
+| Report a false status | Move the funds before the deadline, or send them to a different address |
+| Sweep the funds after the coins expire | Change the terms or the deadline |
+| Help a former owner of a coin to spend it a second time, before the coin has a Bitcoin batch of its own | |
+
+- **Recent transactions depend on the operator.** An Arkade transaction is final on Bitcoin only when its coins are in a confirmed batch. Until then, an operator that works together with a person who owned an input can cancel the lock. The operator then breaks its protocol, and its own signatures prove it. All Arkade transactions have this limit.
+- **If the operator stops,** neither trader can freeze the funds. The traders can agree on a payout through `exit`. If they do not agree, either trader can complete the `onchain` fallback after the deadline. This is possible only before the coins expire.
+- **If the operator changes its key or its checkpoint script,** it can refuse the saved `offchain` fallback. The `onchain` fallback stays valid.
+- **When the coins expire,** the operator can sweep them. The 48-hour margin in section 5 gives time for the `offchain` fallback. If the operator stops, a trader must publish the exit copy (section 8.2) before the coins expire.
+- **An older contract output can come back.** One device must look at Bitcoin at least two times in each `exitDelay` (section 8.3). If no device is online for that time, a trader can send all funds to the fallback, also after a settlement.
+- **The withdrawal of a lock needs the seller's app.** The seller withdraws after the 10-minute lock window (section 5). If the seller's app is closed, a buyer can complete an old lock until the seller's app opens again. The terms are still the agreed terms, but the time until the deadline is shorter, and can be zero. An app SHOULD ask the seller to keep it open until the lock is complete or withdrawn.
+- **Data loss.** The fallback needs the saved signatures. If both traders lose their data, the funds stay locked until the coins expire.
+
+## 10. Worst case
+
+| Honest party | Most that the party can lose |
+| --- | --- |
+| Buyer | `price + buyerDeposit`, which includes any early payout |
+| Seller | The item and `sellerDeposit`, less any early payout |
+
+A trader who causes this loss also loses their own locked funds.
+
+After delivery, the buyer has already paid the price. Only `buyerDeposit` gives the buyer a reason to release. An app SHOULD warn the seller if `buyerDeposit` is less than 25% of the price. This is the v0.2 minimum.
+
+## 11. Test vector
+
+This vector continues from Appendix B of the core. The operator values are from Mutinynet.
+
+| Item | Value |
+| --- | --- |
+| Agreement hash | `ae13cf05aa67760a1d604bedb672cc9e397511bd8190a57e37216d274c6705f6` |
+| Total `T` | 250000 |
+| Buyer script key | `bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41` |
+| Seller script key | `82ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091b` |
+| `settle` leaf | `20bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `expire` leaf | `0400d2496bb17520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `exit` leaf | `03040040b27520bb646953d76a29a4e8258678f050dd1769dd3e02abbba55347b7ee0cf484ef41ad2082ebf98c0b71115e99c8800251a22c2763c7daed0ae104c2e36f2e1259e5091bac` |
+| Output script | `51203eaf066be333e191a5542122fbd4b49dcd77664b417341426c00f1e7ec0aa8a9` |
+| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85040qe47xvlpjxj4ggfzl02tf8wdwanykstng9pxcq83ulkq429fk3xv2j` |
+
+**Amendment** from Appendix B of the core:
+
+| Item | Value |
+| --- | --- |
+| New total `T` | 245000 |
+| Early payout to the seller | 5000 |
+| Amended agreement hash | `fb8917be41d9137f1f8542c3ac1fa3a693894e50094dde2e4d95e53931970ed2` |
+| Buyer script key | `c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30c` |
+| Seller script key | `1d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bd` |
+| `settle` leaf | `20c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `expire` leaf | `04800c536bb17520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdad20301078808e4f7bc0dadfe29e34b1df8eaf0108ef06b1722274075ebc107a127aac` |
+| `exit` leaf | `03040040b27520c7be666a184a09042359dcd3bf49ef4132de687082f86ca5cfd1f3b116b8e30cad201d0f2205ec96a24386e24c1d7cf0eb35f57d7058197d30e6ef8a0d81570cb8bdac` |
+| Output script | `51205e2ebe0da1c5456309b9549c28a5844cef4a239a3e020f25a211cea9914c82f5` |
+| Address | `tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf85h3whcx6r329vvymj4yu9zjcgn80fg3e50szpuj6yyww4xg5eqh4appvzj` |
+
+**Test status:** the vectors are in the automated tests. An offline operator reads the signers and the time locks from the scripts, checks real signatures, and runs full trades. **Mutinynet tests are still necessary.** They must show that the live operator accepts the `expire` leaf, and that Bitcoin accepts the `onchain` fallback. Do not use this profile with real funds before that.

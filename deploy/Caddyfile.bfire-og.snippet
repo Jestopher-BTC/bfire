@@ -1,6 +1,8 @@
 # Drop these matchers into the bfire.org site block, above the static PWA handler.
 # PNG sales cards always come from bfire-og. Listing HTML is rewritten only for
 # link-preview crawlers; normal browsers keep the zero-server static PWA.
+# public/robots.txt is copied to dist/robots.txt so Caddy can serve it as
+# 200 text/plain. Twitterbot checks robots.txt before fetching card images.
 
 handle /og/l/* {
 	reverse_proxy 127.0.0.1:8796
@@ -12,4 +14,17 @@ handle /og/l/* {
 }
 handle @listing_preview {
 	reverse_proxy 127.0.0.1:8796
+}
+
+# SPA fallback must skip crawler listing routes so those responses keep the
+# bfire-og Cache-Control value and do not also receive Cache-Control: no-cache.
+# /robots.txt is covered by `not file` once dist/robots.txt exists.
+@fallback {
+	not file
+	not path /l/*
+	not path /og/l/*
+}
+handle @fallback {
+	rewrite * /index.html
+	header Cache-Control "no-cache"
 }

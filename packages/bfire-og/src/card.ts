@@ -28,23 +28,73 @@ function escapeXml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function wrapTitle(title: string, maxChars: number, maxLines: number): string[] {
-  const words = clampText(title, 72).split(' ')
-  const lines: string[] = []
-  let current = ''
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word
-    if (next.length <= maxChars) {
-      current = next
-      continue
-    }
-    if (current) lines.push(current)
-    current = word
-    if (lines.length === maxLines - 1) break
+const DANGLING_TITLE_WORDS = new Set([
+  'a',
+  'an',
+  'and',
+  'at',
+  'by',
+  'for',
+  'from',
+  'in',
+  'of',
+  'on',
+  'or',
+  'the',
+  'to',
+  'with',
+  '-',
+  '–',
+  '—',
+])
+
+function ellipsizeTitleLine(line: string, maxChars: number): string {
+  const words = line.split(' ').filter(Boolean)
+  while (words.length > 1) {
+    const candidate = words.join(' ')
+    const last = words[words.length - 1]?.toLowerCase() ?? ''
+    if (`${candidate}…`.length <= maxChars && !DANGLING_TITLE_WORDS.has(last)) break
+    words.pop()
   }
-  if (current && lines.length < maxLines) lines.push(current)
-  if (lines.length === maxLines && words.join(' ').length > lines.join(' ').length) {
-    lines[maxLines - 1] = clampText(lines[maxLines - 1], maxChars)
+  let value = words.join(' ')
+  if (`${value}…`.length > maxChars) {
+    value = value.slice(0, Math.max(1, maxChars - 1)).trimEnd()
+    const lastSpace = value.lastIndexOf(' ')
+    if (lastSpace > 0) value = value.slice(0, lastSpace)
+  }
+  return value.endsWith('…') ? value : `${value}…`
+}
+
+export function wrapTitle(title: string, maxChars: number, maxLines: number): string[] {
+  const words = title.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean)
+  if (!words.length) return ['']
+  const lines: string[] = []
+  let index = 0
+  while (index < words.length && lines.length < maxLines) {
+    let line = ''
+    while (index < words.length) {
+      const word = words[index]
+      if (!line) {
+        if (word.length <= maxChars) {
+          line = word
+          index += 1
+          continue
+        }
+        line = `${word.slice(0, Math.max(1, maxChars - 1))}…`
+        index += 1
+        break
+      }
+      if (`${line} ${word}`.length <= maxChars) {
+        line = `${line} ${word}`
+        index += 1
+        continue
+      }
+      break
+    }
+    if (line) lines.push(line)
+  }
+  if (index < words.length && lines.length) {
+    lines[lines.length - 1] = ellipsizeTitleLine(lines[lines.length - 1], maxChars)
   }
   return lines
 }

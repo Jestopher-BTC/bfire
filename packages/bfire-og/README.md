@@ -18,6 +18,8 @@ CACHE_DIR=./cache PORT=8796 npm start
 - `GET /l/:pubkey/:dTag` → Open Graph HTML
 - `GET /og/l/:pubkey/:dTag.png` → 1200×630 PNG
 
+Relay lookup returns as soon as the first relay yields a matching `kind 30402` listing, with a 2000ms overall cap. A crawler HTML hit starts a background PNG render so the follow-up `/og/l/...png` request is usually already warm. Each request logs one stdout line (`GET /l/... 200 142ms cache=miss ua="Twitterbot/1.0"`).
+
 If relays time out or the listing is missing, HTML falls back to `https://bfire.org/og.jpg` and the site description. The process does not 500 on crawlers.
 
 ## Environment
@@ -28,7 +30,7 @@ If relays time out or the listing is missing, HTML falls back to `https://bfire.
 | `PORT` | `8796` |
 | `CACHE_DIR` | `/opt/bfire-og/cache` |
 | `BFIRE_OG_RELAYS` | ₿Fire default public relays |
-| `RELAY_TIMEOUT_MS` | `4000` |
+| `RELAY_TIMEOUT_MS` | `2000` |
 | `IMAGE_TIMEOUT_MS` | `3000` |
 | `IMAGE_MAX_BYTES` | `5242880` |
 

@@ -13,7 +13,7 @@ export const FALLBACK_TITLE = '₿Fire'
 export const FALLBACK_DESCRIPTION =
   'Buy and sell physical stuff with Bitcoin. Both sides lock a refundable deposit, paid with a Lightning Address.'
 
-export const RELAY_TIMEOUT_MS = 4_000
+export const RELAY_TIMEOUT_MS = 2_000
 export const IMAGE_TIMEOUT_MS = 3_000
 export const IMAGE_MAX_BYTES = 5 * 1024 * 1024
 export const PRICE_TIMEOUT_MS = 2_500
@@ -53,7 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): OgConfig {
     port: envInt('PORT', 8796),
     cacheDir: env.CACHE_DIR?.trim() || '/opt/bfire-og/cache',
     relays: relays.length ? relays : [...DEFAULT_RELAYS],
-    relayTimeoutMs: envInt('RELAY_TIMEOUT_MS', RELAY_TIMEOUT_MS),
+    relayTimeoutMs: Math.min(envInt('RELAY_TIMEOUT_MS', RELAY_TIMEOUT_MS), RELAY_TIMEOUT_MS),
     imageTimeoutMs: envInt('IMAGE_TIMEOUT_MS', IMAGE_TIMEOUT_MS),
     imageMaxBytes: envInt('IMAGE_MAX_BYTES', IMAGE_MAX_BYTES),
   }

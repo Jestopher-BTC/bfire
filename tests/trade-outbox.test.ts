@@ -7,6 +7,7 @@ import {
   latestTradeDelivery,
   markTradeDeliveryResult,
   markTradeDeliverySending,
+  tradeDeliveriesFor,
   tradeNeedsDeliveryRetry,
 } from '../src/protocol/tradeOutbox'
 import { createTradeSyncPolicy } from '../src/protocol/tradeSyncPolicy'
@@ -35,6 +36,7 @@ describe('trade delivery outbox', () => {
     const failed = markTradeDeliveryResult('rumor-2', { okCount: 0, relayCount: 5 })
     expect(deliveryLabel(failed)).toBe('Not delivered, retry')
     expect(latestTradeDelivery('trade_1')?.rumorId).toBe('rumor-2')
+    expect(tradeDeliveriesFor('trade_1').map((record) => record.rumorId)).toEqual(['rumor-1', 'rumor-2'])
     expect(tradeNeedsDeliveryRetry('trade_1')).toBe(true)
   })
 

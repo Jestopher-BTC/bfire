@@ -3147,15 +3147,18 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .proposal-banner { display: grid; gap: 8px; padding: 14px 16px; border: 2px solid var(--ember); border-radius: 12px; background: var(--accent-soft); }
 .proposal-banner-kicker { margin: 0; font-weight: 700; }
 .proposal-rejected { border-color: var(--danger, #a33); }
-.relay-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
-.relay-status-list { flex-basis: 100%; margin: 0; padding-left: 18px; color: var(--muted, #5c564e); }
+.relay-pip { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1; }
+.relay-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+.relay-dot.on { background: var(--good); }
+.relay-stuck { background: none; border: 0; padding: 0; color: var(--warn); font-size: 11px; font-weight: 500; min-height: 0; }
 .action-bar { display: grid; gap: 8px; text-align: center; font-size: 14px; }
 
 /* ---------- Trade ---------- */
 .page:has(.trade-screen) { width: min(1120px, calc(100% - 32px)); }
 .trade-screen { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
 .trade-head { display: grid; gap: 18px; }
-.trade-head-item { display: flex; align-items: center; gap: 14px; }
+.trade-head-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.trade-head-item { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .trade-head-item img { width: 56px; height: 56px; object-fit: cover; border-radius: 12px; }
 .trade-head h1 { font-family: var(--font-sans); font-size: 17px; font-weight: 600; letter-spacing: 0; line-height: 1.3; }
 .trade-head p { margin: 0; font-size: 14px; }

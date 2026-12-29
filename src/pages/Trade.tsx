@@ -5,8 +5,7 @@ import { useAppState } from '../state/AppState'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
 import { runLiveEscrowExclusively } from '../ark/liveEscrowRun'
 import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
-import { deliveryLabel, latestTradeDelivery } from '../protocol/tradeOutbox'
-import { relayConnectionSnapshot } from '../lib/protocolSyncLog'
+import { TradeRelayIndicator } from '../components/TradeRelayIndicator'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { sellerTopUpError } from '../protocol/payoutAdjust'
@@ -122,54 +121,6 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
   return null
 }
 
-function TradeRelayStatus({
-  tradeId,
-  customRelays,
-  epoch,
-  onRetry,
-  onReconnect,
-}: {
-  tradeId: string
-  customRelays: string[]
-  epoch: number
-  onRetry: () => void
-  onReconnect: () => void
-}) {
-  const [tick, setTick] = useState(0)
-  useEffect(() => {
-    const timer = window.setInterval(() => setTick((value) => value + 1), 2000)
-    return () => window.clearInterval(timer)
-  }, [])
-  const relays = relayConnectionSnapshot(customRelays)
-  const connected = relays.filter((relay) => relay.connected).length
-  const delivery = latestTradeDelivery(tradeId)
-  void epoch
-  void tick
-  return (
-    <div className="relay-status" data-relay-status="true">
-      <span>
-        Relays: {connected} of {relays.length} connected
-      </span>
-      <button type="button" className="quiet-link tap" onClick={onReconnect}>
-        Reconnect
-      </button>
-      {delivery ? <span data-delivery-state="true">{deliveryLabel(delivery)}</span> : null}
-      {delivery?.status === 'failed' ? (
-        <button type="button" className="quiet-link tap" onClick={onRetry}>
-          Retry
-        </button>
-      ) : null}
-      <ul className="relay-status-list">
-        {relays.map((relay) => (
-          <li key={relay.url}>
-            {relay.url.replace(/^wss:\/\//, '')}: {relay.connected ? 'connected' : relay.lastError || 'disconnected'}
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
-
 const FUNDING_RECOVERY_RETRY_MS = [750, 1500, 3000]
 
 function delay(ms: number): Promise<void> {
@@ -178,7 +129,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, reconnectRelays } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -742,16 +693,20 @@ export function TradePage() {
         </div>
       ) : null}
 
-      <TradeHeader trade={trade} previewOfferMethod={trade.stage === 'idle' ? offerPreviewMethod : null} />
-      {!stored.demo && !sandbox ? (
-        <TradeRelayStatus
-          tradeId={stored.id}
-          customRelays={customRelays}
-          epoch={outboxEpoch}
-          onRetry={() => void retryTradeDelivery(stored.id)}
-          onReconnect={() => reconnectRelays()}
-        />
-      ) : null}
+      <TradeHeader
+        trade={trade}
+        previewOfferMethod={trade.stage === 'idle' ? offerPreviewMethod : null}
+        status={
+          !stored.demo && !sandbox ? (
+            <TradeRelayIndicator
+              tradeId={stored.id}
+              customRelays={customRelays}
+              epoch={outboxEpoch}
+              onRetry={() => void retryTradeDelivery(stored.id)}
+            />
+          ) : null
+        }
+      />
       {timer && !finished && (!schedule || timer.runningLow) ? (
         <p className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
           {timer.label}

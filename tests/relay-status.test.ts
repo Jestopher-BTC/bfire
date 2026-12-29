@@ -31,9 +31,50 @@ describe('relay status lookup', () => {
   })
 
   it('matches nostr-tools pool keys that include a trailing slash', async () => {
-    const { relayStatusLookupKeys } = await import('../src/lib/protocolSyncLog')
+    const { relayStatusLookupKeys, relayConnected, shouldResetDisconnectedPool } = await import('../src/nostr/relayStatus')
     expect(relayStatusLookupKeys('wss://relay.primal.net')).toContain('wss://relay.primal.net/')
     expect(new URL('wss://relay.primal.net').toString()).toBe('wss://relay.primal.net/')
+
+    const status = new Map(DEFAULT_RELAYS.map((url) => [`${url}/`, true]))
+    expect(DEFAULT_RELAYS.every((url) => relayConnected(status, url))).toBe(true)
+    expect(shouldResetDisconnectedPool(status, [...DEFAULT_RELAYS])).toBe(false)
+  })
+
+  it('resets the pool only when every configured relay is actually down', async () => {
+    const { shouldResetDisconnectedPool } = await import('../src/nostr/relayStatus')
+    const down = new Map(DEFAULT_RELAYS.map((url) => [`${url}/`, false]))
+    expect(shouldResetDisconnectedPool(down, [...DEFAULT_RELAYS])).toBe(true)
+    expect(shouldResetDisconnectedPool(new Map(), [...DEFAULT_RELAYS])).toBe(false)
+
+    const oneUp = new Map(DEFAULT_RELAYS.map((url, index) => [`${url}/`, index === 0]))
+    expect(shouldResetDisconnectedPool(oneUp, [...DEFAULT_RELAYS])).toBe(false)
+  })
+
+  it('records delivery from publish acks, not from the connection snapshot', async () => {
+    const { deliveryLabel, markTradeDeliveryResult, markTradeDeliverySending } = await import('../src/protocol/tradeOutbox')
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: memoryStorage(),
+    })
+    markTradeDeliverySending({
+      rumorId: 'rumor-ack',
+      tradeId: 'trade_ack',
+      type: 'trade.split_propose',
+      seq: 9,
+    })
+    const delivered = markTradeDeliveryResult('rumor-ack', { okCount: 4, relayCount: 5 })
+    expect(delivered?.status).toBe('delivered')
+    expect(deliveryLabel(delivered)).toBe('Delivered to 4 relays')
+
+    markTradeDeliverySending({
+      rumorId: 'rumor-miss',
+      tradeId: 'trade_ack',
+      type: 'trade.split_propose',
+      seq: 10,
+    })
+    const failed = markTradeDeliveryResult('rumor-miss', { okCount: 0, relayCount: 5 })
+    expect(failed?.status).toBe('failed')
+    expect(deliveryLabel(failed)).toBe('Not delivered, retry')
   })
 
   it('reports a relay connected when the pool key has a trailing slash', async () => {

@@ -4,13 +4,24 @@ import { loadPayoutSweep } from '../ark/payoutSweep'
 import { fundingTxidFromTrade } from '../ark/settlement'
 import { buyerTradeKey, reducedFromStored, sellerTradeKey } from '../protocol/tradeRuntime'
 import { currentRelayPool, relayLastError } from '../nostr/relays'
+import { relayConnected } from '../nostr/relayStatus'
 import { activeRelays } from '../nostr/relayList'
+import { deliveryLabel, tradeDeliveriesFor, type TradeDeliveryStatus } from '../protocol/tradeOutbox'
 import type { StoredTrade } from '../types'
 
 export interface ProtocolSyncLog {
   tradeId: string
   stage: string
   relays: Array<{ url: string; connected: boolean; lastError: string }>
+  deliveries: Array<{
+    rumorId: string
+    type: string
+    seq: number
+    status: TradeDeliveryStatus
+    okCount: number
+    relayCount: number
+    label: string
+  }>
   sequences: {
     buyerSeq: number
     sellerSeq: number
@@ -62,22 +73,6 @@ export function redactProtocolSyncLog(value: unknown): unknown {
   return output
 }
 
-/** nostr-tools stores pool keys as URL.toString(), which adds a trailing slash. */
-export function relayStatusLookupKeys(url: string): string[] {
-  const trimmed = url.replace(/\/+$/, '')
-  const keys = new Set<string>([url, trimmed, `${trimmed}/`])
-  try {
-    keys.add(new URL(url.includes('://') ? url : `wss://${url}`).toString())
-  } catch {
-    // Keep the raw forms when the relay string is not a URL.
-  }
-  return [...keys]
-}
-
-function statusConnected(status: Map<string, boolean>, url: string): boolean {
-  return relayStatusLookupKeys(url).some((key) => status.get(key) === true)
-}
-
 export function relayConnectionSnapshot(
   customRelays: string[] = [],
 ): Array<{ url: string; connected: boolean; lastError: string }> {
@@ -85,7 +80,7 @@ export function relayConnectionSnapshot(
   try {
     const status = currentRelayPool().listConnectionStatus()
     return urls.map((url) => {
-      const connected = statusConnected(status, url)
+      const connected = relayConnected(status, url)
       return {
         url,
         connected,
@@ -113,6 +108,15 @@ export function buildProtocolSyncLog(input: {
     tradeId: input.stored.id,
     stage: input.stored.trade.stage,
     relays: relayConnectionSnapshot(input.customRelays),
+    deliveries: tradeDeliveriesFor(input.stored.id).map((record) => ({
+      rumorId: record.rumorId,
+      type: record.type,
+      seq: record.seq,
+      status: record.status,
+      okCount: record.okCount,
+      relayCount: record.relayCount,
+      label: deliveryLabel(record),
+    })),
     sequences: {
       buyerSeq: reduced.lastSeqByAuthor[buyer] ?? 0,
       sellerSeq: reduced.lastSeqByAuthor[seller] ?? 0,

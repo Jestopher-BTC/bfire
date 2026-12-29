@@ -311,7 +311,7 @@ describe('TradeStepper', () => {
 
     const review = renderStep(stored.trade, 'seller')
     expect(stepperPrimaryButtons(review.container)).toHaveLength(1)
-    expect(screen.getByRole('button', { name: /Approve .* discount & release|Accept/ })).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Approve .* discount & release/ })).toBeTruthy()
   })
 
   it('lets buyer and seller exit after accept and before deposits lock, but only after confirm', async () => {

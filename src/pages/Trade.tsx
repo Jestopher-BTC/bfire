@@ -5,6 +5,8 @@ import { useAppState } from '../state/AppState'
 import { withTradeWriteLock } from '../protocol/tradeWriteLock'
 import { runLiveEscrowExclusively } from '../ark/liveEscrowRun'
 import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
+import { deliveryLabel, latestTradeDelivery } from '../protocol/tradeOutbox'
+import { relayConnectionSnapshot } from '../lib/protocolSyncLog'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { sellerTopUpError } from '../protocol/payoutAdjust'
@@ -120,6 +122,36 @@ function sellerActionForStatus(status: ListingStatus): { button: string; waiting
   return null
 }
 
+function TradeRelayStatus({
+  tradeId,
+  customRelays,
+  epoch,
+  onRetry,
+}: {
+  tradeId: string
+  customRelays: string[]
+  epoch: number
+  onRetry: () => void
+}) {
+  const relays = relayConnectionSnapshot(customRelays)
+  const connected = relays.filter((relay) => relay.connected).length
+  const delivery = latestTradeDelivery(tradeId)
+  void epoch
+  return (
+    <div className="relay-status" data-relay-status="true">
+      <span>
+        Relays: {connected} of {relays.length} connected
+      </span>
+      {delivery ? <span data-delivery-state="true">{deliveryLabel(delivery)}</span> : null}
+      {delivery?.status === 'failed' ? (
+        <button type="button" className="quiet-link tap" onClick={onRetry}>
+          Retry
+        </button>
+      ) : null}
+    </div>
+  )
+}
+
 const FUNDING_RECOVERY_RETRY_MS = [750, 1500, 3000]
 
 function delay(ms: number): Promise<void> {
@@ -128,7 +160,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -431,9 +463,10 @@ export function TradePage() {
   ): Promise<StoredTrade> {
     return withTradeWriteLock(current.id, () => {
       const latest = getStoredTrade(current.id) ?? current
-      const next = applyLocalAction(latest, session, role, type, body).stored
-      upsertTrade(next)
-      return next
+      const result = applyLocalAction(latest, session, role, type, body)
+      if (!result.applied) throw new Error(result.reason || 'That step was not accepted.')
+      upsertTrade(result.stored)
+      return result.stored
     })
   }
 
@@ -451,8 +484,10 @@ export function TradePage() {
       }
       if (type === 'trade.split_propose') {
         const sellerSats = Number(body.sellerSats)
-        const topUpError = sellerTopUpError(current.trade, sellerSats)
-        if (topUpError) throw new Error(topUpError)
+        if (body.amendRelease !== true) {
+          const topUpError = sellerTopUpError(current.trade, sellerSats)
+          if (topUpError) throw new Error(topUpError)
+        }
         if (liveSettlementRequired(current)) {
           assertSettleableSplit(current.trade.listing, Number(body.buyerSats))
         }
@@ -480,10 +515,18 @@ export function TradePage() {
         liveSettlementRequired(current) &&
         (type === 'trade.release' || type === 'trade.cancel_approve' || type === 'trade.split_accept')
       ) {
-        const action: SettlementAction =
-          type === 'trade.release' ? 'close' : type === 'trade.cancel_approve' ? 'cancel' : 'partial'
-        await settleLive(action)
-        return
+        if (!(type === 'trade.split_accept' && current.trade.splitRequest?.amendRelease)) {
+          const action: SettlementAction =
+            type === 'trade.release'
+              ? current.trade.agreedReleaseSplit
+                ? 'partial'
+                : 'close'
+              : type === 'trade.cancel_approve'
+                ? 'cancel'
+                : 'partial'
+          await settleLive(action)
+          return
+        }
       }
       let next = await writeLocal(current, type, payload)
       if (next.demo || next.trade.sandbox || !liveTradeUsesRealEscrow(next)) {
@@ -554,8 +597,12 @@ export function TradePage() {
       if (action !== 'forfeit' && escrowNeedsCheck(current)) {
         throw new Error(ESCROW_UNCONFIRMED_MESSAGE)
       }
-      if (action === 'partial' && current.trade.splitRequest) {
+      if (action === 'partial' && current.trade.splitRequest && !current.trade.splitRequest.amendRelease) {
         const topUpError = sellerTopUpError(current.trade, current.trade.splitRequest.sellerSats)
+        if (topUpError) throw new Error(topUpError)
+      }
+      if (action === 'partial' && !current.trade.splitRequest && current.trade.agreedReleaseSplit) {
+        const topUpError = sellerTopUpError(current.trade, current.trade.agreedReleaseSplit.sellerSats)
         if (topUpError) throw new Error(topUpError)
       }
       if (action === 'forfeit') {
@@ -678,6 +725,14 @@ export function TradePage() {
       ) : null}
 
       <TradeHeader trade={trade} previewOfferMethod={trade.stage === 'idle' ? offerPreviewMethod : null} />
+      {!stored.demo && !sandbox ? (
+        <TradeRelayStatus
+          tradeId={stored.id}
+          customRelays={customRelays}
+          epoch={outboxEpoch}
+          onRetry={() => void retryTradeDelivery(stored.id)}
+        />
+      ) : null}
       {timer && !finished && (!schedule || timer.runningLow) ? (
         <p className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
           {timer.label}
@@ -752,9 +807,20 @@ export function TradePage() {
             void act('trade.delivery_info', { mode, details, ...extra }),
           onHandoff: (mode: HandoffMode, details: string, photos?: string[]) =>
             void act('trade.fulfill', { mode, details, ...(photos ? { photos } : {}) }),
-          onRelease: () => void settleLive('close'),
+          onRelease: () =>
+            void settleLive(
+              liveSettlementRequired(stored) && trade.agreedReleaseSplit ? 'partial' : 'close',
+            ),
           onProposeSplit: (buyerSats, sellerSats) => void act('trade.split_propose', { buyerSats, sellerSats }),
-          onAcceptSplit: () => void settleLive('partial'),
+          onRequestShippingAmend: (extraSats, note) =>
+            void act('trade.split_propose', {
+              buyerSats: trade.payoff.happy.buyer - extraSats,
+              sellerSats: trade.payoff.happy.seller + extraSats,
+              amendRelease: true,
+              note,
+            }),
+          onAcceptSplit: () =>
+            trade.splitRequest?.amendRelease ? void act('trade.split_accept') : void settleLive('partial'),
           onDeclineSplit: () => void act('trade.split_decline'),
           onCancelRequest: (note = '') => {
             if (!tradeHasLockedSats(trade)) {

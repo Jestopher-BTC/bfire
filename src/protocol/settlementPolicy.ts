@@ -15,20 +15,34 @@ export function countersignRefusal(
   localRole: Role,
   proposal: SettlementWrapPayload,
 ): string | null {
-  const { cancelRequest, splitRequest } = stored.trade
+  const { cancelRequest, splitRequest, agreedReleaseSplit } = stored.trade
   switch (proposal.action) {
     case 'close':
+      if (agreedReleaseSplit) return 'Release must pay the agreed shipping amendment'
       return localRole === 'seller' ? null : 'Only the buyer can release payment'
     case 'cancel':
       return cancelRequest?.from === localRole ? null : 'This device never asked to cancel the trade'
     case 'partial': {
-      if (splitRequest?.from !== localRole) return 'This device never proposed a split'
-      const topUpError = sellerTopUpError(stored.trade, splitRequest.sellerSats)
-      if (topUpError) return topUpError
       const sats = (role: Role) => proposal.outputs.find((output) => output.role === role)?.sats ?? 0
-      return sats('buyer') === splitRequest.buyerSats && sats('seller') === splitRequest.sellerSats
-        ? null
-        : 'The split amounts differ from the ones this device proposed'
+      if (splitRequest?.amendRelease) {
+        return 'Approving extra shipping does not settle the escrow'
+      }
+      if (splitRequest) {
+        if (splitRequest.from !== localRole) return 'This device never proposed a split'
+        const topUpError = sellerTopUpError(stored.trade, splitRequest.sellerSats)
+        if (topUpError) return topUpError
+        return sats('buyer') === splitRequest.buyerSats && sats('seller') === splitRequest.sellerSats
+          ? null
+          : 'The split amounts differ from the ones this device proposed'
+      }
+      if (agreedReleaseSplit) {
+        const topUpError = sellerTopUpError(stored.trade, agreedReleaseSplit.sellerSats)
+        if (topUpError) return topUpError
+        return sats('buyer') === agreedReleaseSplit.buyerSats && sats('seller') === agreedReleaseSplit.sellerSats
+          ? null
+          : 'The release amounts differ from the agreed shipping amendment'
+      }
+      return 'This device never proposed a split'
     }
     case 'forfeit':
       // The builder checks the timeout, and the covenant pins the destination. No user signature is added.

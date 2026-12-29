@@ -3144,6 +3144,10 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .shipping-zone-callout dt { font-weight: 600; }
 .shipping-zone-callout dd { font-weight: 700; }
 .payout-adjust-delta { font-weight: 600; }
+.proposal-banner { display: grid; gap: 8px; padding: 14px 16px; border: 2px solid var(--ember); border-radius: 12px; background: var(--accent-soft); }
+.proposal-banner-kicker { margin: 0; font-weight: 700; }
+.proposal-rejected { border-color: var(--danger, #a33); }
+.relay-status { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; }
 .action-bar { display: grid; gap: 8px; text-align: center; font-size: 14px; }
 
 /* ---------- Trade ---------- */

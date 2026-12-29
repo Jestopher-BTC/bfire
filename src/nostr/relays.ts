@@ -130,14 +130,11 @@ export function installRelayResumeHandler(): void {
     tabWasHidden = false
     if (resumed) resetRelayConnections()
   })
-  window.addEventListener('pageshow', (event) => {
-    const persisted = Boolean((event as PageTransitionEvent).persisted)
-    if (tabWasHidden || persisted) {
-      tabWasHidden = false
-      resetRelayConnections()
-      return
-    }
-    notifyRelayReconnect('pageshow')
+  window.addEventListener('pageshow', () => {
+    // Mobile PWAs often resume with pageshow and no prior hidden visibility event.
+    // Dead sockets must be replaced before the next trade publish.
+    tabWasHidden = false
+    resetRelayConnections()
   })
   window.addEventListener('online', () => {
     resetRelayConnections()

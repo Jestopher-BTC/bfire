@@ -33,6 +33,7 @@ export const STORAGE_KEYS = {
   snapL402Endpoint: 'snapL402Endpoint',
   snapToListEnabled: 'snapToListEnabled',
   recoverySaved: 'recoverySaved',
+  tradeOutbox: 'tradeOutbox',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

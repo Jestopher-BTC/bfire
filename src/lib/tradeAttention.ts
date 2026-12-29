@@ -62,7 +62,11 @@ export interface TradeUpdateNoticeInput {
  * (OS notification, in-app toast, unread badge).
  */
 export function shouldSurfaceTradeUpdate(input: TradeUpdateNoticeInput): boolean {
-  if (input.applied === false) return false
+  const proposalNotice =
+    input.eventType === 'trade.split_propose' ||
+    input.eventType === 'trade.split_decline' ||
+    input.eventType === 'trade.cancel_request'
+  if (input.applied === false && !proposalNotice) return false
   if (isSilentTradeSyncEvent(input.eventType)) return false
   if (isRedundantFundingRetry(input.eventType, input.previous, input.next)) return false
   if (isViewingTradeInForeground(input.tradeId)) return false

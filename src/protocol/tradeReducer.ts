@@ -1,5 +1,11 @@
 import { computePayoff, splitPayoutError } from './payoff'
-import { sellerTopUpError } from './payoutAdjust'
+import {
+  SHIPPING_AMEND_NOTE_MAX_LEN,
+  isAmendReleaseBody,
+  sellerTopUpError,
+  shippingAmendError,
+  shippingExtraError,
+} from './payoutAdjust'
 import { FLAKE_SEC, MAX_TRADE_TIMEOUT_SEC, OFFER_EXPIRE_SEC, PROTOCOL_VERSION } from './constants'
 import {
   canonicalJson,
@@ -23,11 +29,15 @@ import {
 import { listingFromTradeSync, listingMetaFromListing, type TradeSyncListingMeta } from './tradeSync'
 import { parseCoordinatePair, parseWhat3Words } from '../lib/what3words'
 import { parseDeliveryPhotos } from '../lib/deliveryPhoto'
+import { agreedHandoffMode } from '../lib/tradeGuide'
 import type {
   DeliveryHistoryEntry,
+  AgreedReleaseSplit,
+  IgnoredProposal,
   Listing,
   OfferMethod,
   OfferTerms,
+  ProposalRejection,
   Role,
   SplitRequest,
   TradeChatMessage,
@@ -89,6 +99,9 @@ export interface ReducedTrade {
   handoffPhotos: string[]
   chat: TradeChatMessage[]
   splitRequest: SplitRequest | null
+  agreedReleaseSplit: AgreedReleaseSplit | null
+  proposalRejection: ProposalRejection | null
+  ignoredProposal: IgnoredProposal | null
   cancelRequest: TradeState['cancelRequest']
   partialDelta: number
   buyerSplitSats: number | null
@@ -159,6 +172,9 @@ function emptyReduced(tradeId: string, listing: Listing): ReducedTrade {
     handoffPhotos: [],
     chat: [],
     splitRequest: null,
+    agreedReleaseSplit: null,
+    proposalRejection: null,
+    ignoredProposal: null,
     cancelRequest: null,
     partialDelta: 0,
     buyerSplitSats: null,
@@ -206,6 +222,9 @@ function cloneState(state: ReducedTrade): ReducedTrade {
     buffered: [...state.buffered],
     log: [...state.log],
     splitRequest: state.splitRequest ? { ...state.splitRequest } : null,
+    agreedReleaseSplit: state.agreedReleaseSplit ? { ...state.agreedReleaseSplit } : null,
+    proposalRejection: state.proposalRejection ? { ...state.proposalRejection } : null,
+    ignoredProposal: state.ignoredProposal ? { ...state.ignoredProposal } : null,
     cancelRequest: state.cancelRequest ? { ...state.cancelRequest } : null,
     chat: state.chat.map((item) => ({ ...item })),
     deliveryHistory: (state.deliveryHistory ?? []).map((item) => ({ ...item })),
@@ -304,6 +323,19 @@ export function satsAreLocked(state: {
 
 export function trimCancelNote(note: string): string {
   return note.trim().slice(0, TRADE_CANCEL_NOTE_MAX_LEN)
+}
+
+export function trimShippingAmendNote(note: string): string {
+  return note.trim().slice(0, SHIPPING_AMEND_NOTE_MAX_LEN)
+}
+
+function agreedReleaseNeedsReceipt(state: ReducedTrade): boolean {
+  return agreedHandoffMode(state as unknown as TradeState) === 'ship'
+}
+
+function declineReason(body: Record<string, unknown>): string {
+  const reason = bodyString(body, 'reason').trim()
+  return reason.slice(0, SHIPPING_AMEND_NOTE_MAX_LEN)
 }
 
 function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): string | null {
@@ -413,6 +445,9 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       }
       if (role !== 'buyer') return 'Only the buyer can release payment'
       if (state.splitRequest || state.cancelRequest) return 'Finish the open request first'
+      if (state.agreedReleaseSplit && !state.receivedAt && agreedReleaseNeedsReceipt(state)) {
+        return 'Release waits until the buyer confirms receipt of the amended shipping payout'
+      }
       return null
     case 'trade.cancel_request':
       if (isTerminal(state.stage)) return 'Trade already ended'
@@ -435,19 +470,29 @@ function canApplyTransition(state: ReducedTrade, event: VerifiedTradeEvent): str
       const buyerSats = bodyNumber(envelope.body, 'buyerSats')
       const sellerSats = bodyNumber(envelope.body, 'sellerSats')
       if (buyerSats === null || sellerSats === null) return 'Split amounts missing'
-      return (
-        splitPayoutError(state.listing.priceSats, state.listing.bondRatio, buyerSats, sellerSats) ??
-        sellerTopUpError(state, sellerSats)
-      )
+      const payoutError = splitPayoutError(state.listing.priceSats, state.listing.bondRatio, buyerSats, sellerSats)
+      if (payoutError) return payoutError
+      if (isAmendReleaseBody(envelope.body)) {
+        const amendError = shippingAmendError(state, role)
+        if (amendError) return amendError
+        const payoff = computePayoff(state.listing.priceSats, state.listing.bondRatio)
+        const extra = sellerSats - payoff.happy.seller
+        if (buyerSats !== payoff.happy.buyer - extra) return 'Extra shipping must come out of the buyer deposit'
+        return shippingExtraError({ listing: state.listing, payoff }, extra)
+      }
+      return sellerTopUpError(state, sellerSats)
     }
     case 'trade.split_accept':
       if (!state.splitRequest) return 'No split to accept'
       if (!role || role === state.splitRequest.from) return 'The other person must accept the split'
+      if (state.splitRequest.amendRelease) return null
       return sellerTopUpError(state, state.splitRequest.sellerSats)
-    case 'trade.split_decline':
-      if (!state.splitRequest) return 'No split to decline'
-      if (!role || role === state.splitRequest.from) return 'The other person must decline the split'
+    case 'trade.split_decline': {
+      const open = state.splitRequest ?? state.ignoredProposal
+      if (!open) return 'No split to decline'
+      if (!role || role === open.from) return 'The other person must decline the split'
       return null
+    }
     case 'trade.forfeit':
       if (!(state.stage === 'locked' || state.stage === 'handoff' || state.stage === 'rolled')) {
         return 'Forfeit requires locked deposits'
@@ -635,6 +680,13 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
         next.log.push('Waiting for the other device to countersign and broadcast the Arkade settlement.')
         break
       }
+      if (next.agreedReleaseSplit) {
+        next.buyerSplitSats = next.agreedReleaseSplit.buyerSats
+        next.sellerSplitSats = next.agreedReleaseSplit.sellerSats
+        next.stage = 'partial'
+        next.log.push('Buyer released payment at the agreed shipping split.')
+        break
+      }
       next.stage = 'closed'
       next.log.push('Buyer released payment.')
       break
@@ -672,16 +724,38 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.log.push(role && requester === role ? 'The cancel request was withdrawn.' : 'The cancel request was declined.')
       break
     }
-    case 'trade.split_propose':
+    case 'trade.split_propose': {
+      const note = trimShippingAmendNote(bodyString(envelope.body, 'note'))
+      const amendRelease = isAmendReleaseBody(envelope.body)
       next.splitRequest = {
         from: role ?? 'buyer',
         buyerSats: bodyNumber(envelope.body, 'buyerSats') ?? 0,
         sellerSats: bodyNumber(envelope.body, 'sellerSats') ?? 0,
         createdAt: event.createdAt,
+        ...(amendRelease ? { amendRelease: true } : {}),
+        ...(note ? { note } : {}),
       }
-      next.log.push('A split proposal is waiting.')
+      next.proposalRejection = null
+      next.ignoredProposal = null
+      next.log.push(amendRelease ? 'The seller asked for extra shipping.' : 'A split proposal is waiting.')
       break
+    }
     case 'trade.split_accept':
+      if (next.splitRequest?.amendRelease) {
+        const payoff = computePayoff(next.listing.priceSats, next.listing.bondRatio)
+        const extraSats = next.splitRequest.sellerSats - payoff.happy.seller
+        next.agreedReleaseSplit = {
+          buyerSats: next.splitRequest.buyerSats,
+          sellerSats: next.splitRequest.sellerSats,
+          extraSats,
+          note: next.splitRequest.note,
+          proposedBy: next.splitRequest.from,
+          agreedAt: event.createdAt,
+        }
+        next.splitRequest = null
+        next.log.push('Both sides agreed to extra shipping. The release split changed. No sats moved.')
+        break
+      }
       if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
         next.log.push('Waiting for the other device to countersign and broadcast the Arkade split.')
         break
@@ -693,10 +767,21 @@ function applyTransition(state: ReducedTrade, event: VerifiedTradeEvent): Reduce
       next.splitRequest = null
       next.log.push('Both sides agreed to a split.')
       break
-    case 'trade.split_decline':
+    case 'trade.split_decline': {
+      const reason = declineReason(envelope.body)
+      const proposerDeclined = Boolean(next.splitRequest && role === next.splitRequest.from)
       next.splitRequest = null
-      next.log.push('The split proposal was declined.')
+      next.ignoredProposal = null
+      if (!proposerDeclined) {
+        next.proposalRejection = {
+          reason: reason || 'The other person declined this request.',
+          at: event.createdAt,
+          ...(envelope.body.notAccepted === true ? { notAccepted: true } : {}),
+        }
+      }
+      next.log.push(reason ? `The split proposal was not accepted: ${reason}` : 'The split proposal was declined.')
       break
+    }
     case 'trade.forfeit':
       if (liveEscrowCommitted(next) && typeof envelope.body.settleArkTxid !== 'string') {
         next.log.push('Waiting for timeout forfeit broadcast to the Arkade operator.')
@@ -869,6 +954,20 @@ function tryApply(state: ReducedTrade, event: VerifiedTradeEvent): ReduceResult 
   if (invalid) {
     const ignored = recordApplied(state, event)
     ignored.log.push(`Ignored ${event.envelope.type}: ${invalid}`)
+    if (event.envelope.type === 'trade.split_propose') {
+      const from = roleForAuthor(state, event.authorTradePubkey)
+      const buyerSats = bodyNumber(event.envelope.body, 'buyerSats')
+      const sellerSats = bodyNumber(event.envelope.body, 'sellerSats')
+      if (from && buyerSats !== null && sellerSats !== null) {
+        ignored.ignoredProposal = {
+          from,
+          buyerSats,
+          sellerSats,
+          reason: invalid,
+          rumorId: event.rumorId,
+        }
+      }
+    }
     const replayed = replayDeferredDelivery(ignored)
     return {
       state: replayed,
@@ -1143,6 +1242,7 @@ export function tradeStateHash(state: ReducedTrade): string {
       })),
       chat: state.chat.map((item) => ({ msgId: item.msgId, from: item.from, text: item.text, seq: item.seq, lamport: item.lamport })),
       splitRequest: state.splitRequest,
+      agreedReleaseSplit: state.agreedReleaseSplit,
       cancelRequest: state.cancelRequest,
       buyerSplitSats: state.buyerSplitSats,
       sellerSplitSats: state.sellerSplitSats,
@@ -1222,6 +1322,10 @@ export function viewTradeState(reduced: ReducedTrade, previous?: TradeState | nu
     cancelRequest: reduced.cancelRequest ?? null,
     partialRequest: null,
     splitRequest: reduced.splitRequest,
+    agreedReleaseSplit: reduced.agreedReleaseSplit,
+    proposalRejection: reduced.proposalRejection,
+    ignoredProposal: reduced.ignoredProposal,
+    peerNeedsUpdate: previous?.peerNeedsUpdate ?? null,
     offerExpiresAt: reduced.offerExpiresAt,
     lockDeadline: reduced.lockDeadline,
     acceptedAt: reduced.acceptedAt,

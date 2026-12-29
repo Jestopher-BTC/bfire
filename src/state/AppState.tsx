@@ -63,6 +63,13 @@ import { isLightningAddress, normalizeLightningAddress } from '../lib/lightning'
 import { notificationPermission, showTradeNotification } from '../lib/notifications'
 import { isViewingTradeInForeground, shouldSurfaceTradeUpdate } from '../lib/tradeAttention'
 import {
+  markTradeDeliveryResult,
+  markTradeDeliverySending,
+  tradeDeliveryFor,
+  tradeNeedsDeliveryRetry,
+} from '../protocol/tradeOutbox'
+import { currentRelayPool, resetRelayConnections } from '../nostr/relays'
+import {
   fetchTradeWraps,
   publishLiveTrade,
   publishSettlementWrap,
@@ -139,6 +146,8 @@ interface AppStateValue {
   markTradesRead: (tradeId?: string) => void
   refreshTradeSync: () => Promise<void>
   tradeSyncStatus: string
+  outboxEpoch: number
+  retryTradeDelivery: (tradeId: string) => Promise<void>
   tradeToast: TradeToast | null
   dismissTradeToast: () => void
   lud16Draft: string
@@ -235,6 +244,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [arkOpening, setArkOpening] = useState(false)
   const [unreadTradeIds, setUnreadTradeIds] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.unreadTrades, []))
   const [tradeSyncStatus, setTradeSyncStatus] = useState('')
+  const [outboxEpoch, setOutboxEpoch] = useState(0)
   const [tradeToast, setTradeToast] = useState<TradeToast | null>(null)
   const tradesRef = useRef(trades)
   const listingsRef = useRef(listings)
@@ -635,14 +645,34 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       try {
         for (const event of events) {
           if (event.envelope.type === 'trade.ack' || event.envelope.type === 'trade.resync') continue
-          if (!policy.beginSend(event.rumorId)) continue
+          const delivery = tradeDeliveryFor(event.rumorId)
+          const delivered = !delivery || delivery.status === 'delivered'
+          if (!policy.beginSend(event.rumorId, delivered)) continue
+          markTradeDeliverySending({
+            rumorId: event.rumorId,
+            tradeId: stored.id,
+            type: event.envelope.type,
+            seq: event.envelope.seq,
+          })
+          setOutboxEpoch((value) => value + 1)
           try {
             const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
               created,
               envelope: event.envelope,
             })
-            policy.markPublished(event.rumorId)
+            const okCount = new Set(result.results.flatMap((item) => item.ok)).size
+            const relayCount = Math.max(
+              result.results[0] ? result.results[0].ok.length + result.results[0].failed.length : 0,
+              okCount,
+            )
+            markTradeDeliveryResult(event.rumorId, { okCount, relayCount })
+            setOutboxEpoch((value) => value + 1)
+            if (okCount > 0) policy.markPublished(event.rumorId)
             if (result.message) setTradeSyncStatus(result.message)
+          } catch (error) {
+            markTradeDeliveryResult(event.rumorId, { okCount: 0, relayCount: 0 })
+            setOutboxEpoch((value) => value + 1)
+            throw error
           } finally {
             policy.endSend(event.rumorId)
           }
@@ -713,6 +743,13 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         return
       }
       if (
+        options?.eventType === 'trade.split_propose' &&
+        options.applied === false &&
+        !stored.trade.splitRequest
+      ) {
+        return
+      }
+      if (
         !shouldSurfaceTradeUpdate({
           tradeId: stored.id,
           created,
@@ -726,9 +763,16 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
       setUnreadTradeIds((prev) => (prev.includes(stored.id) ? prev : [stored.id, ...prev]))
       const title = created ? 'New trade' : 'Trade update'
+      const proposal =
+        options?.eventType === 'trade.split_propose' || options?.eventType === 'trade.cancel_request'
+      const declined = options?.eventType === 'trade.split_decline'
       const body = created
         ? `${stored.trade.listing.title} — a buyer started this trade.`
-        : `${stored.trade.listing.title} — the other person updated this trade.`
+        : proposal
+          ? `${stored.trade.listing.title} — the other person sent a request that needs your answer.`
+          : declined
+            ? `${stored.trade.listing.title} — the other app did not accept your request.`
+            : `${stored.trade.listing.title} — the other person updated this trade.`
       setTradeToast({ tradeId: stored.id, title, body })
       if (notificationPermission() === 'granted') {
         void showTradeNotification(title, body, `trade:${stored.id}`, `${window.location.origin}/trades/${stored.id}`)
@@ -803,6 +847,19 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           if (decision.kind === 'reject') {
             rememberWrapId(wrap.id)
             setTradeSyncStatus(`Blocked a settlement request. ${decision.reason}.`)
+            if (/receipt|amendment|extra shipping|does not settle/i.test(decision.reason)) {
+              upsertTrade(
+                {
+                  ...existing,
+                  trade: {
+                    ...existing.trade,
+                    peerNeedsUpdate:
+                      "The other person's app needs updating before this payout can settle. Funds stay locked.",
+                  },
+                },
+                { publish: false },
+              )
+            }
             diagLog('arkade', 'settlement-rejected', { tradeId: existing.id, reason: decision.reason }, 'warn')
             return
           }
@@ -960,6 +1017,22 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         }
         const incoming = verified.authorTradePubkey !== currentSession.tradePubkey
         let finalizeEvent: { rumorId: string; envelope: TradeEnvelope } | null = null
+        let declineEvent: { rumorId: string; envelope: TradeEnvelope } | null = null
+        if (
+          incoming &&
+          verified.envelope.type === 'trade.split_propose' &&
+          applied.ignored &&
+          next.trade.ignoredProposal
+        ) {
+          const declined = applyLocalAction(next, currentSession, localRole, 'trade.split_decline', {
+            reason: next.trade.ignoredProposal.reason,
+            notAccepted: true,
+          })
+          if (declined.applied) {
+            next = declined.stored
+            declineEvent = declined.event
+          }
+        }
         if (shouldSynthesizeFundFinalize(next)) {
           const timeoutAt = agreedTradeTimeoutAt(next)
           if (timeoutAt) {
@@ -976,7 +1049,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             previous: existing ?? null,
           })
         }
-        return { next, existing, applied, localRole, incoming, finalizeEvent }
+        return { next, existing, applied, localRole, incoming, finalizeEvent, declineEvent }
         })
         if (!locked) return
         if (!locked.existing) {
@@ -990,10 +1063,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         const applied = locked.applied
         const localRole = locked.localRole
         const finalizeEvent = locked.finalizeEvent
+        const declineEvent = locked.declineEvent
 
         if (!next.demo && currentSession.tradePubkey) {
           if (finalizeEvent) {
             await publishTradeEvents(next, [finalizeEvent])
+          }
+          if (declineEvent) {
+            await publishTradeEvents(next, [declineEvent])
           }
           const decision = decideIncomingTradeSync({
             stored: next,
@@ -1107,7 +1184,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (currentSession.tradePubkey) {
         for (const stored of tradesRef.current) {
           if (stored.demo || stored.trade.sandbox) continue
-          const unacked = tradeSyncPolicy.current.selectSends(pendingResend(stored, currentSession.tradePubkey))
+          const pending = pendingResend(stored, currentSession.tradePubkey)
+          const undelivered = pending.filter((event) => tradeDeliveryFor(event.rumorId)?.status !== 'delivered')
+          const unacked = [
+            ...undelivered,
+            ...tradeSyncPolicy.current.selectSends(
+              pending.filter((event) => tradeDeliveryFor(event.rumorId)?.status === 'delivered'),
+            ),
+          ]
           await publishTradeEvents(stored, unacked)
           if (isTradeFinished(stored.trade)) continue
           if (!tradeSyncPolicy.current.shouldEmitResync(stored.id)) continue
@@ -1145,6 +1229,26 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       void refreshTradeSync()
     })
   }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, refreshTradeSync])
+
+  useEffect(() => {
+    if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return
+      const status = [...currentRelayPool().listConnectionStatus().values()]
+      if (status.length > 0 && status.every((connected) => !connected)) {
+        resetRelayConnections()
+      }
+      const currentSession = sessionRef.current
+      if (!currentSession?.tradePubkey) return
+      for (const stored of tradesRef.current) {
+        if (stored.demo || stored.trade.sandbox) continue
+        if (!tradeNeedsDeliveryRetry(stored.id)) continue
+        void publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey))
+      }
+      setOutboxEpoch((value) => value + 1)
+    }, 12_000)
+    return () => window.clearInterval(timer)
+  }, [sandbox, session?.tradePubkey, session?.tradeSecretHex, publishTradeEvents])
 
   useEffect(() => {
     if (sandbox || !session?.tradePubkey || !session.tradeSecretHex) return
@@ -1305,6 +1409,14 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markTradesRead,
       refreshTradeSync,
       tradeSyncStatus,
+      outboxEpoch,
+      retryTradeDelivery: async (tradeId: string) => {
+        const currentSession = sessionRef.current
+        const stored = tradesRef.current.find((item) => item.id === tradeId)
+        if (!currentSession?.tradePubkey || !stored) return
+        resetRelayConnections()
+        await publishTradeEvents(stored, pendingResend(stored, currentSession.tradePubkey))
+      },
       tradeToast,
       dismissTradeToast,
       lud16Draft,
@@ -1362,6 +1474,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markTradesRead,
       refreshTradeSync,
       tradeSyncStatus,
+      outboxEpoch,
       tradeToast,
       dismissTradeToast,
       lud16Draft,

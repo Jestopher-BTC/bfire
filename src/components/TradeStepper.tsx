@@ -29,8 +29,13 @@ import {
   tradeEscrowCommitted,
 } from '../lib/tradeLedger'
 import { isValidPartialDelta, isValidSplitPayout, splitPayoutError } from '../protocol/payoff'
-import { sellerTopUpAllowed } from '../protocol/payoutAdjust'
-import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote } from '../protocol/tradeReducer'
+import {
+  proposalRejectionCopy,
+  sellerTopUpAllowed,
+  shippingAmendAllowed,
+  shippingExtraError,
+} from '../protocol/payoutAdjust'
+import { TRADE_CANCEL_NOTE_MAX_LEN, trimCancelNote, trimShippingAmendNote } from '../protocol/tradeReducer'
 import { parseWhat3Words } from '../lib/what3words'
 import { listingApproxPoint, listingFulfillment } from '../lib/listingLocation'
 import { UNVERIFIED_FORFEIT_WARNING, isVerifiedForfeitAddress } from '../lib/forfeitRegistry'
@@ -72,6 +77,7 @@ export interface TradeStepperActions {
   onHandoff?: (mode: HandoffMode, details: string, photos?: string[]) => void
   onRelease?: () => void
   onProposeSplit?: (buyerSats: number, sellerSats: number) => void
+  onRequestShippingAmend?: (extraSats: number, note: string) => void
   onAcceptSplit?: () => void
   onDeclineSplit?: () => void
   onCancelRequest?: (note?: string) => void
@@ -91,6 +97,7 @@ type ConfirmKind =
   | 'split'
   | 'accept-split'
   | 'decline-split'
+  | 'ship-amend'
   | 'cancel'
   | 'cancel-approve'
   | 'cancel-decline'
@@ -223,6 +230,8 @@ export function TradeStepper({
   const [handoffPhotos, setHandoffPhotos] = useState<string[]>(() => safeHandoffPhotos(trade.handoffPhotos))
   const [editingDelivery, setEditingDelivery] = useState(false)
   const [problemOpen, setProblemOpen] = useState(false)
+  const [shipExtraDraft, setShipExtraDraft] = useState('1000')
+  const [shipNoteDraft, setShipNoteDraft] = useState('')
   const parsedDiscount = /^\d+$/.test(discountDraft.trim()) ? Number(discountDraft.trim()) : null
   const discountValid = parsedDiscount !== null && isValidPartialDelta(trade.listing.priceSats, parsedDiscount)
   const parsedAdjust = /^\d+$/.test(adjustDraft.trim()) ? Number(adjustDraft.trim()) : null
@@ -261,6 +270,14 @@ export function TradeStepper({
   )
   const pendingTheirsCancel = Boolean(trade.cancelRequest && trade.cancelRequest.from !== role)
   const pendingTheirsSplit = Boolean(trade.splitRequest && trade.splitRequest.from !== role)
+  const pendingAmend = Boolean(trade.splitRequest?.amendRelease)
+  const parsedShipExtra = /^\d+$/.test(shipExtraDraft.trim()) ? Number(shipExtraDraft.trim()) : null
+  const shipAmendSplit =
+    parsedShipExtra !== null ? splitFromSellerExtra(trade, parsedShipExtra) : null
+  const shipAmendError =
+    parsedShipExtra === null
+      ? 'Enter extra shipping in whole sats'
+      : shippingExtraError(trade, parsedShipExtra, { live: !demo })
   const lockedSats = tradeHasLockedSats(trade)
   const depositsLocked = trade.stage === 'locked' || trade.stage === 'handoff' || trade.stage === 'rolled'
   const cancelNoteText = trade.cancelRequest?.note?.trim() ?? ''
@@ -359,6 +376,9 @@ export function TradeStepper({
     }
     if (confirm === 'accept-split') actions.onAcceptSplit?.()
     if (confirm === 'decline-split') actions.onDeclineSplit?.()
+    if (confirm === 'ship-amend' && parsedShipExtra !== null && !shipAmendError) {
+      actions.onRequestShippingAmend?.(parsedShipExtra, trimShippingAmendNote(shipNoteDraft))
+    }
     if (confirm === 'cancel') {
       actions.onCancelRequest?.(lockedSats ? trimCancelNote(cancelNote) : '')
       setCancelNote('')
@@ -415,12 +435,16 @@ export function TradeStepper({
                       ? 'Ask for a lower price?'
                         : confirm === 'split'
                         ? 'Adjust payout (shipping, tip, or partial refund)?'
-                        : confirm === 'accept-split'
-                          ? delta
+                          : confirm === 'accept-split'
+                          ? pendingAmend
+                            ? 'Approve extra shipping?'
+                            : delta
                             ? `Approve the ${formatAmount(delta)} discount and release?`
                             : sellerExtra
                               ? `Approve and release all funds (+${formatSats(sellerExtra)} to seller)?`
                               : 'Approve this payout adjustment and settle?'
+                          : confirm === 'ship-amend'
+                            ? 'Ask for extra shipping?'
                           : confirm === 'decline-split'
                             ? 'Decline this split?'
                             : confirm === 'cancel'
@@ -454,8 +478,12 @@ export function TradeStepper({
                       ? 'Confirm request'
                       : confirm === 'split'
                         ? 'Confirm payout adjustment'
-                        : confirm === 'accept-split'
-                          ? 'Confirm approve split'
+                          : confirm === 'accept-split'
+                          ? pendingAmend
+                            ? 'Confirm extra shipping'
+                            : 'Confirm approve split'
+                          : confirm === 'ship-amend'
+                            ? 'Confirm extra shipping request'
                           : confirm === 'decline-split'
                             ? 'Confirm decline split'
                             : confirm === 'cancel'
@@ -513,6 +541,62 @@ export function TradeStepper({
     <div className="trade-stepper">
       <article className="panel trade-step trade-next-step active" data-step={step} data-expanded="true" data-next-step="true">
         <div className="next-step-you">
+          {trade.proposalRejection ? (
+            <p className="proposal-banner proposal-rejected" role="status" data-proposal-rejection="true">
+              {proposalRejectionCopy(trade.proposalRejection.reason, trade.proposalRejection.notAccepted)}
+            </p>
+          ) : null}
+          {trade.peerNeedsUpdate ? (
+            <p className="proposal-banner" role="status">
+              {trade.peerNeedsUpdate}
+            </p>
+          ) : null}
+          {pendingTheirsSplit && trade.splitRequest ? (
+            <div className="proposal-banner" role="alert" data-incoming-proposal="true">
+              <p className="proposal-banner-kicker">Needs your answer</p>
+              {trade.splitRequest.amendRelease ? (
+                <p>
+                  Seller gets {formatAmount(trade.splitRequest.sellerSats)} at release instead of{' '}
+                  {formatAmount(trade.payoff.happy.seller)}.
+                </p>
+              ) : (
+                <p>
+                  The {otherRole(role)} sent a payout request. Buyer gets {formatAmount(trade.splitRequest.buyerSats)} ·
+                  seller gets {formatAmount(trade.splitRequest.sellerSats)}.
+                </p>
+              )}
+              {trade.splitRequest.note ? <p>Note: {trade.splitRequest.note}</p> : null}
+              {trade.splitRequest.amendRelease ? (
+                <p>Approving changes the release split. No sats move until the later release.</p>
+              ) : (
+                <p>This request needs your answer on this screen.</p>
+              )}
+              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
+                {trade.splitRequest.amendRelease
+                  ? 'Approve extra shipping'
+                  : delta
+                    ? `Approve ${formatAmount(delta)} discount & release`
+                    : sellerExtra
+                      ? `Approve and release all funds (+${formatSats(sellerExtra)} to seller)`
+                      : 'Accept'}
+              </button>
+              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
+                Decline
+              </button>
+            </div>
+          ) : null}
+          {pendingTheirsCancel ? (
+            <div className="proposal-banner" role="alert" data-incoming-proposal="true">
+              <p className="proposal-banner-kicker">Needs your answer</p>
+              <p>The {otherRole(role)} asks to cancel and refund everyone.</p>
+            </div>
+          ) : null}
+          {trade.agreedReleaseSplit && !isTradeFinished(trade) ? (
+            <p className="proposal-banner" role="status" data-agreed-amendment="true">
+              Seller gets {formatAmount(trade.agreedReleaseSplit.sellerSats)} at release instead of{' '}
+              {formatAmount(trade.payoff.happy.seller)}. Funds stay locked until release.
+            </p>
+          ) : null}
           <h2 className="whose-turn">{turn}</h2>
           {schedule && !pendingMine && !pendingTheirsCancel && !pendingTheirsSplit ? (
             <StepSchedule schedule={schedule} role={role} />
@@ -826,7 +910,48 @@ export function TradeStepper({
             </div>
           ) : null}
 
-          {pendingTheirsSplit && trade.splitRequest ? (
+          {role === 'seller' && shippingAmendAllowed(trade) && !pendingTheirsCancel && !pendingTheirsSplit && !pendingMine ? (
+            <div className="stack" data-shipping-amend="true">
+              <p>Ask the buyer to add extra shipping before you ship. Approval does not release funds.</p>
+              <label>
+                Extra shipping (sats)
+                <input
+                  inputMode="numeric"
+                  value={shipExtraDraft}
+                  onChange={(event) => setShipExtraDraft(event.target.value)}
+                />
+              </label>
+              <label>
+                Short note
+                <input
+                  value={shipNoteDraft}
+                  maxLength={140}
+                  onChange={(event) => setShipNoteDraft(event.target.value)}
+                  placeholder="Postage was higher than quoted"
+                />
+              </label>
+              {shipAmendError ? <p className="error">{shipAmendError}</p> : null}
+              {shipAmendSplit && !shipAmendError ? (
+                <p>
+                  Seller gets {formatAmount(shipAmendSplit.sellerSats)} at release instead of{' '}
+                  {formatAmount(trade.payoff.happy.seller)}.
+                </p>
+              ) : null}
+              <button
+                type="button"
+                className="primary tap"
+                disabled={busy || Boolean(shipAmendError) || parsedShipExtra === null}
+                onClick={() => {
+                  if (parsedShipExtra === null) return
+                  setConfirm('ship-amend')
+                }}
+              >
+                Request extra shipping
+              </button>
+            </div>
+          ) : null}
+
+          {pendingTheirsSplit && trade.splitRequest && !trade.splitRequest.amendRelease ? (
             <div className="stack">
               {delta ? (
                 <>
@@ -847,16 +972,6 @@ export function TradeStepper({
                   <p className="payout-preview">{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
                 </>
               )}
-              <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('accept-split')}>
-                {delta
-                  ? `Approve ${formatAmount(delta)} discount & release`
-                  : sellerExtra
-                    ? `Approve and release all funds (+${formatSats(sellerExtra)} to seller)`
-                    : 'Accept'}
-              </button>
-              <button type="button" className="quiet-link tap" disabled={busy} onClick={() => setConfirm('decline-split')}>
-                Decline
-              </button>
             </div>
           ) : null}
 
@@ -1079,23 +1194,33 @@ export function TradeStepper({
             </>
           ) : null}
           {confirm === 'accept-split' && trade.splitRequest ? (
-            <>
-              {delta ? (
-                refundLedgers(delta)
-              ) : (
-                <>
-                  <p className="payout-adjust-delta">
-                    {payoutAdjustmentCopy(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}
-                  </p>
-                  <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
-                </>
-              )}
-              <p>
-                Buyer receives {formatAmount(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
-                Seller receives {formatAmount(trade.splitRequest.sellerSats)}, then should withdraw now to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
-              </p>
-              <p>This settle is final.</p>
-            </>
+            trade.splitRequest.amendRelease ? (
+              <>
+                <p>
+                  Seller gets {formatAmount(trade.splitRequest.sellerSats)} at release instead of{' '}
+                  {formatAmount(trade.payoff.happy.seller)}.
+                </p>
+                <p>This only changes the later release split. No sats move now.</p>
+              </>
+            ) : (
+              <>
+                {delta ? (
+                  refundLedgers(delta)
+                ) : (
+                  <>
+                    <p className="payout-adjust-delta">
+                      {payoutAdjustmentCopy(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}
+                    </p>
+                    <p>{payoutPreview(trade, trade.splitRequest.buyerSats, trade.splitRequest.sellerSats)}</p>
+                  </>
+                )}
+                <p>
+                  Buyer receives {formatAmount(trade.splitRequest.buyerSats)}, then should withdraw now to {partyLud16(trade, 'buyer') || 'their Lightning Address'}.
+                  Seller receives {formatAmount(trade.splitRequest.sellerSats)}, then should withdraw now to {partyLud16(trade, 'seller') || 'their Lightning Address'}.
+                </p>
+                <p>This settle is final.</p>
+              </>
+            )
           ) : null}
           {confirm === 'decline-split' ? <p>The trade stays open at the original price. No sats move.</p> : null}
           {confirm === 'cancel' ? (

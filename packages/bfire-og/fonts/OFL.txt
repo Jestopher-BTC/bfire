@@ -1,0 +1,8 @@
+These fonts are licensed under the SIL Open Font License, Version 1.1.
+
+- Newsreader — Production Type, https://github.com/productiontype/Newsreader
+- Archivo — Omnibus-Type, https://github.com/Omnibus-Type/Archivo
+- Source Code Pro — Adobe, https://github.com/adobe-fonts/source-code-pro
+- Noto Sans (Bitcoin sign subset) — Google, https://github.com/notofonts/latin-greek-cyrillic
+
+This license is available with a FAQ at: https://scripts.sil.org/OFL

@@ -1,0 +1,15 @@
+# Drop these matchers into the bfire.org site block, above the static PWA handler.
+# PNG sales cards always come from bfire-og. Listing HTML is rewritten only for
+# link-preview crawlers; normal browsers keep the zero-server static PWA.
+
+handle /og/l/* {
+	reverse_proxy 127.0.0.1:8796
+}
+
+@listing_preview {
+	path /l/*
+	header_regexp User-Agent (?i)(Twitterbot|facebookexternalhit|Facebot|Slackbot|Discordbot|WhatsApp|LinkedInBot|TelegramBot|Applebot|iMessage|Embedly|Quora|Pinterest|vkShare|W3C_Validator)
+}
+handle @listing_preview {
+	reverse_proxy 127.0.0.1:8796
+}

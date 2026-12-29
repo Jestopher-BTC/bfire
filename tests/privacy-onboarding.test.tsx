@@ -334,7 +334,8 @@ describe('live offers require an account', () => {
 
     const action = listing.btcSide === 'buy' ? 'Sell BTC to this buyer' : 'Buy this BTC'
     await user.click(await screen.findByRole('button', { name: action }))
-    expect(storedTrades()).toHaveLength(1)
+    expect(await screen.findByRole('button', { name: 'Send offer' })).toBeTruthy()
+    expect(storedTrades()).toHaveLength(0)
     expect(localStorage.getItem('bfire:session')).toBeNull()
   })
 })

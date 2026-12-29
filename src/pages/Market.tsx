@@ -11,20 +11,25 @@ import { listingMatchesFulfillment } from '../lib/listingLocation'
 import {
   listingDistanceLabel,
   listingMatchesScope,
+  loadMarketSort,
+  MARKET_SORT_OPTIONS,
   originFromLocation,
+  parseMarketSort,
+  saveMarketSort,
   sortMarketListings,
   type MarketScope,
   type MarketSort,
 } from '../lib/listingProximity'
 import { listingCoverImage, listingImages } from '../protocol/listing'
 import { isBtcListing } from '../lib/btcOffers'
+import { isPracticeFixtureListing } from '../sandbox/samples'
 import { useUserLocation } from '../hooks/useUserLocation'
 import { useDistanceUnit } from '../hooks/useDistanceUnit'
 import { formatRadius, nextBrowseRadiusKm } from '../lib/distanceUnits'
 import type { FulfillmentKind } from '../types'
 
 export function MarketPage() {
-  const { listings, refreshListings, trades, sandbox } = useAppState()
+  const { listings, refreshListings, trades } = useAppState()
   const { prefs, location, setRadiusKm, setScope } = useUserLocation()
   const { unit } = useDistanceUnit()
   const navigate = useNavigate()
@@ -35,22 +40,27 @@ export function MarketPage() {
   const [view, setView] = useState<'list' | 'map'>('list')
   const [fulfillment, setFulfillment] = useState<FulfillmentKind | 'all'>('all')
   const [kindScope, setKindScope] = useState<MarketScope>('all')
-  const [sort, setSort] = useState<MarketSort>(location ? 'nearest' : 'newest')
+  const [sort, setSortState] = useState<MarketSort>(() => loadMarketSort())
 
   const origin = originFromLocation(location)
   const nearbyOn = Boolean(location && prefs.scope === 'nearby')
+  const distanceSortNeedsLocation = sort === 'nearest' && !location
+
+  function setSort(next: MarketSort) {
+    setSortState(saveMarketSort(next))
+  }
 
   const baseVisible = useMemo(() => {
     return listings.filter((item) => {
       const hay = `${item.title} ${item.summary} ${item.location} ${item.scenarioBadge ?? ''}`.toLowerCase()
       if (query && !hay.includes(query.toLowerCase())) return false
-      if (!sandbox && item.sample) return false
+      if (isPracticeFixtureListing(item)) return false
       if (isBtcListing(item)) return false
       if (!listingVisibleOnMarket(item)) return false
       if (listingHiddenByLiveUserTrade(item, trades)) return false
       return true
     })
-  }, [listings, query, sandbox, trades])
+  }, [listings, query, trades])
 
   const visible = useMemo(() => {
     const filtered = baseVisible.filter((item) => {
@@ -59,8 +69,8 @@ export function MarketPage() {
       if (kindScope !== 'all' && !listingMatchesScope(item, kindScope, origin, prefs.radiusKm)) return false
       return true
     })
-    return sortMarketListings(filtered, location ? sort : sort === 'nearest' ? 'newest' : sort, origin)
-  }, [baseVisible, fulfillment, nearbyOn, origin, prefs.radiusKm, kindScope, sort, location])
+    return sortMarketListings(filtered, sort, origin)
+  }, [baseVisible, fulfillment, nearbyOn, origin, prefs.radiusKm, kindScope, sort])
 
   const filterActive = Boolean(
     visible.length < baseVisible.length || kindScope !== 'all' || fulfillment !== 'all',
@@ -106,6 +116,21 @@ export function MarketPage() {
           />
         </div>
         <MarketTabs>
+          <label className="market-sort">
+            <span className="visually-hidden">Sort listings</span>
+            <select
+              className="tap"
+              aria-label="Sort listings"
+              value={sort}
+              onChange={(event) => setSort(parseMarketSort(event.target.value))}
+            >
+              {MARKET_SORT_OPTIONS.map((option) => (
+                <option key={option.id} value={option.id}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </label>
           <button
             type="button"
             className={filterActive || filtersOpen ? 'tab-tool on' : 'tab-tool'}
@@ -124,6 +149,12 @@ export function MarketPage() {
             Map
           </button>
         </MarketTabs>
+        {distanceSortNeedsLocation ? (
+          <p className="market-sort-nudge" role="status">
+            Set a <Link to="/settings#location">saved location</Link> to sort by distance. Listings stay newest-first
+            until then.
+          </p>
+        ) : null}
         {filterActive ? (
           <div className="feed-filter-status" role="status" aria-live="polite">
             <span>
@@ -162,28 +193,6 @@ export function MarketPage() {
                 </button>
               ))}
             </div>
-            <div className="filter-pills" role="group" aria-label="Sort">
-              {(
-                [
-                  ['nearest', 'Nearest'],
-                  ['newest', 'Newest'],
-                  ['price', 'Price'],
-                ] as const
-              ).map(([id, label]) => (
-                <button
-                  key={id}
-                  type="button"
-                  className={sort === id ? 'chip on tap' : 'chip tap'}
-                  disabled={id === 'nearest' && !location}
-                  onClick={() => setSort(id)}
-                >
-                  {label}
-                </button>
-              ))}
-              <button type="button" className="chip tap" onClick={() => void refreshListings()}>
-                Refresh
-              </button>
-            </div>
             <form className="share-box" onSubmit={openShareLink}>
               <label>
                 Have a BFire link?
@@ -199,15 +208,23 @@ export function MarketPage() {
               </button>
               {linkError ? <p className="error">{linkError}</p> : null}
             </form>
+            <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
+              Refresh
+            </button>
           </div>
         ) : null}
         {view === 'map' ? <MeetupMap listings={visible} center={origin ?? undefined} radiusKm={nearbyOn ? prefs.radiusKm : null} height={260} /> : null}
         {visible.length === 0 ? (
           query ? (
-            <p>No listings match that search. Try another word, or sell something yourself.</p>
-          ) : nearbyOn || kindScope !== 'all' ? (
             <div className="panel empty-market stack">
-              <p>No listings match this location filter.</p>
+              <p>No listings match that search. Try another word, or list something of your own.</p>
+              <Link className="primary tap" to="/sell">
+                Sell something
+              </Link>
+            </div>
+          ) : nearbyOn || kindScope !== 'all' || fulfillment !== 'all' ? (
+            <div className="panel empty-market stack">
+              <p>No listings match these filters. Widen the search, or show everything that is for sale.</p>
               <div className="role-switch">
                 {nearbyOn && prefs.radiusKm != null ? (
                   <button
@@ -225,7 +242,7 @@ export function MarketPage() {
             </div>
           ) : (
             <div className="panel empty-market stack">
-              <p>Nothing is for sale yet. Be the first.</p>
+              <p>The market is quiet right now. When someone lists an item, it will show up here.</p>
               <Link className="primary tap" to="/sell">
                 Sell something
               </Link>

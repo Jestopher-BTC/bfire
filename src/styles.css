@@ -510,6 +510,7 @@ a.tap:active {
 a.tap:active {
     transform: none;
   }
+  .market-sort select:active { transform: none; }
   .listing-photo-lightbox-nav,
   .listing-photo-lightbox-nav:active {
     transform: translateY(-50%);
@@ -3063,8 +3064,8 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 
 /* ---------- Market ---------- */
 .market-page { gap: 16px; }
-.market-tabs { display: flex; justify-content: space-between; gap: 16px; border-bottom: 1px solid var(--line); }
-.market-tabs nav, .market-tabs-tools { display: flex; gap: 20px; }
+.market-tabs { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.market-tabs nav, .market-tabs-tools { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .market-tabs a, .tab-tool {
   display: flex;
   align-items: center;
@@ -3079,6 +3080,22 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 }
 .tab-tool { font-weight: 500; }
 .market-tabs a.active, .tab-tool.on { border-color: var(--ember); color: var(--ink); }
+.market-sort { display: flex; align-items: center; min-width: 0; }
+.market-sort select {
+  width: auto;
+  max-width: min(100%, 220px);
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+}
+.market-sort select:active { transform: scale(0.97) translateY(1px); }
+.market-sort-nudge { margin: 0; color: var(--muted); font-size: 14px; }
+.market-sort-nudge a { color: var(--ember); font-weight: 600; text-decoration: underline; text-underline-offset: 2px; }
 .listing-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px 14px; }
 .listing-card { display: block; min-width: 0; }
 .listing-card-photo { position: relative; }
@@ -3272,6 +3289,11 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .backup-callout { display: grid; gap: 2px; padding: 16px 18px; border-radius: var(--radius-lg); background: var(--accent-soft); color: var(--accent-ink); }
 .backup-callout span { font-size: 14px; }
 
+@media (max-width: 430px) {
+  .market-tabs-tools { width: 100%; justify-content: flex-start; }
+  .market-sort { flex: 1 1 auto; }
+  .market-sort select { width: 100%; max-width: 100%; }
+}
 @media (min-width: 720px) {
   .listing-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
   .listing-card:first-child { grid-column: span 2; grid-row: span 2; }

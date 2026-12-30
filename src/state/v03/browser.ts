@@ -92,7 +92,8 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.
     const restoring = await desk.restoring()
     const since = restoring ? undefined : Math.floor(Date.now() / 1000) - HISTORY_SEC
-    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')} ${since ?? 'all'}`, { key, relays }]))
+    // The name must not contain the time, or each turn closes and opens all subscriptions again.
+    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')} ${restoring ? 'all' : 'recent'}`, { key, relays }]))
     for (const [id, close] of open) if (!wanted.has(id)) { close(); open.delete(id) }
     for (const [id, { key, relays }] of wanted) {
       if (open.has(id) || stopped || relays.length === 0) continue

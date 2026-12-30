@@ -53,13 +53,24 @@ function randomBelow(max: number): number {
 
 const hashOf = (text: string) => bytesToHex(sha256(utf8(text)))
 
+/** The copy key talks only to itself, so the conversation key is the same for every copy. */
+const conversations = new Map<string, Uint8Array>()
+function conversation(secret: Uint8Array, pubkey: string): Uint8Array {
+  const id = `${bytesToHex(secret)}:${pubkey}`
+  const known = conversations.get(id)
+  if (known) return known
+  const key = getConversationKey(secret, pubkey)
+  conversations.set(id, key)
+  return key
+}
+
 function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: number, now: number): NostrEvent {
   const seal = finalizeEvent(
     {
       kind: 13,
       created_at: now - randomBelow(TWO_DAYS),
       tags: [],
-      content: encrypt(content, getConversationKey(secret, self)),
+      content: encrypt(content, conversation(secret, self)),
     },
     secret,
   )
@@ -132,13 +143,23 @@ export interface CopyFragment {
   data: string
 }
 
+const openedWraps = new Map<string, { payload?: OpenedCopy; fragment?: CopyFragment } | null>()
+
 /** Decrypt a wrap to the copy key. The seal must be by that same key. */
 export function openCopyWrap(wrap: NostrEvent, secret: Uint8Array, self: string): { payload?: OpenedCopy; fragment?: CopyFragment } | null {
+  const cached = openedWraps.get(`${wrap.id}:${bytesToHex(secret)}:${self}`)
+  if (cached !== undefined) return cached
+  const opened = readCopyWrap(wrap, secret, self)
+  openedWraps.set(`${wrap.id}:${bytesToHex(secret)}:${self}`, opened)
+  return opened
+}
+
+function readCopyWrap(wrap: NostrEvent, secret: Uint8Array, self: string): { payload?: OpenedCopy; fragment?: CopyFragment } | null {
   try {
     if (wrap.kind !== 1059) return null
     const seal = JSON.parse(decrypt(wrap.content, getConversationKey(secret, wrap.pubkey))) as NostrEvent
     if (seal.kind !== 13 || !verifyEvent(seal) || seal.pubkey !== self) return null
-    const text = decrypt(seal.content, getConversationKey(secret, seal.pubkey))
+    const text = decrypt(seal.content, conversation(secret, seal.pubkey))
     const outer: unknown = JSON.parse(text)
     if (!isObject(outer) || outer.bf !== LABEL) return null
     if (typeof outer.body === 'string') {

@@ -236,17 +236,16 @@ export class Desk {
       record.copyDirty = true
       return
     }
-    const payloads = [
-      ...pending.map(({ rumor }) => ({ v: 1 as const, trade: record.id, rumor, state })),
-      ...(record.copiedState === hash && pending.length > 0 ? [] : [{ v: 1 as const, trade: record.id, state }]),
-    ]
+    // One state copy carries the messages. The newest rumor is also on it, with the same id.
+    const rumor = pending.at(-1)?.rumor
+    const payloads = [{ v: 1 as const, trade: record.id, state, ...(rumor ? { rumor } : {}) }]
     try {
       for (const payload of payloads) {
         for (const wrap of wrapCopy({ payload, secret, self, keepUntil, now })) {
           await this.limit(this.parts.publish(wrap, relays), COPY_LIMIT_MS)
         }
-        if ('rumor' in payload && payload.rumor) record.copied = [...(record.copied ?? []), payload.rumor.id]
       }
+      record.copied = [...(record.copied ?? []), ...pending.map((item) => item.rumor.id)]
       record.copiedState = hash
       record.copyRelays = relays
       delete record.copyDirty
@@ -257,12 +256,19 @@ export class Desk {
   }
 
   private async flush(record: TradeRecord) {
+    const copied = record.copied?.length ?? 0
+    const copiedState = record.copiedState
+    const copyDirty = record.copyDirty
     await this.flushCopies(record)
+    const copiesChanged = (record.copied?.length ?? 0) !== copied || record.copiedState !== copiedState || record.copyDirty !== copyDirty
     const trade = this.read(record)
-    if (!trade) return
+    if (!trade) {
+      if (copiesChanged) await this.save(record, false)
+      return
+    }
     const now = this.clock()
     const agreement = trade.agreement ?? record.terms
-    const { waiting } = due(record, trade, now)
+    const { waiting, changed } = due(record, trade, now)
     for (const sent of waiting) {
       const wrap = wrapTradeRumor({
         rumor: sent.rumor, secret: this.parts.keys.secret(record.tradeKeyName), recipient: record.peer, now,
@@ -277,7 +283,7 @@ export class Desk {
         record.fault = `A message was not sent: ${text(error)}`
       }
     }
-    await this.save(record, false)
+    if (changed || copiesChanged) await this.save(record, false)
   }
 
   /** A service that never answers must not stop the trade. A late result is safe: the next look shows what happened. */
@@ -581,7 +587,8 @@ export class Desk {
     await this.keepCopiedListing(copy)
     if (copy.rumor && copy.rumor.pubkey !== this.publicKey(record.tradeKeyName)) return null
     return this.change(copy.trade, async (current) => {
-      this.mergeCopy(current, copy)
+      // A copy that this device already has must not start the work again.
+      if (!this.mergeCopy(current, copy)) return current.id
       current.lookAt = 0
       await this.save(current, false)
       return current.id
@@ -603,14 +610,17 @@ export class Desk {
   }
 
   private mergeCopy(record: TradeRecord, copy: OpenedCopy) {
+    let changed = false
     const mine = this.publicKey(record.tradeKeyName)
     const own = (rumor: { pubkey: string }) => rumor.pubkey === mine
     for (const rumor of copy.state.sent) {
       if (!own(rumor) || record.sent.some((sent) => sent.rumor.id === rumor.id)) continue
       record.sent.push({ rumor, tries: 0, sentAt: 0, nextAt: 0 })
+      changed = true
     }
     if (copy.rumor && own(copy.rumor) && !record.sent.some((sent) => sent.rumor.id === copy.rumor!.id)) {
       record.sent.push({ rumor: copy.rumor, tries: 0, sentAt: 0, nextAt: 0 })
+      changed = true
     }
     for (const message of copy.state.received) {
       if (record.received.some(({ id }) => id === message.id)) continue
@@ -618,24 +628,33 @@ export class Desk {
       const count = record.received.filter(({ type }) => extension(type) === isExtension).length
       if (count >= (isExtension ? MAX_EXTENSION_MESSAGES : MAX_CORE_MESSAGES)) continue
       record.received.push(message)
+      changed = true
     }
-    if (!record.terms && copy.state.terms) record.terms = copy.state.terms
-    if (copy.state.lockApproved) record.lockApproved = true
-    if (copy.state.deadlineLimit) record.deadlineLimit = Math.max(record.deadlineLimit ?? 0, copy.state.deadlineLimit)
-    if (copy.state.opened) record.opened = true
+    if (!record.terms && copy.state.terms) { record.terms = copy.state.terms; changed = true }
+    if (copy.state.lockApproved && !record.lockApproved) { record.lockApproved = true; changed = true }
+    if (copy.state.deadlineLimit && copy.state.deadlineLimit > (record.deadlineLimit ?? 0)) {
+      record.deadlineLimit = copy.state.deadlineLimit
+      changed = true
+    }
+    if (copy.state.opened && !record.opened) { record.opened = true; changed = true }
     for (const attempt of copy.state.attempts) {
       const known = record.attempts.find(({ n }) => n === attempt.n)
-      if (!known) record.attempts.push({ ...attempt })
+      if (!known) { record.attempts.push({ ...attempt }); changed = true }
       else {
-        known.txid ??= attempt.txid
-        known.signedAt ??= attempt.signedAt
-        known.signSeenAt ??= attempt.signSeenAt
-        known.theirs ??= attempt.theirs
-        if (known.coins.length === 0) known.coins = attempt.coins
+        if (!known.txid && attempt.txid) { known.txid = attempt.txid; changed = true }
+        if (!known.signedAt && attempt.signedAt) { known.signedAt = attempt.signedAt; changed = true }
+        if (!known.signSeenAt && attempt.signSeenAt) { known.signSeenAt = attempt.signSeenAt; changed = true }
+        if (!known.theirs && attempt.theirs) { known.theirs = attempt.theirs; changed = true }
+        if (known.coins.length === 0 && attempt.coins.length > 0) { known.coins = attempt.coins; changed = true }
       }
     }
-    record.attempts.sort((a, b) => a.n - b.n)
-    for (const [txid, fallback] of Object.entries(copy.state.fallbacks)) record.fallbacks[txid] ??= fallback
+    if (changed) record.attempts.sort((a, b) => a.n - b.n)
+    for (const [txid, fallback] of Object.entries(copy.state.fallbacks)) {
+      if (record.fallbacks[txid]) continue
+      record.fallbacks[txid] = fallback
+      changed = true
+    }
+    return changed
   }
 
   // -------------------------------------------------------------------------
@@ -888,6 +907,7 @@ export class Desk {
       signed = combineSignatures(plan.tx, [checked, await signAmend(plan, identity, theirs)])
     }
     await this.save(record)
+    await this.flushCopies(record)
     await this.limit(this.service(contract.agreement).submit(signed))
   }
 
@@ -898,6 +918,7 @@ export class Desk {
     const { operator } = await this.live(status.contract.agreement)
     const plan = buildFallback(status.contract, status.coin, operator)
     const { tx, checkpoints } = saved.offchain
+    await this.flushCopies(record)
     await this.limit(this.service(status.contract.agreement).submit(signedOffchainFromPsbts({ unsigned: plan.offchain, arkTxPsbt: tx, checkpointPsbts: checkpoints })))
     record.lookAt = 0
   }
@@ -960,7 +981,6 @@ export class Desk {
     attempt.signedAt ??= now
     await this.save(record)
     await this.flushCopies(record)
-    await this.save(record, false)
     await this.limit(this.service(record.terms).submit(complete))
     record.lookAt = 0
   }

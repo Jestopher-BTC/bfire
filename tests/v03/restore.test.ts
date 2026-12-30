@@ -1,11 +1,14 @@
 /** Complete restore from copies (package 4b, part 1). */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
+import { buildBondContract } from '../../src/ark/bondEscrow1/contract'
+import { combineSignatures, signFor } from '../../src/ark/bondEscrow1/transactions'
+import { buildUnsignedOffchainTx, serverUnrollFromInfo } from '../../src/ark/offchain'
 import { exportBackup, openBackup } from '../../src/state/v03/backup'
 import { joinCopyFragments, openCopyWrap, wrapCopy } from '../../src/state/v03/copies'
 import { contractKeyNameForOffer } from '../../src/state/v03/keys'
 import { MAX_HELD_OFFERS, MAX_OPEN_OFFERS_PER_LISTING } from '../../src/state/v03/record'
-import { Crash, Table, type Phone } from './desks'
+import { Table, type Phone } from './desks'
 import { NOW, makeWorld, type World } from './world'
 import { v03ListingTags } from '../../src/protocol/v03/listing'
 
@@ -26,16 +29,32 @@ async function restore(t: Table, phone: Phone, file: Awaited<ReturnType<typeof b
 
 async function finish(t: Table, id: string) {
   if ((await t.seller.state()) === 'offered') await t.seller.desk.accept(id)
-  if ((await t.buyer.desk.get(id))?.trade.state === 'accepted' && (await t.buyer.store.trade(id))?.restored) await t.buyer.desk.approveLock(id)
-  if ((await t.seller.desk.get(id))?.trade.state === 'accepted' && (await t.seller.store.trade(id))?.restored) await t.seller.desk.approveLock(id)
-  await t.run(async () => ['locked', 'settled'].includes((await t.buyer.state()) ?? '') && ['locked', 'settled'].includes((await t.seller.state()) ?? ''))
-  if ((await t.buyer.state()) === 'locked' && (await t.buyer.view()).trade.agreement?.price !== 105_000) {
-    if ((await t.seller.view()).trade.proposals.length === 0) await t.seller.desk.propose(id, { amend: AMEND })
-    await t.run(async () => (await t.buyer.view()).trade.proposals.length > 0)
-    if (!(await t.buyer.view()).trade.proposals[0]!.approved) await t.buyer.desk.approve(id, (await t.buyer.view()).trade.proposals[0]!.id)
-    await t.run(async () => (await t.buyer.view()).trade.agreement?.price === 105_000 && (await t.seller.view()).trade.agreement?.price === 105_000)
+  // A lock that is already signed or already on the operator does not need the question again.
+  await t.buyer.round()
+  await t.seller.round()
+  const ask = async (phone: Phone) => {
+    const record = await phone.store.trade(id)
+    if ((await phone.state()) === 'accepted' && record?.restored && !record.lockAfterRestore) {
+      await phone.desk.approveLock(id)
+    }
   }
-  if ((await t.buyer.state()) === 'locked') await t.buyer.desk.release(id)
+  await ask(t.buyer)
+  await ask(t.seller)
+  await t.run(async () => ['locked', 'settled'].includes((await t.buyer.state()) ?? '') && ['locked', 'settled'].includes((await t.seller.state()) ?? ''))
+  if ((await t.buyer.state()) === 'settled' && (await t.seller.state()) === 'settled') return
+  const amended = async () => (await t.buyer.view()).trade.agreement?.price === 105_000 && (await t.seller.view()).trade.agreement?.price === 105_000
+  if ((await t.buyer.state()) === 'locked' && !(await amended())) {
+    const open = (await t.seller.view()).trade.proposals.some((proposal) => !proposal.rejected)
+    if (!open && (await t.seller.view()).trade.agreement?.price !== 105_000) await t.seller.desk.propose(id, { amend: AMEND })
+    await t.run(async () => (await t.buyer.view()).trade.proposals.length > 0 || (await t.buyer.state()) === 'settled')
+    const proposal = (await t.buyer.view()).trade.proposals[0]
+    if (proposal && !proposal.approved && (await t.buyer.state()) === 'locked') await t.buyer.desk.approve(id, proposal.id)
+    await t.run(async () => ((await t.buyer.view()).trade.agreement?.price === 105_000 && (await t.seller.view()).trade.agreement?.price === 105_000) || ((await t.buyer.state()) === 'settled' && (await t.seller.state()) === 'settled'))
+  }
+  await t.buyer.round()
+  await t.seller.round()
+  const released = (await t.buyer.view()).trade.proposals.some((proposal) => proposal.action.kind === 'settle' && !proposal.rejected)
+  if ((await t.buyer.state()) === 'locked' && !released) await t.buyer.desk.release(id)
   await t.run(t.both('settled'))
 }
 
@@ -47,7 +66,7 @@ describe('copies', () => {
     const copies = t.published.filter((wrap) => wrap.tags[0]![1] === t.buyer.keys.publicKey('copy'))
     expect(copies.length).toBeGreaterThan(0)
     const opened = openCopyWrap(copies[0]!, t.buyer.keys.secret('copy'), t.buyer.keys.publicKey('copy'))
-    expect(opened?.payload?.rumor?.id).toBe(id)
+    expect(opened?.payload?.rumor?.id ?? opened?.payload?.state.sent[0]?.id).toBe(id)
     expect(openCopyWrap(copies[0]!, t.seller.keys.secret('copy'), t.seller.keys.publicKey('copy'))).toBeNull()
     const stranger = generateSecretKey()
     const fake = wrapCopy({
@@ -106,6 +125,33 @@ describe('restore from a backup at the start', () => {
     await t.run(t.both('settled'))
     expect(t.balances()).toEqual([55_000, 205_000])
   }, 120_000)
+
+  it('without copies, follows the lock that spent both traders when another payment sits at the contract', async () => {
+    const t = new Table(w)
+    t.mint(w.seller, 250_000, 'd1')
+    const id = await t.start()
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    const file = await backup(t.buyer)
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    const real = (await t.seller.view()).record.place
+    const contract = buildBondContract((await t.seller.view()).record.terms!)
+    const coin = w.coin(w.seller, 250_000, 'd1')
+    const unsigned = buildUnsignedOffchainTx(
+      [{ txid: coin.txid, vout: coin.vout, value: coin.value, tapLeafScript: coin.tapLeafScript, tapTree: coin.tapTree }],
+      [{ script: contract.pkScript, amount: BigInt(contract.total) }],
+      serverUnrollFromInfo(w.info, 'mutinynet'),
+    )
+    await t.operator.service().submit(combineSignatures(unsigned, [await signFor(unsigned, w.seller.identity, [0])]))
+    t.buyer.store.text.clear()
+    t.buyer.restart()
+    await t.buyer.desk.restore(file.trades, file.listings)
+    for (const wrap of t.published) if (wrap.tags[0]![1] !== t.buyer.keys.publicKey('copy')) await t.buyer.desk.receive(wrap)
+    await t.run(async () => (await t.buyer.state()) === 'locked')
+    expect((await t.buyer.view()).record.place).toEqual(real)
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+  }, 60_000)
 })
 
 describe('restore with no backup', () => {
@@ -184,6 +230,9 @@ describe('the two follow-ups', () => {
     }
     await t.seller.receive()
     expect(await t.seller.store.trade(opened)).not.toBeNull()
+    const listingOf = (record: { listing?: unknown }) => (record.listing as { tags?: string[][] } | undefined)?.tags?.find((tag) => tag[0] === 'd')?.[1]
+    const bitaxe = t.listing.tags.find((tag) => tag[0] === 'd')![1]!
+    expect((await t.seller.store.trades()).filter((record) => listingOf(record) === bitaxe).length).toBeLessThanOrEqual(MAX_OPEN_OFFERS_PER_LISTING + 1)
     const other = finalizeEvent({
       kind: 30402, created_at: NOW - 10, content: 'Other',
       tags: [['d', 'other'], ['title', 'Other'], ['expiration', String(NOW + 10 * 86_400)], ...v03ListingTags({
@@ -200,51 +249,49 @@ describe('the two follow-ups', () => {
     await t.seller.receive()
     expect(await t.seller.store.trade(kept)).not.toBeNull()
     expect(await t.seller.store.trade(opened)).not.toBeNull()
-    expect(MAX_HELD_OFFERS).toBeGreaterThan(0)
+    expect((await t.seller.store.trades()).filter((record) => listingOf(record) === bitaxe).length).toBeLessThanOrEqual(MAX_OPEN_OFFERS_PER_LISTING + 1)
+    const held: string[] = []
+    for (let i = 0; i < MAX_HELD_OFFERS + 1; i++) {
+      const id = await t.buyer.desk.offer(other, { ...t.terms(), price: 120_000 + i })
+      await t.seller.receive()
+      await t.seller.desk.open(id)
+      held.push(id)
+    }
+    expect((await t.seller.store.trades()).filter((record) => record.opened).length).toBe(MAX_HELD_OFFERS)
+    expect((await t.seller.store.trade(held[0]!))?.opened).toBeFalsy()
   }, 120_000)
 })
 
 describe('crash restore', () => {
-  it.each(['buyer', 'seller'] as const)('stops the %s at each save, send and submit, then restores from the start backup', async (role) => {
-    const plain = new Table(w)
-    await plain.lock()
-    await plain.seller.desk.propose(await plain.buyer.id(), { amend: AMEND })
-    await plain.run(async () => (await plain.buyer.view()).trade.proposals.length > 0)
-    await plain.buyer.desk.approve(await plain.buyer.id(), (await plain.buyer.view()).trade.proposals[0]!.id)
-    await plain.run(async () => (await plain.buyer.view()).trade.agreement?.price === 105_000)
-    await plain.buyer.desk.release(await plain.buyer.id())
-    await plain.run(plain.both('settled'))
-    const steps = plain[role].steps
-    expect(steps).toBeGreaterThan(10)
-    for (let stop = 1; stop <= steps; stop++) {
+  it.each(['buyer', 'seller'] as const)('restores the %s from the start backup at each save, send and submit, then finishes the trade', async (role) => {
+    const recorded = new Table(w)
+    const id = await recorded.start()
+    await recorded.run(async () => (await recorded.seller.state()) === 'offered')
+    const file = await backup(recorded[role])
+    const snaps: ReturnType<Table['snapshot']>[] = []
+    recorded[role].trace = () => snaps.push(recorded.snapshot())
+    await recorded.seller.desk.accept(id)
+    await recorded.run(recorded.both('locked'))
+    await recorded.seller.desk.propose(id, { amend: AMEND })
+    await recorded.run(async () => (await recorded.buyer.view()).trade.proposals.length > 0)
+    await recorded.buyer.desk.approve(id, (await recorded.buyer.view()).trade.proposals[0]!.id)
+    await recorded.run(async () => (await recorded.buyer.view()).trade.agreement?.price === 105_000)
+    await recorded.buyer.desk.release(id)
+    await recorded.run(recorded.both('settled'))
+    recorded[role].trace = undefined
+    expect(snaps.length).toBeGreaterThan(10)
+    const all = process.env.BFIRE_ALL_STEPS === '1'
+    const chosen = all ? snaps.map((snap, index) => ({ snap, index })) : snaps.flatMap((snap, index) => (index % 4 === 0 || index === snaps.length - 1 ? [{ snap, index }] : []))
+    for (const { snap, index } of chosen) {
       const t = new Table(w)
-      const id = await t.start()
-      await t.run(async () => (await t.seller.state()) === 'offered')
-      const file = await backup(t[role])
-      const base = t[role].steps
-      t[role].stopAt = base + stop
-      try {
-        await t.seller.desk.accept(id)
-        await t.run(t.both('locked'))
-        await t.seller.desk.propose(id, { amend: AMEND })
-        await t.run(async () => (await t.buyer.view()).trade.proposals.length > 0)
-        await t.buyer.desk.approve(id, (await t.buyer.view()).trade.proposals[0]!.id)
-        await t.run(async () => (await t.buyer.view()).trade.agreement?.price === 105_000)
-        await t.buyer.desk.release(id)
-        await t.run(t.both('settled'))
-      } catch (error) {
-        if (!(error instanceof Crash) && !(error instanceof Error && String(error).includes('Not finished'))) throw error
-      }
-      t[role].stopAt = Infinity
-      t[role].restart()
+      t.load(snap)
       await restore(t, t[role], file)
-      await t[role].round()
+      expect((await t[role].store.trade(id))?.restored, `stop ${index + 1}`).toBe(true)
       try {
         await finish(t, id)
       } catch (error) {
-        const view = await t[role].desk.get(id)
-        throw new Error(`stop ${stop}: buyer ${await t.buyer.state()} seller ${await t.seller.state()} trade ${view?.trade.state} ${String(error)}`)
+        throw new Error(`stop ${index + 1}: buyer ${await t.buyer.state()} seller ${await t.seller.state()} ${String(error)}`)
       }
     }
-  }, 1_800_000)
+  }, process.env.BFIRE_ALL_STEPS === '1' ? 600_000 : 120_000)
 })

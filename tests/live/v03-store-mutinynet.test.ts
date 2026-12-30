@@ -96,7 +96,9 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
       this.store = new MemoryStore()
       this.restart()
       await this.desk.restore(file.trades, file.listings)
-      for (const wrap of published) await this.desk.receive(wrap)
+      const copy = this.keys.publicKey('copy')
+      for (const wrap of published) if (wrap.tags[0]![1] === copy) await this.desk.receive(wrap)
+      for (const wrap of published) if (wrap.tags[0]![1] !== copy) await this.desk.receive(wrap)
     }
     backup = () => exportBackup(this.store, this.keys)
     view = async () => (await this.desk.list())[0]

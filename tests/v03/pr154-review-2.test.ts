@@ -32,7 +32,9 @@ async function restore(phone: Phone, file: { trades: Parameters<Phone['desk']['r
   phone.store.text.clear()
   phone.restart()
   await phone.desk.restore(file.trades, file.listings)
-  for (const wrap of published) await phone.desk.receive(wrap)
+  const copy = phone.keys.publicKey('copy')
+  for (const wrap of published) if (wrap.tags[0]![1] === copy) await phone.desk.receive(wrap)
+  for (const wrap of published) if (wrap.tags[0]![1] !== copy) await phone.desk.receive(wrap)
 }
 
 describe('G2 at the seller, with a hand-made offer', () => {

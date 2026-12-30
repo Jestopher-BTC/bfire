@@ -26,7 +26,7 @@ import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { ProfileRegistry } from '../../protocol/v03/profile'
 import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
-import { createTradeRumor, openTradeWrap, wrapTradeRumor } from '../../protocol/v03/transport'
+import { createTradeRumor, openTradeWrap, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
 import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
 import { COPY_KEY_NAME, contractKeyNameForOffer, listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
 import { joinCopyFragments, openCopyWrap, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
@@ -98,6 +98,8 @@ export class Desk {
   private readonly listeners = new Set<(id: string) => void>()
   private readonly publicKeys = new Map<string, string>()
   private readonly copyParts = new Map<string, CopyFragment[]>()
+  /** Own message copies that arrived before the state copy of that trade. */
+  private readonly copyWait = new Map<string, Rumor[]>()
 
   constructor(parts: DeskParts) {
     this.parts = parts
@@ -147,6 +149,8 @@ export class Desk {
       ...listings.flatMap(({ relays }) => relays),
       ...trades.flatMap((record) => [...this.ownRelays(record), ...(record.copyRelays ?? [])]),
     ])]
+    // Copies are read only while the user is restoring. A normal device must not take back what it removed.
+    if (!(await this.parts.store.flag('restoring'))) return [...listings, ...buying]
     return [...listings, ...buying, { key: this.publicKey(COPY_KEY_NAME), relays: copyRelays }]
   }
 
@@ -186,9 +190,15 @@ export class Desk {
 
   private async save(record: TradeRecord, dirty = true) {
     // A save that changes nothing must not send the copies again.
-    if (dirty && record.id) {
+    if (dirty && record.id && !neverAnswered(record)) {
       const pending = record.sent.some(({ rumor }) => !(record.copied ?? []).includes(rumor.id))
-      if (pending || record.copiedState !== stateHash(this.copyState(record))) record.copyDirty = true
+      const next = { ...this.copyState(record), n: 1 }
+      const previous = record.copiedState
+      if (pending || previous !== stateHash(next)) {
+        if (previous !== undefined && previous !== stateHash(next)) record.copySeq = (record.copySeq ?? 1) + 1
+        else record.copySeq ??= 1
+        record.copyDirty = true
+      }
     }
     await this.parts.store.saveTrade(record)
     this.listeners.forEach((listener) => listener(record.id))
@@ -209,9 +219,9 @@ export class Desk {
 
   private copyState(record: TradeRecord): CopyState {
     return {
+      n: record.copySeq ?? 1,
       role: record.role, peer: record.peer, relays: record.relays, tradeKeyName: record.tradeKeyName, contractKeyName: record.contractKeyName,
       listing: record.listing, lockApproved: record.lockApproved, attempts: record.attempts, fallbacks: record.fallbacks,
-      sent: record.sent.map(({ rumor }) => rumor), received: record.received,
       ...(record.terms ? { terms: record.terms } : {}),
       ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}),
       ...(record.opened ? { opened: true } : {}),
@@ -221,11 +231,17 @@ export class Desk {
   /** Save first, then the copy, then the message to the peer. A copy that no relay takes does not stop the trade. */
   private async flushCopies(record: TradeRecord) {
     if (!record.id) return
+    // An offer that this seller never answered is not a trade to restore. A copy would bring it back after it was removed.
+    if (neverAnswered(record)) {
+      delete record.copyDirty
+      return
+    }
     const now = this.clock()
     const trade = this.read(record)
     const keepUntil = trade ? (trade.agreement ?? record.terms ? trade.profile.deadline(trade.agreement ?? record.terms!) : trade.offer.expires) : now + 86_400
+    record.copySeq ??= 1
     const state = this.copyState(record)
-    const hash = stateHash(state)
+    const hash = stateHash({ ...state, n: 1 })
     const pending = record.sent.filter(({ rumor }) => !(record.copied ?? []).includes(rumor.id))
     if (!record.copyDirty && pending.length === 0 && record.copiedState === hash) return
     const secret = this.parts.keys.secret(COPY_KEY_NAME)
@@ -236,12 +252,15 @@ export class Desk {
       record.copyDirty = true
       return
     }
-    // One state copy carries the messages. The newest rumor is also on it, with the same id.
-    const rumor = pending.at(-1)?.rumor
-    const payloads = [{ v: 1 as const, trade: record.id, state, ...(rumor ? { rumor } : {}) }]
     try {
-      for (const payload of payloads) {
-        for (const wrap of wrapCopy({ payload, secret, self, keepUntil, now })) {
+      // Each own message is copied one time, alone. The state copy has no messages.
+      for (const { rumor } of pending) {
+        for (const wrap of wrapCopy({ payload: { v: 1, trade: record.id, rumor }, secret, self, keepUntil, now })) {
+          await this.limit(this.parts.publish(wrap, relays), COPY_LIMIT_MS)
+        }
+      }
+      if (record.copiedState !== hash) {
+        for (const wrap of wrapCopy({ payload: { v: 1, trade: record.id, state }, secret, self, keepUntil, now })) {
           await this.limit(this.parts.publish(wrap, relays), COPY_LIMIT_MS)
         }
       }
@@ -371,7 +390,6 @@ export class Desk {
       if (error) throw new Error(error)
       if (this.clock() >= trade.profile.lastLockTime(agreement)) throw new Error('It is too late to lock this trade safely')
       record.lockApproved = true
-      if (record.restored) record.lockAfterRestore = true
       this.write(record, 'accept', id, { agreement })
     })
   }
@@ -382,7 +400,6 @@ export class Desk {
       const blocker = lockBlocker(trade, this.clock())
       if (blocker) throw new Error(blocker)
       record.lockApproved = true
-      if (record.restored) record.lockAfterRestore = true
     })
   }
 
@@ -481,7 +498,7 @@ export class Desk {
   async receive(wrap: NostrEvent): Promise<string | null> {
     const key = wrap.tags.find((tag) => tag[0] === 'p')?.[1]
     if (!key) return null
-    if (key === this.publicKey(COPY_KEY_NAME)) return this.receiveCopy(wrap)
+    if (key === this.publicKey(COPY_KEY_NAME)) return (await this.parts.store.flag('restoring')) ? this.receiveCopy(wrap) : null
     const { store, keys } = this.parts
     const listing = (await store.listings()).find(({ tradeKey }) => tradeKey === key)
     const names = listing ? [listing.tradeKeyName] : (await store.trades()).filter(({ role }) => role === 'buyer').map(({ tradeKeyName }) => tradeKeyName)
@@ -567,28 +584,45 @@ export class Desk {
   /** A copy fills what this device does not know. It never starts a lock, and a restored record stays restored. */
   private async applyCopy(copy: OpenedCopy): Promise<string | null> {
     const { store } = this.parts
-    const known = await store.trade(copy.trade)
-    if (!known) {
-      if (copy.rumor && copy.rumor.pubkey !== this.publicKey(copy.state.tradeKeyName)) return null
-      await store.exclusive(`trade:${copy.trade}`, async () => {
-        if (await store.trade(copy.trade)) return
-        await this.save({
-          v: 1, id: copy.trade, role: copy.state.role, peer: copy.state.peer, relays: copy.state.relays,
-          tradeKeyName: copy.state.tradeKeyName, contractKeyName: copy.state.contractKeyName, listing: copy.state.listing,
-          sent: [], received: [], lockApproved: copy.state.lockApproved, attempts: [], fallbacks: {}, place: { kind: 'none' },
-          fees: {}, lookAt: 0, slowAt: 0, restored: true,
-          ...(copy.state.opened ? { opened: true } : {}),
-        }, false)
-      })
+    if (!copy.state) {
+      if (!copy.rumor) return null
+      const known = await store.trade(copy.trade)
+      if (!known) {
+        const waiting = this.copyWait.get(copy.trade) ?? []
+        if (!waiting.some((rumor) => rumor.id === copy.rumor!.id)) this.copyWait.set(copy.trade, [...waiting, copy.rumor])
+        return null
+      }
+      copy = { ...copy, state: undefined }
+    }
+    const state = copy.state
+    if (state) {
+      const known = await store.trade(copy.trade)
+      if (!known) {
+        await store.exclusive(`trade:${copy.trade}`, async () => {
+          if (await store.trade(copy.trade)) return
+          await this.save({
+            v: 1, id: copy.trade, role: state.role, peer: state.peer, relays: state.relays,
+            tradeKeyName: state.tradeKeyName, contractKeyName: state.contractKeyName, listing: state.listing,
+            sent: [], received: [], lockApproved: state.lockApproved, attempts: [], fallbacks: {}, place: { kind: 'none' },
+            fees: {}, lookAt: 0, slowAt: 0, restored: true, copySeq: state.n,
+            ...(state.deadlineLimit ? { deadlineLimit: state.deadlineLimit } : {}),
+            ...(state.opened ? { opened: true } : {}),
+          }, false)
+        })
+      }
     }
     const record = await store.trade(copy.trade)
-    if (!record) return null
-    if (record.tradeKeyName !== copy.state.tradeKeyName || record.role !== copy.state.role || record.peer !== copy.state.peer) return null
-    await this.keepCopiedListing(copy)
+    if (!record || !state && !copy.rumor) return null
+    if (state && (record.tradeKeyName !== state.tradeKeyName || record.role !== state.role || record.peer !== state.peer)) return null
+    if (state) await this.keepCopiedListing(state)
     if (copy.rumor && copy.rumor.pubkey !== this.publicKey(record.tradeKeyName)) return null
+    const waiting = this.copyWait.get(copy.trade) ?? []
+    this.copyWait.delete(copy.trade)
     return this.change(copy.trade, async (current) => {
+      let changed = this.mergeCopy(current, copy)
+      for (const rumor of waiting) changed = this.mergeCopy(current, { trade: copy.trade, rumor }) || changed
       // A copy that this device already has must not start the work again.
-      if (!this.mergeCopy(current, copy)) return current.id
+      if (!changed) return current.id
       current.lookAt = 0
       await this.save(current, false)
       return current.id
@@ -596,9 +630,9 @@ export class Desk {
   }
 
   /** A seller restore from copies also needs the listing, because its trade key is the listing key. */
-  private async keepCopiedListing(copy: OpenedCopy) {
-    if (copy.state.role !== 'seller') return
-    const event = copy.state.listing as NostrEvent
+  private async keepCopiedListing(state: CopyState) {
+    if (state.role !== 'seller') return
+    const event = state.listing as NostrEvent
     if (!event || !Array.isArray(event.tags)) return
     const d = event.tags.find((tag) => tag[0] === 'd')?.[1]
     if (!d || (await this.parts.store.listings()).some((listing) => listing.d === d)) return
@@ -612,32 +646,29 @@ export class Desk {
   private mergeCopy(record: TradeRecord, copy: OpenedCopy) {
     let changed = false
     const mine = this.publicKey(record.tradeKeyName)
-    const own = (rumor: { pubkey: string }) => rumor.pubkey === mine
-    for (const rumor of copy.state.sent) {
-      if (!own(rumor) || record.sent.some((sent) => sent.rumor.id === rumor.id)) continue
-      record.sent.push({ rumor, tries: 0, sentAt: 0, nextAt: 0 })
-      changed = true
-    }
-    if (copy.rumor && own(copy.rumor) && !record.sent.some((sent) => sent.rumor.id === copy.rumor!.id)) {
+    if (copy.rumor && copy.rumor.pubkey === mine && !record.sent.some((sent) => sent.rumor.id === copy.rumor!.id)) {
       record.sent.push({ rumor: copy.rumor, tries: 0, sentAt: 0, nextAt: 0 })
       changed = true
     }
-    for (const message of copy.state.received) {
-      if (record.received.some(({ id }) => id === message.id)) continue
-      const isExtension = extension(message.type)
-      const count = record.received.filter(({ type }) => extension(type) === isExtension).length
-      if (count >= (isExtension ? MAX_EXTENSION_MESSAGES : MAX_CORE_MESSAGES)) continue
-      record.received.push(message)
-      changed = true
+    const state = copy.state
+    if (!state) return changed
+    if (!record.terms && state.terms) { record.terms = state.terms; changed = true }
+    // Choices come from the newest state only. An older copy must not undo a later choice.
+    if (state.n >= (record.copySeq ?? 0)) {
+      if (record.lockApproved !== state.lockApproved) { record.lockApproved = state.lockApproved; changed = true }
+      if (record.deadlineLimit !== state.deadlineLimit) {
+        if (state.deadlineLimit) record.deadlineLimit = state.deadlineLimit
+        else delete record.deadlineLimit
+        changed = true
+      }
+      if (Boolean(record.opened) !== Boolean(state.opened)) {
+        if (state.opened) record.opened = true
+        else delete record.opened
+        changed = true
+      }
+      if (record.copySeq !== state.n) { record.copySeq = state.n; changed = true }
     }
-    if (!record.terms && copy.state.terms) { record.terms = copy.state.terms; changed = true }
-    if (copy.state.lockApproved && !record.lockApproved) { record.lockApproved = true; changed = true }
-    if (copy.state.deadlineLimit && copy.state.deadlineLimit > (record.deadlineLimit ?? 0)) {
-      record.deadlineLimit = copy.state.deadlineLimit
-      changed = true
-    }
-    if (copy.state.opened && !record.opened) { record.opened = true; changed = true }
-    for (const attempt of copy.state.attempts) {
+    for (const attempt of state.attempts) {
       const known = record.attempts.find(({ n }) => n === attempt.n)
       if (!known) { record.attempts.push({ ...attempt }); changed = true }
       else {
@@ -649,7 +680,7 @@ export class Desk {
       }
     }
     if (changed) record.attempts.sort((a, b) => a.n - b.n)
-    for (const [txid, fallback] of Object.entries(copy.state.fallbacks)) {
+    for (const [txid, fallback] of Object.entries(state.fallbacks)) {
       if (record.fallbacks[txid]) continue
       record.fallbacks[txid] = fallback
       changed = true
@@ -835,12 +866,7 @@ export class Desk {
     if (status.kind === 'locked') {
       // A payout that both traders signed goes first, also after the deadline. The fallback pays neither of them.
       if (await this.completeOne(record, trade, status)) return
-      if (now > bondParams(status.contract.agreement).deadline) {
-        // A signed payout still goes first. After the deadline, give the other device a short time to complete it.
-        const deadline = bondParams(status.contract.agreement).deadline
-        if (trade.proposals.some((proposal) => !proposal.rejected) && now <= deadline + QUIET) record.lookAt = now + SOON
-        else await this.expire(record, status)
-      }
+      if (now > bondParams(status.contract.agreement).deadline) await this.expire(record, status)
     }
     const saved = await this.protect(record, status, now)
     const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
@@ -930,7 +956,7 @@ export class Desk {
   private async lock(record: TradeRecord, trade: Trade): Promise<void> {
     const now = this.clock()
     if (lockBlocker(trade, now) || !trade.agreement || !trade.baseId) return
-    if (!record.lockApproved || (record.restored && !record.lockAfterRestore)) return
+    if (!record.lockApproved || record.restored) return
     // From here on, a second accept cannot change what this device signs.
     record.terms ??= trade.agreement
     if (agreementHash(record.terms) !== trade.hash) return
@@ -1134,18 +1160,24 @@ export class Desk {
    * The backup can be older than the last signature, so a lock that this device does not know can still be possible. All
    * wallet coins then move to the wallet itself one time, and restored trades never start a lock.
    */
-  async restore(records: TradeRecord[], listings: ListingRecord[]): Promise<void> {
+  async restore(records: TradeRecord[] = [], listings: ListingRecord[] = []): Promise<void> {
     const { store } = this.parts
+    // The coins move, and copies are read, before the first restored record exists.
     await store.setFlag('refresh', true)
+    await store.setFlag('restoring', true)
     for (const listing of listings) await store.saveListing(listing)
     for (const record of records) {
       await store.exclusive(`trade:${record.id}`, async () => {
         if (await store.trade(record.id)) return
         delete record.closed
-        delete record.lockAfterRestore
         await this.save({ ...record, restored: true, lookAt: 0, slowAt: 0 })
       })
     }
+  }
+
+  /** Copies are read only until the restore has them. After this, a normal device ignores its own copies. */
+  async endRestore(): Promise<void> {
+    await this.parts.store.setFlag('restoring', false)
   }
 
   private async refreshCoins(): Promise<void> {

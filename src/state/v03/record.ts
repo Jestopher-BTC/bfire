@@ -77,8 +77,8 @@ export interface TradeRecord {
   deadlineLimit?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
-  /** After a restore, the user agreed again to lock. Knowledge from a copy is not enough. */
-  lockAfterRestore?: boolean
+  /** The newest state copy that this device wrote or restored. */
+  copySeq?: number
   /** For the seller: when the offer arrived, by the clock of this device. */
   offeredAt?: number
   /** The seller opened this offer. A full list does not remove it. */

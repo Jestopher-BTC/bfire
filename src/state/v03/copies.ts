@@ -1,6 +1,7 @@
 /**
  * Encrypted copies that a device sends to itself, so that a restore knows what the lost device knew.
  * The peer does not read them. Only a seal by this wallet's copy key is accepted.
+ * Each own message is copied one time. The state holds only what no message shows.
  */
 import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { finalizeEvent, generateSecretKey, getEventHash, verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
@@ -8,16 +9,18 @@ import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, utf8 } from '../../lib/bytes'
 import { isHex32, isObject } from '../../protocol/v03/canonical'
 import type { Rumor } from '../../protocol/v03/transport'
-import type { Agreement, Role, TradeMessage } from '../../protocol/v03/types'
+import type { Agreement, Role } from '../../protocol/v03/types'
 import type { Attempt, SavedFallback } from './record'
 
 const DAY = 24 * 60 * 60
 const TWO_DAYS = 2 * DAY
-/** Inner copy JSON. A rumor of 40,960 bytes plus state can be larger, so a long copy is split. */
-export const MAX_COPY_BYTES = 60_000
+/** Older NIP-44 libraries refuse a plaintext longer than this. The seal and the wrap both stay inside it. */
+export const MAX_PLAINTEXT_BYTES = 65_535
 const LABEL = 'bfire-v03-copy/1'
 
 export interface CopyState {
+  /** Rises when the state changes. A restore keeps the choices of the newest state. */
+  n: number
   role: Role
   peer: string
   relays: string[]
@@ -30,21 +33,19 @@ export interface CopyState {
   fallbacks: Record<string, SavedFallback>
   deadlineLimit?: number
   opened?: boolean
-  sent: Rumor[]
-  received: TradeMessage[]
 }
 
 export interface CopyPayload {
   v: 1
   trade: string
   rumor?: Rumor
-  state: CopyState
+  state?: CopyState
 }
 
 export interface OpenedCopy {
   trade: string
   rumor?: Rumor
-  state: CopyState
+  state?: CopyState
 }
 
 function randomBelow(max: number): number {
@@ -52,6 +53,7 @@ function randomBelow(max: number): number {
 }
 
 const hashOf = (text: string) => bytesToHex(sha256(utf8(text)))
+const sizeOf = (text: string) => utf8(text).length
 
 /** The copy key talks only to itself, so the conversation key is the same for every copy. */
 const conversations = new Map<string, Uint8Array>()
@@ -64,8 +66,8 @@ function conversation(secret: Uint8Array, pubkey: string): Uint8Array {
   return key
 }
 
-function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: number, now: number): NostrEvent {
-  const seal = finalizeEvent(
+function sealOf(content: string, secret: Uint8Array, self: string, now: number): NostrEvent {
+  return finalizeEvent(
     {
       kind: 13,
       created_at: now - randomBelow(TWO_DAYS),
@@ -74,6 +76,13 @@ function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: 
     },
     secret,
   )
+}
+
+function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: number, now: number): NostrEvent | null {
+  if (sizeOf(content) > MAX_PLAINTEXT_BYTES) return null
+  const seal = sealOf(content, secret, self, now)
+  const plain = JSON.stringify(seal)
+  if (sizeOf(plain) > MAX_PLAINTEXT_BYTES) return null
   const wrapKey = generateSecretKey()
   const expiration = keepUntil + 14 * DAY + randomBelow(7 * DAY)
   return finalizeEvent(
@@ -81,21 +90,32 @@ function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: 
       kind: 1059,
       created_at: now - randomBelow(TWO_DAYS),
       tags: [['p', self], ['expiration', String(expiration)]],
-      content: encrypt(JSON.stringify(seal), getConversationKey(wrapKey, self)),
+      content: encrypt(plain, getConversationKey(wrapKey, self)),
     },
     wrapKey,
   )
 }
 
-function partsOf(text: string): string[] {
-  if (utf8(text).length <= MAX_COPY_BYTES) return [JSON.stringify({ bf: LABEL, body: text })]
-  const id = hashOf(text)
-  const size = MAX_COPY_BYTES - 200
-  const parts = Math.ceil(text.length / size)
-  return Array.from({ length: parts }, (_, part) => JSON.stringify({ bf: LABEL, id, part, parts, data: text.slice(part * size, (part + 1) * size) }))
+function fits(content: string, secret: Uint8Array, self: string, now: number): boolean {
+  return wrapSeal(content, secret, self, now, now) !== null
 }
 
-/** Gift wraps of one copy, split when the original rumor and the state do not fit in one wrap. */
+function partsOf(text: string, secret: Uint8Array, self: string, now: number): string[] {
+  const whole = JSON.stringify({ bf: LABEL, body: text })
+  if (fits(whole, secret, self, now)) return [whole]
+  const id = hashOf(text)
+  // JSON escaping and the two encryption layers both grow the text. Start under the limit and shrink until each part fits.
+  let size = Math.max(1, Math.floor(text.length / 2))
+  for (;;) {
+    const parts = Math.ceil(text.length / size)
+    const chunks = Array.from({ length: parts }, (_, part) => JSON.stringify({ bf: LABEL, id, part, parts, data: text.slice(part * size, (part + 1) * size) }))
+    if (parts >= 2 && chunks.every((chunk) => fits(chunk, secret, self, now))) return chunks
+    if (size === 1) throw new Error('A copy does not fit in the wrap limit')
+    size = Math.max(1, Math.floor(size / 2))
+  }
+}
+
+/** Gift wraps of one copy, split when the plain text of the seal or of the wrap would pass 65,535 bytes. */
 export function wrapCopy(input: {
   payload: CopyPayload
   secret: Uint8Array
@@ -104,7 +124,11 @@ export function wrapCopy(input: {
   now: number
 }): NostrEvent[] {
   const text = JSON.stringify(input.payload)
-  return partsOf(text).map((content) => wrapSeal(content, input.secret, input.self, input.keepUntil, input.now))
+  return partsOf(text, input.secret, input.self, input.now).map((content) => {
+    const wrap = wrapSeal(content, input.secret, input.self, input.keepUntil, input.now)
+    if (!wrap) throw new Error('A copy does not fit in the wrap limit')
+    return wrap
+  })
 }
 
 function readRumor(value: unknown): Rumor | undefined {
@@ -116,8 +140,9 @@ function readRumor(value: unknown): Rumor | undefined {
 
 function readState(value: unknown): CopyState | null {
   if (!isObject(value) || (value.role !== 'buyer' && value.role !== 'seller')) return null
+  if (typeof value.n !== 'number' || !Number.isInteger(value.n) || value.n < 1) return null
   if (typeof value.peer !== 'string' || typeof value.tradeKeyName !== 'string' || typeof value.contractKeyName !== 'string') return null
-  if (!Array.isArray(value.relays) || !Array.isArray(value.attempts) || !Array.isArray(value.sent) || !Array.isArray(value.received)) return null
+  if (!Array.isArray(value.relays) || !Array.isArray(value.attempts)) return null
   if (!isObject(value.fallbacks) || typeof value.lockApproved !== 'boolean') return null
   return value as unknown as CopyState
 }
@@ -126,11 +151,12 @@ function readPayload(text: string): OpenedCopy | null {
   try {
     const value: unknown = JSON.parse(text)
     if (!isObject(value) || value.v !== 1 || !isHex32(value.trade)) return null
-    const state = readState(value.state)
-    if (!state) return null
+    const state = value.state === undefined ? undefined : readState(value.state)
+    if (value.state !== undefined && !state) return null
     const rumor = value.rumor === undefined ? undefined : readRumor(value.rumor)
     if (value.rumor !== undefined && !rumor) return null
-    return { trade: value.trade, state, ...(rumor ? { rumor } : {}) }
+    if (!state && !rumor) return null
+    return { trade: value.trade, ...(state ? { state } : {}), ...(rumor ? { rumor } : {}) }
   } catch {
     return null
   }

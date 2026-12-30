@@ -1,6 +1,6 @@
 /** Complete restore from copies (package 4b, part 1). */
 import { beforeAll, describe, expect, it } from 'vitest'
-import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
+import { finalizeEvent, generateSecretKey, getEventHash } from 'nostr-tools/pure'
 import { buildBondContract } from '../../src/ark/bondEscrow1/contract'
 import { combineSignatures, signFor } from '../../src/ark/bondEscrow1/transactions'
 import { buildUnsignedOffchainTx, serverUnrollFromInfo } from '../../src/ark/offchain'
@@ -23,8 +23,10 @@ async function backup(phone: Phone) {
 async function restore(t: Table, phone: Phone, file: Awaited<ReturnType<typeof backup>> | null) {
   phone.store.text.clear()
   phone.restart()
-  if (file) await phone.desk.restore(file.trades, file.listings)
-  for (const wrap of t.published) await phone.desk.receive(wrap)
+  await phone.desk.restore(file?.trades ?? [], file?.listings ?? [])
+  const copy = phone.keys.publicKey('copy')
+  for (const wrap of t.published) if (wrap.tags[0]![1] === copy) await phone.desk.receive(wrap)
+  for (const wrap of t.published) if (wrap.tags[0]![1] !== copy) await phone.desk.receive(wrap)
 }
 
 async function finish(t: Table, id: string) {
@@ -32,14 +34,6 @@ async function finish(t: Table, id: string) {
   // A lock that is already signed or already on the operator does not need the question again.
   await t.buyer.round()
   await t.seller.round()
-  const ask = async (phone: Phone) => {
-    const record = await phone.store.trade(id)
-    if ((await phone.state()) === 'accepted' && record?.restored && !record.lockAfterRestore) {
-      await phone.desk.approveLock(id)
-    }
-  }
-  await ask(t.buyer)
-  await ask(t.seller)
   await t.run(async () => ['locked', 'settled'].includes((await t.buyer.state()) ?? '') && ['locked', 'settled'].includes((await t.seller.state()) ?? ''))
   if ((await t.buyer.state()) === 'settled' && (await t.seller.state()) === 'settled') return
   const amended = async () => (await t.buyer.view()).trade.agreement?.price === 105_000 && (await t.seller.view()).trade.agreement?.price === 105_000
@@ -66,7 +60,7 @@ describe('copies', () => {
     const copies = t.published.filter((wrap) => wrap.tags[0]![1] === t.buyer.keys.publicKey('copy'))
     expect(copies.length).toBeGreaterThan(0)
     const opened = openCopyWrap(copies[0]!, t.buyer.keys.secret('copy'), t.buyer.keys.publicKey('copy'))
-    expect(opened?.payload?.rumor?.id ?? opened?.payload?.state.sent[0]?.id).toBe(id)
+    expect(copies.some((wrap) => openCopyWrap(wrap, t.buyer.keys.secret('copy'), t.buyer.keys.publicKey('copy'))?.payload?.rumor?.id === id)).toBe(true)
     expect(openCopyWrap(copies[0]!, t.seller.keys.secret('copy'), t.seller.keys.publicKey('copy'))).toBeNull()
     const stranger = generateSecretKey()
     const fake = wrapCopy({
@@ -76,18 +70,12 @@ describe('copies', () => {
   }, 60_000)
 
   it('does not drop a large message: it splits the copy and joins it again', () => {
-    const rumor = { id: 'aa'.repeat(32), pubkey: w.buyer.tradeKey, created_at: NOW, kind: 3402, tags: [['p', w.seller.tradeKey]], content: 'x'.repeat(100) }
-    const payload = {
-      v: 1 as const, trade: 'bb'.repeat(32),
-      state: {
-        role: 'buyer' as const, peer: w.seller.tradeKey, relays: ['wss://buyer.example.com'], tradeKeyName: 'trade/x', contractKeyName: 'contract/x',
-        listing: {}, lockApproved: true, attempts: [], fallbacks: {}, sent: [{ ...rumor, content: 'y'.repeat(70_000) }], received: [],
-      },
-    }
+    const rumor = { pubkey: w.buyer.tradeKey, created_at: NOW, kind: 3402, tags: [['p', w.seller.tradeKey]], content: 'y'.repeat(70_000) }
+    const payload = { v: 1 as const, trade: 'bb'.repeat(32), rumor: { ...rumor, id: getEventHash(rumor as never) } }
     const wraps = wrapCopy({ payload: payload as never, secret: w.buyer.tradeSecret, self: w.buyer.tradeKey, keepUntil: NOW, now: NOW })
     expect(wraps.length).toBeGreaterThan(1)
     const fragments = wraps.map((wrap) => openCopyWrap(wrap, w.buyer.tradeSecret, w.buyer.tradeKey)!.fragment!)
-    expect(joinCopyFragments(fragments)?.state.sent[0]?.content).toHaveLength(70_000)
+    expect(joinCopyFragments(fragments)?.rumor?.content).toHaveLength(70_000)
   })
 })
 
@@ -280,18 +268,24 @@ describe('crash restore', () => {
     await recorded.run(recorded.both('settled'))
     recorded[role].trace = undefined
     expect(snaps.length).toBeGreaterThan(10)
-    const all = process.env.BFIRE_ALL_STEPS === '1'
-    const chosen = all ? snaps.map((snap, index) => ({ snap, index })) : snaps.flatMap((snap, index) => (index % 4 === 0 || index === snaps.length - 1 ? [{ snap, index }] : []))
+    const chosen = snaps.map((snap, index) => ({ snap, index }))
     for (const { snap, index } of chosen) {
       const t = new Table(w)
       t.load(snap)
       await restore(t, t[role], file)
       expect((await t[role].store.trade(id))?.restored, `stop ${index + 1}`).toBe(true)
       try {
+        const locked = ['locked', 'settled'].includes((await t.buyer.state()) ?? '') || ['locked', 'settled'].includes((await t.seller.state()) ?? '')
+        if (!locked) {
+          const before = (await t[role].store.trade(id))?.attempts.length ?? 0
+          await t[role].round()
+          expect((await t[role].store.trade(id))?.attempts.length ?? 0, `stop ${index + 1}`).toBe(before)
+          if (!['locked', 'settled'].includes((await t[role].state()) ?? '')) continue
+        }
         await finish(t, id)
       } catch (error) {
         throw new Error(`stop ${index + 1}: buyer ${await t.buyer.state()} seller ${await t.seller.state()} ${String(error)}`)
       }
     }
-  }, process.env.BFIRE_ALL_STEPS === '1' ? 600_000 : 120_000)
+  }, 120_000)
 })

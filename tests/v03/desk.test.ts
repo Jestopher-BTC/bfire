@@ -1,6 +1,7 @@
 /** The trade store and its automatic part (package 4). Each device keeps only what its store has. */
 import { beforeAll, describe, expect, it } from 'vitest'
-import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
+import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
+import { BondService } from '../../src/ark/bondEscrow1/service'
 import { createTradeRumor, wrapTradeRumor } from '../../src/protocol/v03/transport'
 import { exportBackup, openBackup } from '../../src/state/v03/backup'
 import { Desk } from '../../src/state/v03/desk'
@@ -532,4 +533,173 @@ describe('backup', () => {
     expect(await t.buyer.state()).toBe('locked')
     expect((await t.buyer.view()).record.restored).toBeUndefined()
   }, 60_000)
+
+  it('a seller finds the funds with a backup from before its own accept, and the buyer can release', async () => {
+    const t = new Table(w)
+    const id = await t.start()
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    const file = await openBackup(await exportBackup(t.seller.store, t.seller.keys), t.seller.keys)
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    t.seller.store.text.clear()
+    t.seller.restart()
+    await t.seller.desk.restore(file.trades, file.listings)
+    await t.run(t.both('locked'))
+    // The buyer gets the accept again, because both devices must name the same message.
+    await t.run(async () => (await t.buyer.view()).record.received.filter(({ type }) => type === 'accept').length === 2)
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+    expect(t.balances()).toEqual([60_000, 200_000])
+  }, 60_000)
+
+  it('a restored seller that never accepted finds nothing, and keeps the offer until the deadline', async () => {
+    const t = new Table(w)
+    const id = await t.start()
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    const file = await openBackup(await exportBackup(t.seller.store, t.seller.keys), t.seller.keys)
+    t.seller.store.text.clear()
+    t.seller.restart()
+    await t.seller.desk.restore(file.trades, file.listings)
+    await t.seller.round()
+    expect(await t.seller.state()).toBe('offered')
+    expect((await t.seller.view()).record.sent).toEqual([])
+    t.now = NOW + 2 * 86_400
+    await t.seller.round()
+    expect((await t.seller.view()).record).toMatchObject({ id, restored: true })
+    expect((await t.seller.view()).record.closed).toBeUndefined()
+    t.now = DEADLINE + 60
+    await t.seller.round()
+    expect((await t.seller.view()).record.closed).toBe(true)
+  }, 60_000)
+
+  it('a restored buyer waits for the accept until the deadline, also after its offer expired', async () => {
+    const t = new Table(w)
+    const id = await t.start()
+    const file = await openBackup(await exportBackup(t.buyer.store, t.buyer.keys), t.buyer.keys)
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    await t.seller.desk.accept(id)
+    const accept = [...t.queue]
+    await t.run(t.both('locked'))
+    t.buyer.store.text.clear()
+    t.buyer.restart()
+    await t.buyer.desk.restore(file.trades, file.listings)
+    t.now = NOW + 2 * 86_400
+    await t.buyer.round()
+    expect(await t.buyer.state()).toBe('ended')
+    expect(await t.buyer.desk.inboxes()).toHaveLength(1)
+    // The relay still has the message.
+    for (const wrap of accept) await t.buyer.desk.receive(wrap)
+    await t.run(t.both('locked'))
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+  }, 60_000)
+})
+
+describe('after the review of package 4', () => {
+  const offerOf = (t: Table, change: Record<string, unknown> = {}) => t.buyer.desk.offer(t.listing, { ...t.terms(), ...change })
+
+  it('takes no offer that lives longer than its listing', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    await expect(offerOf(t, { expires: NOW + 10 * 86_400 + 1 })).rejects.toThrow('after the listing')
+    // An app that breaks the rule: the same listing with a later expiry on its side only.
+    const longer = { ...t.listing, tags: t.listing.tags.map((tag) => (tag[0] === 'expiration' ? ['expiration', String(NOW + 90 * 86_400)] : tag)) }
+    const event = finalizeEvent({ kind: longer.kind, created_at: longer.created_at, content: longer.content, tags: longer.tags }, generateSecretKey())
+    const [record] = await t.seller.store.listings()
+    await t.buyer.desk.offer(event, { ...t.terms(), expires: NOW + 60 * 86_400 })
+    await t.seller.store.saveListing({ ...record!, address: `30402:${event.pubkey}:bitaxe` })
+    await t.seller.receive()
+    expect(await t.seller.store.trades()).toEqual([])
+    await t.buyer.desk.offer(event, { ...t.terms(), expires: NOW + 86_400 })
+    await t.seller.receive()
+    expect(await t.seller.store.trades()).toHaveLength(1)
+  }, 60_000)
+
+  it('a full list never removes an answered or a restored offer, and removes withdrawn offers first', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const answered = await offerOf(t)
+    await t.seller.receive()
+    await t.seller.desk.accept(answered)
+    const template = (await t.seller.store.trade(await (async () => { const id = await offerOf(t, { price: 99_000 }); await t.seller.receive(); return id })()))!
+    const add = (id: string, extra: object) => t.seller.store.saveTrade({ ...template, id, ...extra })
+    await t.seller.store.deleteTrade(template.id)
+    await add('restored', { restored: true, offeredAt: 0 })
+    await add('withdrawn', { closed: true, offeredAt: NOW + 5 })
+    for (let i = 0; i < MAX_OPEN_OFFERS - 1; i++) await add(`open${i}`, { offeredAt: NOW - 200 + i })
+    const ids = async () => (await t.seller.store.trades()).map(({ id }) => id)
+    const first = await offerOf(t, { price: 98_000 })
+    await t.seller.receive()
+    expect(await ids()).toEqual(expect.arrayContaining([answered, 'restored', 'open0', first]))
+    expect(await ids()).not.toContain('withdrawn')
+    const second = await offerOf(t, { price: 97_000 })
+    await t.seller.receive()
+    expect(await ids()).toEqual(expect.arrayContaining([answered, 'restored', 'open1', first, second]))
+    expect(await ids()).not.toContain('open0')
+  }, 60_000)
+
+  it('removes an offer that lapsed without an answer', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    await offerOf(t, { expires: NOW + 60 })
+    await t.seller.receive()
+    t.now += 60
+    await t.seller.desk.tick()
+    expect(await t.seller.store.trades()).toEqual([])
+  }, 60_000)
+
+  it('finds the funds after a restore, also if somebody sent a small amount to the contract', async () => {
+    const t = new Table(w)
+    const id = await t.start()
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    await t.seller.desk.accept(id)
+    for (const wrap of t.take(t.buyer)) await t.buyer.desk.receive(wrap)
+    const file = await openBackup(await exportBackup(t.buyer.store, t.buyer.keys), t.buyer.keys)
+    await t.run(t.both('locked'))
+    const [, lock] = [...t.operator.ledger.coins].find(([, { value }]) => value === 250_000)!
+    // Later in the list than the lock, so it would be the newest.
+    t.operator.seen.set(`${'dd'.repeat(32)}:0`, { ...lock, value: 330 })
+    t.buyer.store.text.clear()
+    t.buyer.restart()
+    await t.buyer.desk.restore(file.trades, file.listings)
+    await t.run(t.both('locked'), { rounds: 5 })
+  }, 60_000)
+
+  it('completes a signed release after the deadline, and does not pay the fallback', async () => {
+    const t = new Table(w)
+    const id = await t.lock()
+    await t.buyer.desk.release(id)
+    t.now = DEADLINE + 60
+    await t.run(async () => (await t.seller.state()) === 'settled', { only: t.seller })
+    expect(t.balances()).toEqual([60_000, 200_000])
+  }, 60_000)
+
+  it('counts the time of a lock signature from its arrival, if its message claims a later time', async () => {
+    const t = new Table(w)
+    const id = await t.start()
+    await t.run(async () => (await t.seller.state()) === 'offered')
+    await t.seller.desk.accept(id)
+    // The operator does not take the lock, so the buyer signs and must give up later.
+    const real = t.buyer.parts().service
+    t.buyer.extra = { service: (operator) => Object.assign(Object.create(real(operator)) as object, { submit: async () => { throw new TypeError('fetch failed') } }) as never }
+    t.buyer.restart()
+    await t.run(async () => Boolean((await t.buyer.view()).record.attempts[0]?.signedAt))
+    const { record } = await t.buyer.view()
+    const sign = record.received.find((m) => (m.body.contract as { step?: string } | undefined)?.step === 'sign')!
+    sign.createdAt += 5 * 86_400
+    await t.buyer.store.saveTrade(record)
+    expect(record.attempts[0]!.signSeenAt).toBeGreaterThan(NOW)
+    t.buyer.extra = {}
+    t.buyer.restart()
+    t.operator.ledger.now += 700
+    await t.run(async () => Boolean((await t.buyer.view()).record.attempts[0]?.dead), { only: t.buyer })
+  }, 60_000)
+
+  it('does not call a lock dead when the operator shows only a checkpoint', async () => {
+    const answer = (extra: object) => new BondService({} as never, { getVtxos: async () => ({ vtxos: [{ txid: 'aa'.repeat(32), vout: 0, value: 1, script: '', status: { confirmed: true }, createdAt: new Date(), isSpent: true, isUnrolled: false, isSwept: false, ...extra }] }) } as never)
+    const coin = { txid: 'aa'.repeat(32), vout: 0 }
+    expect(await answer({ spentBy: 'cd'.repeat(32) }).spender(coin)).toBe('unknown')
+    expect(await answer({ spentBy: 'cd'.repeat(32), arkTxId: 'ef'.repeat(32) }).spender(coin)).toBe('ef'.repeat(32))
+    expect(await answer({ settledBy: 'ab'.repeat(32) }).spender(coin)).toBe('ab'.repeat(32))
+  })
 })

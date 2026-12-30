@@ -264,7 +264,7 @@ The parties SHOULD complete an amendment at least 24 hours before the current de
 
 ### 8.1 Deadline outcome
 
-After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline.
+After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline. If it already has both signatures for a settlement, or can add its own without a new question, it SHOULD submit the settlement first.
 
 If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). This cannot be undone, and it ends all settlements inside Arkade. An app MUST NOT do it before `deadline`, unless its user confirms that the operator is gone. After `deadline`, an app SHOULD first submit the `offchain` fallback, and publish on Bitcoin only if the operator does not complete it. After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
 

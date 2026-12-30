@@ -25,7 +25,8 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
     case 'offer':
       return trade.state === 'offered'
     case 'accept':
-      return trade.state === 'accepted' && !answered(['lock'])
+      // A restored seller sends its accept again, because the old message and its id are lost.
+      return (trade.state === 'accepted' && !answered(['lock'])) || (Boolean(record.restored) && trade.state === 'locked' && sent.tries < WITHOUT_ANSWER)
     case 'lock': {
       const { step, attempt } = lockStep(message) ?? {}
       const current = record.attempts.at(-1)

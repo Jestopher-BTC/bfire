@@ -26,8 +26,8 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 - `record.lockApproved` is false when the seller answered after the offer expired. Ask the buyer again.
 - Give `browserDesk` the extensions that the app supports. Send chat and delivery messages with `desk.send`, and read them from `record.received`.
 - `record.fault` has the last problem of the automatic part.
-- Tell the user to make a new backup after each lock and each change of the terms. The seed alone does not bring back the signatures for the deadline.
-- The rest of the wallet must not spend `desk.reserved()`.
+- Tell the user to make a new backup after each lock and each change of the terms. The seed alone does not bring back the signatures for the deadline. After a restore, the desk finds the funds of a lock that is newer than the backup. It cannot find the funds after a change of the terms that this device proposed after the backup, because only the lost phone had that message.
+- The rest of the wallet must not spend `desk.reserved()`. The v0.2 funding must obey this too before a screen uses the desk. After a restore, the desk moves all wallet coins one time, so first finish a v0.2 funding that is in progress.
 - A user must not run the same wallet on two devices at the same time. The lock works in one browser only.
 
 **Checks:** `npx vitest run tests/v03/desk.test.ts`, and `npm run test:v03-store` for the real browser storage.

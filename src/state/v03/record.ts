@@ -20,6 +20,8 @@ export interface Attempt {
   theirs?: string
   /** The lock transaction. Known when both coin lists are there. */
   txid?: string
+  /** When this device, the buyer, first saw the seller's signature. The time in the message is only a claim. */
+  signSeenAt?: number
   /** When this device signed. From then on, the lock is possible until a coin is spent in a different way. */
   signedAt?: number
   /** A coin was spent in a different way, so this lock can never complete. */
@@ -75,6 +77,8 @@ export interface TradeRecord {
   deadlineLimit?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
+  /** For the seller: when the offer arrived, by the clock of this device. */
+  offeredAt?: number
   /** Nothing remains to do. */
   closed?: boolean
   /** When the automatic part looks at this trade again, and when it repeats slow work that failed. */
@@ -101,7 +105,7 @@ export const MAX_ATTEMPTS = 10
 export const MAX_CORE_MESSAGES = 200
 export const MAX_EXTENSION_MESSAGES = 1_000
 export const MAX_COINS = 30
-/** Offers that nobody answered, for all listings together. Anyone can send an offer. */
+/** Offers that the seller did not answer, for all listings together. Anyone can send an offer, so a new one replaces the oldest. */
 export const MAX_OPEN_OFFERS = 100
 
 export const coinKey = ({ txid, vout }: { txid: string; vout: number }) => `${txid}:${vout}`

@@ -5,6 +5,8 @@ export interface TradeStore {
   trade(id: string): Promise<TradeRecord | null>
   /** The record is on disk when this returns. A record is written as a whole or not at all. */
   saveTrade(record: TradeRecord): Promise<void>
+  /** Only for an offer that the seller never answered. */
+  deleteTrade(id: string): Promise<void>
   listings(): Promise<ListingRecord[]>
   saveListing(listing: ListingRecord): Promise<void>
   flag(name: string): Promise<boolean>
@@ -22,6 +24,7 @@ export class MemoryStore implements TradeStore {
   trades = async () => this.all<TradeRecord>('trade:')
   trade = async (id: string) => JSON.parse(this.text.get(`trade:${id}`) ?? 'null') as TradeRecord | null
   saveTrade = async (record: TradeRecord) => void this.text.set(`trade:${record.id}`, JSON.stringify(record))
+  deleteTrade = async (id: string) => void this.text.delete(`trade:${id}`)
   listings = async () => this.all<ListingRecord>('listing:')
   saveListing = async (listing: ListingRecord) => void this.text.set(`listing:${listing.d}`, JSON.stringify(listing))
   flag = async (name: string) => this.text.has(`flag:${name}`)
@@ -80,6 +83,7 @@ export class BrowserStore implements TradeStore {
   trades = () => this.read<TradeRecord[]>('trades', (store) => store.getAll())
   trade = async (id: string) => (await this.read<TradeRecord | undefined>('trades', (store) => store.get(id))) ?? null
   saveTrade = (record: TradeRecord) => this.write('trades', (store) => store.put(record, record.id))
+  deleteTrade = (id: string) => this.write('trades', (store) => store.delete(id))
   listings = () => this.read<ListingRecord[]>('listings', (store) => store.getAll())
   saveListing = (listing: ListingRecord) => this.write('listings', (store) => store.put(listing, listing.d))
   flag = async (name: string) => Boolean(await this.read('flags', (store) => store.get(name)))

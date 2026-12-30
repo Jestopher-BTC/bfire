@@ -72,12 +72,25 @@ export class BondService {
     })
   }
 
-  /** The transaction that spent this coin, or null while the coin is unspent. An unknown coin throws. */
+  /**
+   * The first output of each transaction that ever paid the full amount to this contract, unspent or not. A device that
+   * restored an old backup finds its funds this way. The unspent ones come last.
+   */
+  async lockTxids(contract: BondContract): Promise<string[]> {
+    const { vtxos } = await getNormalizedVtxos(this.indexer, { scripts: [bytesToHex(contract.pkScript)] })
+    return vtxos.filter(({ vout, value, script }) => vout === 0 && value === contract.total && script === bytesToHex(contract.pkScript))
+      .sort((a, b) => Number(isVtxoSpent(b)) - Number(isVtxoSpent(a))).map(({ txid }) => txid)
+  }
+
+  /**
+   * The transaction that spent this coin, or null while the coin is unspent. An unknown coin throws. `spentBy` is only a
+   * checkpoint, which does not show the transaction after it, so the answer is then `unknown`.
+   */
   async spender(coin: Outpoint): Promise<string | null> {
     const [live] = await this.find([coin])
     if (!live) throw new Error('The operator does not show this coin')
     if (!isVtxoSpent(live)) return null
-    return live.arkTxId || live.spentBy || live.settledBy || 'unknown'
+    return live.arkTxId || live.settledBy || 'unknown'
   }
 
   /**

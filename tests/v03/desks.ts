@@ -50,10 +50,11 @@ export class TestOperator {
       finalizeTx: async () => {},
     }
     const indexer = {
-      getVtxos: async ({ outpoints = [] }: { outpoints?: { txid: string; vout: number }[] }) => {
+      getVtxos: async ({ outpoints, scripts = [] }: { outpoints?: { txid: string; vout: number }[]; scripts?: string[] }) => {
         up()
         this.remember()
-        return { vtxos: outpoints.flatMap(({ txid, vout }) => {
+        const wanted = outpoints ?? [...this.seen].filter(([, { script }]) => scripts.includes(script)).map(([key]) => ({ txid: key.split(':')[0]!, vout: Number(key.split(':')[1]) }))
+        return { vtxos: wanted.flatMap(({ txid, vout }) => {
           const coin = this.seen.get(`${txid}:${vout}`)
           const spend = this.ledger.spends.get(`${txid}:${vout}`)
           return coin && !this.hidden.has(txid) ? [{

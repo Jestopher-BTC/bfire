@@ -5,8 +5,12 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=deploy
-Group=deploy
+# Its own user, because the state has the key of the fee wallet. No other service or login can read it.
+User=bfire-watch
+Group=bfire-watch
+UMask=0077
+StateDirectory=bfire-watch
+StateDirectoryMode=0700
 WorkingDirectory=/opt/bfire-watch
 Environment=NODE_ENV=production
 Environment=STATE_DIR=/var/lib/bfire-watch
@@ -22,7 +26,10 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/bfire-watch
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+CapabilityBoundingSet=
 LockPersonality=true
 RestrictSUIDSGID=true
 

@@ -293,12 +293,16 @@ The next transaction in the exit copy spends the older output through `settle`. 
 
 **Checkpoints.** Each Arkade transaction spends *checkpoint* transactions. If a checkpoint is on Bitcoin, the operator alone can take its output after the *checkpoint delay*. A former owner of a coin in the history can publish a checkpoint. The next transaction in the exit copy also has no time lock, so it can always be first.
 
-An app MUST do these steps for each trade, from the lock until the coins of the trade expire:
+An app MUST do these steps for each trade, from the lock until nothing can come back to Bitcoin:
 
 1. Look on Bitcoin for the transactions of all older contract outputs, and for all checkpoints in the newest exit copy. The older contract outputs include those of earlier trades in the history of the coins. If one of them comes back, this trade loses that coin. The time between two checks MUST be less than half of the shorter of `exitDelay` and the checkpoint delay.
-2. If an older contract output is there, publish all the remaining transactions of the newest exit copy, one after the other. If only a part is on Bitcoin, the funds are not safe.
-3. If only a checkpoint is there, publish the transaction that spends it, and what that transaction needs.
+2. If an older contract output is there and is confirmed, publish all the remaining transactions of the newest exit copy, one after the other. If only a part is on Bitcoin, the funds are not safe.
+3. If only a checkpoint is there and is confirmed, publish the transaction that spends it, and what that transaction needs.
 4. If a check fails because of a network fault, report it. It is not proof that the output is absent.
+
+**Pay only when it is necessary.** The delays start when the other person's transaction confirms. Until then, the app SHOULD pay nothing, or an attacker can send that transaction with a very small fee and make the app pay for it. After it confirms, the app MUST continue until its own next transaction is confirmed. If another person sent that next transaction with a fee that is too small, the app MUST add a higher fee.
+
+**End of the watch.** The expiry of the coins is not the end. The operator can sweep late, and it cannot sweep an output that is already on Bitcoin. The watch ends when the newest output is confirmed on Bitcoin, or when each remaining transaction of the path needs an output that a different transaction spent.
 
 One device that is online is sufficient, and the two traders' devices can both do this. A server can also do it: the exit copy has no secret keys, and shows every older contract output, because `settle` and `expire` need three signatures. The operator can also publish the next transaction, but an app MUST NOT depend on that.
 

@@ -6,12 +6,14 @@
  * their miner fees.
  */
 import type { OnchainProvider } from '@arkade-os/sdk'
-import { DEFENSE_FEE_SHARE, defendExit, planFromCopy, saveExit, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
+import { bondScript, type BondScriptTerms } from '../../src/ark/bondEscrow1/contract'
+import { DEFENSE_FEE_SHARE, defendExit, exitIsOver, planFromCopy, saveExit, tipOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
 import type { Outpoint } from '../../src/ark/bondEscrow1/transactions'
+import { bytesToHex } from '../../src/lib/bytes'
 
 export interface Watched {
   plan: ExitPlan
-  /** Unix seconds. After this, the operator can sweep the coins, and there is nothing to defend. */
+  /** Unix seconds. After this, the watch ends as soon as Bitcoin shows that nothing can come back. */
   until: number
   /** Sats for each step, by transaction id. */
   paid: Record<string, number>
@@ -50,6 +52,9 @@ export interface Limits {
   walletHigh: number
 }
 
+/** The terms of an open contract output. The operator key is one of the pinned keys. */
+export type Terms = Omit<BondScriptTerms, 'operator'>
+
 export type Source = Parameters<typeof saveExit>[0]
 export type FullBitcoin = Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>
 export type Wallet = Pick<FeeWallet, 'bumpAnchor'> & { getBalance(): Promise<number> }
@@ -60,6 +65,8 @@ export interface Parts {
   bitcoin: FullBitcoin
   wallet: Wallet
   limits: Limits
+  /** The pinned operator keys of this network. */
+  operators: string[]
   tell: (text: string) => void
   clock?: () => number
 }
@@ -99,7 +106,7 @@ export class Watcher {
   }
 
   /** Start to watch an output. It is safe to repeat. An older output of the same trade stays: a new request never weakens an old one. */
-  async add(tip: Outpoint): Promise<{ until: number }> {
+  async add(tip: Outpoint, terms?: Terms): Promise<{ until: number }> {
     const { store, source, bitcoin, limits } = this.parts
     const id = tradeId(tip)
     const known = store.trades.get(id)
@@ -116,6 +123,7 @@ export class Watcher {
     }
     const copy = await saveExit(recorder, tip, bitcoin)
     if (copy.txs.length > limits.maxPath) throw new Refused(400, 'The history of this coin is too long')
+    this.assertTrade(copy, terms)
     const plan = planFromCopy(copy)
     if (!(plan.value >= limits.minValue)) throw new Refused(400, `The watcher needs a trade of ${limits.minValue} sats or more`)
     const now = this.clock()
@@ -133,7 +141,8 @@ export class Watcher {
     for (const [id, trade] of [...store.trades]) {
       const now = this.clock()
       if ((this.next.get(id) ?? 0) > now) continue
-      if (now > trade.until) {
+      // An error is not a proof that the trade is over, so the check continues.
+      if (now > trade.until && (await exitIsOver(trade.plan.copy, this.cached()).catch(() => false))) {
         store.saveTrade(id, null)
         this.next.delete(id)
         continue
@@ -151,6 +160,14 @@ export class Watcher {
     const late = [...store.trades.values()].filter(({ checkedAt }) => now - checkedAt > 2 * limits.interval).length
     const wallet = this.balance === null ? 'unknown' : this.balance < limits.walletLow ? 'low' : 'ok'
     return { ok: now - this.tickAt < RETRY && late === 0 && wallet === 'ok', trades: store.trades.size, late, wallet, checkedAt: this.tickAt }
+  }
+
+  /** Watch only outputs of this contract. An amendment or a settlement shows it in its own path. A new lock needs the terms. */
+  private assertTrade(copy: ExitPlan['copy'], terms?: Terms) {
+    const { operators } = this.parts
+    const { script, spends } = tipOf(copy)
+    if (terms ? operators.some((operator) => bytesToHex(bondScript({ ...terms, operator }).script.pkScript) === script) : operators.includes(spends[2] ?? '')) return
+    throw new Refused(400, terms ? 'The output does not have these contract terms' : 'The watcher needs the contract terms of this output')
   }
 
   /** Returns the seconds until the next check. */

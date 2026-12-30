@@ -280,10 +280,17 @@ function pathSteps(copy: ExitCopy): PathStep[] {
   })
 }
 
-/** How many keys sign for the output that this transaction spends. A trader's own coin has two, a contract output has three. */
-const signers = (hex: string) => {
+/** The keys that sign for the output that this transaction spends. A trader's own coin has two, a contract output has three. */
+const signers = (hex: string): string[] => {
   const script = read(hex).getInput(0).finalScriptWitness?.at(-2)
-  return script ? decodeTapscript(script).params.pubkeys.length : 0
+  return script ? decodeTapscript(script).params.pubkeys.map((key: Uint8Array) => bytesToHex(key)) : []
+}
+
+/** The proof that `tip` belongs to a trade: its own script and, after an amendment or a settlement, the signers of the contract output that it spends. */
+export function tipOf(copy: ExitCopy): { script: string; spends: string[] } {
+  const last = read(copy.txs.at(-1)!.hex)
+  const spent = copy.txs.filter(({ txid }) => parents(last).includes(txid)).map(({ hex }) => signers(hex))
+  return { script: bytesToHex(last.getOutput(copy.tip.vout).script!), spends: spent.find((keys) => keys.length >= 3) ?? [] }
 }
 
 /**
@@ -295,7 +302,7 @@ export function planFromCopy(copy: ExitCopy): ExitPlan {
   const steps = pathSteps(copy)
   const outputs = new Map(steps.map(({ saved }) => [saved.txid, read(saved.hex)]))
   const sats = ({ txid, vout }: Outpoint) => Number(outputs.get(txid)?.getOutput(vout).amount ?? 0n)
-  const spends = steps.filter(({ saved, checkpoint }) => checkpoint && signers(saved.hex) >= 3)
+  const spends = steps.filter(({ saved, checkpoint }) => checkpoint && signers(saved.hex).length >= 3)
     .map(({ saved, parents: [txid] }) => ({ checkpoint: saved.txid, txid: txid!, vout: outputs.get(saved.txid)!.getInput(0).index! }))
   const last = steps.at(-1)!
   // After a settlement, the value is the contract output that the settlement paid out.
@@ -318,8 +325,10 @@ function pathTo(steps: PathStep[], target: string): SavedTx[] {
  * 2. A checkpoint. After the checkpoint delay, the operator alone can take its output.
  *
  * In both cases, the next transaction in the path has no delay, so it always wins if this device publishes it in time.
+ * The delays start when the other person's transaction confirms. Until then this pays nothing, or a transaction with a
+ * very small fee could make this device pay for it.
  *
- * Call this for every trade, from the lock until its coins expire, and more often than the shorter of the two delays.
+ * Call this for every trade, from the lock until `exitIsOver`, and more often than half of the shorter of the two delays.
  * It does nothing while neither case is on Bitcoin.
  */
 export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWallet, options: FeeOptions = {}): Promise<ExitStep> {
@@ -327,12 +336,21 @@ export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWall
   const child = (txid: string) => steps.find((step) => step.parents.includes(txid))?.saved.txid
   let found: string | undefined
   let target: string | undefined
-  for (const txid of plan.replaced) if (await look(bitcoin, txid)) [found, target] = [txid, plan.copy.tip.txid]
+  let coming: string | undefined
+  for (const txid of plan.replaced) {
+    const seen = await look(bitcoin, txid)
+    if (seen?.confirmed) [found, target] = [txid, plan.copy.tip.txid]
+    else if (seen) coming = txid
+  }
   for (const { saved, checkpoint } of target ? [] : steps) {
     const next = checkpoint ? child(saved.txid) : undefined
-    if (next && !target && (await look(bitcoin, saved.txid)) && !(await look(bitcoin, next))) [found, target] = [saved.txid, next]
+    if (!next || target) continue
+    const seen = await look(bitcoin, saved.txid)
+    // The next transaction counts only when it confirms. Another person can send it with a fee that is too small.
+    if (seen?.confirmed && !(await look(bitcoin, next))?.confirmed) [found, target] = [saved.txid, next]
+    else if (seen && !seen.confirmed) coming ??= saved.txid
   }
-  if (!found || !target) return { kind: 'quiet' }
+  if (!found || !target) return coming ? { kind: 'waiting', txid: coming } : { kind: 'quiet' }
   try {
     return await advance(pathTo(steps, target), [], bitcoin, fees, { ...options, maxFee: options.maxFee ?? plan.value * DEFENSE_FEE_SHARE })
   } catch (error) {
@@ -342,6 +360,32 @@ export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWall
     if (next && spend?.spent && !(await look(bitcoin, next))) return lost(spend)
     throw error
   }
+}
+
+/**
+ * True when no more transactions of the path can come to Bitcoin, so there is nothing to defend. This is so when the
+ * newest output is confirmed, or when each remaining transaction needs an output that a different one spent, such as the
+ * operator's sweep. An expiry time alone does not prove it: the operator can sweep late, and cannot sweep a published leaf.
+ */
+export async function exitIsOver(copy: ExitCopy, bitcoin: Pick<Bitcoin, 'getTxStatus' | 'getTxOutspends'>): Promise<boolean> {
+  if ((await look(bitcoin, copy.tip.txid))?.confirmed) return true
+  const saved = new Set(copy.txs.map(({ txid }) => txid))
+  const possible = new Map<string, 'sent' | 'open' | 'never'>()
+  for (const { txid, hex } of copy.txs) {
+    if (await look(bitcoin, txid)) {
+      possible.set(txid, 'sent')
+      continue
+    }
+    const tx = read(hex)
+    let state: 'open' | 'never' = 'open'
+    for (const [index, parent] of parents(tx).entries()) {
+      const before = saved.has(parent) ? possible.get(parent) : 'sent'
+      // The transaction itself is not there, so a spent output went to a different one.
+      if (before === 'never' || (before === 'sent' && (await bitcoin.getTxOutspends(parent))[tx.getInput(index).index!]?.spent)) state = 'never'
+    }
+    possible.set(txid, state)
+  }
+  return ![...possible.values()].includes('open')
 }
 
 /** The BIP 68 and BIP 113 rules for the fallback transaction. */

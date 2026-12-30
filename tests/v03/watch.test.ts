@@ -9,6 +9,7 @@ import { createWatchServer } from '../../server/watch/http'
 import { openStore } from '../../server/watch/store'
 import { Watcher, type FullBitcoin, type Limits, type Source } from '../../server/watch/watcher'
 import { planFromCopy, saveExit } from '../../src/ark/bondEscrow1/exit'
+import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import data from './exit-mutinynet.json'
@@ -16,8 +17,16 @@ import data from './exit-mutinynet.json'
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 const at = (txid: string) => ({ txid, vout: 0 })
 const START = 1_800_000_000
+const OPERATOR = OPERATOR_PINS.mutinynet[0]!.operatorKey
 const DAY = 86_400
 const CHAINS = data.chains as Record<string, { txid: string; type: string }[]>
+/** The terms of the recorded lock. */
+const TERMS = {
+  buyer: '246685d1ccd751e8258e6d3e0a7b44f735d328dab7800504c3153193b60ae168',
+  seller: '73cf902867d9d0bbe74ac76033851e38da691dee51b879b79ae45315fd545d76',
+  deadline: 1_798_560_518,
+  exitDelay: 2048,
+}
 const root = CHAINS[data.locked]!.find(({ type }) => type.endsWith('COMMITMENT'))!.txid
 /** Stands for the fee transaction. */
 const CHILD = '02000000000101' + '11'.repeat(32) + '00000000' + '00' + 'ffffffff' + '01' + '4a01000000000000' + '04' + '51024e73' + '01' + '00' + '00000000'
@@ -34,6 +43,8 @@ let looks: string[]
 let rates: number[]
 let balance: number
 let alerts: string[]
+/** Outputs that a transaction outside the path spent, such as the operator's sweep. */
+let swept: Set<string>
 let store: ReturnType<typeof openStore>
 let watcher: Watcher
 const psbts = new Map(data.txs.map((psbt) => [decodePsbt(psbt).id, psbt]))
@@ -56,7 +67,7 @@ const bitcoin = {
     return confirmed ? { confirmed, blockHeight: 1, blockTime: 1 } : { confirmed }
   },
   getRawTransaction: async () => hexToBytes(data.batch),
-  getTxOutspends: async () => [{ spent: false }],
+  getTxOutspends: async (txid: string) => Array.from({ length: 200 }, (_, vout) => ({ spent: swept.has(txid) || swept.has(`${txid}:${vout}`) })),
   getChainTip: async () => ({ height: 1, time: now, hash: '' }),
   getFeeRate: async () => 2,
   broadcastTransaction: async (parent: string) => {
@@ -73,7 +84,7 @@ const LIMITS: Limits = { interval: 300, dayFees: 100_000, minValue: 1_000, maxTr
 const open = (limits: Partial<Limits> = {}) => {
   store = openStore(dir)
   watcher = new Watcher({
-    store, source, bitcoin, limits: { ...LIMITS, ...limits }, clock: () => now, tell: (text) => alerts.push(text),
+    store, source, bitcoin, limits: { ...LIMITS, ...limits }, operators: [OPERATOR], clock: () => now, tell: (text) => alerts.push(text),
     wallet: { bumpAnchor: async (hex, rate) => { rates.push(rate); return [hex, CHILD] }, getBalance: async () => balance },
   })
   return watcher
@@ -97,6 +108,7 @@ beforeEach(() => {
   rates = []
   balance = 10_000
   alerts = []
+  swept = new Set()
   open({ dayFees: 1e9 })
 })
 
@@ -223,14 +235,62 @@ describe('watch', () => {
     expect(paid()).toBeGreaterThan(0)
   })
 
-  it('ends when the coins expire, but not earlier than 35 days', async () => {
+  it('ends after 35 days or more, when the operator swept the coins', async () => {
     expiry = START + 1
     expect((await watcher.add(at(data.paid))).until).toBe(START + 35 * DAY)
+    swept.add(root)
     await later(34 * DAY)
     expect(store.trades.size).toBe(1)
     await later(DAY + 1)
     expect(store.trades.size).toBe(0)
     expect(readdirSync(join(dir, 'trades'))).toEqual([])
+  })
+
+  it('continues after the expiry while the operator did not sweep, or while Bitcoin does not answer', async () => {
+    const { until } = await watcher.add(at(data.paid))
+    now = until + 1
+    await watcher.tick()
+    expect(store.trades.size).toBe(1)
+    swept.add(root)
+    online = false
+    await later()
+    expect(store.trades.size).toBe(1)
+    online = true
+    await later()
+    expect(store.trades.size).toBe(0)
+  })
+
+  it('ends after the expiry when the settlement is on Bitcoin', async () => {
+    const { until } = await watcher.add(at(data.paid))
+    await attack(data.paid)
+    await later()
+    expect(store.trades.size).toBe(1)
+    now = until + 1
+    await watcher.tick()
+    expect(store.trades.size).toBe(0)
+  })
+
+})
+
+describe('only trades', () => {
+  it('accepts a new lock with its terms, and refuses it with others or without them', async () => {
+    await expect(watcher.add(at(data.locked))).rejects.toMatchObject({ status: 400 })
+    for (const wrong of [{ buyer: TERMS.seller }, { deadline: TERMS.deadline + 1 }, { exitDelay: 4096 }]) {
+      await expect(watcher.add(at(data.locked), { ...TERMS, ...wrong })).rejects.toMatchObject({ status: 400 })
+    }
+    expect(store.trades.size).toBe(0)
+    await watcher.add(at(data.locked), TERMS)
+    expect(store.trades.size).toBe(1)
+  })
+
+  it('refuses wrong terms also when the path shows a contract', async () => {
+    await expect(watcher.add(at(data.amended), TERMS)).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('refuses a contract of an operator that is not pinned', async () => {
+    const other = new Watcher({ store, source, bitcoin, limits: LIMITS, operators: ['ab'.repeat(32)], clock: () => now, tell: () => {}, wallet: { bumpAnchor: async (hex) => [hex, CHILD], getBalance: async () => balance } })
+    await expect(other.add(at(data.paid))).rejects.toMatchObject({ status: 400 })
+    await expect(other.add(at(data.locked), TERMS)).rejects.toMatchObject({ status: 400 })
   })
 })
 
@@ -314,9 +374,9 @@ describe('limits', () => {
     open({ minValue: 1e9 })
     await expect(watcher.add(at(data.paid))).rejects.toMatchObject({ status: 400 })
     open({ maxTrades: 1 })
-    await watcher.add(at(data.locked))
+    await watcher.add(at(data.locked), TERMS)
     await expect(watcher.add(at(data.paid))).rejects.toMatchObject({ status: 503 })
-    await expect(watcher.add(at(data.locked))).resolves.toBeTruthy()
+    await expect(watcher.add(at(data.locked), TERMS)).resolves.toBeTruthy()
   })
 })
 
@@ -359,7 +419,7 @@ describe('faults', () => {
   })
 
   it('one damaged file does not stop the other trades, and is not healthy', async () => {
-    await watcher.add(at(data.locked))
+    await watcher.add(at(data.locked), TERMS)
     await watcher.add(at(data.paid))
     writeFileSync(join(dir, 'trades', `${data.locked}-0.json`), '{"plan":')
     open()
@@ -404,6 +464,14 @@ describe('the web address', () => {
     expect((await post(at(data.paid))).status).toBe(200)
     expect(asked).toBe(before)
     expect(JSON.parse(readFileSync(join(dir, 'trades', `${data.paid}-0.json`), 'utf8')).plan.copy.tip.txid).toBe(data.paid)
+  })
+
+  it('reads the terms of a new lock, and refuses terms that are not valid', async () => {
+    const { post } = await start()
+    for (const terms of [null, {}, { ...TERMS, buyer: 'zz' }, { ...TERMS, deadline: 5 }, { ...TERMS, deadline: 2 ** 40 }, { ...TERMS, exitDelay: 0 }, { ...TERMS, exitDelay: '2048' }]) {
+      expect((await post({ ...at(data.locked), terms })).status).toBe(400)
+    }
+    expect((await post({ ...at(data.locked), terms: TERMS })).status).toBe(200)
   })
 
   it.each([

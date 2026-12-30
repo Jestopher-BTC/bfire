@@ -844,11 +844,32 @@ function recordApplied(state: ReducedTrade, event: VerifiedTradeEvent, advanceSe
   const next = cloneState(state)
   next.appliedIds.push(event.rumorId)
   next.applied.push(event)
+  // Ignored events still happened on the wire. If the clock stays behind them, the next
+  // local event can reuse that Lamport value and replay can apply a decline after a later request.
+  next.lamport = Math.max(next.lamport, event.envelope.lamport)
   if (advanceSeq) {
     next.lastSeqByAuthor[event.authorTradePubkey] = event.envelope.seq
     next.lastRumorByAuthor[event.authorTradePubkey] = event.rumorId
   }
   return next
+}
+
+const REQUEST_EVENT_TYPES = new Set<TradeEventType>(['trade.cancel_request', 'trade.split_propose'])
+const CLOSER_EVENT_TYPES = new Set<TradeEventType>(['trade.cancel_decline', 'trade.split_decline'])
+
+/** Replay order: Lamport, then a decline before a same-clock request, then time, then id. */
+function compareTradeEvents(a: VerifiedTradeEvent, b: VerifiedTradeEvent): number {
+  const lamport = a.envelope.lamport - b.envelope.lamport
+  if (lamport) return lamport
+  const aCloser = CLOSER_EVENT_TYPES.has(a.envelope.type)
+  const bCloser = CLOSER_EVENT_TYPES.has(b.envelope.type)
+  const aRequest = REQUEST_EVENT_TYPES.has(a.envelope.type)
+  const bRequest = REQUEST_EVENT_TYPES.has(b.envelope.type)
+  // A stored trade from the clock bug can give a decline and the next request the same
+  // Lamport value. The decline answered the earlier request, so it must apply first.
+  if (aCloser && bRequest) return -1
+  if (bCloser && aRequest) return 1
+  return a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId)
 }
 
 function catchUpControlSeq(state: ReducedTrade): ReducedTrade {
@@ -1380,7 +1401,7 @@ function drainBuffer(state: ReducedTrade): ReducedTrade {
     }
     const remaining = current.buffered.filter((event) => !ready.includes(event))
     current = { ...cloneState(current), buffered: remaining }
-    ready.sort((a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId))
+    ready.sort(compareTradeEvents)
     for (const event of ready) {
       const before = current.appliedIds.length
       const result = tryApply(current, event)
@@ -1455,9 +1476,7 @@ export function reduceTradeEvents(
   knownEvents: VerifiedTradeEvent[] = events,
 ): ReducedTrade {
   let state: ReducedTrade | null = createReducedTrade(tradeId, listing)
-  const ordered = [...events].sort(
-    (a, b) => a.envelope.lamport - b.envelope.lamport || a.createdAt - b.createdAt || a.rumorId.localeCompare(b.rumorId),
-  )
+  const ordered = [...events].sort(compareTradeEvents)
   const previous = suppressedRequestIds
   suppressedRequestIds = suppressedRequestIdsFor(knownEvents)
   try {

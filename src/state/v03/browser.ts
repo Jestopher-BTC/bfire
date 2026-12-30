@@ -50,15 +50,18 @@ export async function askWatcher(url: string, output: { txid: string; vout: numb
   if (!response.ok) throw new Error(`The watcher answered ${response.status}`)
 }
 
-export function browserDesk(input: { user: string; seedHex: string; wallet: ManagedArkWallet; watcher?: string; extensions?: ReadonlySet<string> }): Desk {
+export function browserDesk(input: { user: string; seedHex: string; wallet: ManagedArkWallet; relays: string[]; watcher?: string; extensions?: ReadonlySet<string> }): Desk {
   const { network } = input.wallet
   if (network !== 'bitcoin' && network !== 'mutinynet') throw new Error('This network has no v0.3 contract')
+  const relays = input.relays.filter((url) => /^wss:\/\/[^\s]+$/.test(url))
+  if (relays.length === 0) throw new Error('The desk needs the relays of this user')
   const { watcher } = input
   const parts: DeskParts = {
     store: new BrowserStore(input.user),
     keys: new KeyRing(input.seedHex),
     network,
     profiles: new Map([[bondEscrow1.id, bondEscrow1]]),
+    relays,
     ...(input.extensions ? { extensions: input.extensions } : {}),
     wallet: walletFor(input.wallet),
     service: (operator) => BondService.connect(operator),
@@ -86,12 +89,14 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     desk.receive(wrap).then((id) => { if (id) void turn() }, (error: unknown) => { seen.delete(wrap.id); onFault(error) })
   }
   const listen = async () => {
-    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')}`, { key, relays }]))
+    // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.
+    const restoring = await desk.restoring()
+    const since = restoring ? undefined : Math.floor(Date.now() / 1000) - HISTORY_SEC
+    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')} ${since ?? 'all'}`, { key, relays }]))
     for (const [id, close] of open) if (!wanted.has(id)) { close(); open.delete(id) }
     for (const [id, { key, relays }] of wanted) {
       if (open.has(id) || stopped || relays.length === 0) continue
-      const since = Math.floor(Date.now() / 1000) - HISTORY_SEC
-      open.set(id, subscribeEvents({ kinds: [1059], '#p': [key], since }, take, relays).close)
+      open.set(id, subscribeEvents({ kinds: [1059], '#p': [key], ...(since === undefined ? {} : { since }) }, take, relays).close)
     }
   }
   const turn = async () => {

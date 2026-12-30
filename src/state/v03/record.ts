@@ -60,6 +60,8 @@ export interface TradeRecord {
   listing: unknown
   sent: Sent[]
   received: TradeMessage[]
+  /** The offer rumor. The seller keeps it so a state copy can restore the offer if the peer message is gone. */
+  offerRumor?: Rumor
   /** The user saw the terms and agreed to lock. */
   lockApproved: boolean
   /** The first agreement, fixed at the first lock step. */
@@ -91,6 +93,8 @@ export interface TradeRecord {
   copiedState?: string
   /** A copy still has to go out. */
   copyDirty?: boolean
+  /** Do not try the copy again before this time. */
+  copyAt?: number
   /** Nothing remains to do. */
   closed?: boolean
   /** When the automatic part looks at this trade again, and when it repeats slow work that failed. */

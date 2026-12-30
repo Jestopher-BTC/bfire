@@ -82,7 +82,7 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
     }
     restart() {
       this.desk = new Desk({
-        store: this.store, keys: this.keys, network: 'mutinynet', profiles: PROFILES,
+        store: this.store, keys: this.keys, network: 'mutinynet', profiles: PROFILES, relays: ['wss://desk.example.com'],
         wallet: { identity: this.wallet.identity, address: async () => this.wallet.address, coins: () => coins(this.wallet) },
         service: (operator) => BondService.connect(operator),
         publish: async (wrap) => { queue.push(wrap); published.push(wrap) },
@@ -91,14 +91,15 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
       })
     }
     /** A new phone with the same seed and an old backup. */
-    async restore(text: string) {
-      const file = await openBackup(text, this.keys)
+    async restore(text?: string) {
+      const file = text ? await openBackup(text, this.keys) : { trades: [], listings: [] }
       this.store = new MemoryStore()
       this.restart()
       await this.desk.restore(file.trades, file.listings)
-      const copy = this.keys.publicKey('copy')
-      for (const wrap of published) if (wrap.tags[0]![1] === copy) await this.desk.receive(wrap)
-      for (const wrap of published) if (wrap.tags[0]![1] !== copy) await this.desk.receive(wrap)
+      // A relay gives each wrap one time, in the order it has them. The desk keeps what it cannot use yet.
+      for (const wrap of published) await this.desk.receive(wrap)
+      await this.desk.tick()
+      for (const wrap of published) await this.desk.receive(wrap)
     }
     backup = () => exportBackup(this.store, this.keys)
     view = async () => (await this.desk.list())[0]
@@ -236,7 +237,18 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
     await run('lock', both('locked'))
     await seller.restore(text)
     await run('restore', both('locked'))
-    await run('second accept', async () => (await buyer.view())!.record.received.filter(({ type }) => type === 'accept').length === 2)
+    await run('second accept', async () => (await buyer.view())!.record.received.filter(({ type }) => type === 'accept').length === 1)
+    await buyer.desk.release(id)
+    await run('release', both('settled'))
+    await released(before)
+  }, 900_000)
+
+  it('a buyer with only the seed finds the funds and releases', async () => {
+    const { buyer, id, before } = await open()
+    await phones[1]!.desk.accept(id)
+    await run('lock', both('locked'))
+    await buyer.restore()
+    await run('restore', both('locked'))
     await buyer.desk.release(id)
     await run('release', both('settled'))
     await released(before)

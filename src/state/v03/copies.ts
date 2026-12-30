@@ -1,7 +1,7 @@
 /**
  * Encrypted copies that a device sends to itself, so that a restore knows what the lost device knew.
  * The peer does not read them. Only a seal by this wallet's copy key is accepted.
- * Each own message is copied one time. The state holds only what no message shows.
+ * Each own message is copied one time. The state holds what no message shows, and the offer one time.
  */
 import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { finalizeEvent, generateSecretKey, getEventHash, verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
@@ -33,6 +33,8 @@ export interface CopyState {
   fallbacks: Record<string, SavedFallback>
   deadlineLimit?: number
   opened?: boolean
+  /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */
+  offer?: Rumor
 }
 
 export interface CopyPayload {
@@ -56,14 +58,8 @@ const hashOf = (text: string) => bytesToHex(sha256(utf8(text)))
 const sizeOf = (text: string) => utf8(text).length
 
 /** The copy key talks only to itself, so the conversation key is the same for every copy. */
-const conversations = new Map<string, Uint8Array>()
 function conversation(secret: Uint8Array, pubkey: string): Uint8Array {
-  const id = `${bytesToHex(secret)}:${pubkey}`
-  const known = conversations.get(id)
-  if (known) return known
-  const key = getConversationKey(secret, pubkey)
-  conversations.set(id, key)
-  return key
+  return getConversationKey(secret, pubkey)
 }
 
 function sealOf(content: string, secret: Uint8Array, self: string, now: number): NostrEvent {
@@ -144,6 +140,7 @@ function readState(value: unknown): CopyState | null {
   if (typeof value.peer !== 'string' || typeof value.tradeKeyName !== 'string' || typeof value.contractKeyName !== 'string') return null
   if (!Array.isArray(value.relays) || !Array.isArray(value.attempts)) return null
   if (!isObject(value.fallbacks) || typeof value.lockApproved !== 'boolean') return null
+  if (value.offer !== undefined && !readRumor(value.offer)) return null
   return value as unknown as CopyState
 }
 
@@ -169,15 +166,9 @@ export interface CopyFragment {
   data: string
 }
 
-const openedWraps = new Map<string, { payload?: OpenedCopy; fragment?: CopyFragment } | null>()
-
 /** Decrypt a wrap to the copy key. The seal must be by that same key. */
 export function openCopyWrap(wrap: NostrEvent, secret: Uint8Array, self: string): { payload?: OpenedCopy; fragment?: CopyFragment } | null {
-  const cached = openedWraps.get(`${wrap.id}:${bytesToHex(secret)}:${self}`)
-  if (cached !== undefined) return cached
-  const opened = readCopyWrap(wrap, secret, self)
-  openedWraps.set(`${wrap.id}:${bytesToHex(secret)}:${self}`, opened)
-  return opened
+  return readCopyWrap(wrap, secret, self)
 }
 
 function readCopyWrap(wrap: NostrEvent, secret: Uint8Array, self: string): { payload?: OpenedCopy; fragment?: CopyFragment } | null {

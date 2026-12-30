@@ -26,7 +26,7 @@ import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { ProfileRegistry } from '../../protocol/v03/profile'
 import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
-import { createTradeRumor, openTradeWrap, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
+import { createTradeRumor, openTradeRumor, parseRumor, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
 import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
 import { COPY_KEY_NAME, contractKeyNameForOffer, listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
 import { joinCopyFragments, openCopyWrap, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
@@ -73,6 +73,10 @@ export interface TradeSummary {
 const CALL_LIMIT_MS = 30_000
 /** A lock has 10 minutes, so a copy must not wait as long as a slow operator. */
 const COPY_LIMIT_MS = 8_000
+/** After a copy fails, wait this long before the next try. The same first delay as a repeated message. */
+const COPY_RETRY_SEC = 30
+/** While restoring, wraps for a trade that is not here yet wait for the copies. */
+const MAX_HELD_WRAPS = 200
 const SOON = 15
 const QUIET = 300
 const SLOW = 600
@@ -100,6 +104,8 @@ export class Desk {
   private readonly copyParts = new Map<string, CopyFragment[]>()
   /** Own message copies that arrived before the state copy of that trade. */
   private readonly copyWait = new Map<string, Rumor[]>()
+  /** Wraps that arrived while restoring, before the trade was here. */
+  private readonly heldWraps: NostrEvent[] = []
 
   constructor(parts: DeskParts) {
     this.parts = parts
@@ -124,6 +130,7 @@ export class Desk {
 
   async list(): Promise<TradeSummary[]> {
     return (await this.parts.store.trades()).flatMap((record) => {
+      if (!this.hasOffer(record)) return []
       const trade = this.read(record)
       return trade ? [{ record, trade }] : []
     })
@@ -141,7 +148,7 @@ export class Desk {
   /** The keys and relays where this device reads. A sender hides the time, so ask for the wraps of the last days again. */
   async inboxes(): Promise<{ key: string; relays: string[] }[]> {
     const listings = (await this.parts.store.listings()).map(({ tradeKey, event }) => ({ key: tradeKey, relays: this.relaysOf(event) }))
-    const trades = await this.parts.store.trades()
+    const trades = (await this.parts.store.trades()).filter((record) => this.hasOffer(record))
     const buying = trades.filter(({ role, closed }) => role === 'buyer' && !closed)
       .map((record) => ({ key: this.publicKey(record.tradeKeyName), relays: this.offerOf(record).relays }))
     const copyRelays = [...new Set([
@@ -170,7 +177,12 @@ export class Desk {
   }
 
   private messages = (record: TradeRecord): TradeMessage[] => [...record.sent.map(messageOf), ...record.received]
+  /** A record without its offer cannot be read. The desk skips it until the offer is there. */
+  private hasOffer = (record: TradeRecord) => this.messages(record).some(({ id }) => id === record.id)
   private offerOf = (record: TradeRecord) => this.messages(record).find(({ id }) => id === record.id)!.body as unknown as OfferBody
+  private offerRumorOf(record: TradeRecord): Rumor | undefined {
+    return record.offerRumor ?? record.sent.find(({ rumor }) => rumor.id === record.id)?.rumor
+  }
 
   private read(record: TradeRecord, place: Place = record.place): Trade | null {
     const view: ContractView =
@@ -225,18 +237,20 @@ export class Desk {
       ...(record.terms ? { terms: record.terms } : {}),
       ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}),
       ...(record.opened ? { opened: true } : {}),
+      ...(this.offerRumorOf(record) ? { offer: this.offerRumorOf(record) } : {}),
     }
   }
 
   /** Save first, then the copy, then the message to the peer. A copy that no relay takes does not stop the trade. */
   private async flushCopies(record: TradeRecord) {
-    if (!record.id) return
+    if (!record.id || !this.hasOffer(record)) return
     // An offer that this seller never answered is not a trade to restore. A copy would bring it back after it was removed.
     if (neverAnswered(record)) {
       delete record.copyDirty
       return
     }
     const now = this.clock()
+    if ((record.copyAt ?? 0) > now) return
     const trade = this.read(record)
     const keepUntil = trade ? (trade.agreement ?? record.terms ? trade.profile.deadline(trade.agreement ?? record.terms!) : trade.offer.expires) : now + 86_400
     record.copySeq ??= 1
@@ -250,6 +264,7 @@ export class Desk {
     if (relays.length === 0) {
       record.fault = 'A copy was not sent: this device has no relay of its own'
       record.copyDirty = true
+      record.copyAt = now + COPY_RETRY_SEC
       return
     }
     try {
@@ -268,8 +283,10 @@ export class Desk {
       record.copiedState = hash
       record.copyRelays = relays
       delete record.copyDirty
+      delete record.copyAt
     } catch (error) {
       record.copyDirty = true
+      record.copyAt = now + COPY_RETRY_SEC
       record.fault = `A copy was not sent: ${text(error)}`
     }
   }
@@ -375,6 +392,7 @@ export class Desk {
       sent: [], received: [], lockApproved: true, attempts: [], fallbacks: {}, place: { kind: 'none' }, fees: {}, lookAt: 0, slowAt: 0,
     }
     record.id = this.write(record, 'offer', null, body as unknown as Record<string, unknown>).id
+    record.offerRumor = record.sent[0]!.rumor
     await this.save(record)
     await this.flush(record)
     return record.id
@@ -477,16 +495,23 @@ export class Desk {
   }
 
   /** The seller opened this offer. A full list then keeps it, up to the limit of opened offers. */
-  open(id: string): Promise<void> {
-    return this.change(id, async (record) => {
+  async open(id: string): Promise<void> {
+    let drop: string | undefined
+    await this.change(id, async (record) => {
       if (record.role !== 'seller' || !neverAnswered(record)) throw new Error('This offer cannot be opened now')
       const held = (await this.parts.store.trades()).filter((item) => item.opened && neverAnswered(item))
       if (!record.opened && held.length >= MAX_HELD_OFFERS) {
-        const oldest = held.sort((a, b) => (a.offeredAt ?? 0) - (b.offeredAt ?? 0))[0]
-        if (oldest) await this.parts.store.saveTrade({ ...oldest, opened: false })
+        drop = held.sort((a, b) => (a.offeredAt ?? 0) - (b.offeredAt ?? 0))[0]?.id
       }
       record.opened = true
       await this.save(record)
+    })
+    // The other offer changes in its own lock, and is read again there. Two trade locks are never held together.
+    if (!drop || drop === id) return
+    await this.parts.store.exclusive(`trade:${drop}`, async () => {
+      const oldest = await this.parts.store.trade(drop!)
+      if (!oldest || !oldest.opened || !neverAnswered(oldest)) return
+      await this.parts.store.saveTrade({ ...oldest, opened: false })
     })
   }
 
@@ -496,6 +521,31 @@ export class Desk {
 
   /** Returns the trade id of a new or repeated valid message, or null. */
   async receive(wrap: NostrEvent): Promise<string | null> {
+    const id = await this.receiveNow(wrap)
+    if (id) {
+      if (await this.parts.store.flag('restoring')) await this.retryHeld()
+      return id
+    }
+    // A relay gives each wrap one time. While restoring, a wrap for a trade that is not here yet waits for the copies.
+    if (await this.parts.store.flag('restoring')) this.hold(wrap)
+    return null
+  }
+
+  private hold(wrap: NostrEvent) {
+    if (this.heldWraps.some((item) => item.id === wrap.id)) return
+    if (this.heldWraps.length >= MAX_HELD_WRAPS) this.heldWraps.shift()
+    this.heldWraps.push(wrap)
+  }
+
+  private async retryHeld() {
+    const waiting = this.heldWraps.splice(0)
+    for (const wrap of waiting) {
+      const id = await this.receiveNow(wrap)
+      if (!id) this.hold(wrap)
+    }
+  }
+
+  private async receiveNow(wrap: NostrEvent): Promise<string | null> {
     const key = wrap.tags.find((tag) => tag[0] === 'p')?.[1]
     if (!key) return null
     if (key === this.publicKey(COPY_KEY_NAME)) return (await this.parts.store.flag('restoring')) ? this.receiveCopy(wrap) : null
@@ -503,12 +553,15 @@ export class Desk {
     const listing = (await store.listings()).find(({ tradeKey }) => tradeKey === key)
     const names = listing ? [listing.tradeKeyName] : (await store.trades()).filter(({ role }) => role === 'buyer').map(({ tradeKeyName }) => tradeKeyName)
     const name = names.find((item) => this.publicKey(item) === key)
-    const message = name ? openTradeWrap(wrap, keys.secret(name), key) : null
-    if (!name || !message) return null
+    const rumor = name ? openTradeRumor(wrap, keys.secret(name), key) : null
+    const message = rumor ? parseRumor(rumor) : null
+    if (!name || !message || !rumor) return null
     const known = await store.trade(message.trade)
-    if (!known) return listing && message.type === 'offer' ? this.receiveOffer(listing, message) : null
+    if (!known) return listing && message.type === 'offer' ? this.receiveOffer(listing, message, rumor) : null
     if (known.tradeKeyName !== name || known.peer !== message.author) return null
+    if (!this.hasOffer(known) && message.type !== 'offer') return null
     return this.change(known.id, async (record) => {
+      if (!this.hasOffer(record) && message.type !== 'offer') return null
       if (record.received.some(({ id }) => id === message.id)) repeatAnswer(record, message, this.clock())
       else {
         const isExtension = extension(message.type)
@@ -517,6 +570,7 @@ export class Desk {
         // The user must agree again if the seller answers after the offer expired.
         if (message.type === 'accept' && this.clock() >= this.offerOf(record).expires && !record.terms) record.lockApproved = false
         record.received.push(message)
+        if (message.type === 'offer') record.offerRumor = rumor
       }
       record.lookAt = 0
       await this.save(record)
@@ -524,12 +578,13 @@ export class Desk {
     })
   }
 
-  private async receiveOffer(listing: ListingRecord, message: TradeMessage): Promise<string | null> {
+  private async receiveOffer(listing: ListingRecord, message: TradeMessage, rumor: Rumor): Promise<string | null> {
     const parsed = parseOfferBody(message.body, this.parts.profiles, this.parts.extensions)
     if (!parsed.ok) return null
     const { offer } = parsed.value
     const now = this.clock()
-    if (offer.expires <= now || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return null
+    // During a restore the offer can already be over. The copies still need it, and the held wrap is tried again.
+    if ((offer.expires <= now && !(await this.parts.store.flag('restoring'))) || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return null
     // Nobody can hold a listing longer than its own life, or make an offer for one that is over.
     const active = readV03Listing(listing.event as NostrEvent, now)
     if (!active || offer.expires > active.expiration) return null
@@ -547,7 +602,7 @@ export class Desk {
       for (const { id } of victims) await this.forget(id)
       await this.save({
         v: 1, id: message.id, role: 'seller', peer: message.author, relays: offer.relays, tradeKeyName: listing.tradeKeyName,
-        contractKeyName: contractKeyNameForOffer(message.id), listing: listing.event, sent: [], received: [message], lockApproved: false,
+        contractKeyName: contractKeyNameForOffer(message.id), listing: listing.event, sent: [], received: [message], offerRumor: rumor, lockApproved: false,
         attempts: [], fallbacks: {}, place: { kind: 'none' }, fees: {}, lookAt: 0, slowAt: 0, offeredAt: now,
       })
       return message.id
@@ -559,7 +614,7 @@ export class Desk {
     return this.parts.store.exclusive(`trade:${id}`, async () => {
       // The user can answer it at this moment.
       const record = await this.parts.store.trade(id)
-      if (!record || !neverAnswered(record) || record.opened) return
+      if (!record || !neverAnswered(record)) return
       await this.parts.store.deleteTrade(id)
       this.listeners.forEach((listener) => listener(id))
     })
@@ -652,6 +707,15 @@ export class Desk {
     }
     const state = copy.state
     if (!state) return changed
+    if (state.offer && !this.hasOffer(record)) {
+      const offer = parseRumor(state.offer)
+      if (offer && offer.id === record.id) {
+        record.offerRumor = state.offer
+        if (state.offer.pubkey === mine) record.sent.push({ rumor: state.offer, tries: 0, sentAt: 0, nextAt: 0 })
+        else record.received.push(offer)
+        changed = true
+      }
+    }
     if (!record.terms && state.terms) { record.terms = state.terms; changed = true }
     // Choices come from the newest state only. An older copy must not undo a later choice.
     if (state.n >= (record.copySeq ?? 0)) {
@@ -695,8 +759,10 @@ export class Desk {
   /** Call this often, for example each 5 seconds while the app is open. Each trade decides when it needs work. */
   async tick(): Promise<void> {
     await this.refreshCoins().catch(() => {})
+    if (await this.parts.store.flag('restoring')) await this.retryHeld()
     let fault: unknown
     for (const record of await this.parts.store.trades()) {
+      if (!this.hasOffer(record)) continue
       const { id, closed, lookAt, sent } = record
       const now = this.clock()
       try {
@@ -706,7 +772,7 @@ export class Desk {
         }
         if (closed) continue
         if (lookAt <= now) await this.work(id)
-        else if (record.copyDirty || sent.some(({ nextAt }) => nextAt <= now)) await this.change(id, (item) => this.flush(item))
+        else if ((record.copyDirty && (record.copyAt ?? 0) <= now) || sent.some(({ nextAt }) => nextAt <= now)) await this.change(id, (item) => this.flush(item))
       } catch (error) {
         // For example, the storage is full. The other trades must continue.
         fault ??= error
@@ -1175,8 +1241,14 @@ export class Desk {
     }
   }
 
+  /** True while copies are read. `runDesk` then asks the relays without a start time. */
+  restoring(): Promise<boolean> {
+    return this.parts.store.flag('restoring')
+  }
+
   /** Copies are read only until the restore has them. After this, a normal device ignores its own copies. */
   async endRestore(): Promise<void> {
+    this.heldWraps.length = 0
     await this.parts.store.setFlag('restoring', false)
   }
 

@@ -118,6 +118,7 @@ export class Phone {
     })
     return {
       store: guarded, keys: this.keys, network: 'mutinynet', profiles: PROFILES, clock: () => t.operator.ledger.now,
+      relays: ['wss://desk.example.com'],
       wallet: {
         identity: this.me.identity,
         address: async () => this.me.payout,

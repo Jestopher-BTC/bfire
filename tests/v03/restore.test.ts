@@ -9,7 +9,7 @@ import { joinCopyFragments, openCopyWrap, wrapCopy } from '../../src/state/v03/c
 import { contractKeyNameForOffer } from '../../src/state/v03/keys'
 import { MAX_HELD_OFFERS, MAX_OPEN_OFFERS_PER_LISTING } from '../../src/state/v03/record'
 import { Table, type Phone } from './desks'
-import { NOW, makeWorld, type World } from './world'
+import { NOW, makeWorld, rng, type World } from './world'
 import { v03ListingTags } from '../../src/protocol/v03/listing'
 
 let w: World
@@ -20,13 +20,24 @@ async function backup(phone: Phone) {
   return openBackup(await exportBackup(phone.store, phone.keys), phone.keys)
 }
 
+/** Only the wraps for keys that this desk asks for, each one time, as runDesk does it. */
+async function fromRelay(t: Table, phone: Phone, wraps: typeof t.published, seen: Set<string>) {
+  for (let round = 0; round < 6; round++) {
+    const keys = new Set((await phone.desk.inboxes()).filter(({ relays }) => relays.length > 0).map(({ key }) => key))
+    for (const wrap of wraps) {
+      if (seen.has(wrap.id) || !keys.has(wrap.tags[0]![1]!)) continue
+      seen.add(wrap.id)
+      await phone.desk.receive(wrap)
+    }
+    await phone.desk.tick().catch(() => {})
+  }
+}
+
 async function restore(t: Table, phone: Phone, file: Awaited<ReturnType<typeof backup>> | null) {
   phone.store.text.clear()
   phone.restart()
   await phone.desk.restore(file?.trades ?? [], file?.listings ?? [])
-  const copy = phone.keys.publicKey('copy')
-  for (const wrap of t.published) if (wrap.tags[0]![1] === copy) await phone.desk.receive(wrap)
-  for (const wrap of t.published) if (wrap.tags[0]![1] !== copy) await phone.desk.receive(wrap)
+  await fromRelay(t, phone, rng(157).shuffle(t.published), new Set())
 }
 
 async function finish(t: Table, id: string) {

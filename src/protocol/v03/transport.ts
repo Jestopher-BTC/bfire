@@ -69,8 +69,8 @@ export function wrapTradeRumor(input: {
   )
 }
 
-/** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade message. */
-export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string): TradeMessage | null {
+/** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade rumor. */
+export function openTradeRumor(wrap: NostrEvent, secret: Uint8Array, self: string): Rumor | null {
   try {
     if (wrap.kind !== 1059) return null
     const seal = JSON.parse(decrypt(wrap.content, getConversationKey(secret, wrap.pubkey))) as NostrEvent
@@ -82,10 +82,16 @@ export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string
     if (rumor.id !== getEventHash(rumor)) return null
     const recipients = rumor.tags.filter((tag) => tag[0] === 'p')
     if (recipients.length !== 1 || recipients[0]![1] !== self) return null
-    return parseRumor(rumor)
+    return rumor
   } catch {
     return null
   }
+}
+
+/** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade message. */
+export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string): TradeMessage | null {
+  const rumor = openTradeRumor(wrap, secret, self)
+  return rumor ? parseRumor(rumor) : null
 }
 
 export function parseRumor(rumor: Rumor): TradeMessage | null {

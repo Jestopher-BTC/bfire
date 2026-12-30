@@ -22,14 +22,14 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 
 **For the screens (package 6)**
 
-- `browserDesk` makes the desk, and `runDesk` runs it while the app is open. Use the wallet seed that the vault restores.
+- `browserDesk` makes the desk, and `runDesk` runs it while the app is open. Use the wallet seed that the vault restores. Give `browserDesk` the relays of this user. A new phone must use the same relays, because a restore from the seed alone reads the copies there.
 - Show the terms before `offer`, `accept` and `approveLock`, and each proposal before `approve` (section 7 of the protocol).
 - `record.lockApproved` is false when the seller answered after the offer expired. Ask the buyer again.
 - Give `browserDesk` the extensions that the app supports. Send chat and delivery messages with `desk.send`, and read them from `record.received`.
 - `record.fault` has the last problem of the automatic part.
-- The desk copies each of its own messages one time, and copies the state that no message shows: key names, role, peer, relays, the listing, approvals, attempts and fallbacks. It does not copy an offer that the seller never answered, and it does not copy the peer's messages. The copy is sealed by one key from the seed, so a restore from the seed alone can find it. Relays see how many copies go to that key. A key for each trade would hide that count, and a restore from the seed alone could not find those keys.
-- Copies go to the relays of this user (listing relays, offer relays, and any relays the app gives). If those relays change, the desk still reads the old ones that a copy already used.
-- The desk reads copies only while a restore is in progress. `restore` starts that, also for a restore from the seed alone, and `endRestore` stops it. A normal device ignores its own copies, so a removed offer stays removed.
+- The desk copies each of its own messages one time, and copies the state that no message shows: key names, role, peer, relays, the listing, the offer, approvals, attempts and fallbacks. It does not copy an offer that the seller never answered, and it does not copy the peer's messages. The copy is sealed by one key from the seed, so a restore from the seed alone can find it. Relays see how many copies go to that key. A key for each trade would hide that count, and a restore from the seed alone could not find those keys.
+- Copies go to the relays of this user (the relays given to `browserDesk`, and the listing relays and offer relays). If those relays change, the desk still reads the old ones that a copy already used.
+- The desk reads copies only while a restore is in progress. `restore` starts that, also for a restore from the seed alone, and `endRestore` stops it. A normal device ignores its own copies, so a removed offer stays removed. While restoring, `runDesk` asks the relays without a start time, and the desk keeps a message for a trade that is not here yet and tries it again after each copy.
 - A copy that no relay takes does not stop the trade. The desk repeats it and shows a fault.
 - Tell the user to make a new backup after each lock and each change of the terms. A backup still helps if the relays no longer have the copies. After a restore, the desk finds the funds of a lock that is newer than the backup, including after a change of the terms that this device proposed after the backup. A restored trade never starts a lock. If the funds are not locked, the two traders start a new trade. The user still releases, refunds or approves a trade that is already locked.
 - A restore from copies sets the coin refresh before the first restored record. The newest state copy decides the user's choices. An older copy does not undo them.

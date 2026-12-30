@@ -46,6 +46,7 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
   let info: Awaited<ReturnType<typeof readOperatorInfo>>
   let service: BondService
   let queue: NostrEvent[] = []
+  const published: NostrEvent[] = []
   let phones: Phone[] = []
 
   const coins = async (wallet: Wallet): Promise<FundingCoin[]> => {
@@ -84,7 +85,7 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
         store: this.store, keys: this.keys, network: 'mutinynet', profiles: PROFILES,
         wallet: { identity: this.wallet.identity, address: async () => this.wallet.address, coins: () => coins(this.wallet) },
         service: (operator) => BondService.connect(operator),
-        publish: async (wrap) => void queue.push(wrap),
+        publish: async (wrap) => { queue.push(wrap); published.push(wrap) },
         exit: { indexer, bitcoin },
         watch: async ({ txid }, contract) => void this.watched.push({ txid, hash: contract.hash }),
       })
@@ -95,6 +96,7 @@ describe.skipIf(!RUN)('the trade store on live Mutinynet', () => {
       this.store = new MemoryStore()
       this.restart()
       await this.desk.restore(file.trades, file.listings)
+      for (const wrap of published) await this.desk.receive(wrap)
     }
     backup = () => exportBackup(this.store, this.keys)
     view = async () => (await this.desk.list())[0]

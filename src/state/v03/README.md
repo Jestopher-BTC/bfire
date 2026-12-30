@@ -10,6 +10,7 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 | `outbox.ts` | Which messages must go out again, and when |
 | `keys.ts` | All keys come from the wallet seed and a name |
 | `backup.ts` | One encrypted file with all trades |
+| `copies.ts` | Encrypted copies that this device sends to itself |
 | `browser.ts` | Connects the desk to the relays, the wallet, the operator and the watcher |
 
 **Rules for a change here**
@@ -26,7 +27,13 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 - `record.lockApproved` is false when the seller answered after the offer expired. Ask the buyer again.
 - Give `browserDesk` the extensions that the app supports. Send chat and delivery messages with `desk.send`, and read them from `record.received`.
 - `record.fault` has the last problem of the automatic part.
-- Tell the user to make a new backup after each lock and each change of the terms. The seed alone does not bring back the signatures for the deadline. After a restore, the desk finds the funds of a lock that is newer than the backup. It cannot find the funds after a change of the terms that this device proposed after the backup, because only the lost phone had that message.
+- The desk sends each of its own messages, and the state that no message shows, to itself. The copy is sealed by one key from the seed, so a restore from the seed alone can find it. Relays see how many copies go to that key. A key for each trade would hide that count, and a restore from the seed alone could not find those keys.
+- Copies go to the relays of this user (listing relays, offer relays, and any relays the app gives). If those relays change, the desk still reads the old ones that a copy already used.
+- A copy that no relay takes does not stop the trade. The desk repeats it and shows a fault.
+- Tell the user to make a new backup after each lock and each change of the terms. A backup still helps if the relays no longer have the copies. After a restore, the desk finds the funds of a lock that is newer than the backup, including after a change of the terms that this device proposed after the backup. A restored trade never starts a lock from restored knowledge alone. After a restore, the user agrees again before a lock that is not already on the operator. The user still releases, refunds or approves.
+- If more than one output of the full amount sits at the contract, the desk follows the lock that a copy names. Without a copy, it follows the transaction that spent coins of both traders. If that is still not clear, it follows none and signs nothing.
+- The seller names the contract key from the offer id. An old record with a random name still works.
+- An offer that the seller opened stays, up to a limit. A flood on one listing does not empty the others.
 - The rest of the wallet must not spend `desk.reserved()`. The v0.2 funding must obey this too before a screen uses the desk. After a restore, the desk moves all wallet coins one time, so first finish a v0.2 funding that is in progress.
 - A user must not run the same wallet on two devices at the same time. The lock works in one browser only.
 

@@ -10,9 +10,9 @@ const cipherKey = (keys: KeyRing, use: KeyUsage) =>
   crypto.subtle.importKey('raw', keys.secret('backup') as Uint8Array<ArrayBuffer>, 'AES-GCM', false, [use])
 
 /**
- * All trades as text, encrypted with a key from the wallet seed. The seed alone does not bring back a trade: the
- * signatures for the deadline are only here and on the other person's device. Make a new backup after each lock and
- * each change of the terms.
+ * All trades as text, encrypted with a key from the wallet seed. The copies on the relays also bring a trade back.
+ * A backup still helps if those relays no longer have the copies. Make a new backup after each lock and each change
+ * of the terms.
  */
 export async function exportBackup(store: TradeStore, keys: KeyRing): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(12))

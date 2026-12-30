@@ -7,6 +7,7 @@ import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex } from '../../src/lib/bytes'
 import { v03ListingTags } from '../../src/protocol/v03/listing'
 import { openTradeWrap } from '../../src/protocol/v03/transport'
+import { openCopyWrap } from '../../src/state/v03/copies'
 import type { Role } from '../../src/protocol/v03/types'
 import { Desk, type DeskParts } from '../../src/state/v03/desk'
 import { KeyRing } from '../../src/state/v03/keys'
@@ -43,6 +44,7 @@ export class TestOperator {
         if (this.txs.has(arkTx.id)) throw new Error(`duplicated offchain tx ${arkTx.id}`)
         this.ledger.submit({ arkTx, checkpoints: checkpoints.map(decodePsbt), arkTxPsbt: tx, checkpointPsbts: checkpoints })
         this.txs.set(arkTx.id, tx)
+        checkpoints.forEach((checkpoint, index) => this.txs.set(decodePsbt(checkpoint).id, checkpoint))
         this.remember()
         if (this.loseAnswer) throw new TypeError('fetch failed')
         return { arkTxid: arkTx.id, signedCheckpointTxs: [] }
@@ -154,6 +156,14 @@ export class Phone {
   /** Rule 1: what leaves the device is already in the store. */
   private async checkSent(wrap: NostrEvent) {
     const key = wrap.tags[0]![1]!
+    if (key === this.keys.publicKey('copy')) {
+      const opened = openCopyWrap(wrap, this.keys.secret('copy'), key)
+      const rumor = opened?.payload?.rumor
+      if (!rumor) return
+      const saved = (await this.store.trades()).some(({ sent }) => sent.some((item) => item.rumor.id === rumor.id))
+      if (!saved) this.t.broken.push(`${this.role} sent a copy before it saved the message`)
+      return
+    }
     const secret = this.t.secretOf(key)
     const message = openTradeWrap(wrap, secret, key)!
     const saved = (await this.store.trades()).some(({ sent }) => sent.some(({ rumor }) => rumor.id === message.id))
@@ -195,6 +205,8 @@ export class Table {
   readonly buyer: Phone
   readonly seller: Phone
   readonly queue: NostrEvent[] = []
+  /** Every wrap that a relay took, so a restore can read the copies again. */
+  readonly published: NostrEvent[] = []
   /** Each time that rule 1 (save first) was broken. */
   readonly broken: string[] = []
   readonly listing: NostrEvent
@@ -226,6 +238,8 @@ export class Table {
   secretOf(key: string): Uint8Array {
     for (const phone of [this.buyer, this.seller]) {
       if (phone.keys.publicKey('listing/bitaxe') === key) return phone.keys.secret('listing/bitaxe')
+      if (phone.keys.publicKey('listing/other') === key) return phone.keys.secret('listing/other')
+      if (phone.keys.publicKey('copy') === key) return phone.keys.secret('copy')
       for (const [name, text] of phone.store.text) {
         if (!name.startsWith('trade:')) continue
         const { tradeKeyName } = JSON.parse(text) as { tradeKeyName: string }
@@ -237,15 +251,20 @@ export class Table {
   publish(wrap: NostrEvent) {
     if (this.r.chance(this.loss)) return
     this.queue.push(wrap)
+    this.published.push(wrap)
     if (this.loss && this.r.chance(0.3)) this.queue.push(wrap)
   }
   take(phone: Phone): NostrEvent[] {
     const other = phone === this.buyer ? this.seller : this.buyer
-    const listingKey = other.keys.publicKey('listing/bitaxe')
+    const listingKeys = ['bitaxe', 'other'].map((d) => this.seller.keys.publicKey(`listing/${d}`))
+    const copyKey = phone.keys.publicKey('copy')
     const mine = this.queue.filter((wrap) => {
       const key = wrap.tags[0]![1]!
-      const seller = key === this.seller.keys.publicKey('listing/bitaxe')
-      return key !== listingKey && seller === (phone === this.seller) && (!this.loss || this.r.chance(0.8))
+      if (key === copyKey) return !this.loss || this.r.chance(0.8)
+      if (key === other.keys.publicKey('copy')) return false
+      const seller = listingKeys.includes(key)
+      const otherListing = ['bitaxe', 'other'].map((d) => other.keys.publicKey(`listing/${d}`)).includes(key)
+      return !otherListing && seller === (phone === this.seller) && (!this.loss || this.r.chance(0.8))
     })
     for (const wrap of mine) this.queue.splice(this.queue.indexOf(wrap), 1)
     return this.r.shuffle(mine)

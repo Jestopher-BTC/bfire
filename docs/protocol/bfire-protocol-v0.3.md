@@ -350,7 +350,8 @@ These extensions come from features of the current app. Each one needs its own s
 - **Loss without a judge.** An honest trader can lose funds if the other party prefers a loss for both. Apps SHOULD show this risk before the lock.
 - **Metadata.** Relays see that a gift wrap goes to a trade key, and when. A seller's trade key is public in the listing. New trade keys and separate relays reduce this link.
 - **Listing changes.** A seller can replace a listing at any time. The agreement names one event id, so a later change has no effect on an open trade. The buyer's app keeps a copy of the listing (section 6.6).
-- **Key loss.** Contract keys control funds. An app MUST save the contract keys, the agreement and all signed data before it sends a lock signature.
+- **Key loss.** Contract keys control funds. An app MUST save the contract keys, the agreement and all signed data before it sends a lock signature. An app MAY also keep encrypted copies of its own messages and trade state, sealed to a key from the same seed, so that a restore knows what the lost device knew. The other party does not need this. A restore MUST NOT sign or lock from that knowledge alone.
+
 - **Untrusted input.** Listings, offers and contract data come from strangers. Apps MUST check each field against the limits in the profile.
 
 ## 11. Conformance

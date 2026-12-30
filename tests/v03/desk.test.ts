@@ -6,7 +6,7 @@ import { createTradeRumor, wrapTradeRumor } from '../../src/protocol/v03/transpo
 import { exportBackup, openBackup } from '../../src/state/v03/backup'
 import { Desk } from '../../src/state/v03/desk'
 import { KeyRing } from '../../src/state/v03/keys'
-import { MAX_CORE_MESSAGES, MAX_OPEN_OFFERS } from '../../src/state/v03/record'
+import { MAX_CORE_MESSAGES, MAX_OPEN_OFFERS_PER_LISTING } from '../../src/state/v03/record'
 import { Crash, Table, type Phone } from './desks'
 import { DEADLINE, NOW, makeWorld, type World } from './world'
 
@@ -379,7 +379,7 @@ describe('a hostile trader', () => {
     for (let i = 0; i < 30; i++) {
       await t.seller.desk.receive(wrapTradeRumor({ rumor: record.sent[0]!.rumor, secret, recipient: record.peer, keepUntil: t.now, now: t.now }))
       await t.seller.desk.tick()
-      answers += t.queue.filter((wrap) => wrap.tags[0]![1] !== t.seller.desk.listingKey('bitaxe')).length
+      answers += t.queue.filter((wrap) => wrap.tags[0]![1] !== t.seller.desk.listingKey('bitaxe') && wrap.tags[0]![1] !== t.seller.keys.publicKey('copy')).length
       t.queue.length = 0
       t.now += 1
     }
@@ -390,9 +390,9 @@ describe('a hostile trader', () => {
   it('cannot fill the storage with offers, and old offers make room', async () => {
     const t = new Table(w)
     await t.seller.desk.addListing(t.listing)
-    for (let i = 0; i < MAX_OPEN_OFFERS + 5; i++) await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 100_000 + i, expires: t.now + 1_000 })
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_LISTING + 5; i++) await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 100_000 + i, expires: t.now + 1_000 })
     await t.seller.receive()
-    expect(await t.seller.store.trades()).toHaveLength(MAX_OPEN_OFFERS)
+    expect(await t.seller.store.trades()).toHaveLength(MAX_OPEN_OFFERS_PER_LISTING)
     t.now += 1_000
     await t.seller.desk.tick()
     await t.buyer.desk.offer(t.listing, t.terms())
@@ -586,7 +586,8 @@ describe('backup', () => {
     t.now = NOW + 2 * 86_400
     await t.buyer.round()
     expect(await t.buyer.state()).toBe('ended')
-    expect(await t.buyer.desk.inboxes()).toHaveLength(1)
+    const tradeKey = t.buyer.keys.publicKey((await t.buyer.view()).record.tradeKeyName)
+    expect((await t.buyer.desk.inboxes()).some(({ key }) => key === tradeKey)).toBe(true)
     // The relay still has the message.
     for (const wrap of accept) await t.buyer.desk.receive(wrap)
     await t.run(t.both('locked'))
@@ -626,7 +627,7 @@ describe('after the review of package 4', () => {
     await t.seller.store.deleteTrade(template.id)
     await add('restored', { restored: true, offeredAt: 0 })
     await add('withdrawn', { closed: true, offeredAt: NOW + 5 })
-    for (let i = 0; i < MAX_OPEN_OFFERS - 1; i++) await add(`open${i}`, { offeredAt: NOW - 200 + i })
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_LISTING - 1; i++) await add(`open${i}`, { offeredAt: NOW - 200 + i })
     const ids = async () => (await t.seller.store.trades()).map(({ id }) => id)
     const first = await offerOf(t, { price: 98_000 })
     await t.seller.receive()

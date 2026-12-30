@@ -1,9 +1,11 @@
 /** Proof tests for the review of #157 at 3bd5622. A relay gives each wrap one time, in any order. */
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { openTradeWrap } from '../../src/protocol/v03/transport'
 import { exportBackup, openBackup } from '../../src/state/v03/backup'
 import { openCopyWrap } from '../../src/state/v03/copies'
+import { MAX_OPEN_OFFERS_PER_LISTING } from '../../src/state/v03/record'
 import { Table, type Phone } from './desks'
-import { NOW, makeWorld, type World } from './world'
+import { NOW, makeWorld, rng, type World } from './world'
 
 const subscribeEvents = vi.fn(() => ({ close: () => {} }))
 vi.mock('../../src/nostr/relays', async (importOriginal) => {
@@ -65,6 +67,90 @@ describe('review of #157', () => {
     const own = isCopy(t.seller)
     const wraps = [...t.published.filter((wrap) => !own(wrap)), ...t.published.filter(own)]
     await fromRelay(t, t.seller, wraps, new Set())
+    expect(await t.seller.state()).toBe('locked')
+    expect((await t.seller.view()).record.received.some((message) => message.type === 'lock')).toBe(true)
+  }, 60_000)
+
+  it('R3: a tick between the messages of the buyer and the copies does not lose the trade', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const file = await backup(t.seller)
+    await t.lock()
+    t.now = NOW + 2 * 86_400
+    await lose(t.seller, file)
+    const own = isCopy(t.seller)
+    const keys = new Set((await t.seller.desk.inboxes()).map(({ key }) => key))
+    for (const wrap of t.published.filter((item) => !own(item) && keys.has(item.tags[0]![1]!))) await t.seller.desk.receive(wrap)
+    await t.seller.desk.tick()
+    expect(await t.seller.store.trades()).toEqual([])
+    for (const wrap of t.published.filter(own)) await t.seller.desk.receive(wrap)
+    await t.seller.desk.tick()
+    expect(await t.seller.state()).toBe('locked')
+    expect((await t.seller.view()).record.received.some((message) => message.type === 'lock')).toBe(true)
+  }, 60_000)
+
+  it('R3: more offers than the listing cap, between the messages and the copies, do not lose the trade', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const file = await backup(t.seller)
+    const id = await t.lock()
+    const others: string[] = []
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_LISTING + 1; i++) others.push(await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 100_000 + i }))
+    t.now = NOW + 2 * 86_400
+    await lose(t.seller, file)
+    const own = isCopy(t.seller)
+    const listingKey = t.seller.keys.publicKey('listing/bitaxe')
+    const tradeOf = (wrap: (typeof t.published)[number]) => openTradeWrap(wrap, t.seller.keys.secret('listing/bitaxe'), listingKey)?.trade
+    const keys = new Set((await t.seller.desk.inboxes()).map(({ key }) => key))
+    for (const wrap of t.published.filter((item) => !own(item) && keys.has(item.tags[0]![1]!) && tradeOf(item) === id)) await t.seller.desk.receive(wrap)
+    for (const wrap of t.published.filter((item) => !own(item) && keys.has(item.tags[0]![1]!) && others.includes(tradeOf(item) ?? ''))) await t.seller.desk.receive(wrap)
+    await t.seller.desk.tick()
+    expect((await t.seller.store.trades()).map(({ id: trade }) => trade)).toEqual([])
+    for (const wrap of t.published.filter(own)) await t.seller.desk.receive(wrap)
+    await t.seller.desk.tick()
+    expect(await t.seller.state()).toBe('locked')
+    expect((await t.seller.view()).record.received.some((message) => message.type === 'lock')).toBe(true)
+    expect((await t.seller.store.trades()).some((record) => others.includes(record.id))).toBe(false)
+  }, 60_000)
+
+  it('expired offers of other buyers do not come back during a restore', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const file = await backup(t.seller)
+    await t.lock()
+    const stranger = await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 90_000 })
+    t.now = NOW + 2 * 86_400
+    await lose(t.seller, file)
+    const own = isCopy(t.seller)
+    const listingKey = t.seller.keys.publicKey('listing/bitaxe')
+    const wraps = t.published.filter((wrap) => !own(wrap) && openTradeWrap(wrap, t.seller.keys.secret('listing/bitaxe'), listingKey)?.trade === stranger)
+    expect(wraps.length).toBeGreaterThan(0)
+    for (const wrap of wraps) await t.seller.desk.receive(wrap)
+    await t.seller.desk.tick()
+    expect(await t.seller.store.trade(stranger)).toBeNull()
+    await fromRelay(t, t.seller, t.published, new Set())
+    expect(await t.seller.store.trade(stranger)).toBeNull()
+    expect(await t.seller.state()).toBe('locked')
+  }, 60_000)
+
+  it('a restore in shuffled order, with a tick after each wrap, still finds the locked trade', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const file = await backup(t.seller)
+    await t.lock()
+    t.now = NOW + 2 * 86_400
+    await lose(t.seller, file)
+    const seen = new Set<string>()
+    const wraps = rng(157).shuffle(t.published)
+    for (let round = 0; round < 6; round++) {
+      const keys = new Set((await t.seller.desk.inboxes()).filter(({ relays }) => relays.length > 0).map(({ key }) => key))
+      for (const wrap of wraps) {
+        if (seen.has(wrap.id) || !keys.has(wrap.tags[0]![1]!)) continue
+        seen.add(wrap.id)
+        await t.seller.desk.receive(wrap)
+        await t.seller.desk.tick()
+      }
+    }
     expect(await t.seller.state()).toBe('locked')
     expect((await t.seller.view()).record.received.some((message) => message.type === 'lock')).toBe(true)
   }, 60_000)

@@ -104,8 +104,8 @@ export class Desk {
   private readonly copyParts = new Map<string, CopyFragment[]>()
   /** Own message copies that arrived before the state copy of that trade. */
   private readonly copyWait = new Map<string, Rumor[]>()
-  /** Wraps that arrived while restoring, before the trade was here. */
-  private readonly heldWraps: NostrEvent[] = []
+  /** Valid peer messages that arrived while restoring, before the trade was here. */
+  private readonly heldWraps: { trade: string; wrap: NostrEvent }[] = []
 
   constructor(parts: DeskParts) {
     this.parts = parts
@@ -521,31 +521,41 @@ export class Desk {
 
   /** Returns the trade id of a new or repeated valid message, or null. */
   async receive(wrap: NostrEvent): Promise<string | null> {
-    const id = await this.receiveNow(wrap)
-    if (id) {
-      if (await this.parts.store.flag('restoring')) await this.retryHeld()
-      return id
+    const result = await this.receiveNow(wrap)
+    if (typeof result === 'string') {
+      if (await this.parts.store.flag('restoring')) await this.applyHeld(result)
+      return result
     }
-    // A relay gives each wrap one time. While restoring, a wrap for a trade that is not here yet waits for the copies.
-    if (await this.parts.store.flag('restoring')) this.hold(wrap)
+    // A relay gives each wrap one time. While restoring, a valid peer message waits until the copies make the trade.
+    if (result && await this.parts.store.flag('restoring')) this.hold(result.trade, wrap)
     return null
   }
 
-  private hold(wrap: NostrEvent) {
-    if (this.heldWraps.some((item) => item.id === wrap.id)) return
+  private hold(trade: string, wrap: NostrEvent) {
+    if (this.heldWraps.some((item) => item.wrap.id === wrap.id)) return
     if (this.heldWraps.length >= MAX_HELD_WRAPS) this.heldWraps.shift()
-    this.heldWraps.push(wrap)
+    this.heldWraps.push({ trade, wrap })
   }
 
-  private async retryHeld() {
-    const waiting = this.heldWraps.splice(0)
-    for (const wrap of waiting) {
-      const id = await this.receiveNow(wrap)
-      if (!id) this.hold(wrap)
+  /** Apply held messages only for a trade that now has its offer. Other held messages stay, and are not opened again. */
+  private async applyHeld(trade?: string) {
+    const ready: { trade: string; wrap: NostrEvent }[] = []
+    const kept: { trade: string; wrap: NostrEvent }[] = []
+    for (const item of this.heldWraps) {
+      if (trade && item.trade !== trade) { kept.push(item); continue }
+      const record = await this.parts.store.trade(item.trade)
+      if (record && this.hasOffer(record)) ready.push(item)
+      else kept.push(item)
+    }
+    this.heldWraps.length = 0
+    this.heldWraps.push(...kept)
+    for (const item of ready) {
+      const result = await this.receiveNow(item.wrap)
+      if (result && typeof result !== 'string') this.hold(result.trade, item.wrap)
     }
   }
 
-  private async receiveNow(wrap: NostrEvent): Promise<string | null> {
+  private async receiveNow(wrap: NostrEvent): Promise<string | { trade: string } | null> {
     const key = wrap.tags.find((tag) => tag[0] === 'p')?.[1]
     if (!key) return null
     if (key === this.publicKey(COPY_KEY_NAME)) return (await this.parts.store.flag('restoring')) ? this.receiveCopy(wrap) : null
@@ -557,11 +567,20 @@ export class Desk {
     const message = rumor ? parseRumor(rumor) : null
     if (!name || !message || !rumor) return null
     const known = await store.trade(message.trade)
-    if (!known) return listing && message.type === 'offer' ? this.receiveOffer(listing, message, rumor) : null
+    if (!known) {
+      if (listing && message.type === 'offer') {
+        const id = await this.receiveOffer(listing, message, rumor)
+        if (id) return id
+        // The state copy carries the offer. An expired offer is not stored, and waits with the other peer messages.
+        return (await store.flag('restoring')) && await this.expiredOfferFits(listing, message) ? { trade: message.trade } : null
+      }
+      // A later message of a trade that the copies have not made yet.
+      return listing || (await store.flag('restoring')) ? { trade: message.trade } : null
+    }
     if (known.tradeKeyName !== name || known.peer !== message.author) return null
-    if (!this.hasOffer(known) && message.type !== 'offer') return null
+    if (!this.hasOffer(known) && message.type !== 'offer') return (await store.flag('restoring')) ? { trade: message.trade } : null
     return this.change(known.id, async (record) => {
-      if (!this.hasOffer(record) && message.type !== 'offer') return null
+      if (!this.hasOffer(record) && message.type !== 'offer') return (await store.flag('restoring')) ? { trade: message.trade } : null
       if (record.received.some(({ id }) => id === message.id)) repeatAnswer(record, message, this.clock())
       else {
         const isExtension = extension(message.type)
@@ -578,13 +597,23 @@ export class Desk {
     })
   }
 
+  /** True if this offer would be stored, except that it has already expired. */
+  private async expiredOfferFits(listing: ListingRecord, message: TradeMessage): Promise<boolean> {
+    const parsed = parseOfferBody(message.body, this.parts.profiles, this.parts.extensions)
+    if (!parsed.ok) return false
+    const { offer } = parsed.value
+    const now = this.clock()
+    if (offer.expires > now || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return false
+    const active = readV03Listing(listing.event as NostrEvent, now)
+    return Boolean(active && offer.expires <= active.expiration)
+  }
+
   private async receiveOffer(listing: ListingRecord, message: TradeMessage, rumor: Rumor): Promise<string | null> {
     const parsed = parseOfferBody(message.body, this.parts.profiles, this.parts.extensions)
     if (!parsed.ok) return null
     const { offer } = parsed.value
     const now = this.clock()
-    // During a restore the offer can already be over. The copies still need it, and the held wrap is tried again.
-    if ((offer.expires <= now && !(await this.parts.store.flag('restoring'))) || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return null
+    if (offer.expires <= now || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return null
     // Nobody can hold a listing longer than its own life, or make an offer for one that is over.
     const active = readV03Listing(listing.event as NostrEvent, now)
     if (!active || offer.expires > active.expiration) return null
@@ -759,7 +788,7 @@ export class Desk {
   /** Call this often, for example each 5 seconds while the app is open. Each trade decides when it needs work. */
   async tick(): Promise<void> {
     await this.refreshCoins().catch(() => {})
-    if (await this.parts.store.flag('restoring')) await this.retryHeld()
+    if (await this.parts.store.flag('restoring')) await this.applyHeld()
     let fault: unknown
     for (const record of await this.parts.store.trades()) {
       if (!this.hasOffer(record)) continue

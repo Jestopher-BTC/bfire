@@ -1,0 +1,118 @@
+/** Connects the desk to the browser, the relays, the Arkade wallet and the watcher. The screens (package 6) call this. */
+import { EsploraProvider, RestIndexerProvider } from '@arkade-os/sdk'
+import type { Event as NostrEvent } from 'nostr-tools/pure'
+import { fundingCoinFromVtxo } from '../../ark/funding'
+import type { ManagedArkWallet } from '../../ark/wallet'
+import type { BondContract } from '../../ark/bondEscrow1/contract'
+import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
+import { BondService } from '../../ark/bondEscrow1/service'
+import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
+import { publishEvent, subscribeEvents } from '../../nostr/relays'
+import { Desk, type DeskParts, type DeskWallet } from './desk'
+import { KeyRing } from './keys'
+import { BrowserStore } from './store'
+
+/** Not the operator's own explorer on the main network. A check that the operator can influence proves nothing. */
+const EXPLORER = { bitcoin: 'https://mempool.space/api', mutinynet: 'https://mempool.mutinynet.arkade.sh/api' }
+/** A sender hides the time of a wrap by up to two days. After a longer absence, the other person still repeats its messages. */
+const HISTORY_SEC = 14 * 86_400
+const RENEW_WAIT_MS = 2_000
+const RENEW_TRIES = 10
+
+function walletFor(wallet: ManagedArkWallet): DeskWallet {
+  const lasting = async (until: number) => (await wallet.wallet.getVtxos()).filter(({ expiresAt }) => !until || (expiresAt && expiresAt.getTime() >= until * 1_000))
+  return {
+    identity: wallet.wallet.identity,
+    address: () => wallet.getAddress(),
+    async coins(until) {
+      const all = await wallet.wallet.getVtxos()
+      let coins = await lasting(until)
+      if (coins.length < all.length) {
+        // Coins that expire too soon can get a new batch first.
+        await wallet.renewCoinsExpiringBefore(until)
+        for (let i = 0; i < RENEW_TRIES && coins.length < all.length; i++) {
+          await new Promise((resolve) => setTimeout(resolve, RENEW_WAIT_MS))
+          coins = await lasting(until)
+          if (coins.reduce((sum, { value }) => sum + value, 0) >= all.reduce((sum, { value }) => sum + value, 0) * 0.99) break
+        }
+      }
+      return coins.map(fundingCoinFromVtxo)
+    },
+  }
+}
+
+/** The watcher checks the output against these terms (server/watch/README.md). */
+export async function askWatcher(url: string, output: { txid: string; vout: number }, contract: BondContract): Promise<void> {
+  const { deadline, exitDelay } = bondParams(contract.agreement)
+  const response = await fetch(`${url}/watch/v1/trades`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...output, terms: { ...contract.signers, deadline, exitDelay } }), signal: AbortSignal.timeout(25_000),
+  })
+  if (!response.ok) throw new Error(`The watcher answered ${response.status}`)
+}
+
+export function browserDesk(input: { user: string; seedHex: string; wallet: ManagedArkWallet; watcher?: string; extensions?: ReadonlySet<string> }): Desk {
+  const { network } = input.wallet
+  if (network !== 'bitcoin' && network !== 'mutinynet') throw new Error('This network has no v0.3 contract')
+  const { watcher } = input
+  const parts: DeskParts = {
+    store: new BrowserStore(input.user),
+    keys: new KeyRing(input.seedHex),
+    network,
+    profiles: new Map([[bondEscrow1.id, bondEscrow1]]),
+    ...(input.extensions ? { extensions: input.extensions } : {}),
+    wallet: walletFor(input.wallet),
+    service: (operator) => BondService.connect(operator),
+    async publish(wrap, relays) {
+      const { ok } = await publishEvent(wrap, relays)
+      if (ok.length === 0) throw new Error('No relay took the message')
+    },
+    exit: { indexer: new RestIndexerProvider(OPERATOR_PINS[network][0]!.operator), bitcoin: new EsploraProvider(EXPLORER[network], { forcePolling: true }) },
+    ...(watcher === undefined ? {} : { watch: (output, contract) => askWatcher(watcher, output, contract) }),
+  }
+  return new Desk(parts)
+}
+
+/** Runs the desk while the app is open. Call the result to stop it. */
+export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}): () => void {
+  const seen = new Set<string>()
+  const open = new Map<string, () => void>()
+  let stopped = false
+  let busy = false
+
+  const take = (wrap: NostrEvent) => {
+    if (seen.has(wrap.id)) return
+    seen.add(wrap.id)
+    // A message that was not saved must be able to come again.
+    desk.receive(wrap).then((id) => { if (id) void turn() }, (error: unknown) => { seen.delete(wrap.id); onFault(error) })
+  }
+  const listen = async () => {
+    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')}`, { key, relays }]))
+    for (const [id, close] of open) if (!wanted.has(id)) { close(); open.delete(id) }
+    for (const [id, { key, relays }] of wanted) {
+      if (open.has(id) || stopped || relays.length === 0) continue
+      const since = Math.floor(Date.now() / 1000) - HISTORY_SEC
+      open.set(id, subscribeEvents({ kinds: [1059], '#p': [key], since }, take, relays).close)
+    }
+  }
+  const turn = async () => {
+    if (busy || stopped) return
+    busy = true
+    try {
+      await listen()
+      await desk.tick()
+    } catch (error) {
+      onFault(error)
+    } finally {
+      busy = false
+    }
+  }
+  // Ask the browser not to delete the trades when the disk is full.
+  void globalThis.navigator?.storage?.persist?.().catch(() => false)
+  void turn()
+  const timer = setInterval(() => void turn(), 5_000)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+    open.forEach((close) => close())
+  }
+}

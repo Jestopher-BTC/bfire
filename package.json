@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "node scripts/smoke.mjs && node scripts/persist.mjs && vitest run",
     "smoke": "node scripts/smoke.mjs",
-    "test:reload": "node scripts/reload.mjs"
+    "test:reload": "node scripts/reload.mjs",
+    "test:v03-store": "node scripts/v03-store.mjs"
   },
   "dependencies": {
     "@arkade-os/compiler": "0.2.0",

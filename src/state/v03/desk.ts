@@ -1,0 +1,912 @@
+/**
+ * Runs the v0.3 trades of one user: stores them, sends messages, and does every step that needs no question.
+ *
+ * Two rules protect the funds:
+ * 1. Save first. A signature leaves this device only after the record with it is on disk.
+ * 2. One task for one trade at a time, in all tabs. Each task reads the record again from the store.
+ */
+import type { Identity, OnchainProvider, RestIndexerProvider } from '@arkade-os/sdk'
+import { verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
+import { selectCoveringCoins, type FundingCoin } from '../../ark/funding'
+import { deserializeFundingCoin, serializeFundingCoin, type SerializedFundingCoin } from '../../ark/liveEscrow'
+import { signedOffchainFromPsbts, type SignedOffchainTx } from '../../ark/offchain'
+import { buildBondContract, contractIdentity, type BondContract } from '../../ark/bondEscrow1/contract'
+import { defendExit, exitIsOver, planFromCopy, saveExit, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../ark/bondEscrow1/exit'
+import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
+import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
+import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, type BondNetwork } from '../../ark/bondEscrow1/terms'
+import {
+  assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, combineSignatures,
+  completeBuyerLock, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend, signFallback, signFor, signSellerLock,
+  type FallbackPlan, type FallbackSignature, type Live, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
+} from '../../ark/bondEscrow1/transactions'
+import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../protocol/v03/agreement'
+import { isObject, type JsonObject } from '../../protocol/v03/canonical'
+import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
+import { readV03Listing } from '../../protocol/v03/listing'
+import type { ProfileRegistry } from '../../protocol/v03/profile'
+import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
+import { createTradeRumor, openTradeWrap, wrapTradeRumor } from '../../protocol/v03/transport'
+import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
+import { listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
+import { due, finalWords, messageOf, repeatAnswer, sentNow } from './outbox'
+import {
+  MAX_ATTEMPTS, MAX_COINS, MAX_CORE_MESSAGES, MAX_EXTENSION_MESSAGES, MAX_OPEN_OFFERS, coinKey, reservedCoins,
+  type Attempt, type ListingRecord, type Place, type TradeRecord,
+} from './record'
+import type { TradeStore } from './store'
+
+export interface DeskWallet {
+  identity: Identity
+  address(): Promise<string>
+  /** Coins that can be spent inside Arkade now, and that do not expire before `until` (Unix seconds). */
+  coins(until: number): Promise<FundingCoin[]>
+}
+export type DeskService = Pick<BondService, 'live' | 'liveCoins' | 'status' | 'submit' | 'spender' | 'lockTxids'>
+export interface DeskParts {
+  store: TradeStore
+  keys: KeyRing
+  /** The network of the wallet. */
+  network: BondNetwork
+  profiles: ProfileRegistry
+  /** The extensions that this app supports in the terms of an offer, such as `delivery/1`. */
+  extensions?: ReadonlySet<string>
+  wallet: DeskWallet
+  /** For the operator that the agreement names. The pins allow only known operators. */
+  service(operator: string): DeskService
+  publish(wrap: NostrEvent, relays: string[]): Promise<void>
+  /** For the exit copy. Without it, the trade works, but this device cannot leave Arkade alone. */
+  exit?: { indexer: Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>; bitcoin: Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>; fees?: Omit<FeeWallet, 'paid'> }
+  /** Tell the watcher about the newest output. */
+  watch?(output: { txid: string; vout: number }, contract: BondContract): Promise<void>
+  clock?(): number
+}
+
+export interface TradeSummary {
+  record: TradeRecord
+  trade: Trade
+}
+
+const CALL_LIMIT_MS = 30_000
+const SOON = 15
+const QUIET = 300
+const SLOW = 600
+/** Look on Bitcoin this often. The spec needs two checks in the shorter delay, and the delays are 7 days on the main network. */
+const DEFENSE = 3_600
+const extension = (type: string) => !(CORE_TYPES as readonly string[]).includes(type)
+const peerOf = (role: Role): Role => (role === 'buyer' ? 'seller' : 'buyer')
+/** An offer that waits for this seller. A restored one can have an answer that this device does not know. */
+const neverAnswered = (record: TradeRecord) => record.role === 'seller' && record.sent.length === 0 && !record.restored
+const text = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+interface LockData {
+  step?: unknown
+  attempt?: unknown
+  coins?: unknown
+  change?: unknown
+}
+const lockData = (message: TradeMessage): LockData => (message.type === 'lock' && isObject(message.body.contract) ? message.body.contract : {})
+
+export class Desk {
+  private readonly parts: DeskParts
+  private readonly clock: () => number
+  private readonly listeners = new Set<(id: string) => void>()
+  private readonly publicKeys = new Map<string, string>()
+
+  constructor(parts: DeskParts) {
+    this.parts = parts
+    this.clock = () => parts.clock?.() ?? Math.floor(Date.now() / 1000)
+  }
+
+  private publicKey(name: string): string {
+    const known = this.publicKeys.get(name) ?? this.parts.keys.publicKey(name)
+    this.publicKeys.set(name, known)
+    return known
+  }
+
+  // -------------------------------------------------------------------------
+  // Read
+  // -------------------------------------------------------------------------
+
+  /** For this tab only. A second tab reads the store again when it shows a trade. */
+  onChange(listener: (id: string) => void): () => void {
+    this.listeners.add(listener)
+    return () => void this.listeners.delete(listener)
+  }
+
+  async list(): Promise<TradeSummary[]> {
+    return (await this.parts.store.trades()).flatMap((record) => {
+      const trade = this.read(record)
+      return trade ? [{ record, trade }] : []
+    })
+  }
+
+  async get(id: string): Promise<TradeSummary | null> {
+    const record = await this.parts.store.trade(id)
+    const trade = record && this.read(record)
+    return trade ? { record, trade } : null
+  }
+
+  /** Coins that the wallet must not spend. */
+  reserved = async () => reservedCoins(await this.parts.store.trades())
+
+  /** The keys and relays where this device reads. A sender hides the time, so ask for the wraps of the last days again. */
+  async inboxes(): Promise<{ key: string; relays: string[] }[]> {
+    const listings = (await this.parts.store.listings()).map(({ tradeKey, event }) => ({ key: tradeKey, relays: readV03Listing(event as NostrEvent, 0)?.relays ?? [] }))
+    const buying = (await this.parts.store.trades()).filter(({ role, closed }) => role === 'buyer' && !closed)
+      .map((record) => ({ key: this.publicKey(record.tradeKeyName), relays: this.offerOf(record).relays }))
+    return [...listings, ...buying]
+  }
+
+  private messages = (record: TradeRecord): TradeMessage[] => [...record.sent.map(messageOf), ...record.received]
+  private offerOf = (record: TradeRecord) => this.messages(record).find(({ id }) => id === record.id)!.body as unknown as OfferBody
+
+  private read(record: TradeRecord, place: Place = record.place): Trade | null {
+    const view: ContractView =
+      place.kind === 'none' ? { kind: 'none' }
+      : place.kind === 'settled' ? { kind: 'settled', agreementHash: place.agreementHash, allocation: place.allocation }
+      : place.kind === 'expired' ? { kind: 'expired', agreementHash: place.agreementHash }
+      : { kind: 'locked', agreementHash: place.kind === 'unknown' ? 'unknown' : place.agreementHash }
+    return readTrade({
+      tradeId: record.id, messages: this.messages(record), profiles: this.parts.profiles, supportedExt: this.parts.extensions, view, now: this.clock(),
+      sellerTradeKey: record.role === 'seller' ? this.publicKey(record.tradeKeyName) : record.peer,
+    })
+  }
+
+  // -------------------------------------------------------------------------
+  // Save and send
+  // -------------------------------------------------------------------------
+
+  private async save(record: TradeRecord) {
+    await this.parts.store.saveTrade(record)
+    this.listeners.forEach((listener) => listener(record.id))
+  }
+
+  /** Add a message to the record. It goes out only after the next save (rule 1). */
+  private write(record: TradeRecord, type: string, re: string | null, body: Record<string, unknown>, at = this.clock()): TradeMessage {
+    // Each message is later than the one before it, because the order of messages follows their times.
+    const last = Math.max(0, ...record.sent.map(({ rumor }) => rumor.created_at))
+    const rumor = createTradeRumor({
+      secret: this.parts.keys.secret(record.tradeKeyName), recipient: record.peer, createdAt: Math.max(at, last + 1), type,
+      ...(re ? { trade: record.id, re } : {}), body: JSON.parse(JSON.stringify(body)) as Record<string, unknown>,
+    })
+    const sent = { rumor, tries: 0, sentAt: 0, nextAt: 0 }
+    record.sent.push(sent)
+    return messageOf(sent)
+  }
+
+  private async flush(record: TradeRecord) {
+    const trade = this.read(record)
+    if (!trade) return
+    const now = this.clock()
+    const agreement = trade.agreement ?? record.terms
+    const { waiting, changed } = due(record, trade, now)
+    for (const sent of waiting) {
+      const wrap = wrapTradeRumor({
+        rumor: sent.rumor, secret: this.parts.keys.secret(record.tradeKeyName), recipient: record.peer, now,
+        keepUntil: agreement ? trade.profile.deadline(agreement) : trade.offer.expires,
+      })
+      try {
+        await this.limit(this.parts.publish(wrap, record.relays))
+        sentNow(sent, now)
+      } catch (error) {
+        // No relay took it. Try again soon, and do not count it.
+        sent.nextAt = now + SOON
+        record.fault = `A message was not sent: ${text(error)}`
+      }
+    }
+    if (changed) await this.save(record)
+  }
+
+  /** A service that never answers must not stop the trade. A late result is safe: the next look shows what happened. */
+  private limit<T>(call: Promise<T>, ms = CALL_LIMIT_MS): Promise<T> {
+    let timer: ReturnType<typeof setTimeout>
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('No answer in time')), ms) })
+    return Promise.race([call, late]).finally(() => clearTimeout(timer))
+  }
+
+  /** The only way to change a trade (rule 2). */
+  private async change<T>(id: string, task: (record: TradeRecord) => Promise<T>): Promise<T> {
+    return this.parts.store.exclusive(`trade:${id}`, async () => {
+      const record = await this.parts.store.trade(id)
+      if (!record) throw new Error('This trade is not on this device')
+      return task(record)
+    })
+  }
+
+  /** A step that the user asked for: save the message, send it, then do what follows from it. */
+  private act(id: string, task: (record: TradeRecord, trade: Trade, status: ContractStatus) => Promise<void>): Promise<void> {
+    return this.change(id, async (record) => {
+      const status = await this.look(record)
+      const trade = this.read(record)
+      if (!trade) throw new Error('This trade is not valid')
+      await task(record, trade, status)
+      record.lookAt = 0
+      delete record.closed
+      await this.save(record)
+      await this.flush(record)
+    })
+  }
+
+  // -------------------------------------------------------------------------
+  // Steps of the user
+  // -------------------------------------------------------------------------
+
+  /** Keep the key of a listing, so that its offers can arrive. Publish the listing with `tradeKey` in its `bf` tag. */
+  listingKey = (d: string) => this.parts.keys.publicKey(listingKeyName(d))
+  async addListing(event: NostrEvent): Promise<void> {
+    const listing = readV03Listing(event, 0)
+    const d = event.tags.find((tag) => tag[0] === 'd')?.[1]
+    if (!listing || !d || listing.tradeKey !== this.listingKey(d)) throw new Error('This listing does not have the v0.3 key of this wallet')
+    await this.parts.store.saveListing({ d, address: `30402:${event.pubkey}:${d}`, tradeKeyName: listingKeyName(d), tradeKey: listing.tradeKey, event })
+  }
+
+  /** The party data for a new trade of this device. */
+  private async party(tradeKeyName: string, contractKeyName: string): Promise<Party> {
+    const { keys, wallet } = this.parts
+    return { key: keys.publicKey(tradeKeyName), contract: { key: keys.publicKey(contractKeyName), payout: await wallet.address() } }
+  }
+
+  /** The user saw the terms (section 7 of the protocol) and sends an offer. */
+  async offer(event: NostrEvent, terms: { price: number; contract: string; params: JsonObject; ext?: JsonObject; expires: number; relays: string[] }): Promise<string> {
+    const now = this.clock()
+    const listing = readV03Listing(event, now)
+    if (!listing || !verifyEvent(event)) throw new Error('This listing is not available')
+    const d = event.tags.find((tag) => tag[0] === 'd')?.[1] ?? ''
+    const tradeKeyName = newTradeKeyName()
+    const contractKeyName = newContractKeyName()
+    const body: OfferBody = {
+      listing: { id: event.id, address: `30402:${event.pubkey}:${d}` }, price: terms.price, contract: terms.contract, params: terms.params,
+      buyer: await this.party(tradeKeyName, contractKeyName), ext: terms.ext ?? {}, expires: terms.expires, relays: terms.relays,
+    }
+    const parsed = parseOfferBody(body, this.parts.profiles, this.parts.extensions)
+    if (!parsed.ok) throw new Error(parsed.error)
+    if (terms.expires <= now) throw new Error('The offer expiry is in the past')
+    if (terms.expires > listing.expiration) throw new Error('The offer cannot expire after the listing')
+    const record: TradeRecord = {
+      v: 1, id: '', role: 'buyer', peer: listing.tradeKey, relays: listing.relays, tradeKeyName, contractKeyName, listing: event,
+      sent: [], received: [], lockApproved: true, attempts: [], fallbacks: {}, place: { kind: 'none' }, fees: {}, lookAt: 0, slowAt: 0,
+    }
+    record.id = this.write(record, 'offer', null, body as unknown as Record<string, unknown>).id
+    await this.save(record)
+    await this.flush(record)
+    return record.id
+  }
+
+  /** The seller saw the terms and accepts. */
+  accept(id: string): Promise<void> {
+    return this.act(id, async (record, trade) => {
+      if (record.role !== 'seller' || trade.state !== 'offered') throw new Error('This offer cannot be accepted now')
+      const seller = await this.party(record.tradeKeyName, record.contractKeyName)
+      const agreement = agreementFromOffer(id, trade.offer, seller)
+      const error = trade.profile.termsError(agreement)
+      if (error) throw new Error(error)
+      if (this.clock() >= trade.profile.lastLockTime(agreement)) throw new Error('It is too late to lock this trade safely')
+      record.lockApproved = true
+      this.write(record, 'accept', id, { agreement })
+    })
+  }
+
+  /** The accept came after the offer expired, and the buyer still agrees. */
+  approveLock(id: string): Promise<void> {
+    return this.act(id, async (record, trade) => {
+      const blocker = lockBlocker(trade, this.clock())
+      if (blocker) throw new Error(blocker)
+      record.lockApproved = true
+    })
+  }
+
+  /** Decline or withdraw the offer, or one proposal. */
+  reject(id: string, proposalId?: string, reason?: string): Promise<void> {
+    return this.act(id, async (record, trade) => {
+      if (proposalId ? !trade.proposals.some((item) => item.id === proposalId) : trade.state !== 'offered' && trade.state !== 'accepted') {
+        throw new Error('There is nothing to reject')
+      }
+      this.write(record, 'reject', proposalId ?? id, reason ? { reason: reason.slice(0, 500) } : {})
+    })
+  }
+
+  /** The buyer releases with a signature, so that the seller's app can complete it at once. */
+  release(id: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      const { contract, coin } = this.locked(record, trade, status)
+      if (record.role !== 'buyer') throw new Error('Only the buyer releases')
+      const allocation = trade.profile.release(contract.agreement)
+      const { operator } = await this.live(contract.agreement)
+      const signature = await signFor(buildSettleTx(contract, coin, allocation, operator), this.identity(record, contract), [0])
+      this.write(record, 'propose', trade.baseId, { allocation, contract: signature })
+    })
+  }
+
+  /** Ask for a refund, a split or a change of the terms. */
+  propose(id: string, action: { allocation: Allocation } | { amend: Amend }, note?: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      const { contract, coin } = this.locked(record, trade, status)
+      const body: Record<string, unknown> = { ...action, ...(note ? { note: note.slice(0, 500) } : {}) }
+      if ('amend' in action) {
+        const next = applyAmend(contract.agreement, action.amend, trade.profile)
+        if (!next.ok) throw new Error(next.error)
+        const plan = buildAmend(contract, buildBondContract(next.value), coin, await this.live(contract.agreement))
+        body.contract = { fallback: await signFallback(plan.fallback, this.identity(record, plan.next)) }
+      } else {
+        const error = trade.profile.allocationError(contract.agreement, action.allocation)
+        if (error) throw new Error(error)
+      }
+      this.write(record, 'propose', trade.baseId, body)
+    })
+  }
+
+  /** The user saw the proposal and agrees. */
+  approve(id: string, proposalId: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      const { contract, coin } = this.locked(record, trade, status)
+      const proposal = trade.proposals.find((item) => item.id === proposalId)
+      if (!proposal || proposal.from === record.role || proposal.rejected) throw new Error('This proposal is not open')
+      if (proposal.approved) return
+      const data = proposal.message.body.contract
+      // A settlement that has the other signature needs only this one.
+      if (proposal.action.kind === 'settle' && data) await this.complete(record, proposal, contract, coin, data)
+      else await this.answer(record, proposal, contract, coin, data)
+    })
+  }
+
+  /**
+   * Send an extension message, such as `chat/1/text`. Its body must already be checked by the extension. It needs no
+   * operator, and it works before and after the trade.
+   */
+  send(id: string, type: string, body: Record<string, unknown>): Promise<void> {
+    return this.change(id, async (record) => {
+      if (!extension(type)) throw new Error('This is not an extension message')
+      this.write(record, type, id, body)
+      delete record.closed
+      await this.save(record)
+      await this.flush(record)
+    })
+  }
+
+  /** The user agrees in advance to a later deadline, up to this time. */
+  allowDeadline(id: string, latest: number): Promise<void> {
+    return this.act(id, async (record) => { record.deadlineLimit = latest })
+  }
+
+  // -------------------------------------------------------------------------
+  // Receive
+  // -------------------------------------------------------------------------
+
+  /** Returns the trade id of a new or repeated valid message, or null. */
+  async receive(wrap: NostrEvent): Promise<string | null> {
+    const key = wrap.tags.find((tag) => tag[0] === 'p')?.[1]
+    if (!key) return null
+    const { store, keys } = this.parts
+    const listing = (await store.listings()).find(({ tradeKey }) => tradeKey === key)
+    const names = listing ? [listing.tradeKeyName] : (await store.trades()).filter(({ role }) => role === 'buyer').map(({ tradeKeyName }) => tradeKeyName)
+    const name = names.find((item) => this.publicKey(item) === key)
+    const message = name ? openTradeWrap(wrap, keys.secret(name), key) : null
+    if (!name || !message) return null
+    const known = await store.trade(message.trade)
+    if (!known) return listing && message.type === 'offer' ? this.receiveOffer(listing, message) : null
+    if (known.tradeKeyName !== name || known.peer !== message.author) return null
+    return this.change(known.id, async (record) => {
+      if (record.received.some(({ id }) => id === message.id)) repeatAnswer(record, message, this.clock())
+      else {
+        const isExtension = extension(message.type)
+        const count = record.received.filter(({ type }) => extension(type) === isExtension).length
+        if (count >= (isExtension ? MAX_EXTENSION_MESSAGES : MAX_CORE_MESSAGES)) return null
+        // The user must agree again if the seller answers after the offer expired.
+        if (message.type === 'accept' && this.clock() >= this.offerOf(record).expires && !record.terms) record.lockApproved = false
+        record.received.push(message)
+      }
+      record.lookAt = 0
+      await this.save(record)
+      return record.id
+    })
+  }
+
+  private async receiveOffer(listing: ListingRecord, message: TradeMessage): Promise<string | null> {
+    const parsed = parseOfferBody(message.body, this.parts.profiles, this.parts.extensions)
+    if (!parsed.ok) return null
+    const { offer } = parsed.value
+    const now = this.clock()
+    if (offer.expires <= now || offer.listing.address !== listing.address || offer.buyer.key !== message.author) return null
+    // Nobody can hold a listing longer than its own life, or make an offer for one that is over.
+    const active = readV03Listing(listing.event as NostrEvent, now)
+    if (!active || offer.expires > active.expiration) return null
+    return this.parts.store.exclusive('offers', async () => {
+      const all = await this.parts.store.trades()
+      if (all.some(({ id }) => id === message.id)) return message.id
+      // A stranger can send offers without a cost, so a full list must not keep a real buyer out. A real buyer's app
+      // repeats its offer, so an offer that was replaced comes back. Finished ones go first, then the oldest.
+      const waiting = all.filter(neverAnswered).sort((a, b) => Number(Boolean(b.closed)) - Number(Boolean(a.closed)) || (a.offeredAt ?? 0) - (b.offeredAt ?? 0))
+      for (const { id } of waiting.slice(0, Math.max(0, waiting.length + 1 - MAX_OPEN_OFFERS))) await this.forget(id)
+      await this.save({
+        v: 1, id: message.id, role: 'seller', peer: message.author, relays: offer.relays, tradeKeyName: listing.tradeKeyName,
+        contractKeyName: newContractKeyName(), listing: listing.event, sent: [], received: [message], lockApproved: false,
+        attempts: [], fallbacks: {}, place: { kind: 'none' }, fees: {}, lookAt: 0, slowAt: 0, offeredAt: now,
+      })
+      return message.id
+    })
+  }
+
+  /** Remove an offer that this seller never answered. It holds no signature and no coin. */
+  private forget(id: string): Promise<void> {
+    return this.parts.store.exclusive(`trade:${id}`, async () => {
+      // The user can answer it at this moment.
+      const record = await this.parts.store.trade(id)
+      if (!record || !neverAnswered(record)) return
+      await this.parts.store.deleteTrade(id)
+      this.listeners.forEach((listener) => listener(id))
+    })
+  }
+
+  // -------------------------------------------------------------------------
+  // The automatic part. It never answers a question that needs the user.
+  // -------------------------------------------------------------------------
+
+  /** Call this often, for example each 5 seconds while the app is open. Each trade decides when it needs work. */
+  async tick(): Promise<void> {
+    await this.refreshCoins().catch(() => {})
+    let fault: unknown
+    for (const record of await this.parts.store.trades()) {
+      const { id, closed, lookAt, sent } = record
+      const now = this.clock()
+      try {
+        if (neverAnswered(record) && this.offerOf(record).expires <= now) {
+          await this.forget(id)
+          continue
+        }
+        if (closed) continue
+        if (lookAt <= now) await this.work(id)
+        else if (sent.some(({ nextAt }) => nextAt <= now)) await this.change(id, (record) => this.flush(record))
+      } catch (error) {
+        // For example, the storage is full. The other trades must continue.
+        fault ??= error
+      }
+    }
+    if (fault) throw fault
+  }
+
+  async work(id: string): Promise<void> {
+    await this.change(id, async (record) => {
+      if (record.closed) return
+      delete record.fault
+      try {
+        await this.step(record)
+      } catch (error) {
+        record.fault = text(error)
+        record.lookAt = this.clock() + SOON
+      }
+      await this.save(record)
+      await this.flush(record)
+    })
+  }
+
+  private identity = (record: TradeRecord, contract: BondContract) => contractIdentity(this.parts.keys.secretHex(record.contractKeyName), contract)
+  private service = (agreement: Agreement) => this.parts.service(bondParams(agreement).operator)
+  /** The time comes from this device, and the rest from the operator. */
+  private live = async (agreement: Agreement): Promise<Live> => ({ ...(await this.limit(this.service(agreement).live())), now: this.clock() })
+
+  /** Save both signatures of both traders. After this, one device alone can pay the fallback. */
+  private async keepFallback(record: TradeRecord, plan: FallbackPlan, theirs: VerifiedFallback): Promise<FallbackSignature> {
+    const mine = await signFallback(plan, this.identity(record, plan.contract))
+    const offchain = combineSignatures(plan.offchain, [theirs.signature.offchain, mine.offchain])
+    const { deadline, exitDelay } = bondParams(plan.contract.agreement)
+    record.fallbacks[plan.coin.txid] = {
+      offchain: { tx: offchain.arkTxPsbt, checkpoints: offchain.checkpointPsbts },
+      onchain: finalizeOnchainFallback(plan, [mine, theirs.signature]).hex, deadline, exitDelay,
+    }
+    return mine
+  }
+
+  /** Ask the operator where the funds are. An operator that does not answer throws, and never looks like "not locked". */
+  private async look(record: TradeRecord): Promise<ContractStatus> {
+    const status = await this.follow(record)
+    return status.kind === 'none' && record.restored && (await this.findLock(record)) ? this.follow(record) : status
+  }
+
+  /**
+   * Look for the funds by the contract itself, because the messages and the lock of this device can be newer than its
+   * backup. Returns true if it found a lock that the record did not have.
+   */
+  private async findLock(record: TradeRecord): Promise<boolean> {
+    const offer = this.offerOf(record)
+    const profile = this.parts.profiles.get(offer.contract)
+    if (!profile) return false
+    const sellerTradeKey = record.role === 'seller' ? this.publicKey(record.tradeKeyName) : record.peer
+    const known = record.terms ? [record.terms] : this.messages(record).flatMap((message) => {
+      if (message.type !== 'accept' || message.re !== record.id || message.author !== sellerTradeKey) return []
+      const accept = parseAccept({ body: message.body, offerId: record.id, offer, profile, sellerTradeKey })
+      return accept.ok ? [accept.value] : []
+    })
+    // The seller's own accept can be missing too. Its content follows from the offer and the keys of this device.
+    const lostAccept = known.length === 0 && record.role === 'seller'
+    if (lostAccept) known.push(agreementFromOffer(record.id, offer, await this.party(record.tradeKeyName, record.contractKeyName)))
+    for (const agreement of known) {
+      if (profile.termsError(agreement)) continue
+      const found = await this.limit(this.service(agreement).lockTxids(buildBondContract(agreement)))
+      const last = found.at(-1)
+      if (!last) continue
+      record.terms = agreement
+      if (lostAccept) {
+        // The time of the offer makes this the first accept on both devices, so that both name it in their proposals.
+        this.write(record, 'accept', record.id, { agreement }, this.messages(record).find(({ id }) => id === record.id)!.createdAt)
+      }
+      const attempt = record.attempts.find(({ txid }) => txid === last)
+      if (attempt) {
+        attempt.signedAt ??= this.clock()
+        delete attempt.dead
+      } else record.attempts.push({ n: (record.attempts.at(-1)?.n ?? 0) + 1, coins: [], txid: last, signedAt: this.clock() })
+      return true
+    }
+    return false
+  }
+
+  /** Follow the locks that this record knows. */
+  private async follow(record: TradeRecord): Promise<ContractStatus> {
+    if (!record.terms) return { kind: 'none' }
+    const amendments = (current: BondContract): BondContract[] =>
+      this.read(record, { kind: 'locked', agreementHash: current.hash, txid: '' })?.proposals
+        .flatMap(({ action }) => (action.kind === 'amend' ? [buildBondContract(action.next)] : [])) ?? []
+    // The newest first. Only one of them can be there, because they share coins or an older one is dead.
+    for (const { txid, signedAt, dead } of [...record.attempts].reverse()) {
+      if (!txid || !signedAt || dead) continue
+      const status = await this.limit(this.service(record.terms).status(buildBondContract(record.terms), txid, amendments))
+      if (status.kind === 'none') continue
+      const agreementHash = status.contract.hash
+      if (status.kind === 'spent') {
+        const { result, txid: by } = status
+        record.place = result.kind === 'settled' ? { kind: 'settled', agreementHash, txid: by, allocation: result.allocation } : { kind: result.kind, agreementHash, txid: by }
+      } else record.place = { kind: status.kind, agreementHash, txid: status.kind === 'swept' ? record.place.kind === 'none' ? txid : record.place.txid : status.coin.txid }
+      return status
+    }
+    return { kind: 'none' }
+  }
+
+  private locked(record: TradeRecord, trade: Trade, status: ContractStatus): { contract: BondContract; coin: LiveOutpoint } {
+    if (status.kind !== 'locked' || trade.state !== 'locked' || trade.unknownTerms || trade.hash !== status.contract.hash || record.place.kind !== 'locked') {
+      throw new Error('The funds of this trade are not available now')
+    }
+    return status
+  }
+
+  private async step(record: TradeRecord): Promise<void> {
+    const now = this.clock()
+    const status = await this.look(record)
+    const trade = this.read(record)
+    if (!trade) throw new Error('This trade is not valid')
+    record.lookAt = now + SOON
+
+    if (trade.state === 'offered') return
+    if (trade.state === 'ended') {
+      // A signed lock stays possible until one of its coins is spent.
+      if (!(await this.withdrawAll(record)) || !finalWords(record)) return
+      // After a restore, a message that explains where the funds are can still arrive. Relays keep it until the deadline.
+      if (record.restored && now <= trade.profile.deadline(agreementFromOffer(record.id, trade.offer, trade.offer.buyer))) record.lookAt = now + QUIET
+      else record.closed = true
+      return
+    }
+    if (trade.state === 'accepted') return this.lock(record, trade)
+
+    // One of the attempts holds the funds, so the others cannot complete.
+    if (status.kind === 'locked') {
+      // A payout that both traders signed goes first, also after the deadline. The fallback pays neither of them.
+      if (await this.completeOne(record, trade, status)) return
+      if (now > bondParams(status.contract.agreement).deadline) await this.expire(record, status)
+    }
+    const saved = await this.protect(record, status, now)
+    const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
+    if (record.lookAt) record.lookAt = now + (busy ? SOON : QUIET)
+    // An unknown payment stays open: a message that explains it can still arrive.
+    if ((trade.state === 'settled' || trade.state === 'expired') && saved && finalWords(record)) record.closed = true
+  }
+
+  /** Complete at most one proposal that needs no new question. */
+  private async completeOne(record: TradeRecord, trade: Trade, status: ContractStatus): Promise<boolean> {
+    if (trade.unknownTerms) return false
+    const { contract, coin } = this.locked(record, trade, status)
+    const limits = { now: this.clock(), fundsExpireAt: coin.expiresAt }
+    for (const proposal of trade.proposals) {
+      if (!maySignWithoutAsking({ trade, proposal, role: record.role, live: limits, ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}) })) continue
+      const answers = proposal.from === record.role
+        ? record.received.filter((m) => m.type === 'approve' && m.re === proposal.id).map((m) => m.body.contract)
+        : [proposal.message.body.contract]
+      for (const data of answers) {
+        try {
+          // The other person asks for a change that this user allowed before. Answer it, and let that person complete it.
+          if (proposal.from !== record.role && (proposal.action.kind === 'amend' || !data)) {
+            if (proposal.approved) continue
+            await this.answer(record, proposal, contract, coin, data)
+          } else await this.complete(record, proposal, contract, coin, data)
+          record.lookAt = 0
+          return true
+        } catch (error) {
+          // One bad signature must not stop a different proposal.
+          record.fault = text(error)
+        }
+      }
+    }
+    return false
+  }
+
+  private async answer(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    const live = await this.live(contract.agreement)
+    if (proposal.action.kind === 'settle') {
+      const tx = buildSettleTx(contract, coin, proposal.action.allocation, live.operator)
+      this.write(record, 'approve', proposal.id, { contract: await signFor(tx, this.identity(record, contract), [0]) })
+      return
+    }
+    const plan = buildAmend(contract, buildBondContract(proposal.action.next), coin, live)
+    const theirs = assertPeerFallback(plan.fallback, (data as { fallback?: unknown } | undefined)?.fallback, peerOf(record.role))
+    const mine = await this.keepFallback(record, plan.fallback, theirs)
+    this.write(record, 'approve', proposal.id, { contract: { ...(await signAmend(plan, this.identity(record, contract), theirs)), fallback: mine } })
+  }
+
+  /** Check the other signature, add this one, save, and submit. */
+  private async complete(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    const live = await this.live(contract.agreement)
+    const signers = new Map([[0, [contract.signers[peerOf(record.role)]]]])
+    const identity = this.identity(record, contract)
+    let signed: SignedOffchainTx
+    if (proposal.action.kind === 'settle') {
+      const tx = buildSettleTx(contract, coin, proposal.action.allocation, live.operator)
+      signed = combineSignatures(tx, [assertPeerSignature({ expected: tx, received: data, signers }), await signFor(tx, identity, [0])])
+    } else {
+      const plan = buildAmend(contract, buildBondContract(proposal.action.next), coin, live)
+      const theirs = assertPeerFallback(plan.fallback, (data as { fallback?: unknown } | undefined)?.fallback, peerOf(record.role))
+      const checked = assertPeerSignature({ expected: plan.tx, received: data, signers })
+      await this.keepFallback(record, plan.fallback, theirs)
+      signed = combineSignatures(plan.tx, [checked, await signAmend(plan, identity, theirs)])
+    }
+    await this.save(record)
+    await this.limit(this.service(contract.agreement).submit(signed))
+  }
+
+  /** After the deadline, either trader pays the fallback with the saved signatures. */
+  private async expire(record: TradeRecord, status: Extract<ContractStatus, { kind: 'locked' }>) {
+    const saved = record.fallbacks[status.coin.txid]
+    if (!saved) throw new Error('This device does not have the signatures for the deadline. The other device can finish the trade')
+    const { operator } = await this.live(status.contract.agreement)
+    const plan = buildFallback(status.contract, status.coin, operator)
+    const { tx, checkpoints } = saved.offchain
+    await this.limit(this.service(status.contract.agreement).submit(signedOffchainFromPsbts({ unsigned: plan.offchain, arkTxPsbt: tx, checkpointPsbts: checkpoints })))
+    record.lookAt = 0
+  }
+
+  // -------------------------------------------------------------------------
+  // Lock
+  // -------------------------------------------------------------------------
+
+  private async lock(record: TradeRecord, trade: Trade): Promise<void> {
+    const now = this.clock()
+    if (lockBlocker(trade, now) || !trade.agreement || !trade.baseId) return
+    if (!record.lockApproved || record.restored) return
+    // From here on, a second accept cannot change what this device signs.
+    record.terms ??= trade.agreement
+    if (agreementHash(record.terms) !== trade.hash) return
+    const base = trade.baseId
+    const { role } = record
+    const theirLocks = trade.locks.filter(({ author }) => author === record.peer)
+    const theirStep = (step: string, n: number) => theirLocks.find((m) => lockData(m).step === step && lockData(m).attempt === n)
+
+    let attempt = record.attempts.at(-1)
+    if (attempt && !attempt.dead && (await this.mustStop(record, attempt, theirStep, now))) {
+      if (!(await this.withdraw(record, attempt))) return
+    }
+    if (!attempt || attempt.dead) {
+      // After a signed attempt, the seller waits until the buyer is there again.
+      const n = (attempt?.n ?? 0) + 1
+      if (n > MAX_ATTEMPTS) throw new Error('The lock failed too many times. Start a new trade')
+      if (attempt?.signedAt && role === 'seller' && !theirStep('coins', n)) return
+      attempt = await this.startAttempt(record, record.terms, n, base)
+    }
+
+    const share = this.shareOf(theirStep('coins', attempt.n), attempt)
+    if (!share) return
+    const plan = await this.lockPlan(record, record.terms, attempt, share)
+    attempt.txid = plan.coin.txid
+    const mine = this.myLock(record, 'fallback', attempt.n)
+    if (!mine) {
+      this.write(record, 'lock', base, { contract: { step: 'fallback', attempt: attempt.n, ...(await signFallback(plan.fallback, this.identity(record, plan.contract))) } })
+      return
+    }
+    const received = theirStep('fallback', attempt.n)
+    if (!received) return
+    const theirs = assertPeerFallback(plan.fallback, received.body.contract, peerOf(role))
+    if (!record.fallbacks[plan.coin.txid]) await this.keepFallback(record, plan.fallback, theirs)
+
+    if (role === 'seller') {
+      if (attempt.signedAt) return
+      const signature = await signSellerLock(plan, this.parts.wallet.identity, theirs)
+      attempt.signedAt = now
+      this.write(record, 'lock', base, { contract: { step: 'sign', attempt: attempt.n, ...signature } })
+      return
+    }
+    const signed = theirStep('sign', attempt.n)
+    if (!signed) return
+    attempt.signSeenAt ??= now
+    const complete = await completeBuyerLock({
+      plan, wallet: this.parts.wallet.identity, sellerFallback: theirs, sellerSignature: signed.body.contract, sellerSignedAt: Math.min(signed.createdAt, attempt.signSeenAt), now,
+    })
+    attempt.signedAt ??= now
+    await this.save(record)
+    await this.limit(this.service(record.terms).submit(complete))
+    record.lookAt = 0
+  }
+
+  private myLock = (record: TradeRecord, step: string, n: number) =>
+    record.sent.map(messageOf).find((m) => lockData(m).step === step && lockData(m).attempt === n)
+
+  /** Is this attempt over? Then this device takes a coin back before it starts the next one. */
+  private async mustStop(record: TradeRecord, attempt: Attempt, theirStep: (step: string, n: number) => TradeMessage | undefined, now: number): Promise<boolean> {
+    // The other app gave up this attempt.
+    if (theirStep('coins', attempt.n + 1)) return true
+    if (record.role === 'seller' && attempt.signedAt) return mustWithdrawLock(attempt.signedAt, now)
+    if (record.role === 'buyer') {
+      const signed = theirStep('sign', attempt.n)
+      if (signed) attempt.signSeenAt ??= now
+      if (signed && mustWithdrawLock(Math.min(signed.createdAt, attempt.signSeenAt!), now)) return true
+    }
+    if (attempt.signedAt) return false
+    // A coin of this device was spent before it signed.
+    for (const coin of attempt.coins) if (await this.limit(this.service(record.terms!).spender(coin))) return true
+    return false
+  }
+
+  private async startAttempt(record: TradeRecord, terms: Agreement, n: number, base: string): Promise<Attempt> {
+    const { store, wallet } = this.parts
+    // One name for all trades, so that two trades never choose the same coin.
+    return store.exclusive('coins', async () => {
+      if (await store.flag('refresh')) throw new Error('The coins of this wallet must move first, because this wallet comes from a backup')
+      // This record is newer than the one in the store.
+      const taken = reservedCoins([...(await store.trades()).filter(({ id }) => id !== record.id), record])
+      const free = (await this.limit(wallet.coins(bondParams(terms).deadline + EXPIRY_MARGIN_SEC), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
+      const coins = selectCoveringCoins(free, lockAmounts(terms)[record.role], DUST_SATS)
+      if (coins.length > MAX_COINS) throw new Error('This wallet has too many small coins. Combine them first')
+      const attempt: Attempt = { n, coins: coins.map(serializeFundingCoin) }
+      record.attempts.push(attempt)
+      this.write(record, 'lock', base, { contract: { step: 'coins', attempt: n, coins: attempt.coins, change: await wallet.address() } })
+      await this.save(record)
+      return attempt
+    })
+  }
+
+  /** The coins of the other person. The first valid list counts, and stays fixed. */
+  private shareOf(first: TradeMessage | undefined, attempt: Attempt): LockShare<FundingCoin> | null {
+    if (!first) return null
+    const { coins, change } = lockData(first)
+    if (attempt.theirs && attempt.theirs !== first.id) throw new Error('The other device changed its coins')
+    if (!Array.isArray(coins) || coins.length === 0 || coins.length > MAX_COINS || typeof change !== 'string') throw new Error('The coins of the other device are not valid')
+    const share = { coins: (coins as SerializedFundingCoin[]).map(deserializeFundingCoin), change }
+    attempt.theirs = first.id
+    return share
+  }
+
+  /** Every fact about a coin comes from this device's own question to the operator. */
+  private async lockPlan(record: TradeRecord, terms: Agreement, attempt: Attempt, theirs: LockShare<FundingCoin>): Promise<LockPlan> {
+    const service = this.service(terms)
+    const own = lockData(this.myLock(record, 'coins', attempt.n)!).change as string
+    const [mine, other] = await Promise.all([attempt.coins.map(deserializeFundingCoin), theirs.coins].map((coins) => this.limit(service.liveCoins(coins))))
+    const shares = { [record.role]: { coins: mine!, change: own }, [peerOf(record.role)]: { coins: other!, change: theirs.change } } as Record<Role, LockShare>
+    return buildLock(buildBondContract(terms), shares, await this.live(terms))
+  }
+
+  /** Make a signed attempt impossible: spend one of its coins to this wallet. Returns true when that is certain. */
+  private async withdraw(record: TradeRecord, attempt: Attempt): Promise<boolean> {
+    if (!attempt.signedAt) return (attempt.dead = true)
+    const terms = record.terms!
+    const service = this.service(terms)
+    let free: SerializedFundingCoin | undefined
+    for (const coin of attempt.coins) {
+      const by = await this.limit(service.spender(coin))
+      if (!by) free ??= coin
+      // The lock itself can be on its way. Then the coins are not free, and the next look shows it.
+      else if (by !== attempt.txid && by !== 'unknown') return (attempt.dead = true)
+    }
+    if (!free) return false
+    const tx = buildSelfSpend([deserializeFundingCoin(free)], await this.parts.wallet.address(), (await this.live(terms)).operator, bondParams(terms).network)
+    await this.limit(service.submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
+    // The next look confirms it with the operator.
+    return false
+  }
+
+  private async withdrawAll(record: TradeRecord): Promise<boolean> {
+    let done = true
+    for (const attempt of record.attempts) if (!attempt.dead && !(await this.withdraw(record, attempt))) done = false
+    return done
+  }
+
+  // -------------------------------------------------------------------------
+  // Exit copy, watcher and defense
+  // -------------------------------------------------------------------------
+
+  /** The plan to leave Arkade without the operator, or null while this device has no copy of the newest output. */
+  exitPlan(record: TradeRecord): ExitPlan | null {
+    if (!record.exit) return null
+    const fallback = record.place.kind === 'locked' || record.place.kind === 'published' ? record.fallbacks[record.exit.tip.txid] : undefined
+    return { ...planFromCopy(record.exit), ...(fallback ? { fallback: { hex: fallback.onchain, deadline: fallback.deadline, exitDelay: fallback.exitDelay } } : {}) }
+  }
+
+  /** Save the exit copy of the newest output, tell the watcher, and look on Bitcoin. A fault here never stops the trade. */
+  private async protect(record: TradeRecord, status: ContractStatus, now: number): Promise<boolean> {
+    const { exit, watch } = this.parts
+    if (status.kind !== 'locked' && status.kind !== 'spent') return false
+    const txid = status.kind === 'locked' ? status.coin.txid : status.txid
+    const copied = !exit || record.exit?.tip.txid === txid
+    const watched = !watch || record.watched === txid
+    if (copied && watched && !exit?.fees) return true
+    if (record.slowFor === txid && record.slowAt > now) return false
+    record.slowFor = txid
+    record.slowAt = now + (copied && watched ? DEFENSE : SLOW)
+    try {
+      if (exit && !copied) record.exit = await this.limit(saveExit(exit.indexer, { txid, vout: 0 }, exit.bitcoin), 4 * CALL_LIMIT_MS)
+      if (watch && !watched) {
+        // For a settlement, this is the contract output that it spent.
+        await this.limit(watch({ txid, vout: 0 }, status.contract))
+        record.watched = txid
+      }
+      const step = await this.defend(record)
+      if (step && step.kind !== 'quiet') {
+        record.slowAt = now + SOON
+        record.fault = `An older transaction of this trade is on Bitcoin (${step.kind})`
+        return false
+      }
+      // With a fee wallet, this device defends the trade itself, until nothing can come back.
+      return !exit?.fees || exitIsOver(record.exit!, exit.bitcoin)
+    } catch (error) {
+      record.fault = `The safety copy is not complete: ${text(error)}`
+      record.slowAt = now + SLOW
+      return false
+    }
+  }
+
+  private async defend(record: TradeRecord): Promise<ExitStep | null> {
+    const { exit } = this.parts
+    const plan = this.exitPlan(record)
+    if (!exit?.fees || !plan) return null
+    const paid = {
+      load: async () => ({ ...record.fees }),
+      save: async (fees: Record<string, number>) => {
+        record.fees = fees
+        await this.save(record)
+      },
+    }
+    return defendExit(plan, exit.bitcoin, { bumpAnchor: (hex, rate) => exit.fees!.bumpAnchor(hex, rate), paid })
+  }
+
+  // -------------------------------------------------------------------------
+  // Restore
+  // -------------------------------------------------------------------------
+
+  /**
+   * Add the trades of a backup. A trade that is already here stays as it is.
+   * The backup can be older than the last signature, so a lock that this device does not know can still be possible. All
+   * wallet coins then move to the wallet itself one time, and restored trades never start a lock.
+   */
+  async restore(records: TradeRecord[], listings: ListingRecord[]): Promise<void> {
+    const { store } = this.parts
+    await store.setFlag('refresh', true)
+    for (const listing of listings) await store.saveListing(listing)
+    for (const record of records) {
+      await store.exclusive(`trade:${record.id}`, async () => {
+        if (await store.trade(record.id)) return
+        delete record.closed
+        await this.save({ ...record, restored: true, lookAt: 0, slowAt: 0 })
+      })
+    }
+  }
+
+  private async refreshCoins(): Promise<void> {
+    const { store, wallet } = this.parts
+    if (!(await store.flag('refresh'))) return
+    await store.exclusive('coins', async () => {
+      const coins = await this.limit(wallet.coins(0))
+      const service = this.parts.service(OPERATOR_PINS[this.parts.network][0]!.operator)
+      for (let start = 0; start < coins.length; start += MAX_COINS) {
+        const some = coins.slice(start, start + MAX_COINS)
+        const { operator } = await this.limit(service.live())
+        const tx = buildSelfSpend(some, await wallet.address(), operator, this.parts.network)
+        await this.limit(service.submit(combineSignatures(tx, [await signFor(tx, wallet.identity, some.map((_, i) => i))])))
+      }
+      await store.setFlag('refresh', false)
+    })
+  }
+}

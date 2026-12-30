@@ -31,6 +31,7 @@ import {
   expiryError,
   liveOperatorError,
   partyData,
+  type BondNetwork,
   type LiveOperator,
 } from './terms'
 
@@ -263,9 +264,15 @@ export function buildWithdraw(plan: LockPlan, role: Role, coin: FundingCoin, add
     return bytesToHex(input.txid!) === coin.txid && input.index === coin.vout
   })
   if (!listed) throw new Error('This coin is not in the lock')
-  const { txid, vout, value, tapLeafScript, tapTree } = coin
+  return buildSelfSpend([coin], address, live.operator, network(plan.contract))
+}
+
+/** Move coins to their owner. Every signature that used one of them is then useless. */
+export function buildSelfSpend(coins: FundingCoin[], address: string, operator: OperatorTxInfo, on: BondNetwork): UnsignedOffchainTx {
   return buildUnsignedOffchainTx(
-    [{ txid, vout, value, tapLeafScript, tapTree }], [pay(address, value)], serverUnrollFromInfo(live.operator, network(plan.contract)),
+    coins.map(({ txid, vout, value, tapLeafScript, tapTree }) => ({ txid, vout, value, tapLeafScript, tapTree })),
+    [pay(address, sum(coins))],
+    serverUnrollFromInfo(operator, on),
   )
 }
 

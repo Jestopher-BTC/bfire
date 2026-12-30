@@ -179,7 +179,7 @@ A message that fails a check MUST NOT change the state of the trade. Unknown mes
 
 `contract` in `lock`, `propose` and `approve` is data that the profile defines.
 
-**offer.** The buyer proposes terms. The terms MAY differ from the listing, and the seller's app MUST show each difference. `expires` is the last time that the seller can accept. An offer commits no funds.
+**offer.** The buyer proposes terms. The terms MAY differ from the listing, and the seller's app MUST show each difference. `expires` is the last time that the seller can accept. It MUST NOT be later than the `expiration` of the listing, and the seller's app ignores an offer that breaks this rule. An offer commits no funds. Anyone can send one, so an app SHOULD limit the offers that it keeps, and replace the oldest unanswered offer when the limit is full. The buyer's app repeats its offer.
 
 **accept.** The seller returns the full agreement. The buyer MUST verify that it repeats every term from the offer and adds only `bf`, `offer` and `seller`. `seller.key` MUST be the trade key in the listing. The seller MUST send only one accept for each offer. An app that sees two different agreements for one offer MUST NOT sign a lock. If the accept arrives after `expires`, the buyer's app MUST ask the buyer again before it continues.
 

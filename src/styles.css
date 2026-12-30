@@ -3175,12 +3175,37 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .promises li { display: flex; gap: 12px; }
 .promises p { margin: 0; }
 .promises .line-icon { color: var(--ember); }
-.item-actions .primary { flex: 1 1 200px; }
-.item-actions { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); padding: 12px 0; background: var(--bg); }
+.item-actions .primary { flex: 1 1 auto; min-width: 0; }
+.item-actions .ghost { flex: 0 0 auto; white-space: nowrap; }
+.item-actions {
+  position: sticky;
+  bottom: env(safe-area-inset-bottom, 0px);
+  z-index: 5;
+  flex-wrap: nowrap;
+  padding: 12px 0;
+  background: var(--bg);
+}
+.app-shell:has(.tabs-bottom) .item-actions {
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+}
 .live-offer-gate { display: grid; gap: 10px; border-color: var(--ember); }
 .live-offer-gate h2 { margin: 0; font-size: 1.15rem; }
 .live-offer-gate p { margin: 0; }
-.live-offer-gate .item-actions { position: static; padding: 0; background: transparent; }
+.live-offer-gate .item-actions {
+  position: static;
+  z-index: auto;
+  padding: 0;
+  background: transparent;
+}
+@media (max-width: 859px) {
+  /* Keep the last listing rows scrollable above a sticky offer bar. */
+  .page:has(.item-layout .item-actions) {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px));
+  }
+  .app-shell:has(.tabs-bottom) .page:has(.item-layout .item-actions) {
+    padding-bottom: calc(156px + env(safe-area-inset-bottom, 0px));
+  }
+}
 .item-hero, .listing-gallery-stage img { border-radius: var(--radius-lg); }
 .seller-line { display: flex; align-items: center; gap: 12px; }
 .seller-line > .line-icon { box-sizing: border-box; width: 44px; height: 44px; padding: 10px; border-radius: 99px; background: var(--accent-soft); color: var(--accent-ink); }

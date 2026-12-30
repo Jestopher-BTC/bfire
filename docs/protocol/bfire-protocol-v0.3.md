@@ -123,6 +123,7 @@ Rules:
 
 - The **agreement hash** is `hash(agreement)`. It identifies the terms.
 - A party MUST reject an agreement that contains an unknown field, an unknown contract, or an unknown extension in `ext`.
+- A party MUST also reject `ext` terms that fail the checks of a supported extension.
 - `buyer.key` and `seller.key` MUST differ.
 - After acceptance, the terms change only through an amendment that both parties sign (section 6.5).
 
@@ -338,9 +339,9 @@ These extensions come from features of the current app. Each one needs its own s
 
 | Extension | Purpose |
 | --- | --- |
-| `chat/1` | Text messages in a trade. |
-| `delivery/1` | Method, coarse zone before the lock, address after the lock, tracking and photos. |
-| `reputation/1` | Matched receipts and reviews, linked to identity keys. |
+| [`chat/1`](chat-1.md) | Text messages in a trade. |
+| [`delivery/1`](delivery-1.md) | Method, coarse zone before the lock, address after the lock, tracking and photos. |
+| [`reputation/1`](reputation-1.md) | Matched receipts and reviews, linked to identity keys. |
 | `lightning/1` | Fund by invoice and withdraw to a Lightning Address. |
 
 ## 10. Security and privacy

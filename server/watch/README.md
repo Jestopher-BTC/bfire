@@ -69,7 +69,14 @@ sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.m
 }
 ```
 
-`terms` has the two script keys (`signers` of the contract), the deadline and the exit delay. The watcher calculates the contract output from them and the pinned operator key, and refuses a different output. The script keys are new for each trade, so they do not show who the traders are. A new lock needs `terms`. An amendment or a settlement can leave them out, because its path shows the contract output that it spends.
+`terms` has the two script keys (`signers` of the contract), the deadline and the exit delay. The watcher calculates the contract output from them and the pinned operator key. This must be the output itself or, after an amendment or a settlement, the contract output that it spends. The script keys are new for each trade, so they do not show who the traders are.
+
+## Fees
+
+- Each step pays the current estimate, and at most an equal share of the limit. A step that waits one hour pays 1.5 times more.
+- If Bitcoin refuses a fee as too low, the next try for that transaction comes after 5 minutes. It pays what Bitcoin asked for, or 1.5 times more. It can use all of the limit except the estimate for the later steps. After one day, it keeps only 1 sat for each vB of them.
+- A fault of the explorer or of the fee wallet never raises the fee.
+- A refused fee was not paid, so it does not count for the limits. After an uncertain answer it counts, because the transaction can still arrive.
 
 ## Known limits
 

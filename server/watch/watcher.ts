@@ -7,7 +7,7 @@
  */
 import type { OnchainProvider } from '@arkade-os/sdk'
 import { bondScript, type BondScriptTerms } from '../../src/ark/bondEscrow1/contract'
-import { DEFENSE_FEE_SHARE, defendExit, exitIsOver, planFromCopy, saveExit, tipOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
+import { DEFENSE_FEE_SHARE, FeeTooLow, defendExit, exitIsOver, planFromCopy, saveExit, scriptsOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeOptions, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
 import type { Outpoint } from '../../src/ark/bondEscrow1/transactions'
 import { bytesToHex } from '../../src/lib/bytes'
 
@@ -21,6 +21,8 @@ export interface Watched {
   checkedAt: number
   /** The step that waits for a block, and the fee rate that this device gave it. */
   waiting?: { txid: string; since: number; rate: number }
+  /** Bitcoin refused a fee for this transaction, so its next one pays at least `rate`. */
+  floor?: { txid: string; rate: number; since: number }
   /** The last alert, so that each one goes out one time. */
   told?: string
 }
@@ -162,12 +164,12 @@ export class Watcher {
     return { ok: now - this.tickAt < RETRY && late === 0 && wallet === 'ok', trades: store.trades.size, late, wallet, checkedAt: this.tickAt }
   }
 
-  /** Watch only outputs of this contract. An amendment or a settlement shows it in its own path. A new lock needs the terms. */
+  /** Watch only outputs of this contract: the open output, or a transaction that amended or settled it. */
   private assertTrade(copy: ExitPlan['copy'], terms?: Terms) {
-    const { operators } = this.parts
-    const { script, spends } = tipOf(copy)
-    if (terms ? operators.some((operator) => bytesToHex(bondScript({ ...terms, operator }).script.pkScript) === script) : operators.includes(spends[2] ?? '')) return
-    throw new Refused(400, terms ? 'The output does not have these contract terms' : 'The watcher needs the contract terms of this output')
+    if (!terms) throw new Refused(400, 'The watcher needs the contract terms')
+    const scripts = scriptsOf(copy)
+    if (this.parts.operators.some((operator) => scripts.includes(bytesToHex(bondScript({ ...terms, operator }).script.pkScript)))) return
+    throw new Refused(400, 'The output does not have these contract terms')
   }
 
   /** Returns the seconds until the next check. */
@@ -180,6 +182,11 @@ export class Watcher {
       store.saveTrade(id, trade)
       return step.kind === 'published' || step.kind === 'waiting' ? 0 : step.kind === 'costly' ? RETRY : limits.interval
     } catch (error) {
+      if (error instanceof FeeTooLow) {
+        this.tellOnce(id, trade, `(${trade.plan.value} sats) needs attention: Bitcoin refused the fee of a protection step. The watcher raises it up to the limit.`)
+        store.saveTrade(id, trade)
+        return RETRY
+      }
       const message = error instanceof Error ? error.message : String(error)
       // One short network fault is normal. A trade in progress, or a long fault, is not.
       if (trade.waiting || this.clock() - trade.checkedAt > 2 * limits.interval) this.tellOnce(id, trade, `cannot be checked: ${message}`)
@@ -202,16 +209,36 @@ export class Watcher {
       },
     }
     const maxFee = this.maxFee(trade)
-    let step = await defendExit(trade.plan, bitcoin, fees, { maxFee })
     const now = this.clock()
+    /**
+     * A refusal must raise the rate. An attacker can send our next transaction first, with a large fee transaction that
+     * pays just less than what confirms. Bitcoin then takes ours only if it pays more in total.
+     */
+    const attempt = async (options: FeeOptions): Promise<ExitStep> => {
+      const { floor } = trade
+      try {
+        // After one day at its limit, this step can also use the money of the later steps. Without it, they never start.
+        const result = await defendExit(trade.plan, bitcoin, fees, { maxFee, ...options, ...(floor ? { floor: { ...floor, last: now - floor.since >= DAY } } : {}) })
+        if (result.kind === 'published') delete trade.floor
+        return result
+      } catch (error) {
+        if (error instanceof FeeTooLow) {
+          const { txid, rate, needed } = error
+          trade.floor = { txid, rate: Math.max(needed ?? 0, rate * RAISE), since: floor?.txid === txid ? floor.since : now }
+          // Try again soon, and not after one more hour.
+          if (trade.waiting) trade.waiting.since = now - SLOW + RETRY
+        }
+        throw error
+      }
+    }
+    let step = await attempt({})
     if (step.kind === 'waiting') {
       const { txid } = step
       if (trade.waiting?.txid !== txid) trade.waiting = { txid, since: now, rate: 0 }
       if (now - trade.waiting.since >= SLOW) {
-        const rate = Math.max(await this.parts.bitcoin.getFeeRate() ?? 1, trade.waiting.rate * RAISE)
-        // If this fails, the first fee transaction is still there. Try again after the same time.
+        const rate = Math.max((await this.parts.bitcoin.getFeeRate()) ?? 1, trade.waiting.rate * RAISE)
         trade.waiting.since = now
-        step = await defendExit(trade.plan, bitcoin, fees, { maxFee, rate, replace: true })
+        step = await attempt({ rate, replace: true })
       }
     }
     if (step.kind === 'published') trade.waiting = { txid: step.txid, since: now, rate: used }
@@ -228,11 +255,19 @@ export class Watcher {
 
   private recent = () => this.parts.store.spends.filter(({ at }) => at > this.clock() - DAY)
 
+  /** A refused fee comes back in the same second, so both sums belong to one entry. */
+  private addSpend(sats: number) {
+    const at = this.clock()
+    const others = this.recent().filter((spend) => spend.at !== at)
+    const sum = this.recent().filter((spend) => spend.at === at).reduce((all, spend) => all + spend.sats, sats)
+    this.parts.store.saveSpends(sum === 0 ? others : [...others, { at, sats: sum }])
+  }
+
   private pay(id: string, trade: Watched, paid: Record<string, number>) {
     const total = (all: Record<string, number>) => Object.values(all).reduce((sum, sats) => sum + sats, 0)
     const sats = total(paid) - total(trade.paid)
     // The day limit first: after a stop between the two, it is too high and never too low.
-    if (sats > 0) this.parts.store.saveSpends([...this.recent(), { at: this.clock(), sats }])
+    if (sats !== 0) this.addSpend(sats)
     trade.paid = paid
     this.parts.store.saveTrade(id, trade)
   }

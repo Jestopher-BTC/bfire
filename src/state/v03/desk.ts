@@ -185,7 +185,11 @@ export class Desk {
   // -------------------------------------------------------------------------
 
   private async save(record: TradeRecord, dirty = true) {
-    if (dirty) record.copyDirty = true
+    // A save that changes nothing must not send the copies again.
+    if (dirty && record.id) {
+      const pending = record.sent.some(({ rumor }) => !(record.copied ?? []).includes(rumor.id))
+      if (pending || record.copiedState !== stateHash(this.copyState(record))) record.copyDirty = true
+    }
     await this.parts.store.saveTrade(record)
     this.listeners.forEach((listener) => listener(record.id))
   }

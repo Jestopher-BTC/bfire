@@ -1,0 +1,4 @@
+# Put this in the bfire.org site block, above the static PWA handler.
+handle /watch/v1/* {
+	reverse_proxy 127.0.0.1:8797
+}

@@ -1,0 +1,30 @@
+[Unit]
+Description=BFire watcher for v0.3 trades
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=deploy
+Group=deploy
+WorkingDirectory=/opt/bfire-watch
+Environment=NODE_ENV=production
+Environment=STATE_DIR=/var/lib/bfire-watch
+Environment=NODE_OPTIONS=--max-old-space-size=192
+# Optional settings, such as ALERT_URL and HEARTBEAT_URL.
+EnvironmentFile=-/etc/bfire-watch.env
+ExecStart=/usr/bin/node /opt/bfire-watch/index.mjs
+Restart=always
+RestartSec=5
+MemoryHigh=192M
+MemoryMax=256M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/bfire-watch
+LockPersonality=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

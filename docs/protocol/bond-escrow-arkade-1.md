@@ -295,12 +295,12 @@ The next transaction in the exit copy spends the older output through `settle`. 
 
 An app MUST do these steps for each trade, from the lock until the coins of the trade expire:
 
-1. Look on Bitcoin for the transactions of all older contract outputs, and for all checkpoints in the newest exit copy. The time between two checks MUST be less than half of the shorter of `exitDelay` and the checkpoint delay.
+1. Look on Bitcoin for the transactions of all older contract outputs, and for all checkpoints in the newest exit copy. The older contract outputs include those of earlier trades in the history of the coins. If one of them comes back, this trade loses that coin. The time between two checks MUST be less than half of the shorter of `exitDelay` and the checkpoint delay.
 2. If an older contract output is there, publish all the remaining transactions of the newest exit copy, one after the other. If only a part is on Bitcoin, the funds are not safe.
 3. If only a checkpoint is there, publish the transaction that spends it, and what that transaction needs.
 4. If a check fails because of a network fault, report it. It is not proof that the output is absent.
 
-One device that is online is sufficient, and the two traders' devices can both do this. The operator can also publish the next transaction, but an app MUST NOT depend on that.
+One device that is online is sufficient, and the two traders' devices can both do this. A server can also do it: the exit copy has no secret keys, and shows every older contract output, because `settle` and `expire` need three signatures. The operator can also publish the next transaction, but an app MUST NOT depend on that.
 
 ## 9. Trust
 

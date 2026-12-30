@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:watch": "tsc -b && vite build --config vite.watch.config.ts",
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "node scripts/smoke.mjs && node scripts/persist.mjs && vitest run",

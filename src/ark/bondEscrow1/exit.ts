@@ -280,6 +280,29 @@ function pathSteps(copy: ExitCopy): PathStep[] {
   })
 }
 
+/** How many keys sign for the output that this transaction spends. A trader's own coin has two, a contract output has three. */
+const signers = (hex: string) => {
+  const script = read(hex).getInput(0).finalScriptWitness?.at(-2)
+  return script ? decodeTapscript(script).params.pubkeys.length : 0
+}
+
+/**
+ * Read the plan for `defendExit` from the path alone, for a device that knows only the output.
+ * `replaced` also has the contract outputs of earlier trades, if a coin of this trade came from one of them. The same
+ * attack works there, and it takes the coin away from this trade.
+ */
+export function planFromCopy(copy: ExitCopy): ExitPlan {
+  const steps = pathSteps(copy)
+  const outputs = new Map(steps.map(({ saved }) => [saved.txid, read(saved.hex)]))
+  const sats = ({ txid, vout }: Outpoint) => Number(outputs.get(txid)?.getOutput(vout).amount ?? 0n)
+  const spends = steps.filter(({ saved, checkpoint }) => checkpoint && signers(saved.hex) >= 3)
+    .map(({ saved, parents: [txid] }) => ({ checkpoint: saved.txid, txid: txid!, vout: outputs.get(saved.txid)!.getInput(0).index! }))
+  const last = steps.at(-1)!
+  // After a settlement, the value is the contract output that the settlement paid out.
+  const settled = spends.filter(({ checkpoint }) => last.parents.includes(checkpoint)).map(sats)
+  return { value: Math.max(sats(copy.tip), ...settled), copy, replaced: [...new Set(spends.map(({ txid }) => txid))] }
+}
+
 /** `target` and everything that must be on Bitcoin before it, in order. */
 function pathTo(steps: PathStep[], target: string): SavedTx[] {
   const wanted = new Set([target])

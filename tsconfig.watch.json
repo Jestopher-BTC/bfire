@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.watch.tsbuildinfo",
+    "types": ["node", "vite/client"]
+  },
+  "include": ["server/watch"]
+}

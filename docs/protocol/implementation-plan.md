@@ -37,6 +37,7 @@ Each package is one pull request.
 | 2 | `chat/1`, `delivery/1` and `reputation/1`: short specs and message code | Grok | Claude | 1 |
 | 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1. **Done** |
 | 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs and checkpoints | Claude | Grok | 3. **Done** |
+| 3c | Watcher service | Claude | Grok | 3b. **Code ready** |
 | 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
 | 5 | Listings: v0.3 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
 | 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v03Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
@@ -46,7 +47,7 @@ Each package is one pull request.
 
 Chat and delivery details are optional in the protocol, but the current app uses both. The app needs package 2 before it can switch.
 
-**The watch needs a decision before Gate D.** A phone app cannot check Bitcoin while it is closed. An exit copy has no secret keys, so a small server can hold copies and publish them. This gives the server the trade amounts. The alternative is that each trader opens the app at least two times in each exit delay.
+**The watch.** A phone app cannot check Bitcoin while it is closed. BFire runs a small server for this ([server/watch](../../server/watch/README.md), decided 2026-12-29). It has no trader keys, but it knows the trade amounts. It pays miner fees from its own small wallet, with a limit for each trade and for each day. The apps also check while they are open. In package 4, the app sends each new contract output and the settlement to it.
 
 Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 
@@ -73,6 +74,7 @@ Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 | A saved path is not complete | Each transaction and each signature damaged or removed. 16 rules of the exit code broken on purpose | Pass. 13 caught at once, 3 got a direct test |
 | The app exits too early, pays too much, or trusts a false batch | Grok's proofs in `exit-adversarial.test.ts`. 20 more rules broken on purpose | Pass. 18 caught at once, 1 got a direct test, 1 repeats a check in the SDK. The total fee limit has 8 more: 6 caught at once, 2 got a direct test |
 | The operator takes a published checkpoint | Each checkpoint of a real path published by another person | Pass: only the next transaction goes out |
+| The watcher fails, pays too much, or trusts a false request | `watch.test.ts`: restarts, no operator, network faults, limits. 36 rules broken on purpose | Pass. 27 caught at once, 8 got a direct test. The last one only delays a repeat check |
 | App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
 
 The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove what the live operator and Bitcoin accept. Gate B proves that.

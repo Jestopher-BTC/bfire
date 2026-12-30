@@ -89,7 +89,7 @@ The offline operator reads the signers and the time locks from the scripts, chec
 Run each case with two separate wallets. Save the transaction ids in the pull request. `tests/live/bond-escrow-mutinynet.test.ts` runs cases 1 to 11:
 
 ```bash
-BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json BFIRE_FUNDED_REPORT=/path/report.json npx vitest run tests/live/
+BFIRE_LIVE_TESTS=1 BFIRE_FUNDED_KEYS=/path/keys.json BFIRE_FUNDED_REPORT=/path/report.json npx vitest run tests/live/bond-escrow-mutinynet.test.ts
 ```
 
 The first run prints the address that needs at least 60,000 test sats. `tests/live/bond-escrow-exit-mutinynet.test.ts` runs cases 12 and 13. It needs 21,000 test sats and takes about 45 minutes:
@@ -113,6 +113,14 @@ BFIRE_LIVE_TESTS=1 BFIRE_LIVE_EXIT=1 BFIRE_FUNDED_KEYS=/path/keys.json npx vites
 13. Amend a trade, then publish the older contract output. The other device publishes the next transactions, and the older fallback fails.
 
 Pass: all 13 cases succeed, three runs in a row.
+
+**The trade store, 2026-12-30:** `tests/live/v03-store-mutinynet.test.ts` runs full trades of two complete desks on the live operator, with the same coins. Run only one of these files at a time. These cases passed:
+
+- Offer, accept, lock, an agreed change of the payout, exit copies and release.
+- A buyer with a backup from before the lock finds the funds and releases.
+- A seller with a backup from before its own accept finds the funds, and the buyer releases.
+
+The test replaces the relays. Real relays and the browser are not part of it.
 
 **Result, 2026-12-29:** cases 1 to 11 passed three times in a row on Mutinynet. The live operator accepts the `expire` leaf after the deadline, and refuses it before the deadline or with one signature. The transaction ids are in the pull request of package 3. Case 12 passed three times. In case 13, the watch stopped the attack in every run. The transaction ids are in the pull request of package 3b.
 

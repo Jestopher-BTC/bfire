@@ -24,6 +24,7 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 - `browserDesk` makes the desk, and `runDesk` runs it while the app is open. Use the wallet seed that the vault restores.
 - Show the terms before `offer`, `accept` and `approveLock`, and each proposal before `approve` (section 7 of the protocol).
 - `record.lockApproved` is false when the seller answered after the offer expired. Ask the buyer again.
+- Give `browserDesk` the extensions that the app supports. Send chat and delivery messages with `desk.send`, and read them from `record.received`.
 - `record.fault` has the last problem of the automatic part.
 - Tell the user to make a new backup after each lock and each change of the terms. The seed alone does not bring back the signatures for the deadline.
 - The rest of the wallet must not spend `desk.reserved()`.

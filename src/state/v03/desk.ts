@@ -49,6 +49,8 @@ export interface DeskParts {
   /** The network of the wallet. */
   network: BondNetwork
   profiles: ProfileRegistry
+  /** The extensions that this app supports in the terms of an offer, such as `delivery/1`. */
+  extensions?: ReadonlySet<string>
   wallet: DeskWallet
   /** For the operator that the agreement names. The pins allow only known operators. */
   service(operator: string): DeskService
@@ -144,7 +146,7 @@ export class Desk {
       : place.kind === 'expired' ? { kind: 'expired', agreementHash: place.agreementHash }
       : { kind: 'locked', agreementHash: place.kind === 'unknown' ? 'unknown' : place.agreementHash }
     return readTrade({
-      tradeId: record.id, messages: this.messages(record), profiles: this.parts.profiles, view, now: this.clock(),
+      tradeId: record.id, messages: this.messages(record), profiles: this.parts.profiles, supportedExt: this.parts.extensions, view, now: this.clock(),
       sellerTradeKey: record.role === 'seller' ? this.publicKey(record.tradeKeyName) : record.peer,
     })
   }
@@ -255,7 +257,7 @@ export class Desk {
       listing: { id: event.id, address: `30402:${event.pubkey}:${d}` }, price: terms.price, contract: terms.contract, params: terms.params,
       buyer: await this.party(tradeKeyName, contractKeyName), ext: terms.ext ?? {}, expires: terms.expires, relays: terms.relays,
     }
-    const parsed = parseOfferBody(body, this.parts.profiles)
+    const parsed = parseOfferBody(body, this.parts.profiles, this.parts.extensions)
     if (!parsed.ok) throw new Error(parsed.error)
     if (terms.expires <= now) throw new Error('The offer expiry is in the past')
     const record: TradeRecord = {
@@ -345,6 +347,20 @@ export class Desk {
     })
   }
 
+  /**
+   * Send an extension message, such as `chat/1/text`. Its body must already be checked by the extension. It needs no
+   * operator, and it works before and after the trade.
+   */
+  send(id: string, type: string, body: Record<string, unknown>): Promise<void> {
+    return this.change(id, async (record) => {
+      if (!extension(type)) throw new Error('This is not an extension message')
+      this.write(record, type, id, body)
+      delete record.closed
+      await this.save(record)
+      await this.flush(record)
+    })
+  }
+
   /** The user agrees in advance to a later deadline, up to this time. */
   allowDeadline(id: string, latest: number): Promise<void> {
     return this.act(id, async (record) => { record.deadlineLimit = latest })
@@ -384,7 +400,7 @@ export class Desk {
   }
 
   private async receiveOffer(listing: ListingRecord, message: TradeMessage): Promise<string | null> {
-    const parsed = parseOfferBody(message.body, this.parts.profiles)
+    const parsed = parseOfferBody(message.body, this.parts.profiles, this.parts.extensions)
     if (!parsed.ok) return null
     const { offer } = parsed.value
     const now = this.clock()
@@ -509,7 +525,7 @@ export class Desk {
     const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
     if (record.lookAt) record.lookAt = now + (busy ? SOON : QUIET)
     // An unknown payment stays open: a message that explains it can still arrive.
-    if ((trade.state === 'settled' || trade.state === 'expired') && saved) record.closed = true
+    if ((trade.state === 'settled' || trade.state === 'expired') && saved && finalWords(record)) record.closed = true
   }
 
   /** Complete at most one proposal that needs no new question. */

@@ -75,6 +75,43 @@ describe('a full trade', () => {
     }
   }, 600_000)
 
+  it('carries extension messages before, during and after the trade, and rests again', async () => {
+    const t = new Table(w)
+    const id = await t.lock()
+    const texts = async (phone: Phone) => (await phone.view()).record.received.filter(({ type }) => type === 'chat/1/text').map(({ body }) => body.text)
+    await t.buyer.desk.send(id, 'chat/1/text', { text: 'Hello' })
+    await expect(t.buyer.desk.send(id, 'approve', {})).rejects.toThrow('not an extension message')
+    await t.run(async () => (await texts(t.seller)).length === 1)
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+    await t.run(async () => Boolean((await t.seller.view()).record.closed && (await t.buyer.view()).record.closed), { seconds: 600 })
+    // The first one is lost. The operator is away, and chat does not need it.
+    t.operator.online = false
+    t.loss = 1
+    await t.seller.desk.send(id, 'chat/1/text', { text: 'Thanks' })
+    t.loss = 0
+    await t.run(async () => (await texts(t.buyer)).includes('Thanks'))
+    t.operator.online = true
+    await t.run(async () => Boolean((await t.seller.view()).record.closed), { seconds: 2_000 })
+  }, 60_000)
+
+  it('accepts terms only of the extensions that the app supports', async () => {
+    const t = new Table(w)
+    await t.seller.desk.addListing(t.listing)
+    const offer = { ...t.terms(), ext: { 'delivery/1': { method: 'ship' } } }
+    await expect(t.buyer.desk.offer(t.listing, offer)).rejects.toThrow('does not support the extension')
+    t.buyer.extra = { extensions: new Set(['delivery/1']) }
+    t.buyer.restart()
+    await t.buyer.desk.offer(t.listing, offer)
+    const [wrap] = t.take(t.seller)
+    expect(await t.seller.desk.receive(wrap!)).toBeNull()
+    t.seller.extra = { extensions: new Set(['delivery/1']) }
+    t.seller.restart()
+    const id = await t.seller.desk.receive(wrap!)
+    await t.seller.desk.accept(id!)
+    await t.run(t.both('locked'))
+  }, 60_000)
+
   it('works with two tabs of the same app', async () => {
     const t = new Table(w, 3)
     const tab = new Desk(t.buyer.parts())

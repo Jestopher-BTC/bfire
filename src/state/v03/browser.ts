@@ -50,7 +50,7 @@ export async function askWatcher(url: string, output: { txid: string; vout: numb
   if (!response.ok) throw new Error(`The watcher answered ${response.status}`)
 }
 
-export function browserDesk(input: { user: string; seedHex: string; wallet: ManagedArkWallet; watcher?: string }): Desk {
+export function browserDesk(input: { user: string; seedHex: string; wallet: ManagedArkWallet; watcher?: string; extensions?: ReadonlySet<string> }): Desk {
   const { network } = input.wallet
   if (network !== 'bitcoin' && network !== 'mutinynet') throw new Error('This network has no v0.3 contract')
   const { watcher } = input
@@ -59,6 +59,7 @@ export function browserDesk(input: { user: string; seedHex: string; wallet: Mana
     keys: new KeyRing(input.seedHex),
     network,
     profiles: new Map([[bondEscrow1.id, bondEscrow1]]),
+    ...(input.extensions ? { extensions: input.extensions } : {}),
     wallet: walletFor(input.wallet),
     service: (operator) => BondService.connect(operator),
     async publish(wrap, relays) {

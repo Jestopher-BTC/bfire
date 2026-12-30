@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, configure, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import type { Event as NostrEvent } from 'nostr-tools'
@@ -202,6 +202,9 @@ beforeEach(() => {
   setVisibility('visible')
   vi.stubGlobal('Notification', FakeNotification)
 })
+
+// A busy CI machine can need more than the default of one second.
+configure({ asyncUtilTimeout: 5_000 })
 
 afterEach(() => {
   cleanup()

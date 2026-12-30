@@ -7,7 +7,17 @@ Reputation publishes matched receipts and optional reviews. A receipt is linked 
 
 v0.2 receipts use `kind 30403`. NIP-99 assigns that kind to draft listings. This extension MUST NOT use `kind 30403` or the v0.2 review kind `30404`.
 
-The kinds below are not in the public registry of Nostr kinds. Register them before release. Until then they are the kinds that this draft uses.
+The Gamma Markets spec uses `kind 30405` for product collections and `kind 30406` for shipping options. This extension MUST NOT use those kinds.
+
+This draft uses `kind 30485` for a receipt and `kind 30486` for a review. On 2026-12-30 these lists were checked, and none of them assign 30485 or 30486:
+
+- NIP-01 kind ranges and the NIPs README (`github.com/nostr-protocol/nips`)
+- NIP-99, which assigns 30402 and 30403
+- the Gamma Markets spec, which assigns 30405 and 30406
+- `registry-of-kinds` `schema.yaml` and https://nostr-protocol.github.io/registry-of-kinds/
+- the Nostr Compass kind registry and the d-central kinds reference
+
+Register 30485 and 30486 before release. Until then they are the kinds that this draft uses.
 
 Publishing a receipt is a choice of the user. An app MUST NOT publish a receipt unless the user asks. Receipts stay manual.
 
@@ -17,12 +27,13 @@ Publishing a receipt is a choice of the user. An app MUST NOT publish a receipt 
 - Trade messages use trade keys. A receipt MUST be signed by the identity key.
 - A party MAY send `reputation/1/identity` so that the other party learns the identity key. The body is `{"key": "<identity key>"}`. `re` MUST be the trade id. The seller identity key MUST be the key in the listing address.
 - If the trade requires this extension, `ext` contains `{"reputation/1": {"buyer": "<identity key>", "seller": "<identity key>"}}`. The seller key MUST match the listing.
+- An offer, an accept and an amendment MUST reject `reputation/1` terms whose seller key is not the listing key, or whose keys are not valid.
 
 A listing MAY carry `["reputation", "on"]` or `["reputation", "off"]`. If the tag is `off`, the parties SHOULD NOT publish receipts. A missing tag means `on`.
 
 ## 2. Receipt
 
-A receipt is a parameterized replaceable event of `kind 30405`, signed by the identity key.
+A receipt is a parameterized replaceable event of `kind 30485`, signed by the identity key.
 
 | Tag | Meaning |
 | --- | --- |
@@ -60,7 +71,7 @@ A matched pair is a verified trade. The buyer and the seller are the two identit
 
 ## 4. Review
 
-A review is a parameterized replaceable event of `kind 30406`, signed by the identity key.
+A review is a parameterized replaceable event of `kind 30486`, signed by the identity key.
 
 | Tag | Meaning |
 | --- | --- |
@@ -78,11 +89,11 @@ A review counts only when the author and the target share a verified trade with 
 
 ## 5. Replaceable events
 
-If a relay returns several events with the same kind, author and `d` tag, the app keeps the one with the latest `created_at`. If the times are equal, it keeps the larger event id.
+The app MUST first drop every event whose signature or author is not valid. Then, if a relay returns several valid events with the same kind, author and `d` tag, the app keeps the one with the latest `created_at`. If the times are equal, it keeps the larger event id. A newer event with a false signature MUST NOT hide a real receipt or review.
 
 ## 6. Privacy
 
-A receipt or a review is public. It MUST NOT contain:
+A receipt or a review is public. The writer MUST NOT put these values in it:
 
 - chat text
 - a street address, map pin, what3words address or tracking text
@@ -91,6 +102,8 @@ A receipt or a review is public. It MUST NOT contain:
 - a phone number, an email address or a Lightning Address
 
 The trade id and the agreement hash are hashes. They do not contain those values.
+
+When the user writes a receipt or a review, the app SHOULD warn if the text looks like a street address. A reader MUST NOT reject a receipt or a review only because a listing name matches that pattern. A name such as `10 speed road bike` is valid.
 
 ## 7. What this extension does not do
 

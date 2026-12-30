@@ -10,6 +10,7 @@ import {
   uniqueTradeMessages,
   type Checked,
 } from './ext'
+import { looksLikeStreetAddress } from './reputation'
 import type { TradeState } from './trade'
 import type { TradeMessage } from './types'
 
@@ -99,6 +100,7 @@ export function deliveryExtError(value: unknown): string | null {
   const zone = zoneError(value.zone)
   if (zone) return zone
   if (value.zone !== undefined && method !== 'ship') return 'A delivery zone is only for shipping'
+  if (typeof value.zone === 'string' && looksLikeStreetAddress(value.zone)) return 'The delivery zone must not contain a street address'
   return null
 }
 

@@ -1,4 +1,5 @@
 import { canonicalize, closedSetError, hashHex, isHex32, isObject, isUint, type JsonObject } from './canonical'
+import { extTermsError } from './extTerms'
 import type { ContractProfile, ProfileRegistry } from './profile'
 import { BF_VERSION, type Agreement, type Allocation, type Amend, type OfferBody, type Party } from './types'
 
@@ -42,7 +43,8 @@ function sharedError(value: Record<string, unknown>, supportedExt: ReadonlySet<s
   if (!isObject(ext)) return 'Extension terms are not valid'
   const unknown = Object.keys(ext).find((id) => !supportedExt.has(id))
   if (unknown) return `This app does not support the extension ${unknown}`
-  return partyError(value.buyer, 'Buyer')
+  const listingAddress = isObject(listing) && typeof listing.address === 'string' ? listing.address : undefined
+  return extTermsError(ext, listingAddress) ?? partyError(value.buyer, 'Buyer')
 }
 
 function relayError(value: unknown): string | null {
@@ -90,6 +92,8 @@ export function parseAccept(input: {
   if (agreement.seller.key === agreement.buyer?.key) return fail('Buyer and seller keys must differ')
   const expected = agreementFromOffer(input.offerId, input.offer, agreement.seller)
   if (canonicalize(agreement) !== canonicalize(expected)) return fail('The seller changed the offered terms')
+  const ext = extTermsError(agreement.ext, agreement.listing.address)
+  if (ext) return fail(ext)
   const terms = input.profile.termsError(agreement)
   return terms ? fail(terms) : { ok: true, value: agreement }
 }
@@ -112,7 +116,7 @@ export function applyAmend(current: Agreement, amend: unknown, profile: Contract
   if (next.price === current.price && canonicalize(next.params) === canonicalize(current.params)) {
     return fail('The amendment changes nothing')
   }
-  const error = profile.termsError(next) ?? profile.amendError(current, next)
+  const error = extTermsError(next.ext, next.listing.address) ?? profile.termsError(next) ?? profile.amendError(current, next)
   return error ? fail(error) : { ok: true, value: next }
 }
 

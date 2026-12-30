@@ -3,9 +3,18 @@ import { closedSetError, isHex32, isObject } from './canonical'
 import { canonicalError, fail, partyError, tradeRefError, type Checked } from './ext'
 import type { TradeMessage } from './types'
 
-/** Draft kinds. Not 30403 or 30404. Register them before release. */
-export const REPUTATION_RECEIPT_KIND = 30405
-export const REPUTATION_REVIEW_KIND = 30406
+/**
+ * Draft addressable kinds. Checked 2026-12-30 against:
+ * - NIP-01 kind ranges and the NIPs README (github.com/nostr-protocol/nips)
+ * - NIP-99, which assigns 30402 and 30403
+ * - Gamma Markets spec, which assigns 30405 and 30406
+ * - registry-of-kinds schema.yaml and https://nostr-protocol.github.io/registry-of-kinds/
+ * - Nostr Compass kind registry and the d-central kinds reference
+ * None of those lists assign 30485 or 30486. Register them before release.
+ * Do not use 30403, 30404, 30405 or 30406.
+ */
+export const REPUTATION_RECEIPT_KIND = 30485
+export const REPUTATION_REVIEW_KIND = 30486
 export const REPUTATION_RECEIPT_TAG = 'bfire-receipt-1'
 export const REPUTATION_REVIEW_TAG = 'bfire-review-1'
 export const REPUTATION_IDENTITY_TYPE = 'reputation/1/identity'
@@ -187,13 +196,20 @@ export function unsignedReviewEvent(input: {
   }
 }
 
-function publicTextError(event: NostrEvent): string | null {
+const STREET = /\b\d{1,5}\s+\w+\s+(street|st|avenue|ave|road|rd|boulevard|blvd)\b/i
+
+export function looksLikeStreetAddress(text: string): boolean {
+  return STREET.test(text)
+}
+
+/** A warning for the writer. Read and validation paths do not use this, because a listing name can match it. */
+export function streetAddressWarning(text: string): string | null {
+  return looksLikeStreetAddress(text) ? 'This text looks like a street address. Do not publish it.' : null
+}
+
+function publicPhotoError(event: NostrEvent): string | null {
   const blob = `${event.content}\n${event.tags.map((tag) => tag.join('\n')).join('\n')}`.toLowerCase()
-  if (blob.includes('data:image/')) return 'A public reputation event must not contain a photo'
-  if (/\b\d{1,5}\s+\w+\s+(street|st|avenue|ave|road|rd|boulevard|blvd)\b/.test(blob)) {
-    return 'A public reputation event must not contain a street address'
-  }
-  return null
+  return blob.includes('data:image/') ? 'A public reputation event must not contain a photo' : null
 }
 
 export function parseReceiptEvent(event: NostrEvent): Checked<ReputationReceipt> {
@@ -219,7 +235,7 @@ export function parseReceiptEvent(event: NostrEvent): Checked<ReputationReceipt>
   if (!seller) return fail('The listing address is not valid')
   if (role === 'seller' && event.pubkey !== seller) return fail('The seller receipt is not signed by the listing key')
   if (role === 'buyer' && counterparty !== seller) return fail('The buyer receipt does not name the listing key')
-  const privacy = publicTextError(event)
+  const privacy = publicPhotoError(event)
   if (privacy) return fail(privacy)
   return {
     ok: true,
@@ -252,7 +268,7 @@ export function parseReviewEvent(event: NostrEvent): Checked<ReputationReview> {
   if (firstTag(event, 't') !== REPUTATION_REVIEW_TAG) return fail('The review label is not valid')
   if (target === event.pubkey) return fail('A person cannot review their own key')
   if ((event.content ?? '').length > REVIEW_TEXT_MAX) return fail('The review is too long')
-  const privacy = publicTextError(event)
+  const privacy = publicPhotoError(event)
   if (privacy) return fail(privacy)
   return {
     ok: true,
@@ -269,14 +285,34 @@ export function parseReviewEvent(event: NostrEvent): Checked<ReputationReview> {
   }
 }
 
+function newer(a: { createdAt: number; id: string }, b: { createdAt: number; id: string }): boolean {
+  return a.createdAt > b.createdAt || (a.createdAt === b.createdAt && a.id > b.id)
+}
+
+/** Keep the newest event only after the signature and the author have already been checked. */
+function latestValid<T extends { event: NostrEvent; createdAt: number }>(items: T[]): T[] {
+  const best = new Map<string, T>()
+  for (const item of items) {
+    const d = firstTag(item.event, 'd')
+    if (!d) continue
+    const key = `${item.event.kind}:${item.event.pubkey}:${d}`
+    const prev = best.get(key)
+    if (!prev || newer({ createdAt: item.createdAt, id: item.event.id }, { createdAt: prev.createdAt, id: prev.event.id })) {
+      best.set(key, item)
+    }
+  }
+  return [...best.values()]
+}
+
 export function latestReplaceableEvents(events: NostrEvent[]): NostrEvent[] {
   const best = new Map<string, NostrEvent>()
   for (const event of events) {
+    if (!verifyEvent(event)) continue
     const d = firstTag(event, 'd')
     if (!d) continue
     const key = `${event.kind}:${event.pubkey}:${d}`
     const prev = best.get(key)
-    if (!prev || event.created_at > prev.created_at || (event.created_at === prev.created_at && event.id > prev.id)) {
+    if (!prev || newer({ createdAt: event.created_at, id: event.id }, { createdAt: prev.created_at, id: prev.id })) {
       best.set(key, event)
     }
   }
@@ -291,10 +327,12 @@ function receiptsMatch(a: ReputationReceipt, b: ReputationReceipt): boolean {
 }
 
 export function verifiedCompletedTrades(events: NostrEvent[]): VerifiedTrade[] {
-  const receipts = latestReplaceableEvents(events)
-    .map(parseReceiptEvent)
-    .filter((item): item is { ok: true; value: ReputationReceipt } => item.ok)
-    .map((item) => item.value)
+  const receipts = latestValid(
+    events
+      .map(parseReceiptEvent)
+      .filter((item): item is { ok: true; value: ReputationReceipt } => item.ok)
+      .map((item) => item.value),
+  )
   const byTrade = new Map<string, ReputationReceipt[]>()
   for (const receipt of receipts) {
     const list = byTrade.get(receipt.tradeId) ?? []
@@ -336,8 +374,10 @@ export function reviewCounts(review: ReputationReview, trades: VerifiedTrade[]):
 }
 
 export function parseReviews(events: NostrEvent[]): ReputationReview[] {
-  return latestReplaceableEvents(events)
-    .map(parseReviewEvent)
-    .filter((item): item is { ok: true; value: ReputationReview } => item.ok)
-    .map((item) => item.value)
+  return latestValid(
+    events
+      .map(parseReviewEvent)
+      .filter((item): item is { ok: true; value: ReputationReview } => item.ok)
+      .map((item) => item.value),
+  )
 }

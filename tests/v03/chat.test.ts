@@ -107,5 +107,6 @@ describe('chat/1', () => {
     expect(chatExtError({ text: 'no' })).toContain('Unknown field')
     expect(parseOfferBody(w.offerBody({ ext: { 'chat/1': {} } }), PROFILES, new Set(['chat/1'])).ok).toBe(true)
     expect(parseOfferBody(w.offerBody({ ext: { 'chat/1': {} } }), PROFILES).ok).toBe(false)
+    expect(parseOfferBody(w.offerBody({ ext: { 'chat/1': { text: 'no' } } }), PROFILES, new Set(['chat/1'])).ok).toBe(false)
   })
 })

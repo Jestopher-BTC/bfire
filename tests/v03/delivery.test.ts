@@ -81,6 +81,7 @@ describe('delivery/1', () => {
     expect(deliveryExtError({ method: 'meetup', zone: 'CA, US' })).toContain('only for shipping')
     expect(deliveryExtError({ method: 'ship', zone: 'x'.repeat(121) })).toContain('too long')
     expect(deliveryExtError({ method: 'ship', street: '14 Market Street' })).toContain('Unknown field')
+    expect(deliveryExtError({ method: 'ship', zone: '14 Market Street' })).toContain('street address')
   })
 
   it('rejects malformed, oversized and wrongly authored messages', () => {

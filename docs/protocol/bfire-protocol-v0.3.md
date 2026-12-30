@@ -123,6 +123,7 @@ Rules:
 
 - The **agreement hash** is `hash(agreement)`. It identifies the terms.
 - A party MUST reject an agreement that contains an unknown field, an unknown contract, or an unknown extension in `ext`.
+- A party MUST also reject `ext` terms that fail the checks of a supported extension.
 - `buyer.key` and `seller.key` MUST differ.
 - After acceptance, the terms change only through an amendment that both parties sign (section 6.5).
 

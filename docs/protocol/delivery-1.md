@@ -32,7 +32,7 @@ If the trade uses this extension, `ext` contains:
 | `method` | How the item changes hands. | `meetup`, `pickup`, `ship` or `digital` |
 | `zone` | Coarse destination, such as a region or a postal prefix. | Optional. At most 120 characters. No street address. |
 
-`zone` is allowed only when `method` is `ship`. The street address does not belong in the agreement.
+`zone` is allowed only when `method` is `ship`. The street address does not belong in the agreement. An offer, an accept and an amendment MUST reject `delivery/1` terms with an unknown field, a bad method, or a zone that is not valid.
 
 ## 3. Messages
 

@@ -10,6 +10,7 @@ Chat carries short text between the two traders. It does not change the trade st
 - Chat starts after a valid offer. It can continue while the trade is offered, accepted, locked, settled, expired or ended.
 - Only the buyer trade key and the seller trade key of that trade can send or receive a chat message.
 - A listing MAY require chat with the tag `["ext", "chat/1"]`. The agreement then carries `"chat/1": {}` in `ext`. Chat needs no other terms.
+- An offer, an accept and an amendment MUST reject `chat/1` terms that are not an empty object.
 
 ## 2. Message
 

@@ -1,5 +1,5 @@
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 import {
   REPUTATION_IDENTITY_TYPE,
   REPUTATION_RECEIPT_KIND,
@@ -11,14 +11,17 @@ import {
   reputationExtError,
   reputationListingOn,
   reviewCounts,
+  streetAddressWarning,
   unsignedReceiptEvent,
   unsignedReviewEvent,
   verifiedCompletedTrades,
 } from '../../src/protocol/v03/reputation'
+import { agreementFromOffer, applyAmend, parseAccept, parseOfferBody } from '../../src/protocol/v03/agreement'
+import { PACKAGE2_EXTENSIONS } from '../../src/protocol/v03/ext'
 import { RECEIPT_KIND, REVIEW_KIND } from '../../src/protocol/reputation'
 import { createTradeRumor, openTradeWrap, wrapTradeRumor } from '../../src/protocol/v03/transport'
 import type { TradeMessage } from '../../src/protocol/v03/types'
-import { NOW } from './world'
+import { NOW, PROFILES, makeWorld, type World } from './world'
 
 interface Actor { secret: Uint8Array; pubkey: string }
 const actor = (): Actor => {
@@ -142,5 +145,48 @@ describe('reputation/1', () => {
     expect(reputationExtError({ buyer: buyer.pubkey, seller: stranger.pubkey }, listing)).toContain('listing key')
     expect(reputationListingOn([['reputation', 'off']])).toBe(false)
     expect(reputationListingOn([])).toBe(true)
+  })
+
+  it('accepts a listing name that looks like a street, and warns the writer', () => {
+    const named = `30402:${seller.pubkey}:10 speed road bike`
+    expect(parseReceiptEvent(signedReceipt(seller, buyer, 'seller', 'settled', NOW, { listing: named })).ok).toBe(true)
+    expect(streetAddressWarning('10 speed road bike')).toContain('street address')
+    expect(streetAddressWarning('14 Market Street')).toContain('street address')
+    expect(streetAddressWarning('On time.')).toBeNull()
+  })
+
+  it('keeps a real review when a newer copy has a false signature', () => {
+    const real = signedReview(buyer, seller, 'On time.', NOW)
+    const forged = JSON.parse(JSON.stringify({ ...real, created_at: NOW + 1, id: 'ff'.repeat(32), content: 'Late.' })) as typeof real
+    expect(parseReviews([real, forged])).toEqual([expect.objectContaining({ content: 'On time.' })])
+  })
+})
+
+describe('package 2 offer terms', () => {
+  let w: World
+  beforeAll(async () => { w = await makeWorld() })
+
+  it('accepts valid package 2 terms and rejects a street, a false seller and malformed terms', () => {
+    const listing = w.offerBody().listing.address
+    const sellerKey = listing.slice('30402:'.length, '30402:'.length + 64)
+    expect(parseOfferBody(w.offerBody({
+      ext: {
+        'chat/1': {},
+        'delivery/1': { method: 'ship', zone: 'CA, US' },
+        'reputation/1': { buyer: buyer.pubkey, seller: sellerKey },
+      },
+    }), PROFILES, PACKAGE2_EXTENSIONS).ok).toBe(true)
+    expect(parseOfferBody(w.offerBody({ ext: { 'delivery/1': { method: 'ship', zone: '14 Market Street' } } }), PROFILES, PACKAGE2_EXTENSIONS).ok).toBe(false)
+    expect(parseOfferBody(w.offerBody({ ext: { 'reputation/1': { buyer: buyer.pubkey, seller: stranger.pubkey } } }), PROFILES, PACKAGE2_EXTENSIONS).ok).toBe(false)
+    expect(parseOfferBody(w.offerBody({ ext: { 'chat/1': { anything: 1 } } }), PROFILES, PACKAGE2_EXTENSIONS).ok).toBe(false)
+  })
+
+  it('rejects invalid extension terms on accept and amend', () => {
+    const offer = w.offerBody({ ext: { 'chat/1': { anything: 1 } } })
+    const agreement = agreementFromOffer('cc'.repeat(32), offer, w.sellerParty)
+    expect(parseAccept({
+      body: { agreement }, offerId: 'cc'.repeat(32), offer, profile: PROFILES.get(offer.contract)!, sellerTradeKey: w.seller.tradeKey,
+    }).ok).toBe(false)
+    expect(applyAmend(agreement, { price: offer.price + 1 }, PROFILES.get(offer.contract)!).ok).toBe(false)
   })
 })

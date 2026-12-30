@@ -69,10 +69,43 @@ export interface FeeOptions {
   rate?: number
   /** Send a new fee transaction for the step that waits. The rate must be higher, and the fee wallet needs a coin that is not in use. */
   replace?: boolean
-  /** Bitcoin refused a lower fee. This step can then use all of the limit, except 1 sat for each vB of the later steps. */
-  urgent?: boolean
+  /**
+   * Bitcoin refused a lower fee for this one transaction. It then pays at least `rate`, and can use all of the limit
+   * except the current estimate for the later steps. With `last`, it keeps only 1 sat for each vB of them.
+   */
+  floor?: { txid: string; rate: number; last?: boolean }
   /** The most sats for the full exit, with the fees already paid. Without it, the limit is a share of the trade value. */
   maxFee?: number
+}
+
+/**
+ * Bitcoin saw the fee transaction and refused it because the fee is too low. Only this error means that a higher fee
+ * helps. `needed` is the rate that Bitcoin asked for, if it said so.
+ */
+export class FeeTooLow extends Error {
+  readonly txid: string
+  readonly rate: number
+  readonly needed: number | undefined
+  constructor(txid: string, rate: number, needed: number | undefined, reason: string) {
+    super(`Bitcoin refused the fee: ${reason}`)
+    this.txid = txid
+    this.rate = rate
+    this.needed = needed
+  }
+}
+
+/** The reasons of Bitcoin Core for a fee that is too low. A fault of the explorer or of the fee wallet has none of them. */
+const FEE_REASON = /insufficient (anti-DoS )?fee|mempool min fee not met|min relay fee not met|mempool full/i
+/** Any other answer of Bitcoin Core that means "not taken". `already` means that an earlier try arrived. */
+const isRejected = (error: unknown) =>
+  !/already|known/i.test(String(error)) && (/Package rejected/.test(String(error)) || (error instanceof HttpResponseError && error.status === 400))
+
+/** "less fees than conflicting txs; 0.00001 < 0.00004" or "not enough additional fees to relay; 0.0000001 < 0.000003", in BTC. */
+function neededSats(reason: string, paid: number): number | undefined {
+  const [, ours, theirs] = /; (\d+\.\d+) < (\d+\.\d+)/.exec(reason) ?? []
+  if (!ours || !theirs) return undefined
+  const [low, high] = [ours, theirs].map((btc) => Math.round(Number(btc) * 1e8)) as [number, number]
+  return paid + high - low
 }
 
 const MAX_PAGES = 100
@@ -227,11 +260,15 @@ async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees:
   const left = (options.maxFee ?? Infinity) - spent
   const size = vbytes(remaining)
   // At 1 sat for each vB, the size is also the lowest cost.
-  const later = options.urgent ? vbytes(remaining.slice(1)) : 0
-  const highest = Math.min(MAX_FEE_RATE, (left - later) / (size - later))
+  const floor = options.floor?.txid === tx.txid ? options.floor : undefined
+  const share = left / size
+  const later = vbytes(remaining.slice(1))
+  const estimate = Math.max((await bitcoin.getFeeRate()) ?? 1, 1)
+  const reserve = later * (floor?.last ? 1 : Math.min(estimate, share))
+  const highest = Math.min(MAX_FEE_RATE, floor ? (left - reserve) / (size - later) : share)
   // This form also refuses a limit that is not a number.
   if (!(highest >= 1)) return { kind: 'costly', sats: spent + size }
-  const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), highest)
+  const rate = Math.min(Math.max(options.rate ?? estimate, floor?.rate ?? 1, 1), highest)
   const [parent, child] = await fees.bumpAnchor(tx.hex, rate)
   // The real size, because a fee wallet with many small coins makes a larger transaction.
   // The fee wallet pays for its own estimate, which can be up to 1 vB larger for each input.
@@ -239,7 +276,18 @@ async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees:
   if (cost > Math.ceil(left)) return { kind: 'costly', sats: spent + cost }
   // Save first. After a lost answer or a restart, the record can then be too high but never too low.
   await fees.paid.save({ ...paid, [tx.txid]: Math.max(cost, paid[tx.txid] ?? 0) })
-  await bitcoin.broadcastTransaction(parent, child)
+  try {
+    await bitcoin.broadcastTransaction(parent, child)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    const low = FEE_REASON.test(reason)
+    // This fee was certainly not paid. After any other fault, the transaction can still arrive, so it counts.
+    if (low || isRejected(error)) await fees.paid.save(paid)
+    if (!low) throw error
+    const needed = neededSats(reason, cost)
+    // One more sat for each vB, because Bitcoin asks for more than the conflict, and also for its own relay.
+    throw new FeeTooLow(tx.txid, rate, needed === undefined ? undefined : needed / (cost / rate) + 1, reason)
+  }
   return { kind: 'published', txid: tx.txid }
 }
 
@@ -285,17 +333,22 @@ function pathSteps(copy: ExitCopy): PathStep[] {
   })
 }
 
-/** The keys that sign for the output that this transaction spends. A trader's own coin has two, a contract output has three. */
-const signers = (hex: string): string[] => {
+/** How many keys sign for the output that this transaction spends. A trader's own coin has two, a contract output has three. */
+const signers = (hex: string): number => {
   const script = read(hex).getInput(0).finalScriptWitness?.at(-2)
-  return script ? decodeTapscript(script).params.pubkeys.map((key: Uint8Array) => bytesToHex(key)) : []
+  return script ? decodeTapscript(script).params.pubkeys.length : 0
 }
 
-/** The proof that `tip` belongs to a trade: its own script and, after an amendment or a settlement, the signers of the contract output that it spends. */
-export function tipOf(copy: ExitCopy): { script: string; spends: string[] } {
-  const last = read(copy.txs.at(-1)!.hex)
-  const spent = copy.txs.filter(({ txid }) => parents(last).includes(txid)).map(({ hex }) => signers(hex))
-  return { script: bytesToHex(last.getOutput(copy.tip.vout).script!), spends: spent.find((keys) => keys.length === 3) ?? [] }
+/** The scripts that show the trade of `tip`: of its own output and, after an amendment or a settlement, of each output that it spends. */
+export function scriptsOf(copy: ExitCopy): string[] {
+  const txs = new Map(copy.txs.map(({ txid, hex }) => [txid, read(hex)]))
+  const last = txs.get(copy.tip.txid)!
+  // An Arkade transaction spends each output through a checkpoint.
+  const spent = parents(last).flatMap((checkpoint) => {
+    const input = txs.get(checkpoint)?.getInput(0)
+    return input ? [txs.get(bytesToHex(input.txid!))?.getOutput(input.index!).script] : []
+  })
+  return [last.getOutput(copy.tip.vout).script, ...spent].flatMap((script) => (script ? [bytesToHex(script)] : []))
 }
 
 /**
@@ -307,7 +360,7 @@ export function planFromCopy(copy: ExitCopy): ExitPlan {
   const steps = pathSteps(copy)
   const outputs = new Map(steps.map(({ saved }) => [saved.txid, read(saved.hex)]))
   const sats = ({ txid, vout }: Outpoint) => Number(outputs.get(txid)?.getOutput(vout).amount ?? 0n)
-  const spends = steps.filter(({ saved, checkpoint }) => checkpoint && signers(saved.hex).length >= 3)
+  const spends = steps.filter(({ saved, checkpoint }) => checkpoint && signers(saved.hex) >= 3)
     .map(({ saved, parents: [txid] }) => ({ checkpoint: saved.txid, txid: txid!, vout: outputs.get(saved.txid)!.getInput(0).index! }))
   const last = steps.at(-1)!
   // After a settlement, the value is the contract output that the settlement paid out.

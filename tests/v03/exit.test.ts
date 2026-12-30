@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt } from '../../src/ark/offchain'
 import { buildBondContract, contractIdentity } from '../../src/ark/bondEscrow1/contract'
-import { defendExit, exitIsOver, exitToFallback, exitVbytes, publishExit, saveExit, type Bitcoin, type ExitCopy, type ExitPlan } from '../../src/ark/bondEscrow1/exit'
+import { FeeTooLow, defendExit, exitIsOver, exitToFallback, exitVbytes, publishExit, saveExit, type Bitcoin, type ExitCopy, type ExitPlan } from '../../src/ark/bondEscrow1/exit'
 import { buildFallback, finalizeOnchainFallback, signFallback } from '../../src/ark/bondEscrow1/transactions'
 import { agreementFromOffer, parseOfferBody } from '../../src/protocol/v03/agreement'
 import data from './exit-mutinynet.json'
@@ -337,19 +337,77 @@ describe('defense against an older contract output', () => {
     expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { replace: true, rate: 5 })).toEqual({ kind: 'published', txid: next.txid })
   })
 
-  it('uses the limit for one step that Bitcoin refused, but keeps enough for the later steps', async () => {
-    publishUpTo(amended, locked.txs.length)
-    const rest = amended.txs.slice(locked.txs.length).map(({ hex }) => read(hex).vsize + 155)
-    const size = rest.reduce((sum, vb) => sum + vb, 0)
-    const options = { maxFee: size * 4, rate: 100 }
+  it('uses the limit for the step that Bitcoin refused, but keeps enough for the later steps', async () => {
+    const start = () => {
+      bitcoin = new TestBitcoin(root)
+      publishUpTo(amended, locked.txs.length)
+      bitcoin.rates.length = 0
+      bitcoin.record = {}
+    }
+    start()
+    const [next, ...others] = amended.txs.slice(locked.txs.length)
+    const size = (hex: string) => read(hex).vsize + 155
+    const later = others.reduce((sum, { hex }) => sum + size(hex), 0)
+    const first = size(next!.hex)
     const both = plan(amended, [data.locked])
-    bitcoin.rates.length = 0
-    bitcoin.record = {}
-    await defendExit(both, bitcoin, bitcoin.fees, options)
-    expect(bitcoin.rates).toEqual([4])
-    bitcoin.record = {}
-    await defendExit(both, bitcoin, bitcoin.fees, { ...options, replace: true, urgent: true })
-    expect(bitcoin.rates.at(-1)).toBeCloseTo((size * 4 - (size - rest[0]!)) / rest[0]!)
+    const rate = async (options: Parameters<typeof defendExit>[3], estimate = 1) => {
+      start()
+      bitcoin.getFeeRate = async () => estimate
+      await defendExit(both, bitcoin, bitcoin.fees, { maxFee: (first + later) * 4, ...options })
+      return bitcoin.rates.at(-1)
+    }
+    const floor = { txid: next!.txid, rate: 100 }
+    expect(await rate({ rate: 100 })).toBe(4)
+    // The later steps keep the estimate, or an equal share if the limit is too low for that.
+    expect(await rate({ floor }, 2)).toBeCloseTo(((first + later) * 4 - later * 2) / first)
+    expect(await rate({ floor }, 50)).toBeCloseTo(4)
+    expect(await rate({ floor: { ...floor, last: true } }, 50)).toBeCloseTo(((first + later) * 4 - later) / first)
+    // A floor of a different step changes nothing.
+    expect(await rate({ floor: { ...floor, txid: others[0]!.txid } }, 2)).toBe(2)
+  })
+
+  it('takes a refused fee out of the record, but keeps one that can still arrive', async () => {
+    publishUpTo(amended, locked.txs.length)
+    const next = amended.txs[locked.txs.length]!.txid
+    const both = plan(amended, [data.locked])
+    const answer = async (error: unknown) => {
+      bitcoin.record = { [next]: 5 }
+      bitcoin.broadcastTransaction = async () => { throw error }
+      return defendExit(both, bitcoin, bitcoin.fees, { rate: 2 }).then(() => null, (caught: unknown) => caught as FeeTooLow)
+    }
+    const http = (status: number, text: string) => new HttpResponseError('Failed to broadcast package', new Response('', { status }), text)
+    const reject = (reason: string) => new Error(`Package rejected (transaction failed) \u2014 ${'ab'.repeat(32)}: ${reason}`)
+    for (const reason of ['insufficient fee, rejecting replacement', 'mempool min fee not met', 'min relay fee not met', 'mempool full', 'package RBF failed: insufficient anti-DoS fees']) {
+      expect(await answer(reject(reason)), reason).toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBe(5)
+    }
+    // Refused for a different reason: not paid, and a higher fee does not help.
+    for (const error of [reject('bad-txns-inputs-missingorspent'), http(400, 'TRUC-violation')]) {
+      expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBe(5)
+    }
+    // Not certain.
+    for (const error of [http(503, 'Service Unavailable'), http(429, 'Too Many Requests'), new TypeError('fetch failed'), reject('txn-already-in-mempool')]) {
+      expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBeGreaterThan(5)
+    }
+  })
+
+  it('reads the necessary fee from the answer of Bitcoin', async () => {
+    publishUpTo(amended, locked.txs.length)
+    const { txid, hex } = amended.txs[locked.txs.length]!
+    const size = read(hex).vsize + 155
+    const needed = async (text: (ours: number) => string) => {
+      bitcoin.broadcastTransaction = async () => { throw new Error(`Package rejected (x) \u2014 y: insufficient fee, rejecting replacement ${text(size * 2)}`) }
+      return ((await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { rate: 2 }).catch((error: unknown) => error)) as FeeTooLow)
+    }
+    const btc = (sats: number) => (sats / 1e8).toFixed(8)
+    const conflict = await needed((ours) => `z, less fees than conflicting txs; ${btc(ours)} < ${btc(4_000)}`)
+    expect(conflict).toMatchObject({ txid, rate: 2 })
+    expect(conflict.needed! * size).toBeCloseTo(4_000 + size, 0)
+    const relay = await needed((ours) => `z, not enough additional fees to relay; ${btc(10)} < ${btc(ours / 2)}`)
+    expect(relay.needed! * size).toBeCloseTo(size * 2 + size - 10 + size, 0)
+    expect((await needed(() => 'z')).needed).toBeUndefined()
   })
 
   it('protects a confirmed older output while a newer one is only in the mempool', async () => {

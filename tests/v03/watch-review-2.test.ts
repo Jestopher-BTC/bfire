@@ -15,6 +15,7 @@ import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import data from './exit-mutinynet.json'
+import { AMENDED } from './exit-terms'
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 const at = (txid: string) => ({ txid, vout: 0 })
@@ -134,7 +135,7 @@ describe('review of #151', () => {
     watcher = new Watcher({ store, source, bitcoin, limits: { ...LIMITS, dayFees: 1e9 }, operators: [OPERATOR], clock: () => now, tell: (text) => alerts.push(text),
       wallet: { bumpAnchor: async (hex, rate) => { rates.push(rate); lastParent = read(hex).id; lastRate = rate; return [hex, CHILD] }, getBalance: async () => balance } })
     onSend = () => { refuse = pinned.has(lastParent) && lastRate < NEED }
-    await watcher.add(at(data.paid))
+    await watcher.add(at(data.paid), AMENDED)
     await attack(data.locked)
     const next = tradeNow().plan.copy.txs.find(({ txid }) => !onChain.has(txid))!
     onChain.set(next.txid, false)
@@ -148,7 +149,7 @@ describe('review of #151', () => {
 
   it('P2: does not end the watch while the newest output is only in the mempool', async () => {
     expiry = START + 1
-    const { until } = await watcher.add(at(data.paid))
+    const { until } = await watcher.add(at(data.paid), AMENDED)
     now = until - 600
     await attack(data.locked)
     await watcher.tick()
@@ -164,7 +165,7 @@ describe('review of #151', () => {
   })
 
   it('P2b: exitIsOver is false when the whole path is unconfirmed', async () => {
-    await watcher.add(at(data.paid))
+    await watcher.add(at(data.paid), AMENDED)
     const { copy } = tradeNow().plan
     for (const { txid } of copy.txs) onChain.set(txid, false)
     expect(await exitIsOver(copy, bitcoin)).toBe(false)
@@ -188,7 +189,7 @@ describe('review of #151', () => {
 
   it('check (passes): N3b with strict ends. Four transactions remain, the settlement confirms, then the watch ends', async () => {
     expiry = START + 1
-    const { until } = await watcher.add(at(data.paid))
+    const { until } = await watcher.add(at(data.paid), AMENDED)
     now = until - 600
     await attack(data.locked)
     const remaining = tradeNow().plan.copy.txs.filter(({ txid }) => !onChain.has(txid)).length

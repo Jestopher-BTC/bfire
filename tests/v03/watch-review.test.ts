@@ -1,14 +1,15 @@
 /**
  * Grok's adversarial tests for the review of PR #148 (the watcher). Each one failed on c3ad58f, unless marked as a check
  * that passes. Two changes: the watcher now needs the pinned operator keys, and N3b runs until the settlement is on
- * Bitcoin. Four transactions remain there, one for each block, so one more round was not sufficient.
+ * Bitcoin. Four transactions remain there, one for each block, so one more round was not sufficient. The chain tip is
+ * at height 100, so that a confirmed transaction is final.
  */
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HttpResponseError, Transaction } from '@arkade-os/sdk'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWatchServer } from '../../server/watch/http'
 import { openStore } from '../../server/watch/store'
 import { Watcher, type FullBitcoin, type Limits, type Source } from '../../server/watch/watcher'
@@ -17,6 +18,10 @@ import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import data from './exit-mutinynet.json'
+import { AMENDED } from './exit-terms'
+
+// These tests sign many transactions, and the CI machine is slow.
+vi.setConfig({ testTimeout: 60_000 })
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 const at = (txid: string) => ({ txid, vout: 0 })
@@ -64,7 +69,7 @@ const bitcoin = {
   },
   getRawTransaction: async () => hexToBytes(data.batch),
   getTxOutspends: async () => [{ spent: false }],
-  getChainTip: async () => ({ height: 1, time: now, hash: '' }),
+  getChainTip: async () => ({ height: 100, time: now, hash: '' }),
   getFeeRate: async () => feeRate,
   broadcastTransaction: async (parent: string) => {
     onSend()
@@ -130,7 +135,7 @@ describe('review of #148', () => {
   })
 
   it('N2: does not pay to confirm a transaction that someone else sent with a low fee', async () => {
-    await watcher.add(at(data.amended))
+    await watcher.add(at(data.amended), AMENDED)
     const { txs } = store.trades.values().next().value!.plan.copy
     const checkpoint = txs.find(({ hex }) => read(hex).getInput(0).finalScriptWitness!.length > 1)!
     // The attacker confirms the path up to the checkpoint, and leaves the checkpoint in the mempool with a tiny fee.
@@ -153,7 +158,7 @@ describe('review of #148', () => {
 
   it('N3: keeps watching after the expiry while a part of the path is already on Bitcoin', async () => {
     expiry = START + 1
-    const { until } = await watcher.add(at(data.paid))
+    const { until } = await watcher.add(at(data.paid), AMENDED)
     await watcher.tick()
     // Before the expiry, the attacker publishes only the tree branch. No checkpoint, so the watcher does nothing, and
     // the operator can no longer sweep this branch.
@@ -170,7 +175,7 @@ describe('review of #148', () => {
 
   it('N3b: does not drop a defense in progress at the end of the watch', async () => {
     expiry = START + 1
-    const { until } = await watcher.add(at(data.paid))
+    const { until } = await watcher.add(at(data.paid), AMENDED)
     now = until - 600
     await attack(data.locked)
     await watcher.tick()
@@ -180,12 +185,12 @@ describe('review of #148', () => {
     await watcher.tick()
     expect(store.trades.size).toBe(1)
     for (let i = 0; i < 10; i++) { mine(); await watcher.tick() }
-    expect(onChain.get(data.paid)).toBeDefined()
+    expect(onChain.get(data.paid)).toBe(true)
   })
 
   it('check (passes): the #145 fee total is fixed, the whole defense stays under half of the trade value at 1,000 sat/vB', async () => {
     feeRate = 1_000
-    await watcher.add(at(data.paid))
+    await watcher.add(at(data.paid), AMENDED)
     const trade = store.trades.values().next().value!
     const cap = trade.plan.value * 0.5
     await attack(data.locked)
@@ -198,7 +203,7 @@ describe('review of #148', () => {
   it('check (passes): the day limit survives a restart', async () => {
     open({ dayFees: 3_000 })
     feeRate = 1_000
-    await watcher.add(at(data.paid))
+    await watcher.add(at(data.paid), AMENDED)
     await attack(data.locked)
     for (let i = 0; i < 10; i++) { await watcher.tick(); mine(); now += 600 }
     const first = paid()

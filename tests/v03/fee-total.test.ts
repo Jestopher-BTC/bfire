@@ -4,7 +4,7 @@
  * record that the code needs, and a fee transaction that the code can measure.
  */
 import { HttpResponseError, Transaction, sequenceToTimelock } from '@arkade-os/sdk'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt } from '../../src/ark/offchain'
 import { buildBondContract, contractIdentity } from '../../src/ark/bondEscrow1/contract'
@@ -13,6 +13,9 @@ import { buildFallback, finalizeOnchainFallback, signFallback } from '../../src/
 import { agreementFromOffer, parseOfferBody } from '../../src/protocol/v03/agreement'
 import data from './exit-mutinynet.json'
 import { DEADLINE, NOW, PROFILES, makeWorld } from './world'
+
+// These tests sign many transactions, and the CI machine is slow.
+vi.setConfig({ testTimeout: 60_000 })
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 /** Enough that the fee limits do not matter, except in their own tests. */

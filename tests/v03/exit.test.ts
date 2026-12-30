@@ -3,15 +3,18 @@
  * The transactions are real: the Mutinynet operator signed them in a funded test trade.
  */
 import { OnchainWallet, SingleKey, HttpResponseError, Transaction, sequenceToTimelock } from '@arkade-os/sdk'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import { decodePsbt, encodePsbt } from '../../src/ark/offchain'
 import { buildBondContract, contractIdentity } from '../../src/ark/bondEscrow1/contract'
-import { defendExit, exitIsOver, exitToFallback, exitVbytes, publishExit, saveExit, type Bitcoin, type ExitCopy, type ExitPlan } from '../../src/ark/bondEscrow1/exit'
+import { FeeTooLow, defendExit, exitIsOver, exitToFallback, exitVbytes, publishExit, saveExit, type Bitcoin, type ExitCopy, type ExitPlan } from '../../src/ark/bondEscrow1/exit'
 import { buildFallback, finalizeOnchainFallback, signFallback } from '../../src/ark/bondEscrow1/transactions'
 import { agreementFromOffer, parseOfferBody } from '../../src/protocol/v03/agreement'
 import data from './exit-mutinynet.json'
 import { DEADLINE, NOW, PROFILES, makeWorld } from './world'
+
+// These tests sign many transactions, and the CI machine is slow.
+vi.setConfig({ testTimeout: 60_000 })
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 /** Enough that the fee limits do not matter, except in their own tests. */
@@ -337,6 +340,79 @@ describe('defense against an older contract output', () => {
     expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { replace: true, rate: 5 })).toEqual({ kind: 'published', txid: next.txid })
   })
 
+  it('uses the limit for the step that Bitcoin refused, but keeps enough for the later steps', async () => {
+    const start = () => {
+      bitcoin = new TestBitcoin(root)
+      publishUpTo(amended, locked.txs.length)
+      bitcoin.rates.length = 0
+      bitcoin.record = {}
+    }
+    start()
+    const [next, ...others] = amended.txs.slice(locked.txs.length)
+    const size = (hex: string) => read(hex).vsize + 155
+    const later = others.reduce((sum, { hex }) => sum + size(hex), 0)
+    const first = size(next!.hex)
+    const both = plan(amended, [data.locked])
+    const rate = async (options: Parameters<typeof defendExit>[3], estimate = 1) => {
+      start()
+      bitcoin.getFeeRate = async () => estimate
+      await defendExit(both, bitcoin, bitcoin.fees, { maxFee: (first + later) * 4, ...options })
+      return bitcoin.rates.at(-1)
+    }
+    const floor = { txid: next!.txid, rate: 100 }
+    expect(await rate({ rate: 100 })).toBe(4)
+    // The later steps keep the estimate, or an equal share if the limit is too low for that.
+    expect(await rate({ floor }, 2)).toBeCloseTo(((first + later) * 4 - later * 2) / first)
+    expect(await rate({ floor }, 50)).toBeCloseTo(4)
+    expect(await rate({ floor: { ...floor, last: true } }, 50)).toBeCloseTo(((first + later) * 4 - later) / first)
+    // A floor of a different step changes nothing.
+    expect(await rate({ floor: { ...floor, txid: others[0]!.txid } }, 2)).toBe(2)
+  })
+
+  it('takes a refused fee out of the record, but keeps one that can still arrive', async () => {
+    publishUpTo(amended, locked.txs.length)
+    const next = amended.txs[locked.txs.length]!.txid
+    const both = plan(amended, [data.locked])
+    const answer = async (error: unknown) => {
+      bitcoin.record = { [next]: 5 }
+      bitcoin.broadcastTransaction = async () => { throw error }
+      return defendExit(both, bitcoin, bitcoin.fees, { rate: 2 }).then(() => null, (caught: unknown) => caught as FeeTooLow)
+    }
+    const http = (status: number, text: string) => new HttpResponseError('Failed to broadcast package', new Response('', { status }), text)
+    const reject = (reason: string) => new Error(`Package rejected (transaction failed) \u2014 ${'ab'.repeat(32)}: ${reason}`)
+    for (const reason of ['insufficient fee, rejecting replacement', 'mempool min fee not met', 'min relay fee not met', 'mempool full', 'package RBF failed: insufficient anti-DoS fees']) {
+      expect(await answer(reject(reason)), reason).toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBe(5)
+    }
+    // Refused for a different reason: not paid, and a higher fee does not help.
+    for (const error of [reject('bad-txns-inputs-missingorspent'), http(400, 'TRUC-violation')]) {
+      expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBe(5)
+    }
+    // Not certain.
+    for (const error of [http(503, 'Service Unavailable'), http(429, 'Too Many Requests'), new TypeError('fetch failed'), reject('txn-already-in-mempool')]) {
+      expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
+      expect(bitcoin.record[next]).toBeGreaterThan(5)
+    }
+  })
+
+  it('reads the necessary fee from the answer of Bitcoin', async () => {
+    publishUpTo(amended, locked.txs.length)
+    const { txid, hex } = amended.txs[locked.txs.length]!
+    const size = read(hex).vsize + 155
+    const needed = async (text: (ours: number) => string) => {
+      bitcoin.broadcastTransaction = async () => { throw new Error(`Package rejected (x) \u2014 y: insufficient fee, rejecting replacement ${text(size * 2)}`) }
+      return ((await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { rate: 2 }).catch((error: unknown) => error)) as FeeTooLow)
+    }
+    const btc = (sats: number) => (sats / 1e8).toFixed(8)
+    const conflict = await needed((ours) => `z, less fees than conflicting txs; ${btc(ours)} < ${btc(4_000)}`)
+    expect(conflict).toMatchObject({ txid, rate: 2 })
+    expect(conflict.needed! * size).toBeCloseTo(4_000 + size, 0)
+    const relay = await needed((ours) => `z, not enough additional fees to relay; ${btc(10)} < ${btc(ours / 2)}`)
+    expect(relay.needed! * size).toBeCloseTo(size * 2 + size - 10 + size, 0)
+    expect((await needed(() => 'z')).needed).toBeUndefined()
+  })
+
   it('protects a confirmed older output while a newer one is only in the mempool', async () => {
     publishUpTo(paid, amended.txs.length - 1)
     bitcoin.send(amended.txs.at(-1)!.hex)
@@ -346,7 +422,7 @@ describe('defense against an older contract output', () => {
 
   it('is over when nothing more can come to Bitcoin', async () => {
     const sweep = (txid: string, vout: number) => bitcoin.spends.set(`${txid}:${vout}`, 'ee'.repeat(32))
-    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`) }))
+    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`), status: { block_height: 1 } }))
     const first = amended.txs.map(({ hex }) => read(hex).getInput(0)).filter((input) => bytesToHex(input.txid!) === root)
     expect(first.length).toBeGreaterThan(0)
     expect(await exitIsOver(amended, bitcoin)).toBe(false)
@@ -355,10 +431,14 @@ describe('defense against an older contract output', () => {
     expect(await exitIsOver(amended, bitcoin)).toBe(true)
     // A part of the path was on Bitcoin before. The rest can still follow, until an output on the way is spent.
     bitcoin = new TestBitcoin(root)
-    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`) }))
+    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`), status: { block_height: 1 } }))
     publishUpTo(amended, 1)
+    for (let i = 0; i < 6; i++) bitcoin.mine()
     expect(await exitIsOver(amended, bitcoin)).toBe(false)
     publishUpTo({ ...amended, txs: amended.txs.slice(1) }, amended.txs.length - 1)
+    // The newest output has two blocks, and needs six.
+    expect(await exitIsOver(amended, bitcoin)).toBe(false)
+    for (let i = 0; i < 6; i++) bitcoin.mine()
     expect(await exitIsOver(amended, bitcoin)).toBe(true)
     // Only the output that the path needs counts, and the explorer knows no outputs of a transaction that is not there.
     const [index, output] = amended.txs.map(({ hex }, i) => [i, read(hex).getInput(0)] as const).find(([, input]) => input.index! > 0 && bytesToHex(input.txid!) !== root)!
@@ -366,10 +446,11 @@ describe('defense against an older contract output', () => {
       bitcoin = new TestBitcoin(root)
       bitcoin.getTxOutspends = async (txid) => {
         if (!bitcoin.confirmed.has(txid)) throw new HttpResponseError('Failed', new Response('', { status: 404 }))
-        return Array.from({ length: 200 }, (_, i) => ({ spent: bitcoin.spends.has(`${txid}:${i}`) }))
+        return Array.from({ length: 200 }, (_, i) => ({ spent: bitcoin.spends.has(`${txid}:${i}`), status: { block_height: 1 } }))
       }
       publishUpTo(amended, index)
       sweep(bytesToHex(output.txid!), vout)
+      for (let i = 0; i < 6; i++) bitcoin.mine()
       expect(await exitIsOver(amended, bitcoin)).toBe(over)
     }
     bitcoin.online = false

@@ -96,9 +96,13 @@ export class FeeTooLow extends Error {
 
 /** The reasons of Bitcoin Core for a fee that is too low. A fault of the explorer or of the fee wallet has none of them. */
 const FEE_REASON = /insufficient (anti-DoS )?fee|mempool min fee not met|min relay fee not met|mempool full/i
-/** Any other answer of Bitcoin Core that means "not taken". `already` means that an earlier try arrived. */
+/**
+ * Any other answer that Bitcoin Core itself gave after it checked the transaction: a package result, or code -26.
+ * A plain HTTP 400 is not sufficient, because an explorer also answers 400 when its own request to Bitcoin Core timed
+ * out, and the transaction can then be in the mempool. `already` means that an earlier try arrived.
+ */
 const isRejected = (error: unknown) =>
-  !/already|known/i.test(String(error)) && (/Package rejected/.test(String(error)) || (error instanceof HttpResponseError && error.status === 400))
+  !/already|known/i.test(String(error)) && /Package rejected|\bcode\W+-26\b/.test(String(error))
 
 /** "less fees than conflicting txs; 0.00001 < 0.00004" or "not enough additional fees to relay; 0.0000001 < 0.000003", in BTC. */
 function neededSats(reason: string, paid: number): number | undefined {

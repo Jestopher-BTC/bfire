@@ -385,12 +385,12 @@ describe('defense against an older contract output', () => {
       expect(bitcoin.record[next]).toBe(5)
     }
     // Refused for a different reason: not paid, and a higher fee does not help.
-    for (const error of [reject('bad-txns-inputs-missingorspent'), http(400, 'TRUC-violation')]) {
+    for (const error of [reject('bad-txns-inputs-missingorspent'), http(400, 'sendrawtransaction RPC error: {"code":-26}')]) {
       expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
       expect(bitcoin.record[next]).toBe(5)
     }
-    // Not certain.
-    for (const error of [http(503, 'Service Unavailable'), http(429, 'Too Many Requests'), new TypeError('fetch failed'), reject('txn-already-in-mempool')]) {
+    // Not certain. An explorer also answers 400 when its own request to Bitcoin Core timed out.
+    for (const error of [http(400, 'daemon error: operation timed out'), http(503, 'Service Unavailable'), http(429, 'Too Many Requests'), new TypeError('fetch failed'), reject('txn-already-in-mempool')]) {
       expect(await answer(error)).not.toBeInstanceOf(FeeTooLow)
       expect(bitcoin.record[next]).toBeGreaterThan(5)
     }

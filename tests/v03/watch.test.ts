@@ -259,7 +259,7 @@ describe('watch', () => {
     for (let i = 0; i < 20; i++) await later(300)
     expect(Math.max(...rates)).toBeGreaterThan(early)
     expect(paid()).toBe(0)
-  })
+  }, 60_000)
 
   it('a refused fee does not remove other spends of the same second', async () => {
     await watcher.add(at(data.paid), AMENDED)

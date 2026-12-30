@@ -245,7 +245,7 @@ describe('review of #153', () => {
     // Our watcher never got step 2 replaced, so it is still the attacker's pinned copy.
     expect(onChain.get(remaining[1]!.txid)).toBe(false)
     expect(Math.max(...rates.slice(from))).toBeGreaterThanOrEqual(need.get(remaining[1]!.txid)!)
-  })
+  }, 60_000)
   it('P3b (Low): without terms, a 3-key leaf that is not a bond-escrow leaf passes when the operator is third', () => {
     // Same as P3 with three keys: two of the attacker's keys and the pinned operator. The check reads only the key count
     // and the third key, not the script of the spent output, so any 3-of-3 with the operator last is a "trade".

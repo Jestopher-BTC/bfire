@@ -45,6 +45,7 @@ let balance: number
 let alerts: string[]
 /** Outputs that a transaction outside the path spent, such as the operator's sweep. */
 let swept: Set<string>
+let sweptAt = 1
 let store: ReturnType<typeof openStore>
 let watcher: Watcher
 const psbts = new Map(data.txs.map((psbt) => [decodePsbt(psbt).id, psbt]))
@@ -67,8 +68,8 @@ const bitcoin = {
     return confirmed ? { confirmed, blockHeight: 1, blockTime: 1 } : { confirmed }
   },
   getRawTransaction: async () => hexToBytes(data.batch),
-  getTxOutspends: async (txid: string) => Array.from({ length: 200 }, (_, vout) => ({ spent: swept.has(txid) || swept.has(`${txid}:${vout}`) })),
-  getChainTip: async () => ({ height: 1, time: now, hash: '' }),
+  getTxOutspends: async (txid: string) => Array.from({ length: 200 }, (_, vout) => ({ spent: swept.has(txid) || swept.has(`${txid}:${vout}`), status: { block_height: sweptAt } })),
+  getChainTip: async () => ({ height: 100, time: now, hash: '' }),
   getFeeRate: async () => 2,
   broadcastTransaction: async (parent: string) => {
     onSend()
@@ -109,6 +110,7 @@ beforeEach(() => {
   balance = 10_000
   alerts = []
   swept = new Set()
+  sweptAt = 1
   open({ dayFees: 1e9 })
 })
 
@@ -213,7 +215,7 @@ describe('watch', () => {
     expect(paid()).toBe(store.spends.reduce((sum, { sats }) => sum + sats, 0))
   })
 
-  it('waits one hour again if Bitcoin refuses the higher fee', async () => {
+  it('raises the fee again after five minutes if Bitcoin refuses it, but not for a network fault', async () => {
     await watcher.add(at(data.paid))
     await attack(data.locked)
     await watcher.tick()
@@ -221,8 +223,32 @@ describe('watch', () => {
     await later(3_600)
     await later(300)
     await later(300)
-    expect(rates).toHaveLength(2)
+    expect(rates).toEqual([2, 3, 4.5, 6.75])
     expect(alerts.join()).toContain('mempool full')
+    onSend = () => { throw new TypeError('fetch failed') }
+    await later(300)
+    await later(3_600)
+    // The rate before the fault, and not more.
+    expect(rates.slice(4)).toEqual([10.125, 10.125])
+    onSend = () => {}
+    refuse = false
+    await later(3_600)
+    // A new step starts again with the estimate.
+    mine()
+    await later(300)
+    expect(rates.at(-1)).toBe(2)
+  })
+
+  it('raises the first fee of a step too, and stays below the limit of the trade', async () => {
+    open({ dayFees: 1e9 })
+    await watcher.add(at(data.paid))
+    await attack(data.locked)
+    refuse = true
+    for (let i = 0; i < 40; i++) await later(300)
+    expect(rates.slice(0, 3)).toEqual([2, 3, 4.5])
+    const { plan } = store.trades.values().next().value!
+    expect(paid()).toBeLessThanOrEqual(plan.value / 2)
+    expect(paid()).toBeGreaterThan(plan.value / 3)
   })
 
   it('saves the fee on disk before it sends', async () => {
@@ -256,6 +282,11 @@ describe('watch', () => {
     await later()
     expect(store.trades.size).toBe(1)
     online = true
+    // The sweep has five confirmations, and then six.
+    sweptAt = 96
+    await later()
+    expect(store.trades.size).toBe(1)
+    sweptAt = 95
     await later()
     expect(store.trades.size).toBe(0)
   })

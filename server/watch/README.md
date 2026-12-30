@@ -69,7 +69,7 @@ sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.m
 }
 ```
 
-`terms` has the two script keys (`signers` of the contract), the deadline and the exit delay. The watcher calculates the contract output from them and the pinned operator key, and refuses a different output. The script keys are new for each trade, so they do not show who the traders are. A new lock needs `terms`. An amendment or a settlement can leave them out, because its path shows the contract output that it spends.
+`terms` has the two script keys (`signers` of the contract), the deadline and the exit delay. The watcher calculates the contract output from them and the pinned operator key, and refuses a different output. The script keys are new for each trade, so they do not show who the traders are. A new lock needs `terms`. An amendment or a settlement can leave them out, because its path shows that it spends an output with exactly three signers, and the pinned operator is the last one.
 
 ## Known limits
 

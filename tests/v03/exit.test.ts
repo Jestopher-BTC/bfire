@@ -337,6 +337,21 @@ describe('defense against an older contract output', () => {
     expect(await defendExit(plan(amended, [data.locked]), bitcoin, bitcoin.fees, { replace: true, rate: 5 })).toEqual({ kind: 'published', txid: next.txid })
   })
 
+  it('uses the limit for one step that Bitcoin refused, but keeps enough for the later steps', async () => {
+    publishUpTo(amended, locked.txs.length)
+    const rest = amended.txs.slice(locked.txs.length).map(({ hex }) => read(hex).vsize + 155)
+    const size = rest.reduce((sum, vb) => sum + vb, 0)
+    const options = { maxFee: size * 4, rate: 100 }
+    const both = plan(amended, [data.locked])
+    bitcoin.rates.length = 0
+    bitcoin.record = {}
+    await defendExit(both, bitcoin, bitcoin.fees, options)
+    expect(bitcoin.rates).toEqual([4])
+    bitcoin.record = {}
+    await defendExit(both, bitcoin, bitcoin.fees, { ...options, replace: true, urgent: true })
+    expect(bitcoin.rates.at(-1)).toBeCloseTo((size * 4 - (size - rest[0]!)) / rest[0]!)
+  })
+
   it('protects a confirmed older output while a newer one is only in the mempool', async () => {
     publishUpTo(paid, amended.txs.length - 1)
     bitcoin.send(amended.txs.at(-1)!.hex)
@@ -346,7 +361,7 @@ describe('defense against an older contract output', () => {
 
   it('is over when nothing more can come to Bitcoin', async () => {
     const sweep = (txid: string, vout: number) => bitcoin.spends.set(`${txid}:${vout}`, 'ee'.repeat(32))
-    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`) }))
+    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`), status: { block_height: 1 } }))
     const first = amended.txs.map(({ hex }) => read(hex).getInput(0)).filter((input) => bytesToHex(input.txid!) === root)
     expect(first.length).toBeGreaterThan(0)
     expect(await exitIsOver(amended, bitcoin)).toBe(false)
@@ -355,10 +370,14 @@ describe('defense against an older contract output', () => {
     expect(await exitIsOver(amended, bitcoin)).toBe(true)
     // A part of the path was on Bitcoin before. The rest can still follow, until an output on the way is spent.
     bitcoin = new TestBitcoin(root)
-    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`) }))
+    bitcoin.getTxOutspends = async (txid) => Array.from({ length: 200 }, (_, vout) => ({ spent: bitcoin.spends.has(`${txid}:${vout}`), status: { block_height: 1 } }))
     publishUpTo(amended, 1)
+    for (let i = 0; i < 6; i++) bitcoin.mine()
     expect(await exitIsOver(amended, bitcoin)).toBe(false)
     publishUpTo({ ...amended, txs: amended.txs.slice(1) }, amended.txs.length - 1)
+    // The newest output has two blocks, and needs six.
+    expect(await exitIsOver(amended, bitcoin)).toBe(false)
+    for (let i = 0; i < 6; i++) bitcoin.mine()
     expect(await exitIsOver(amended, bitcoin)).toBe(true)
     // Only the output that the path needs counts, and the explorer knows no outputs of a transaction that is not there.
     const [index, output] = amended.txs.map(({ hex }, i) => [i, read(hex).getInput(0)] as const).find(([, input]) => input.index! > 0 && bytesToHex(input.txid!) !== root)!
@@ -366,10 +385,11 @@ describe('defense against an older contract output', () => {
       bitcoin = new TestBitcoin(root)
       bitcoin.getTxOutspends = async (txid) => {
         if (!bitcoin.confirmed.has(txid)) throw new HttpResponseError('Failed', new Response('', { status: 404 }))
-        return Array.from({ length: 200 }, (_, i) => ({ spent: bitcoin.spends.has(`${txid}:${i}`) }))
+        return Array.from({ length: 200 }, (_, i) => ({ spent: bitcoin.spends.has(`${txid}:${i}`), status: { block_height: 1 } }))
       }
       publishUpTo(amended, index)
       sweep(bytesToHex(output.txid!), vout)
+      for (let i = 0; i < 6; i++) bitcoin.mine()
       expect(await exitIsOver(amended, bitcoin)).toBe(over)
     }
     bitcoin.online = false

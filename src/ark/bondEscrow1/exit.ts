@@ -69,11 +69,15 @@ export interface FeeOptions {
   rate?: number
   /** Send a new fee transaction for the step that waits. The rate must be higher, and the fee wallet needs a coin that is not in use. */
   replace?: boolean
+  /** Bitcoin refused a lower fee. This step can then use all of the limit, except 1 sat for each vB of the later steps. */
+  urgent?: boolean
   /** The most sats for the full exit, with the fees already paid. Without it, the limit is a share of the trade value. */
   maxFee?: number
 }
 
 const MAX_PAGES = 100
+/** The usual depth at which a Bitcoin transaction counts as final. */
+const FINAL_DEPTH = 6
 const MAX_FEE_RATE = 1_000
 /** The fallback pays neither trader, so an app must not spend much on it without a question to the user. */
 export const FALLBACK_FEE_SHARE = 0.1
@@ -223,7 +227,8 @@ async function publish(tx: SavedTx, remaining: string[], bitcoin: Bitcoin, fees:
   const left = (options.maxFee ?? Infinity) - spent
   const size = vbytes(remaining)
   // At 1 sat for each vB, the size is also the lowest cost.
-  const highest = Math.min(MAX_FEE_RATE, left / size)
+  const later = options.urgent ? vbytes(remaining.slice(1)) : 0
+  const highest = Math.min(MAX_FEE_RATE, (left - later) / (size - later))
   // This form also refuses a limit that is not a number.
   if (!(highest >= 1)) return { kind: 'costly', sats: spent + size }
   const rate = Math.min(Math.max(options.rate ?? (await bitcoin.getFeeRate()) ?? 1, 1), highest)
@@ -290,7 +295,7 @@ const signers = (hex: string): string[] => {
 export function tipOf(copy: ExitCopy): { script: string; spends: string[] } {
   const last = read(copy.txs.at(-1)!.hex)
   const spent = copy.txs.filter(({ txid }) => parents(last).includes(txid)).map(({ hex }) => signers(hex))
-  return { script: bytesToHex(last.getOutput(copy.tip.vout).script!), spends: spent.find((keys) => keys.length >= 3) ?? [] }
+  return { script: bytesToHex(last.getOutput(copy.tip.vout).script!), spends: spent.find((keys) => keys.length === 3) ?? [] }
 }
 
 /**
@@ -365,14 +370,19 @@ export async function defendExit(plan: ExitPlan, bitcoin: Bitcoin, fees: FeeWall
 /**
  * True when no more transactions of the path can come to Bitcoin, so there is nothing to defend. This is so when the
  * newest output is confirmed, or when each remaining transaction needs an output that a different one spent, such as the
- * operator's sweep. An expiry time alone does not prove it: the operator can sweep late, and cannot sweep a published leaf.
+ * operator's sweep. Both need six confirmations, because a transaction without them can still be replaced or disappear. An expiry time alone does not prove it: the operator can sweep late, and cannot sweep a published leaf.
  */
-export async function exitIsOver(copy: ExitCopy, bitcoin: Pick<Bitcoin, 'getTxStatus' | 'getTxOutspends'>): Promise<boolean> {
-  if ((await look(bitcoin, copy.tip.txid))?.confirmed) return true
+export async function exitIsOver(copy: ExitCopy, bitcoin: Pick<Bitcoin, 'getTxStatus' | 'getTxOutspends' | 'getChainTip'>): Promise<boolean> {
+  const { height } = await bitcoin.getChainTip()
+  const final = (block: number | undefined) => block !== undefined && height - block + 1 >= FINAL_DEPTH
+  const newest = await look(bitcoin, copy.tip.txid)
+  if (newest?.confirmed && final(newest.blockHeight)) return true
   const saved = new Set(copy.txs.map(({ txid }) => txid))
   const possible = new Map<string, 'sent' | 'open' | 'never'>()
   for (const { txid, hex } of copy.txs) {
-    if (await look(bitcoin, txid)) {
+    const seen = await look(bitcoin, txid)
+    if (seen) {
+      if (!seen.confirmed || !final(seen.blockHeight)) return false
       possible.set(txid, 'sent')
       continue
     }
@@ -381,7 +391,11 @@ export async function exitIsOver(copy: ExitCopy, bitcoin: Pick<Bitcoin, 'getTxSt
     for (const [index, parent] of parents(tx).entries()) {
       const before = saved.has(parent) ? possible.get(parent) : 'sent'
       // The transaction itself is not there, so a spent output went to a different one.
-      if (before === 'never' || (before === 'sent' && (await bitcoin.getTxOutspends(parent))[tx.getInput(index).index!]?.spent)) state = 'never'
+      if (before === 'never') state = 'never'
+      if (before !== 'sent') continue
+      // The explorers show the block of the spend. The SDK type does not name it. Without a block, it is not final.
+      const spend = (await bitcoin.getTxOutspends(parent))[tx.getInput(index).index!] as { spent: boolean; status?: { block_height?: number } } | undefined
+      if (spend?.spent && final(spend.status?.block_height)) state = 'never'
     }
     possible.set(txid, state)
   }

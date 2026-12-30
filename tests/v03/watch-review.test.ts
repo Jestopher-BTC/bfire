@@ -1,7 +1,8 @@
 /**
  * Grok's adversarial tests for the review of PR #148 (the watcher). Each one failed on c3ad58f, unless marked as a check
  * that passes. Two changes: the watcher now needs the pinned operator keys, and N3b runs until the settlement is on
- * Bitcoin. Four transactions remain there, one for each block, so one more round was not sufficient.
+ * Bitcoin. Four transactions remain there, one for each block, so one more round was not sufficient. The chain tip is
+ * at height 100, so that a confirmed transaction is final.
  */
 import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
@@ -64,7 +65,7 @@ const bitcoin = {
   },
   getRawTransaction: async () => hexToBytes(data.batch),
   getTxOutspends: async () => [{ spent: false }],
-  getChainTip: async () => ({ height: 1, time: now, hash: '' }),
+  getChainTip: async () => ({ height: 100, time: now, hash: '' }),
   getFeeRate: async () => feeRate,
   broadcastTransaction: async (parent: string) => {
     onSend()
@@ -180,7 +181,7 @@ describe('review of #148', () => {
     await watcher.tick()
     expect(store.trades.size).toBe(1)
     for (let i = 0; i < 10; i++) { mine(); await watcher.tick() }
-    expect(onChain.get(data.paid)).toBeDefined()
+    expect(onChain.get(data.paid)).toBe(true)
   })
 
   it('check (passes): the #145 fee total is fixed, the whole defense stays under half of the trade value at 1,000 sat/vB', async () => {

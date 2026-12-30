@@ -7,7 +7,7 @@
  */
 import type { OnchainProvider } from '@arkade-os/sdk'
 import { bondScript, type BondScriptTerms } from '../../src/ark/bondEscrow1/contract'
-import { DEFENSE_FEE_SHARE, defendExit, exitIsOver, planFromCopy, saveExit, tipOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
+import { DEFENSE_FEE_SHARE, defendExit, exitIsOver, planFromCopy, saveExit, tipOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeOptions, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
 import type { Outpoint } from '../../src/ark/bondEscrow1/transactions'
 import { bytesToHex } from '../../src/lib/bytes'
 
@@ -21,6 +21,8 @@ export interface Watched {
   checkedAt: number
   /** The step that waits for a block, and the fee rate that this device gave it. */
   waiting?: { txid: string; since: number; rate: number }
+  /** Bitcoin refused a fee transaction, so the next one pays at least this rate. */
+  floor?: number
   /** The last alert, so that each one goes out one time. */
   told?: string
 }
@@ -87,6 +89,9 @@ const MIN_WATCH = 35 * DAY
 /** After this time without a block for a step, pay a higher fee. */
 const SLOW = 3_600
 const RAISE = 1.5
+
+/** Bitcoin saw the transaction and did not take it. A network fault, a missing input or a known transaction is different: a higher fee does not help. */
+const isRefusal = (error: unknown) => !(error instanceof TypeError) && !/timeout|missing|already|-25\b|-27\b/i.test(String(error))
 
 export const tradeId = ({ txid, vout }: Outpoint) => `${txid}-${vout}`
 
@@ -202,16 +207,34 @@ export class Watcher {
       },
     }
     const maxFee = this.maxFee(trade)
-    let step = await defendExit(trade.plan, bitcoin, fees, { maxFee })
     const now = this.clock()
+    /**
+     * A refusal must raise the rate. An attacker can send our next transaction first, with a large fee transaction that
+     * pays just less than what confirms. Bitcoin then takes ours only if it pays more in total.
+     */
+    const attempt = async (options: FeeOptions): Promise<ExitStep> => {
+      try {
+        const result = await defendExit(trade.plan, bitcoin, fees, { maxFee, ...options, ...(trade.floor ? { urgent: true } : {}) })
+        if (result.kind === 'published') delete trade.floor
+        return result
+      } catch (error) {
+        if (used > 0 && isRefusal(error)) {
+          trade.floor = used * RAISE
+          // Try again soon, and not after one more hour.
+          if (trade.waiting) trade.waiting.since = now - SLOW + RETRY
+        }
+        throw error
+      }
+    }
+    const rateFrom = async (lowest: number) => Math.max((await this.parts.bitcoin.getFeeRate()) ?? 1, lowest, trade.floor ?? 0)
+    let step = await attempt(trade.floor ? { rate: await rateFrom(0) } : {})
     if (step.kind === 'waiting') {
       const { txid } = step
       if (trade.waiting?.txid !== txid) trade.waiting = { txid, since: now, rate: 0 }
       if (now - trade.waiting.since >= SLOW) {
-        const rate = Math.max(await this.parts.bitcoin.getFeeRate() ?? 1, trade.waiting.rate * RAISE)
-        // If this fails, the first fee transaction is still there. Try again after the same time.
+        const rate = await rateFrom(trade.waiting.rate * RAISE)
         trade.waiting.since = now
-        step = await defendExit(trade.plan, bitcoin, fees, { maxFee, rate, replace: true })
+        step = await attempt({ rate, replace: true })
       }
     }
     if (step.kind === 'published') trade.waiting = { txid: step.txid, since: now, rate: used }

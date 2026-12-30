@@ -252,6 +252,7 @@ describe('live offers require an account', () => {
     expect(screen.queryByRole('button', { name: 'Send offer' })).toBeNull()
     expect(document.querySelector('[data-live-offer-gate="true"]')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Create an account to make an offer' })).toBeTruthy()
+    expect(document.querySelector('[data-live-offer-gate="true"]')?.contains(screen.getByRole('button', { name: 'Copy share link' }))).toBe(true)
     expect(storedTrades()).toHaveLength(0)
   })
 

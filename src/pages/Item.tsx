@@ -350,14 +350,11 @@ export function ItemPage() {
                   session={session}
                   accountReady={accountReady}
                   busy={busy}
+                  copied={copied}
                   onSwitchToLive={() => void switchToLiveForOffer()}
                   onFinishAccount={finishLiveAccountSetup}
+                  onCopyShare={() => void copyShareLink()}
                 />
-                <div className="hero-actions item-actions">
-                  <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
-                    {copied ? 'Copied ✓' : 'Copy share link'}
-                  </button>
-                </div>
               </>
             ) : (
               <>

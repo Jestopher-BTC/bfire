@@ -75,8 +75,10 @@ describe('copies', () => {
     expect(openCopyWrap(copies[0]!, t.seller.keys.secret('copy'), t.seller.keys.publicKey('copy'))).toBeNull()
     const stranger = generateSecretKey()
     const fake = wrapCopy({
-      payload: opened!.payload as never, secret: stranger, self: t.buyer.keys.publicKey('copy'), keepUntil: NOW, now: NOW,
+      payload: { v: 1, ...opened!.payload } as never, secret: stranger, self: t.buyer.keys.publicKey('copy'), keepUntil: NOW, now: NOW,
     })
+    expect(openCopyWrap(fake[0]!, t.buyer.keys.secret('copy'), t.buyer.keys.publicKey('copy'))).toBeNull()
+    await t.buyer.desk.restore()
     expect(await t.buyer.desk.receive(fake[0]!)).toBeNull()
   }, 60_000)
 

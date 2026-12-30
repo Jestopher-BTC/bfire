@@ -20,10 +20,17 @@ describe('draft of #157', () => {
     for (const wrap of offers) await t.seller.desk.receive(wrap)
     for (let i = 0; i < 3; i++) { await t.seller.desk.tick(); t.now += 15 }
     const copies = t.queue.filter((wrap) => wrap.tags[0]![1] === copyKey(t.seller))
+    expect(copies).toEqual([])
+    const kept = (await t.seller.store.trades())[0]!
     t.now = NOW + 1_000
     await t.seller.desk.tick()
     expect(await t.seller.store.trades()).toHaveLength(0)
-    for (const wrap of copies) await t.seller.desk.receive(wrap)
+    const { wrapCopy } = await import('../../src/state/v03/copies')
+    const made = wrapCopy({
+      payload: { v: 1, trade: kept.id, state: { n: 1, role: 'seller', peer: kept.peer, relays: kept.relays, tradeKeyName: kept.tradeKeyName, contractKeyName: kept.contractKeyName, listing: kept.listing, lockApproved: false, attempts: [], fallbacks: {}, offer: kept.offerRumor } },
+      secret: t.seller.keys.secret('copy'), self: t.seller.keys.publicKey('copy'), keepUntil: NOW, now: NOW,
+    })
+    for (const wrap of made) await t.seller.desk.receive(wrap)
     await t.seller.desk.tick()
     expect((await t.seller.store.trades()).length).toBe(0)
   }, 120_000)

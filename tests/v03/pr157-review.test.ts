@@ -43,7 +43,7 @@ describe('review of #157', () => {
     await t.buyer.desk.receive(state[0]!)
     // runDesk calls inboxes() in each turn, before tick(). If it throws, no trade of this user continues.
     await expect(t.buyer.desk.inboxes()).resolves.toBeDefined()
-    await expect(t.buyer.desk.list()).resolves.toBeDefined()
+    await expect(t.buyer.desk.list()).resolves.toHaveLength(1)
   }, 60_000)
 
   it('R2: a restore from the seed alone knows a relay to read the copies from', async () => {
@@ -66,6 +66,7 @@ describe('review of #157', () => {
     const wraps = [...t.published.filter((wrap) => !own(wrap)), ...t.published.filter(own)]
     await fromRelay(t, t.seller, wraps, new Set())
     expect(await t.seller.state()).toBe('locked')
+    expect((await t.seller.view()).record.received.some((message) => message.type === 'lock')).toBe(true)
   }, 60_000)
 
   it('R4: opening an offer does not overwrite an answer that is in progress on another offer', async () => {

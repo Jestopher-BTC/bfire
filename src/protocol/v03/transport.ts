@@ -91,7 +91,12 @@ export function openTradeRumor(wrap: NostrEvent, secret: Uint8Array, self: strin
 /** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade message. */
 export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string): TradeMessage | null {
   const rumor = openTradeRumor(wrap, secret, self)
-  return rumor ? parseRumor(rumor) : null
+  if (!rumor) return null
+  try {
+    return parseRumor(rumor)
+  } catch {
+    return null
+  }
 }
 
 export function parseRumor(rumor: Rumor): TradeMessage | null {

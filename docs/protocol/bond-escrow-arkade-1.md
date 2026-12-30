@@ -150,7 +150,7 @@ The times and values in checks 1, 3 and 4 MUST come from the app's own query to 
 
 **Last lock time.** This is `deadline - 86400`. An accepted trade lapses at this time if the funds are not locked.
 
-**Retry and withdrawal.** Both parties use the same `attempt` number in one transaction. A signed attempt stays valid until one of its coins is spent. A new attempt has a higher `attempt` number. It MUST include at least one of the same party's coins from each attempt that the party signed. Only one attempt can then succeed. To withdraw after signing, a party spends one of its own coins from that attempt to itself. The app MUST do this for each signed attempt before it marks a lapsed trade as Ended.
+**Retry and withdrawal.** Both parties use the same `attempt` number in one transaction. A signed attempt stays valid until one of its coins is spent. A new attempt has a higher `attempt` number. It MUST include at least one of the same party's coins from each attempt that the party signed, unless the operator shows that a different transaction already spent a coin of that attempt. Only one attempt can then succeed. To withdraw after signing, a party spends one of its own coins from that attempt to itself. The app MUST do this for each signed attempt before it marks a lapsed trade as Ended.
 
 ## 6. Status
 

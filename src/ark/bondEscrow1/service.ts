@@ -72,6 +72,14 @@ export class BondService {
     })
   }
 
+  /** The transaction that spent this coin, or null while the coin is unspent. An unknown coin throws. */
+  async spender(coin: Outpoint): Promise<string | null> {
+    const [live] = await this.find([coin])
+    if (!live) throw new Error('The operator does not show this coin')
+    if (!isVtxoSpent(live)) return null
+    return live.arkTxId || live.spentBy || live.settledBy || 'unknown'
+  }
+
   /**
    * Follow the funds from the lock transaction to where they are now.
    * `amendments` gives the contracts that this device knows for the current terms.

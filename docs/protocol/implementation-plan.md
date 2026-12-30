@@ -22,7 +22,7 @@ The specs are [BFire Protocol v0.3](bfire-protocol-v0.3.md) and [bond-escrow-ark
 | Contract | `src/ark/bondEscrow1` | Pinned operators, limits, contract address, transactions, signing order, contract status. |
 | Operator service (new) | `src/ark/bondEscrow1/service.ts` | Reads and submits to the Arkade operator. |
 | Exit (new) | `src/ark/bondEscrow1/exit.ts` | Saves and publishes the path to Bitcoin. Watches for replaced contract outputs. |
-| Trade store (new) | `src/state/v03` | Saves the trade record before each signature. Sends and repeats messages. |
+| Trade store (new) | `src/state/v03` | Saves the trade record before each signature. Sends and repeats messages. See `src/state/v03/README.md`. |
 | Interface (new) | `src/components/v03` | The screens. |
 
 `readTrade` calculates a trade from its messages, the contract and the clock. The result is the same for any message order. This replaces the counters, acknowledgements and resync messages of v0.2.
@@ -38,7 +38,8 @@ Each package is one pull request.
 | 3 | Operator service, and a script that runs funded trades on Mutinynet | Claude | Grok | 1. **Done** |
 | 3b | Exit to Bitcoin: save the exit copy, publish it with fees, and watch for replaced contract outputs and checkpoints | Claude | Grok | 3. **Done** |
 | 3c | Watcher service | Claude | Grok | 3b. **Code ready** |
-| 4 | Trade store, message sending, backup and restore. It saves the exit copy, runs the watch, and tells the user if no device can watch | Claude | Grok | 3b |
+| 4 | Trade store, message sending, backup and restore. It saves the exit copy and tells the watcher | Claude | Grok | 3b, 3c. **Code ready** |
+| 4b | Bitcoin wallet for exit fees in the app, the agreed payout on Bitcoin, and the defense by the app itself | Claude | Grok | 4 |
 | 5 | Listings: v0.3 tags beside v0.2 tags, required expiry, relist | Grok | Claude | 1 |
 | 6 | Screens: offer, lock, release, refund, amend, early payout. Behind the `v03Trades` switch, off by default | Grok | Claude | 2, 3, 4 |
 | 7 | `bfire-mcp`: v0.3 offers in dry-run mode | Grok | Claude | 1 |
@@ -75,7 +76,11 @@ Bitcoin-for-cash offers stay in Practice mode. v0.3 covers goods only.
 | The app exits too early, pays too much, or trusts a false batch | Grok's proofs in `exit-adversarial.test.ts`. 20 more rules broken on purpose | Pass. 18 caught at once, 1 got a direct test, 1 repeats a check in the SDK. The total fee limit has 8 more: 6 caught at once, 2 got a direct test |
 | The operator takes a published checkpoint | Each checkpoint of a real path published by another person | Pass: only the next transaction goes out |
 | The watcher fails, pays too much, or trusts a false request | `watch.test.ts`: restarts, no operator, network faults, limits. 36 rules broken on purpose | Pass. 27 caught at once, 8 got a direct test. The last one only delays a repeat check |
-| App restart between "save" and "send" | Stop the app at each step of the trade store | Package 4 |
+| App restart between "save" and "send" | `desk.test.ts`: stop the app at each save, message and submission of a full trade, for both traders | Pass |
+| Two tabs or a lost answer make two locks | Two desks on one store, an operator that hides a lock, lost answers, 12 seeds with 40% message loss | Pass |
+| A failed lock leaves a signature that still works | The seller takes a coin back, a late buyer, coins spent elsewhere, refusal and lapse | Pass |
+| A hostile trader fills the storage or changes its coins | 200 core messages, 1,000 extension messages and 100 open offers at most | Pass |
+| An old backup forgets a signature | All coins move one time, and a restored trade starts no lock | Pass |
 
 The offline operator reads the signers and the time locks from the scripts, checks real signatures and keeps the total constant. It cannot prove what the live operator and Bitcoin accept. Gate B proves that.
 
@@ -168,7 +173,6 @@ Keep the v0.2 settlement and recovery code for at least 90 days after the drain.
 | **Main network relay.** No test shows yet that main network nodes relay these version 3 transactions without a fee, together with their fee transaction. | Claude | Gate D |
 | **Fee coins.** The exit and the watch need confirmed coins on Bitcoin for the miner fees. The app has no such wallet yet. | Claude | Package 4 |
 | Register `kind 3402` for trade messages, and choose a new kind for receipts | Grok | Package 8 |
-| A limit on the number of messages for each trade, so that a hostile trader cannot slow the app | Claude | Package 4 |
 | The Arkade SDK version stays pinned. A change must keep the test vectors the same. | Both | Always |
 | Correct the essay. In v0.3, a listing cannot name its own trail fund, and both traders sign the timeout payment before the lock. | Jesse | Publication |
 

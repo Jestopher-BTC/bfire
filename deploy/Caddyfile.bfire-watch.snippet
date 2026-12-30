@@ -1,4 +1,9 @@
 # Put this in the bfire.org site block, above the static PWA handler.
-handle /watch/v1/* {
+# Only the request to watch a trade is public. Read the health on the server itself.
+@bfire_watch {
+	method POST
+	path /watch/v1/trades
+}
+handle @bfire_watch {
 	reverse_proxy 127.0.0.1:8797
 }

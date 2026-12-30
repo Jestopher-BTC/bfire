@@ -23,19 +23,22 @@ Then, on the server. Node 22 or newer is necessary.
 ```bash
 sudo mkdir -p /opt/bfire-watch && sudo cp /tmp/index.js /opt/bfire-watch/index.mjs
 sudo cp /tmp/bfire-watch.service /etc/systemd/system/
-sudo install -d -o deploy -g deploy -m 700 /var/lib/bfire-watch
-sudo -u deploy STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs init
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin bfire-watch
+sudo install -d -o bfire-watch -g bfire-watch -m 700 /var/lib/bfire-watch
+sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs init
 sudo systemctl enable --now bfire-watch
 curl -s http://127.0.0.1:8797/watch/v1/health
 ```
+
+The service has its own user. Its folder has the key of the fee wallet, so no other service or login can read it.
 
 `init` makes the key of the fee wallet on the server and shows its address. Send **three separate payments** to that address: a higher fee for a step that waits needs a coin that is not in use. Add the text of `deploy/Caddyfile.bfire-watch.snippet` to the `bfire.org` block, and reload Caddy.
 
 Back up `/var/lib/bfire-watch`. It has the key of the fee wallet and the saved paths. If the operator is gone, only a saved path can protect a trade.
 
 ```bash
-sudo -u deploy STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs status
-sudo -u deploy STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs withdraw ADDRESS
+sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs status
+sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs withdraw ADDRESS
 ```
 
 ## Settings
@@ -56,11 +59,21 @@ sudo -u deploy STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.mjs wi
 
 ## Web address
 
-- `POST /watch/v1/trades` with `{"txid": "...", "vout": 0}` gives `{"watching": true, "until": 1801610492}`. Repeat it freely. Send it again after each amendment and after the settlement.
-- `GET /watch/v1/health` gives status 200, or 503 if a check is late, a file is damaged or the fee wallet is low.
+- `POST /watch/v1/trades` gives `{"watching": true, "until": 1801610492}`. Repeat it freely. Send it again after each amendment and after the settlement.
+- `GET /watch/v1/health` gives status 200, or 503 if a check is late, a file is damaged or the fee wallet is low. It is only for the server itself. Caddy does not show it to the public.
+
+```json
+{
+  "txid": "...", "vout": 0,
+  "terms": { "buyer": "...", "seller": "...", "deadline": 1798560518, "exitDelay": 605184 }
+}
+```
+
+`terms` has the two script keys (`signers` of the contract), the deadline and the exit delay. The watcher calculates the contract output from them and the pinned operator key, and refuses a different output. The script keys are new for each trade, so they do not show who the traders are. A new lock needs `terms`. An amendment or a settlement can leave them out, because its path shows the contract output that it spends.
 
 ## Known limits
 
 - **An attacker can waste fees.** A person who trades with themselves can make the watcher pay miner fees. They gain nothing, but they can use the day limit. The limit for each trade, the day limit and the size of the wallet bound this. The traders' own apps do not use this limit.
-- **An attacker can fill the list.** Each entry needs a real coin of `MIN_TRADE_SATS` or more, and one address can add 60 in one hour.
+- **An attacker can fill the list.** A person can lock their own coins in a contract with themselves. Each entry needs a real contract output of `MIN_TRADE_SATS` or more, and one address can add 60 in one hour.
+- **A trade can stay after its expiry.** The watch ends when Bitcoin shows that nothing can come back, and not at the time that the operator reports. If the operator does not sweep the coins, the trade stays in the list.
 - **A small trade can cost too much to protect.** At high fees, half of the value does not pay for the path. The watcher then sends an alert.

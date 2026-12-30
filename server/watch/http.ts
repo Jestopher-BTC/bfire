@@ -1,5 +1,5 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
-import { Refused, type Watcher } from './watcher'
+import { Refused, type Terms, type Watcher } from './watcher'
 
 const MAX_BODY = 512
 const HOUR = 3_600_000
@@ -29,7 +29,20 @@ function outpoint(value: unknown) {
   return { txid, vout: vout as number }
 }
 
-/** `POST /watch/v1/trades` with `{txid, vout}`, and `GET /watch/v1/health`. No request shows which trades exist. */
+const whole = (value: unknown, max: number): value is number => Number.isInteger(value) && (value as number) > 0 && (value as number) <= max
+
+function contractTerms(value: unknown): Terms | undefined {
+  const { terms } = value as { terms?: Record<string, unknown> }
+  if (terms === undefined) return undefined
+  const { buyer, seller, deadline, exitDelay } = terms ?? {}
+  // A lock time below 500,000,000 is a block height, and the contract uses seconds.
+  if (![buyer, seller].every((key) => typeof key === 'string' && /^[0-9a-f]{64}$/.test(key)) || !whole(deadline, 0xffffffff) || deadline < 500_000_000 || !whole(exitDelay, 0xffff * 512)) {
+    throw new Refused(400, 'The contract terms are not valid')
+  }
+  return { buyer: buyer as string, seller: seller as string, deadline, exitDelay }
+}
+
+/** `POST /watch/v1/trades` with `{txid, vout, terms?}`, and `GET /watch/v1/health`. No request shows which trades exist. */
 export function createWatchServer(watcher: Pick<Watcher, 'add' | 'health'>, damaged: string[] = [], log: (text: string) => void = () => {}): Server {
   const seen = new Map<string, number>()
   const timer = setInterval(() => seen.clear(), HOUR)
@@ -55,10 +68,12 @@ export function createWatchServer(watcher: Pick<Watcher, 'add' | 'health'>, dama
     const count = (seen.get(from) ?? 0) + 1
     seen.set(from, count)
     if (count > PER_ADDRESS) throw new Refused(429, 'Too many requests. Try again in one hour')
-    const tip = outpoint(await body(request))
+    const sent = await body(request)
+    const tip = outpoint(sent)
+    const terms = contractTerms(sent)
     if (waiting >= MAX_WAITING) throw new Refused(503, 'The watcher is busy. Try again')
     waiting++
-    const turn = last.then(() => watcher.add(tip))
+    const turn = last.then(() => watcher.add(tip, terms))
     last = turn.catch(() => {})
     try {
       answer(response, 200, { watching: true, ...(await turn) })

@@ -69,7 +69,7 @@ async function run() {
   const wallet = await feeWallet()
   const store = openStore(STATE)
   for (const path of store.damaged) tell(`Cannot read ${path}. This trade is not watched.`)
-  const watcher = new Watcher({ store, source: new RestIndexerProvider(pin!.operator), bitcoin, wallet, limits, tell })
+  const watcher = new Watcher({ store, source: new RestIndexerProvider(pin!.operator), bitcoin, wallet, limits, tell, operators: OPERATOR_PINS[network].map(({ operatorKey }) => operatorKey) })
   const port = number('PORT', 8797)
   const host = env.HOST ?? '127.0.0.1'
   createWatchServer(watcher, store.damaged, log).listen(port, host, () => log(`Watching ${store.trades.size} trades on ${network}. Listening on ${host}:${port}. Fee wallet ${wallet.address}`))

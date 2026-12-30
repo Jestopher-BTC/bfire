@@ -35,6 +35,27 @@ export function exitTimelock(exitDelay: number): RelativeTimelock {
   return { value: BigInt(exitDelay), type: exitDelay >= 512 ? 'seconds' : 'blocks' }
 }
 
+/** What the contract output commits to. The keys are the tweaked script keys, in hex. */
+export interface BondScriptTerms {
+  buyer: string
+  seller: string
+  operator: string
+  deadline: number
+  exitDelay: number
+}
+
+/** The scripts and the output from these terms alone. A server can check an output with them, and learns nothing else about the trade. */
+export function bondScript(terms: BondScriptTerms) {
+  const [buyer, seller, operator] = [terms.buyer, terms.seller, terms.operator].map(keyBytes) as [Uint8Array, Uint8Array, Uint8Array]
+  const exitDelay = exitTimelock(terms.exitDelay)
+  const scripts = {
+    settle: MultisigTapscript.encode({ pubkeys: [buyer, seller, operator] }).script,
+    expire: CLTVMultisigTapscript.encode({ pubkeys: [buyer, seller, operator], absoluteTimelock: BigInt(terms.deadline) }).script,
+    exit: CSVMultisigTapscript.encode({ pubkeys: [buyer, seller], timelock: exitDelay }).script,
+  }
+  return { scripts, script: new VtxoScript([scripts.settle, scripts.expire, scripts.exit]), exitDelay }
+}
+
 /**
  * Build the contract from the agreement alone. It needs no network and no compiler.
  * Every path needs both traders, and Bitcoin itself enforces every rule.
@@ -46,18 +67,9 @@ export function buildBondContract(agreement: Agreement): BondContract {
   const params = bondParams(agreement)
   const hash = agreementHash(agreement)
   // BIP 341 tweak: the script keys commit to the agreement, so no signature fits another agreement.
-  const tweak = (key: string) => taprootTweakPubkey(keyBytes(key), keyBytes(hash))[0]
-  const buyer = tweak(partyData(agreement.buyer).key)
-  const seller = tweak(partyData(agreement.seller).key)
-  const operator = keyBytes(params.operatorKey)
-  const exitDelay = exitTimelock(params.exitDelay)
-
-  const scripts = {
-    settle: MultisigTapscript.encode({ pubkeys: [buyer, seller, operator] }).script,
-    expire: CLTVMultisigTapscript.encode({ pubkeys: [buyer, seller, operator], absoluteTimelock: BigInt(params.deadline) }).script,
-    exit: CSVMultisigTapscript.encode({ pubkeys: [buyer, seller], timelock: exitDelay }).script,
-  }
-  const script = new VtxoScript([scripts.settle, scripts.expire, scripts.exit])
+  const tweak = (key: string) => bytesToHex(taprootTweakPubkey(keyBytes(key), keyBytes(hash))[0])
+  const signers = { buyer: tweak(partyData(agreement.buyer).key), seller: tweak(partyData(agreement.seller).key) }
+  const { scripts, script, exitDelay } = bondScript({ ...signers, operator: params.operatorKey, deadline: params.deadline, exitDelay: params.exitDelay })
   const leafScripts = {
     settle: bytesToHex(scripts.settle),
     expire: bytesToHex(scripts.expire),
@@ -68,10 +80,10 @@ export function buildBondContract(agreement: Agreement): BondContract {
     hash,
     script,
     pkScript: script.pkScript,
-    address: script.address(networks[params.network].hrp, operator).encode(),
+    address: script.address(networks[params.network].hrp, keyBytes(params.operatorKey)).encode(),
     total: lockedTotal(agreement),
     exitDelay,
-    signers: { buyer: bytesToHex(buyer), seller: bytesToHex(seller) },
+    signers,
     leaves: {
       settle: script.findLeaf(leafScripts.settle),
       expire: script.findLeaf(leafScripts.expire),

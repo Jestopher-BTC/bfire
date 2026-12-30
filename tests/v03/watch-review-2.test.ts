@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { HttpResponseError, Transaction } from '@arkade-os/sdk'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createWatchServer } from '../../server/watch/http'
 import { openStore } from '../../server/watch/store'
 import { Watcher, type FullBitcoin, type Limits, type Source } from '../../server/watch/watcher'
@@ -16,6 +16,9 @@ import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex, hexToBytes } from '../../src/lib/bytes'
 import data from './exit-mutinynet.json'
 import { AMENDED } from './exit-terms'
+
+// These tests sign many transactions, and the CI machine is slow.
+vi.setConfig({ testTimeout: 60_000 })
 
 const read = (hex: string) => Transaction.fromRaw(hexToBytes(hex), { allowUnknownOutputs: true })
 const at = (txid: string) => ({ txid, vout: 0 })

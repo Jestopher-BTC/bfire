@@ -41,11 +41,11 @@ function walletFor(wallet: ManagedArkWallet): DeskWallet {
   }
 }
 
-/** The watcher needs the contract terms only for an open output (server/watch/README.md). */
-export async function askWatcher(url: string, output: { txid: string; vout: number }, contract?: BondContract): Promise<void> {
-  const terms = contract && { ...contract.signers, deadline: bondParams(contract.agreement).deadline, exitDelay: bondParams(contract.agreement).exitDelay }
+/** The watcher checks the output against these terms (server/watch/README.md). */
+export async function askWatcher(url: string, output: { txid: string; vout: number }, contract: BondContract): Promise<void> {
+  const { deadline, exitDelay } = bondParams(contract.agreement)
   const response = await fetch(`${url}/watch/v1/trades`, {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...output, ...(terms ? { terms } : {}) }), signal: AbortSignal.timeout(25_000),
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ...output, terms: { ...contract.signers, deadline, exitDelay } }), signal: AbortSignal.timeout(25_000),
   })
   if (!response.ok) throw new Error(`The watcher answered ${response.status}`)
 }

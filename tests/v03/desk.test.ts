@@ -50,8 +50,11 @@ describe('a full trade', () => {
     await fullTrade(t)
     const { record } = await t.seller.view()
     expect(record).toMatchObject({ closed: true, place: { kind: 'settled', allocation: { buyer: 45_000, seller: 200_000 } } })
-    // The watcher got the lock and the amendment with their terms, and the settlement without.
-    expect(t.seller.watched.map(({ terms }) => terms)).toEqual([true, true, false])
+    // The watcher got the lock, the amendment and the settlement. The settlement has the terms of the output that it spent.
+    const [first, second, third] = t.seller.watched.map(({ terms }) => terms)
+    expect(t.seller.watched).toHaveLength(3)
+    expect(second).not.toBe(first)
+    expect(third).toBe(second)
     t.queue.length = 0
     await t.run(async () => t.now > NOW + 10 * 86_400, { seconds: 7_200, rounds: 200 })
     expect(t.queue).toEqual([])

@@ -79,7 +79,7 @@ export class Phone {
   steps = 0
   stopAt = Infinity
   private dead = { value: false }
-  watched: { txid: string; terms: boolean }[] = []
+  watched: { txid: string; terms: string }[] = []
   readonly t: Table
   readonly role: Role
   readonly me: Person
@@ -141,7 +141,7 @@ export class Phone {
         t.publish(wrap)
         this.count(dead)
       },
-      watch: async ({ txid }, contract) => void this.watched.push({ txid, terms: Boolean(contract) }),
+      watch: async ({ txid }, contract) => void this.watched.push({ txid, terms: contract.hash }),
       ...this.extra,
     }
   }

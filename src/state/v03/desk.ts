@@ -58,7 +58,7 @@ export interface DeskParts {
   /** For the exit copy. Without it, the trade works, but this device cannot leave Arkade alone. */
   exit?: { indexer: Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>; bitcoin: Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>; fees?: Omit<FeeWallet, 'paid'> }
   /** Tell the watcher about the newest output. */
-  watch?(output: { txid: string; vout: number }, contract?: BondContract): Promise<void>
+  watch?(output: { txid: string; vout: number }, contract: BondContract): Promise<void>
   clock?(): number
 }
 
@@ -755,8 +755,8 @@ export class Desk {
   /** Save the exit copy of the newest output, tell the watcher, and look on Bitcoin. A fault here never stops the trade. */
   private async protect(record: TradeRecord, status: ContractStatus, now: number): Promise<boolean> {
     const { exit, watch } = this.parts
-    const txid = status.kind === 'locked' ? status.coin.txid : status.kind === 'spent' ? status.txid : null
-    if (!txid) return false
+    if (status.kind !== 'locked' && status.kind !== 'spent') return false
+    const txid = status.kind === 'locked' ? status.coin.txid : status.txid
     const copied = !exit || record.exit?.tip.txid === txid
     const watched = !watch || record.watched === txid
     if (copied && watched && !exit?.fees) return true
@@ -766,7 +766,8 @@ export class Desk {
     try {
       if (exit && !copied) record.exit = await this.limit(saveExit(exit.indexer, { txid, vout: 0 }, exit.bitcoin), 4 * CALL_LIMIT_MS)
       if (watch && !watched) {
-        await this.limit(watch({ txid, vout: 0 }, status.kind === 'locked' ? status.contract : undefined))
+        // For a settlement, this is the contract output that it spent.
+        await this.limit(watch({ txid, vout: 0 }, status.contract))
         record.watched = txid
       }
       const step = await this.defend(record)

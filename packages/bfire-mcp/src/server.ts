@@ -13,6 +13,7 @@ import {
   handleStartTrade,
   type ToolResult,
 } from './handlers'
+import { handleV03StartTrade, handleV03ValidateOffer } from './v03Offers'
 import type { Runtime } from './runtime'
 import {
   createListingSchema,
@@ -26,6 +27,8 @@ import {
   snapToListSchema,
   startTradeSchema,
   updateDeliverySchema,
+  v03StartTradeSchema,
+  v03ValidateOfferSchema,
 } from './schemas'
 
 export const TOOL_NAMES = [
@@ -48,6 +51,8 @@ export const TOOL_NAMES = [
   'bfire_negotiate_discount',
   'bfire_confirm_release',
   'bfire_mutual_cancel',
+  'bfire_v03_start_trade',
+  'bfire_v03_validate_offer',
 ] as const
 
 function asContent(result: ToolResult) {
@@ -221,6 +226,25 @@ export function createBfireMcpServer(runtime: Runtime): McpServer {
       inputSchema: planSettlementSchema,
     },
     async (args) => asContent(await handlePlanSettlement(runtime, { ...args, action: 'cancel' })),
+  )
+
+  server.registerTool(
+    'bfire_v03_start_trade',
+    {
+      description:
+        'Build and validate a v0.3 offer with src/protocol/v03 and show the kind 3402 rumor that would be sent. dry_run defaults to true. This tool never publishes a v0.3 trade message, signs a lock, or sends funds.',
+      inputSchema: v03StartTradeSchema,
+    },
+    async (args) => asContent(await handleV03StartTrade(runtime, args)),
+  )
+  server.registerTool(
+    'bfire_v03_validate_offer',
+    {
+      description:
+        'Validate a v0.3 offer body or rumor with parseOfferBody. Optional seller party data builds the agreement. dry_run defaults to true. Never publishes, signs a lock, or sends funds.',
+      inputSchema: v03ValidateOfferSchema,
+    },
+    async (args) => asContent(await handleV03ValidateOffer(runtime, args)),
   )
 
   return server

@@ -126,6 +126,44 @@ export const snapImageInputSchema = z.union([
     .strict(),
 ])
 
+export const v03StartTradeSchema = {
+  naddr: z.string().min(1),
+  payout: z.string().min(1).describe('Buyer Arkade payout address for this trade. Must match the listing operator.'),
+  price: z.number().int().positive().optional().describe('Offer price in sats. Defaults to the listing sat price.'),
+  contract: z.string().optional().describe('Contract profile id. Defaults to the listing first choice.'),
+  buyerDeposit: z.number().int().positive().optional(),
+  sellerDeposit: z.number().int().positive().optional(),
+  deadline: z.number().int().positive().optional().describe('Unix seconds. Defaults to now plus the listing window.'),
+  expires: z.number().int().positive().optional().describe('Unix seconds. Must not be after the listing expiration.'),
+  relays: z.array(z.string()).min(1).max(3).optional().describe('Buyer relays for trade messages. Defaults to the listing relays.'),
+  ext: z.record(z.string(), z.unknown()).optional(),
+  dry_run: dryRunSchema,
+}
+
+export const v03ValidateOfferSchema = {
+  body: z.record(z.string(), z.unknown()).optional().describe('Offer body to validate.'),
+  rumor: z
+    .object({
+      id: z.string(),
+      pubkey: z.string(),
+      created_at: z.number(),
+      kind: z.number(),
+      tags: z.array(z.array(z.string())),
+      content: z.string(),
+    })
+    .optional()
+    .describe('Unsigned kind 3402 offer rumor.'),
+  naddr: z.string().optional().describe('When set, check the offer against this listing.'),
+  seller: z
+    .object({
+      key: z.string(),
+      contract: z.object({ key: z.string(), payout: z.string() }),
+    })
+    .optional()
+    .describe('Optional seller party data. When set, the tool also builds and checks the agreement.'),
+  dry_run: dryRunSchema,
+}
+
 export const snapToListSchema = {
   images: z
     .array(snapImageInputSchema)

@@ -42,6 +42,8 @@ export interface CopyState {
   /** The user asked to publish on Bitcoin. A restart continues from here. */
   leaving?: { operatorGone: boolean }
   deadlineLimit?: number
+  /** The miner-fee cap that the user raised for this trade. Optional: old copies have none. */
+  feeCap?: number
   opened?: boolean
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */
   offer?: Rumor

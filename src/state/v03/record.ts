@@ -87,6 +87,8 @@ export interface TradeRecord {
   operatorAway?: number
   /** The latest deadline that the user approved in advance. */
   deadlineLimit?: number
+  /** The miner-fee cap that the user raised for this trade, in sats. Optional: old records have none. */
+  feeCap?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
   /** The newest state copy that this device wrote or restored. */

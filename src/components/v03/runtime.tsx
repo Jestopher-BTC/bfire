@@ -11,6 +11,7 @@ import { activeRelays } from '../../nostr/relayList'
 import { setReservedV03Coins, setV03DeskLoaded } from '../../ark/v03Reserved'
 import { currentV02TradesAwaitingLock } from '../../lib/v02AwaitingLock'
 import { markV03BackupSaved } from '../../lib/v03Backup'
+import { setV03FeeWalletMarked, v03FeeWalletMarked } from '../../lib/v03FeeWallet'
 import { setV03OpenTradeCount, v03OpenTradesMarked, v03OpenWorkCount } from '../../lib/v03OpenTrades'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
@@ -83,7 +84,7 @@ export function V03Runtime() {
   const [switchOn, setSwitchOn] = useState(v03TradesEnabled)
   useEffect(() => subscribeV03Trades(() => setSwitchOn(v03TradesEnabled())), [])
   useEffect(() => {
-    if ((!v03TradesEnabled() && !v03OpenTradesMarked(user)) || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
+    if ((!v03TradesEnabled() && !v03OpenTradesMarked(user) && !v03FeeWalletMarked(user)) || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
       setDesk(null)
       setV03DeskLoaded(false)
       publish({ ...empty, fault: current.fault })
@@ -110,6 +111,7 @@ export function V03Runtime() {
     const stop = runDesk(live, (error) => publish({ ...current, fault: error instanceof Error ? error.message : String(error) }))
     const off = live.onChange(() => { void sync(live, user, seedHex, relays) })
     void sync(live, user, seedHex, relays)
+    void markFeeWallet(live, user)
     const timer = window.setInterval(() => void sync(live, user, seedHex, relays), 5_000)
     return () => {
       off()
@@ -135,6 +137,15 @@ export function V03Runtime() {
   }, [desk, listings, session?.pubkey, switchOn])
 
   return <V03Banners />
+}
+
+async function markFeeWallet(desk: Desk, user: string) {
+  try {
+    const fees = await desk.feeWallet()
+    setV03FeeWalletMarked(user, Boolean(fees && fees.balance > 0))
+  } catch {
+    // A fee-wallet read fault must not stop the trades.
+  }
 }
 
 async function sync(desk: Desk, user: string, seedHex: string, relays: string[]) {

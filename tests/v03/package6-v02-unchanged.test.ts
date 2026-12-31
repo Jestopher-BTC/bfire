@@ -43,4 +43,11 @@ describe('package 6 leaves v0.2 unchanged while the switch is off', () => {
     expect(read('src/lib/v03Trades.ts')).toMatch(/export function v03TradesEnabled/)
     expect(read('src/lib/v03Trades.ts')).toMatch(/export function setV03TradesEnabled/)
   })
+
+  it('does not start the desk for fee recovery unless this wallet already marked fee coins', () => {
+    const runtime = read('src/components/v03/runtime.tsx')
+    expect(runtime).toMatch(/v03FeeWalletMarked/)
+    expect(runtime.indexOf('v03FeeWalletMarked')).toBeLessThan(runtime.indexOf('browserDesk('))
+    expect(read('src/components/v03/gate.tsx')).toMatch(/v03FeeWalletMarked/)
+  })
 })

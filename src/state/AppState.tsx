@@ -58,6 +58,7 @@ import {
   setListingRestock as publishListingRestock,
   setListingStatus as publishListingStatus,
 } from '../lib/markListingSold'
+import { relistListing as publishListingRelist } from '../lib/relistListing'
 import { loadJson, removeKey, saveJson, STORAGE_KEYS } from '../lib/storage'
 import { migrateToV02 } from '../lib/migrate'
 import { markOnboardingComplete, needsOnboarding } from '../lib/onboarding'
@@ -146,6 +147,7 @@ interface AppStateValue {
   markListingSold: (listing: Listing, options?: { localOnly?: boolean }) => Promise<Listing>
   setListingStatus: (listing: Listing, status: ListingStatus, options?: { localOnly?: boolean }) => Promise<Listing>
   setListingRestock: (listing: Listing, restock: boolean, options?: { localOnly?: boolean }) => Promise<Listing>
+  relistListing: (listing: Listing) => Promise<Listing>
   trade: TradeState | null
   setTrade: (trade: TradeState | null) => void
   trades: StoredTrade[]
@@ -614,6 +616,20 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         return next
       }
       const next = await publishListingRestock(listing, restock, currentSession, customRelaysRef.current)
+      rememberListingUpdate(next)
+      return next
+    },
+    [rememberListingUpdate],
+  )
+
+  const relistListing = useCallback(
+    async (listing: Listing) => {
+      const currentSession = sessionRef.current
+      if (!currentSession) throw new Error('Sign in before listing this item again.')
+      if (listing.pubkey !== currentSession.pubkey) {
+        throw new Error('Only the seller can list this item again.')
+      }
+      const next = await publishListingRelist(listing, currentSession, customRelaysRef.current)
       rememberListingUpdate(next)
       return next
     },
@@ -1616,6 +1632,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markListingSold,
       setListingStatus,
       setListingRestock,
+      relistListing,
       trade,
       setTrade,
       trades,
@@ -1684,6 +1701,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markListingSold,
       setListingStatus,
       setListingRestock,
+      relistListing,
       trade,
       trades,
       upsertTrade,

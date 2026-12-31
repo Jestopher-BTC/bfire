@@ -4,7 +4,8 @@ import { useAppState } from '../state/AppState'
 import { publishListingEvent } from '../lib/publishListing'
 import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
-import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
+import { assertListingFitsRelays, listingFromEvent } from '../protocol/listing'
+import { unsignedListingForPublish } from '../lib/v03ListingPublish'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
 import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, MAX_LISTING_PHOTOS, addressPrefixFor } from '../protocol/constants'
 import { assertLiveForfeitDestination, isArkadeAddressForNetwork } from '../ark/liveEscrow'
@@ -309,7 +310,10 @@ export function SellPage() {
         restock,
       }
 
-      const unsigned = unsignedListingEvent(listingDraft, active.pubkey)
+      const unsigned = unsignedListingForPublish(listingDraft, active.pubkey, {
+        relays: activeRelays(customRelays),
+        tradeKey: active.tradePubkey,
+      })
       assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)

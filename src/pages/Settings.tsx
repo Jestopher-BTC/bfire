@@ -31,6 +31,7 @@ import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { isRecoverySaved } from '../lib/accountSaved'
+import { setV03TradesEnabled, v03TradesEnabled } from '../lib/v03Trades'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 import {
   SNAP_DEFAULT_SERVICE_URL,
@@ -99,6 +100,7 @@ export function SettingsPage() {
   const [copiedRecoveryKey, setCopiedRecoveryKey] = useState(false)
   const [snapEndpoint, setSnapEndpoint] = useState(() => loadSnapEndpointUrl())
   const [snapEndpointNote, setSnapEndpointNote] = useState('')
+  const [v03Trades, setV03Trades] = useState(() => v03TradesEnabled())
   const recoveryKey = recoveryKeyFromSession(session)
 
   const dirty = settingsDraftDirty({
@@ -556,6 +558,23 @@ export function SettingsPage() {
               Live
             </button>
           </div>
+        </SettingRow>
+        <SettingRow id="v03-trades" title="v0.3 trades" value={v03Trades ? 'On' : 'Off'}>
+          <p className="muted">
+            Off by default. Turn this on to write v0.3 tags beside the v0.2 tags on new listings. Open trades keep the version they started with.
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v03Trades}
+              onChange={(event) => {
+                const next = event.target.checked
+                setV03TradesEnabled(next)
+                setV03Trades(next)
+              }}
+            />
+            Write v0.3 tags on new listings
+          </label>
         </SettingRow>
         <SettingRow id="prices" title="Show prices in" value={unit === 'usd' ? 'Dollars' : 'Sats'}>
           <div className="role-switch" role="group" aria-label="Show prices in">

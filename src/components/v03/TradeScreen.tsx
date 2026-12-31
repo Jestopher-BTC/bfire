@@ -12,6 +12,9 @@ import { BackupPanel } from './BackupPanel'
 import { useV03 } from './runtime'
 import { listingDifferences, listingPriceSats, listingTitle, readListingBond, termsView } from './offerTerms'
 import { faultWords, stateWords } from './words'
+import { v03BackupSaved } from '../../lib/v03Backup'
+import { v03WatcherUrl } from '../../lib/v03Watcher'
+import type { Place } from '../../state/v03/record'
 import { BOND_ESCROW_1 } from '../../ark/bondEscrow1/terms'
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { Amend } from '../../protocol/v03/types'
@@ -74,7 +77,7 @@ function TradeBody({
   const runtime = useV03()
   const { record, trade } = summary
   const terms = trade.agreement ?? { price: trade.offer.price, params: trade.offer.params }
-  const [confirm, setConfirm] = useState<null | { title: string; body: string; run: () => Promise<void> }>(null)
+  const [confirm, setConfirm] = useState<null | { title: string; body: string; confirmLabel?: string; run: () => Promise<void> }>(null)
   const [amendPrice, setAmendPrice] = useState('')
   const [amendDeposit, setAmendDeposit] = useState('')
   const [advanceTotal, setAdvanceTotal] = useState('')
@@ -82,15 +85,22 @@ function TradeBody({
   const [amendError, setAmendError] = useState('')
   const fault = faultWords(record.fault)
 
-  useEffect(() => {
-    if (record.role === 'seller' && trade.state === 'offered' && !record.opened) {
-      void runtime.desk?.open(record.id).then(() => runtime.refresh())
-    }
-  }, [record.id, record.role, record.opened, trade.state, runtime])
+  const desk = runtime.desk
+  const refresh = runtime.refresh
+  const markBackupNeeded = runtime.markBackupNeeded
+  const placeTxid = txidOf(record.place)
 
   useEffect(() => {
-    if (record.place.kind === 'locked' || record.place.kind === 'published') runtime.markBackupNeeded()
-  }, [record.place.kind, trade.hash, runtime])
+    if (record.role === 'seller' && trade.state === 'offered' && !record.opened) {
+      void desk?.open(record.id).then(() => refresh())
+    }
+  }, [record.id, record.role, record.opened, trade.state, desk, refresh])
+
+  useEffect(() => {
+    if ((record.place.kind === 'locked' || record.place.kind === 'published') && placeTxid && !v03BackupSaved(placeTxid)) {
+      markBackupNeeded()
+    }
+  }, [record.place.kind, placeTxid, markBackupNeeded])
 
   async function run(task: () => Promise<void>) {
     setError('')
@@ -117,6 +127,9 @@ function TradeBody({
       <h1>{listingTitle(record.listing)}</h1>
       <p>{stateWords(trade.state, trade.reason)}</p>
       {fault ? <p className="error" data-v03-fault="true">{fault}</p> : null}
+      {!v03WatcherUrl() && (record.place.kind === 'locked' || record.place.kind === 'published') ? (
+        <p className="notice" data-v03-no-watcher="true">This build has no watcher. The trade still works. Keep this app open so this device can check Bitcoin.</p>
+      ) : null}
       {record.restored ? (
         <p className="notice">This trade came from a restore. It will not start a lock. If the funds are not locked, start a new trade.</p>
       ) : null}
@@ -183,7 +196,7 @@ function TradeBody({
       {confirm ? (
         <TradeConfirmModal
           title={confirm.title}
-          confirmLabel="Approve"
+          confirmLabel={confirm.confirmLabel ?? 'Approve'}
           onCancel={() => setConfirm(null)}
           onConfirm={() => {
             const task = confirm.run
@@ -276,7 +289,7 @@ function LockedActions({
   setAdvanceTotal: (value: string) => void
   setDeadlineHours: (value: string) => void
   setAmendError: (value: string) => void
-  onConfirm: (value: { title: string; body: string; run: () => Promise<void> }) => void
+  onConfirm: (value: { title: string; body: string; confirmLabel?: string; run: () => Promise<void> }) => void
   onRun: (task: () => Promise<void>) => Promise<void>
 }) {
   const runtime = useV03()
@@ -323,6 +336,7 @@ function LockedActions({
           onClick={() => onConfirm({
             title: 'Release the funds',
             body: `This ends the trade. Buyer gets ${release.buyer} sats. Seller gets ${release.seller} sats.`,
+            confirmLabel: 'Release the funds',
             run: () => onRun(() => runtime.desk!.release(record.id)),
           })}
         >
@@ -379,6 +393,10 @@ function ProposalCard({
       {proposal.approved ? <p className="muted">Approved. Waiting for the contract.</p> : null}
     </article>
   )
+}
+
+function txidOf(place: Place): string {
+  return 'txid' in place ? place.txid : ''
 }
 
 function proposalWords(proposal: Proposal, summary: TradeSummary): string {

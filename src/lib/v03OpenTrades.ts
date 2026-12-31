@@ -13,6 +13,11 @@ export function v03OpenTradesMarked(user: string): boolean {
   return loadJson<number>(markerKey(user), 0) > 0
 }
 
+/** A restore in progress is open work, even when no trade record is open yet. */
+export function v03OpenWorkCount(openTrades: number, restoring: boolean): number {
+  return restoring ? Math.max(openTrades, 1) : openTrades
+}
+
 /** The desk writes this after it reads the store. */
 export function setV03OpenTradeCount(user: string, count: number): void {
   if (!user) return

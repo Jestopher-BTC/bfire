@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { subscribeV03DeskLoaded, v03DeskLoaded } from '../ark/v03Reserved'
 import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type SwapAdapter } from '../ark/swap'
 import { canLockWithBalance, chooseFillChunk, lockupNeed, planFillChunk } from '../ark/partialFill'
@@ -34,6 +35,7 @@ export function LightningFundingPanel({
   onStopAutoPay?: () => void
 }) {
   const { sandbox, arkWallet, arkStatus, arkOpening, refreshArkWallet } = useAppState()
+  const deskLoaded = useSyncExternalStore(subscribeV03DeskLoaded, v03DeskLoaded, () => false)
   const limits = lightningSolverLimitsFor()
   const walletSyncing = Boolean(arkOpening || (!sandbox && arkStatus?.balanceSats == null))
   const balanceSats = arkStatus?.balanceSats ?? 0
@@ -87,7 +89,7 @@ export function LightningFundingPanel({
     return () => {
       cancelled = true
     }
-  }, [arkWallet, sandbox])
+  }, [arkWallet, sandbox, deskLoaded])
 
   useEffect(() => {
     return () => {

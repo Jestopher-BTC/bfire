@@ -11,9 +11,9 @@ export function lastSafeLockWords(lastLockTime: number, now: number): string {
 
 export function deadlineWords(deadline: number, now: number): string {
   if (now >= deadline) {
-    return `The deadline was ${whenWords(deadline)}. If the traders do not settle, the fallback takes the funds and neither trader gets them.`
+    return `The deadline was ${whenWords(deadline)}. If the traders do not settle, all locked funds go to the fallback and neither trader gets them.`
   }
-  return `Settle before ${whenWords(deadline)}. After that, the fallback takes the funds and neither trader gets them.`
+  return `Settle before ${whenWords(deadline)}. After that, all locked funds go to the fallback and neither trader gets them.`
 }
 
 export function faultWords(fault: string | undefined): string | null {

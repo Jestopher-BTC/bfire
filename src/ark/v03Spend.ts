@@ -1,7 +1,7 @@
 import type { IWallet, Recipient, SendParams } from '@arkade-os/sdk'
 import { dustAmountFromOperator } from '../protocol/constants'
 import { fundingCoinFromVtxo, selectCoveringCoins } from './funding'
-import { coinsFreeForWallet, reservedV03Coins } from './v03Reserved'
+import { coinsFreeForWallet, ensureReservedCoinsReady, reservedV03Coins } from './v03Reserved'
 
 type SpendWallet = Pick<IWallet, 'send' | 'getVtxos' | 'getOperatorInfo'>
 
@@ -14,6 +14,7 @@ function amountOf(recipients: Recipient[]): number {
  * When nothing is reserved, the wallet call is the same as today.
  */
 export async function sendSpendable(wallet: SpendWallet, ...args: Parameters<IWallet['send']>): Promise<string> {
+  await ensureReservedCoinsReady()
   if (reservedV03Coins().size === 0) return wallet.send(...args)
   const first = args[0]
   const params: SendParams = first && typeof first === 'object' && 'recipients' in first
@@ -35,7 +36,10 @@ export function walletSpendableView(wallet: IWallet): IWallet {
   return new Proxy(wallet, {
     get(target, prop, receiver) {
       if (prop === 'getVtxos') {
-        return async (filter?: Parameters<IWallet['getVtxos']>[0]) => coinsFreeForWallet(await target.getVtxos(filter))
+        return async (filter?: Parameters<IWallet['getVtxos']>[0]) => {
+          await ensureReservedCoinsReady()
+          return coinsFreeForWallet(await target.getVtxos(filter))
+        }
       }
       if (prop === 'send') {
         return (...args: Parameters<IWallet['send']>) => sendSpendable(target, ...args)

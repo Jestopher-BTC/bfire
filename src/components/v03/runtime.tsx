@@ -8,13 +8,12 @@ import { BrowserStore } from '../../state/v03/store'
 import { PACKAGE2_EXTENSIONS } from '../../protocol/v03/ext'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { activeRelays } from '../../nostr/relayList'
-import { clearReservedV03Coins, setReservedV03Coins } from '../../ark/v03Reserved'
-import { tradeAwaitingEscrowLock } from '../../lib/tradeReservation'
-import { setV03OpenTradeCount, v03OpenTradesMarked } from '../../lib/v03OpenTrades'
+import { setReservedV03Coins, setV03DeskLoaded } from '../../ark/v03Reserved'
+import { currentV02TradesAwaitingLock } from '../../lib/v02AwaitingLock'
+import { markV03BackupSaved } from '../../lib/v03Backup'
+import { setV03OpenTradeCount, v03OpenTradesMarked, v03OpenWorkCount } from '../../lib/v03OpenTrades'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
-import type { StoredTrade } from '../../types'
-
-const WATCHER = 'https://bfire.org'
+import { v03WatcherUrl } from '../../lib/v03Watcher'
 
 export interface V03RuntimeValue {
   desk: Desk | null
@@ -71,7 +70,7 @@ export function useV03(): V03RuntimeValue {
 }
 
 export function V03Runtime() {
-  const { session, arkWallet, sandbox, customRelays, listings, trades: v02Trades } = useAppState()
+  const { session, arkWallet, sandbox, customRelays, listings } = useAppState()
   const relays = activeRelays(customRelays)
   const relayKey = relays.join('|')
   const relaysRef = useRef(relays)
@@ -83,42 +82,40 @@ export function V03Runtime() {
   const [desk, setDesk] = useState<Desk | null>(null)
   const [switchOn, setSwitchOn] = useState(v03TradesEnabled)
   useEffect(() => subscribeV03Trades(() => setSwitchOn(v03TradesEnabled())), [])
-  const v02Ref = useRef(v02Trades)
-  useEffect(() => {
-    v02Ref.current = v02Trades
-  }, [v02Trades])
-
   useEffect(() => {
     if ((!v03TradesEnabled() && !v03OpenTradesMarked(user)) || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
       setDesk(null)
+      setV03DeskLoaded(false)
       publish({ ...empty, fault: current.fault })
-      clearReservedV03Coins()
       return
     }
     let live: Desk
     try {
+      const watcher = v03WatcherUrl()
       live = browserDesk({
         user,
         seedHex,
         wallet: arkWallet,
         relays: relaysRef.current,
-        watcher: WATCHER,
+        ...(watcher ? { watcher } : {}),
         extensions: PACKAGE2_EXTENSIONS,
       })
     } catch (error) {
+      setV03DeskLoaded(false)
       publish({ ...empty, fault: error instanceof Error ? error.message : 'The v0.3 desk could not start' })
       return
     }
     setDesk(live)
+    setV03DeskLoaded(true)
     const stop = runDesk(live, (error) => publish({ ...current, fault: error instanceof Error ? error.message : String(error) }))
-    const off = live.onChange(() => { void sync(live, user, seedHex, relays, v02Ref.current) })
-    void sync(live, user, seedHex, relays, v02Ref.current)
-    const timer = window.setInterval(() => void sync(live, user, seedHex, relays, v02Ref.current), 5_000)
+    const off = live.onChange(() => { void sync(live, user, seedHex, relays) })
+    void sync(live, user, seedHex, relays)
+    const timer = window.setInterval(() => void sync(live, user, seedHex, relays), 5_000)
     return () => {
       off()
       stop()
       window.clearInterval(timer)
-      clearReservedV03Coins()
+      setV03DeskLoaded(false)
       publish(empty)
       setDesk(null)
     }
@@ -140,13 +137,13 @@ export function V03Runtime() {
   return <V03Banners />
 }
 
-async function sync(desk: Desk, user: string, seedHex: string, relays: string[], v02Trades: StoredTrade[]) {
+async function sync(desk: Desk, user: string, seedHex: string, relays: string[]) {
   const trades = await desk.list()
-  setV03OpenTradeCount(user, trades.filter(({ record }) => !record.closed).length)
-  setReservedV03Coins(await desk.reserved())
   const restoring = await desk.restoring()
+  setV03OpenTradeCount(user, v03OpenWorkCount(trades.filter(({ record }) => !record.closed).length, restoring))
+  setReservedV03Coins(await desk.reserved())
   publish({
-    ...helpers(desk, user, seedHex, v02Trades),
+    ...helpers(desk, user, seedHex),
     desk,
     trades,
     fault: current.fault,
@@ -158,24 +155,30 @@ async function sync(desk: Desk, user: string, seedHex: string, relays: string[],
   })
 }
 
-function helpers(desk: Desk, user: string, seedHex: string, v02Trades: StoredTrade[]): V03RuntimeValue {
+function markBackupNeeded() {
+  if (current.backupNeeded) return
+  publish({ ...current, backupNeeded: true })
+}
+
+function helpers(desk: Desk, user: string, seedHex: string): V03RuntimeValue {
   const backupStore = () => ({ store: new BrowserStore(user), keys: new KeyRing(seedHex) })
   return {
     ...empty,
     desk,
     user,
     seedHex,
-    refresh: () => sync(desk, user, seedHex, current.relays, v02Trades),
-    markBackupNeeded: () => publish({ ...current, backupNeeded: true }),
+    refresh: () => sync(desk, user, seedHex, current.relays),
+    markBackupNeeded,
     clearBackupNeeded: () => publish({ ...current, backupNeeded: false }),
     async saveBackup() {
       const { store, keys } = backupStore()
       const text = await exportBackup(store, keys)
+      markV03BackupSaved(current.trades.flatMap(({ record }) => ('txid' in record.place && record.place.txid ? [record.place.txid] : [])))
       publish({ ...current, backupNeeded: false })
       return text
     },
     async restoreBackup(text) {
-      if (v02Trades.some((item) => tradeAwaitingEscrowLock(item))) {
+      if (currentV02TradesAwaitingLock()) {
         throw new Error('Finish the v0.2 funding that is in progress before you restore.')
       }
       const { keys } = backupStore()
@@ -184,7 +187,7 @@ function helpers(desk: Desk, user: string, seedHex: string, v02Trades: StoredTra
       publish({ ...current, restoring: true })
     },
     async restoreFromSeed() {
-      if (v02Trades.some((item) => tradeAwaitingEscrowLock(item))) {
+      if (currentV02TradesAwaitingLock()) {
         throw new Error('Finish the v0.2 funding that is in progress before you restore.')
       }
       await desk.restore()
@@ -195,6 +198,11 @@ function helpers(desk: Desk, user: string, seedHex: string, v02Trades: StoredTra
       publish({ ...current, restoring: false })
     },
   }
+}
+
+/** Tests bind a real desk to the same runtime store the screens read. */
+export function bindV03RuntimeForTests(next: V03RuntimeValue): void {
+  publish(next)
 }
 
 function V03Banners() {

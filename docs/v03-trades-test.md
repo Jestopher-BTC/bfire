@@ -4,19 +4,23 @@ This is for Jesse. The live app stays on v0.2 until you turn `v03Trades` on. Use
 
 ## Turn the switch on
 
-The switch is off by default. Package 5 (PR #160) adds the Settings toggle. Merge that first.
+The switch is off by default.
 
 **Mainnet** (the live site):
 
-1. Open `https://bfire.org/?v03Trades=1`
-2. Or, after #160, open You → For experts → v0.3 trades
+1. Open You → Advanced → For experts → v0.3 trades
+2. Read the beta warning, then turn the switch on
+
+A link with `?v03Trades=1` does not turn the beta on for mainnet.
 
 **Mutinynet**:
 
 1. Use a build with `VITE_ARKADE_NETWORK=mutinynet`
-2. Open that app with `?v03Trades=1`, or the same Settings toggle after #160
+2. Open that app with `?v03Trades=1` once at startup, or use the same Settings switch
 
-Turn it off with `?v03Trades=0`, or the same Settings toggle. The switch can safely be turned off. An open v0.3 trade keeps running and stays on Trades. New v0.3 offers wait until the switch is on again.
+Turn it off in Settings. A Mutinynet link does not turn the switch back on after you turn it off. The switch can safely be turned off. An open v0.3 trade keeps running and stays on Trades. New v0.3 offers wait until the switch is on again.
+
+If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no watcher. That is information, not a trade problem. A Mutinynet build never calls the mainnet watcher.
 
 ## What you need first
 
@@ -30,8 +34,10 @@ Turn it off with `?v03Trades=0`, or the same Settings toggle. The switch can saf
 2. Seller opens Trades → the v0.3 row, reviews the terms, and accepts. If the offer differs from the listing, those differences are shown.
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.
-5. Buyer taps **Release**, or either person asks for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.
+5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.
 6. After each lock and each change of the terms, save a new backup.
+
+At the deadline, all locked funds go to the fallback.
 
 ## Restore
 

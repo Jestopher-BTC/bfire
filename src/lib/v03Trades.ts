@@ -1,9 +1,16 @@
+import { parseArkadeNetwork } from '../protocol/constants'
 import { loadJson, saveJson, STORAGE_KEYS } from './storage'
 
 const listeners = new Set<() => void>()
+let queryRead = false
 
-function applyQuery(): void {
+/** Read the Mutinynet link once. Mainnet ignores the query. A later read never turns the beta back on. */
+export function readV03TradesQueryOnce(): void {
+  if (queryRead) return
+  queryRead = true
   if (typeof window === 'undefined') return
+  const network = parseArkadeNetwork(typeof import.meta !== 'undefined' ? import.meta.env?.VITE_ARKADE_NETWORK : undefined)
+  if (network !== 'mutinynet') return
   const value = new URLSearchParams(window.location.search).get('v03Trades')
   if (value === '1' || value === 'true') saveJson(STORAGE_KEYS.v03Trades, true)
   if (value === '0' || value === 'false') saveJson(STORAGE_KEYS.v03Trades, false)
@@ -15,7 +22,7 @@ function applyQuery(): void {
  * The switch controls only new v0.3 writes. It never hides or stops an open trade.
  */
 export function v03TradesEnabled(): boolean {
-  applyQuery()
+  readV03TradesQueryOnce()
   return loadJson<boolean>(STORAGE_KEYS.v03Trades, false) === true
 }
 
@@ -27,4 +34,11 @@ export function setV03TradesEnabled(on: boolean): void {
 export function subscribeV03Trades(listener: () => void): () => void {
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+readV03TradesQueryOnce()
+
+/** Tests reset the one-time query read. */
+export function resetV03TradesQueryForTests(): void {
+  queryRead = false
 }

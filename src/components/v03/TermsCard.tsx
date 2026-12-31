@@ -62,7 +62,7 @@ export function TermsCard({
       <p className="deadline-note" data-v03-last-safe="true">{lastSafeLockWords(view.lastLockTime, now)}</p>
       <p className="deadline-note" data-v03-deadline="true">{deadlineWords(view.deadline, now)}</p>
       <p className="muted">
-        This contract depends on the operator {view.params.operator}. At the deadline, leftover funds go to the fallback, not to either trader.
+        This contract depends on the operator {view.params.operator}. At the deadline, all locked funds go to the fallback, not to either trader.
       </p>
     </article>
   )

@@ -184,6 +184,7 @@ export async function openArkWallet(
         }
       },
       async settleBoarding() {
+        // settle() and renewCoinsExpiringBefore skip coinsFreeForWallet: they only move coins inside this wallet.
         const txid = await wallet.settle()
         diagLog('arkade', 'boarding-settle', { txid })
         return txid
@@ -195,6 +196,7 @@ export async function openArkWallet(
         return txid
       },
       async renewCoinsExpiringBefore(unixSec) {
+        // Same-wallet move: coinsFreeForWallet is not applied. A v0.3 lock can wait, and no funds leave.
         const manager = await wallet.getVtxoManager()
         const thresholdSeconds = Math.max(60, Math.ceil(unixSec - Date.now() / 1000))
         const txid = await manager.renewVtxos(undefined, { thresholdSeconds })

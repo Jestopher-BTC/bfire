@@ -1,4 +1,5 @@
 import type { IWallet } from '@arkade-os/sdk'
+import { ensureReservedCoinsReady, reservedV03Coins, v03DeskLoaded } from './v03Reserved'
 import { walletSpendableView } from './v03Spend'
 import { isLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
@@ -286,7 +287,7 @@ async function liveAdapter(input: {
       ? new swap.InMemoryAssetSwapRepository()
       : new swap.IndexedDbAssetSwapRepository()
   const client = swap.createSwapClient({
-    wallet: walletSpendableView(input.wallet),
+    wallet: v03DeskLoaded() || reservedV03Coins().size > 0 ? walletSpendableView(input.wallet) : input.wallet,
     repository,
     discovery: swapDiscoveryFor(input.network),
   }) as unknown as LiveSwapClient
@@ -492,5 +493,6 @@ export async function createSwapAdapter(input: {
   if (!input.wallet) {
     throw new Error('Live Lightning swaps need an Arkade wallet on Bitcoin mainnet or Mutinynet')
   }
+  await ensureReservedCoinsReady()
   return liveAdapter({ wallet: input.wallet, network: config.network })
 }

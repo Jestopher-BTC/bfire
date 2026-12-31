@@ -260,7 +260,7 @@ describe('package 6 screens', () => {
       </BtcPriceProvider>,
     )
     expect(screen.getByText(/The last safe time to lock is/)).toBeTruthy()
-    expect(screen.getByText(/fallback takes the funds/)).toBeTruthy()
+    expect(screen.getAllByText(/all locked funds go to the fallback/).length).toBeGreaterThan(0)
   })
 
   it('does not send an offer until the terms are shown', async () => {

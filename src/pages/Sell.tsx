@@ -4,7 +4,13 @@ import { useAppState } from '../state/AppState'
 import { publishListingEvent } from '../lib/publishListing'
 import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
-import { assertListingFitsRelays, listingFromEvent, unsignedListingEvent } from '../protocol/listing'
+import { assertListingFitsRelays, listingFromEvent } from '../protocol/listing'
+import { unsignedListingForPublish } from '../lib/v03ListingPublish'
+import { v03TradesEnabled } from '../lib/v03Trades'
+import {
+  COIN_LIFETIME_UNAVAILABLE,
+  readWalletCoinLifetimeSec,
+} from '../ark/bondEscrow1/coinLifetime'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
 import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, MAX_LISTING_PHOTOS, addressPrefixFor } from '../protocol/constants'
 import { assertLiveForfeitDestination, isArkadeAddressForNetwork } from '../ark/liveEscrow'
@@ -74,7 +80,7 @@ function initialDraft(sessionLud16: string, hasIdentity: boolean): SellDraft {
 }
 
 export function SellPage() {
-  const { session, addLocalListing, customRelays, signInEphemeral, sandbox, setSandbox } = useAppState()
+  const { session, addLocalListing, customRelays, signInEphemeral, sandbox, setSandbox, arkWallet } = useAppState()
   const { copied, copy } = useCopyFeedback()
   const restored = initialDraft(session?.lud16 ?? '', Boolean(session?.pubkey))
   const [step, setStep] = useState(1)
@@ -309,7 +315,20 @@ export function SellPage() {
         restock,
       }
 
-      const unsigned = unsignedListingEvent(listingDraft, active.pubkey)
+      let coinLifetimeSec: number | undefined
+      if (v03TradesEnabled()) {
+        const lifetime = await readWalletCoinLifetimeSec(arkWallet?.wallet)
+        if (lifetime == null) {
+          fail(COIN_LIFETIME_UNAVAILABLE)
+          return
+        }
+        coinLifetimeSec = lifetime
+      }
+      const unsigned = unsignedListingForPublish(listingDraft, active.pubkey, {
+        relays: activeRelays(customRelays),
+        arkSecretHex: active.arkSecretHex,
+        coinLifetimeSec,
+      })
       assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)
       const listing = listingFromEvent(signed, false)

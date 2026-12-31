@@ -351,7 +351,7 @@ describe('v0.3 role-aware copy', () => {
     desk.get.mockResolvedValue(summary('seller', 'offer'))
     renderTrade()
     expect(await screen.findByText('New offer from the buyer — review and accept or reject.')).toBeTruthy()
-    const accept = screen.getByRole('button', { name: 'Review the terms' })
+    const accept = screen.getByRole('button', { name: 'Accept' })
     const reject = screen.getByRole('button', { name: 'Reject' })
     const terms = document.querySelector('[data-v03-terms="true"]')
     expect(terms).toBeTruthy()
@@ -364,6 +364,7 @@ describe('v0.3 role-aware copy', () => {
     desk.get.mockResolvedValue(summary('buyer', 'offer'))
     renderTrade()
     expect(await screen.findByText('Waiting for the seller to answer your offer.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Review the terms' })).toBeNull()
   })
 

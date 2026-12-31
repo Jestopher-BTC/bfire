@@ -1,4 +1,5 @@
 import { ARKADE_NETWORK, parseArkadeNetwork } from '../protocol/constants'
+import { appCommit, appVersion } from './appBuild'
 import { sanitizeDiagData, sanitizeDiagValue, exportDiagnosticLog, subscribeDiagLog, type DiagEntry } from './diagLog'
 import { loadJson, STORAGE_KEYS } from './storage'
 import { buildProtocolSyncLog, redactProtocolSyncLog } from './protocolSyncLog'
@@ -128,22 +129,6 @@ function notify(): void {
     } catch {
       // UI listeners must never break uploads.
     }
-  }
-}
-
-function appVersion(): string {
-  try {
-    return typeof __BFIRE_APP_VERSION__ === 'string' && __BFIRE_APP_VERSION__ ? __BFIRE_APP_VERSION__ : '0.0.0'
-  } catch {
-    return '0.0.0'
-  }
-}
-
-function appCommit(): string {
-  try {
-    return typeof __BFIRE_APP_COMMIT__ === 'string' && __BFIRE_APP_COMMIT__ ? __BFIRE_APP_COMMIT__ : 'unknown'
-  } catch {
-    return 'unknown'
   }
 }
 

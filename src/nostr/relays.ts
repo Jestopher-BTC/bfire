@@ -27,6 +27,9 @@ let pool = createPool()
 let inFlightQueries = 0
 let resumeHandlerInstalled = false
 let tabWasHidden = false
+let hiddenAt = 0
+/** A hide shorter than this is a load or focus flicker, not a sleep that kills sockets. */
+export const RELAY_RESUME_RESET_MS = 2_000
 let relayGeneration = 0
 const PUBLISH_HARD_CAP_MS = 20_000
 
@@ -110,9 +113,10 @@ export function ensureRelayConnections(relays: string[] = configuredRelays): voi
   }
 }
 
-function notifyRelayReconnect(reason: string): void {
+function notifyRelayReconnect(reason: string, trigger?: string): void {
   diagLog('nostr', 'relay-reconnect', {
     reason,
+    ...(trigger ? { trigger } : {}),
     inFlightQueries,
     subscriptions: trackedSubscriptions.size,
   })
@@ -183,7 +187,11 @@ export function currentRelayGeneration(): number {
   return relayGeneration
 }
 
-export function resetRelayConnections(): void {
+function hiddenLongEnough(): boolean {
+  return tabWasHidden && hiddenAt > 0 && Date.now() - hiddenAt >= RELAY_RESUME_RESET_MS
+}
+
+export function resetRelayConnections(trigger = 'manual'): void {
   clearPersistedRelayBackoff()
   relayGeneration += 1
   resettingPool = true
@@ -196,7 +204,7 @@ export function resetRelayConnections(): void {
   reopenTrackedSubscriptions()
   ensureRelayConnections(configuredRelays)
   resettingPool = false
-  notifyRelayReconnect('reset')
+  notifyRelayReconnect('reset', trigger)
 }
 
 export function installRelayResumeHandler(): void {
@@ -207,28 +215,36 @@ export function installRelayResumeHandler(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState && document.visibilityState !== 'visible') {
       tabWasHidden = true
+      hiddenAt = Date.now()
       return
     }
     const resumed = tabWasHidden
+    const longHide = hiddenLongEnough()
     tabWasHidden = false
-    if (resumed) resetRelayConnections()
+    hiddenAt = 0
+    if (!resumed) return
+    // A brief hide during load used to reset twice and drop in-flight queries.
+    if (longHide || shouldResetDisconnectedPool(pool.listConnectionStatus(), configuredRelays)) {
+      resetRelayConnections('visibility')
+    }
   })
   window.addEventListener('pageshow', (event) => {
     // Mobile PWAs often resume with pageshow and no prior hidden visibility event.
     // The first pageshow on a healthy load must not tear down in-flight queries.
     const persisted = Boolean(event && 'persisted' in event && (event as PageTransitionEvent).persisted)
-    const resumed = tabWasHidden || persisted
+    const longHide = hiddenLongEnough()
     tabWasHidden = false
-    if (resumed) {
-      resetRelayConnections()
+    hiddenAt = 0
+    if (persisted || longHide) {
+      resetRelayConnections('pageshow')
       return
     }
     if (shouldResetDisconnectedPool(pool.listConnectionStatus(), configuredRelays)) {
-      resetRelayConnections()
+      resetRelayConnections('pageshow')
     }
   })
   window.addEventListener('online', () => {
-    resetRelayConnections()
+    resetRelayConnections('online')
   })
 }
 

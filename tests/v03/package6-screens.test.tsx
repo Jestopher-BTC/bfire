@@ -281,15 +281,13 @@ describe('package 6 screens', () => {
     expect(desk.offer).toHaveBeenCalledOnce()
   })
 
-  it('does not accept until the seller reviews the terms', async () => {
+  it('lets the seller accept after the terms are already on the trade screen', async () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(summary({ role: 'seller', state: 'offered' }))
     renderTrade()
-    expect(await screen.findByRole('button', { name: 'Review the terms' })).toBeTruthy()
+    expect(await screen.findByRole('heading', { name: 'Terms' })).toBeTruthy()
     expect(desk.accept).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Review the terms' }))
-    expect(screen.getByText('Check these terms before you accept')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Accept these terms' }))
+    await user.click(screen.getByRole('button', { name: 'Accept' }))
     expect(desk.accept).toHaveBeenCalledOnce()
   })
 

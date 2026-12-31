@@ -39,11 +39,13 @@ describe('relay resume handling', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.resetModules()
   })
 
   it('resets stale relay connections when a hidden tab becomes visible again', async () => {
+    vi.useFakeTimers()
     const { document } = createDom()
     const subscribeSpy = vi.spyOn(SimplePool.prototype, 'subscribeMany').mockReturnValue({
       close() {},
@@ -59,6 +61,7 @@ describe('relay resume handling', () => {
 
     document.visibilityState = 'hidden'
     document.dispatch('visibilitychange')
+    vi.advanceTimersByTime(relays.RELAY_RESUME_RESET_MS)
     document.visibilityState = 'visible'
     document.dispatch('visibilitychange')
 
@@ -67,6 +70,29 @@ describe('relay resume handling', () => {
     expect(reasons).toContain('reset')
     stop()
     subscribeSpy.mockRestore()
+  })
+
+  it('does not reset healthy relay connections when the tab only flickers hidden', async () => {
+    const { document } = createDom()
+    const relays = await import('../src/nostr/relays')
+    const pool = relays.currentRelayPool()
+    const reasons: string[] = []
+    const stop = relays.onRelayReconnect((reason) => {
+      reasons.push(reason)
+    })
+
+    document.visibilityState = 'hidden'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'visible'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'hidden'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'visible'
+    document.dispatch('visibilitychange')
+
+    expect(relays.currentRelayPool()).toBe(pool)
+    expect(reasons).toEqual([])
+    stop()
   })
 
   it('does not reset healthy relay connections on the first pageshow', async () => {

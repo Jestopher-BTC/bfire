@@ -30,10 +30,11 @@ export function unsignedListingForPublish(
   },
 ): EventTemplate {
   const writeV03 = options.v03 ?? v03TradesEnabled()
-  if (!writeV03) return unsignedListingEvent(draft, authorPubkey)
+  const network = options.network ?? ARKADE_NETWORK
+  if (!writeV03) return unsignedListingEvent(draft, authorPubkey, network)
   const now = Math.floor(Date.now() / 1000)
   const d = listingD(draft, now)
-  const unsigned = unsignedListingEvent({ ...draft, d }, authorPubkey)
+  const unsigned = unsignedListingEvent({ ...draft, d }, authorPubkey, network)
   const arkSecretHex = (options.arkSecretHex ?? '').trim().toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(arkSecretHex)) {
     throw new Error('A v0.3 listing needs the wallet seed')

@@ -114,10 +114,12 @@ function feedVisible(events: NostrEvent[]) {
 }
 
 describe('home feed dual-tagged Mutinynet listings', () => {
-  it('writes a Sell listing with both v0.2 tags and v0.3 tags, including t=bfire', () => {
+  it('writes a Sell listing with both v0.2 tags and v0.3 tags, marked for Mutinynet', () => {
     const event = dualSellListing()
     expect(event.kind).toBe(LISTING_KIND)
-    expect(event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')).toBe(true)
+    expect(event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire-mutinynet')).toBe(true)
+    expect(event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')).toBe(false)
+    expect(event.tags.some((tag) => tag[0] === 'network' && tag[1] === 'mutinynet')).toBe(true)
     expect(event.tags.some((tag) => tag[0] === 'bond_ratio')).toBe(true)
     expect(event.tags.find((tag) => tag[0] === 'bf')?.[1]).toBe('0.3')
     expect(event.tags.some((tag) => tag[0] === 'relays')).toBe(true)
@@ -131,7 +133,7 @@ describe('home feed dual-tagged Mutinynet listings', () => {
     expect(listingVisibleOnMarket(listing!)).toBe(true)
   })
 
-  it('shows a dual-tagged Mutinynet listing on the home feed when a slower relay is the one that stored it', async () => {
+  it('hides dual-tagged Mutinynet listings from a mainnet home feed', async () => {
     const older = v02SellListing()
     const dual = dualSellListing()
     const pool = feedPool({
@@ -141,9 +143,7 @@ describe('home feed dual-tagged Mutinynet listings', () => {
     })
 
     const remote = await fetchListings(3_000, RELAYS, pool)
-    const visible = feedVisible(remote)
-    expect(visible.map((item) => item.title).sort()).toEqual(['Black Mug', 'Plain mug'])
-    expect(visible.find((item) => item.title === 'Black Mug')?.d).toBe('v03-feed-mug')
+    expect(feedVisible(remote).map((item) => item.title)).toEqual([])
   })
 
   it('still finds that dual-tagged listing from the share lookup used by /l and /item', async () => {
@@ -165,7 +165,7 @@ describe('v0.2-only listings stay unchanged on the home feed', () => {
     expect(event.tags.some((tag) => tag[0] === 'bf')).toBe(false)
     expect(event.tags.some((tag) => tag[0] === 'contract')).toBe(false)
     expect(event.tags.some((tag) => tag[0] === 'relays')).toBe(false)
-    expect(event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')).toBe(true)
+    expect(event.tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire-mutinynet')).toBe(true)
     expect(event.tags.find((tag) => tag[0] === 'price')).toEqual(['price', '10146', 'sat'])
     expect(event.tags.find((tag) => tag[0] === 'status')?.[1]).toBe('active')
 
@@ -188,6 +188,6 @@ describe('v0.2-only listings stay unchanged on the home feed', () => {
       slowAfterMs: 40,
     })
     const remote = await fetchListings(1_000, RELAYS, pool)
-    expect(feedVisible(remote).map((item) => item.title)).toEqual(['Plain mug'])
+    expect(feedVisible(remote).map((item) => item.title)).toEqual([])
   })
 })

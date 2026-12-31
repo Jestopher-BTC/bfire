@@ -2,6 +2,7 @@ import { SimplePool } from 'nostr-tools/pool'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
 import { DEFAULT_RELAYS, LISTING_KIND } from '../../../src/protocol/constants'
 import { listingFromEvent } from '../../../src/protocol/listing'
+import { listingAcceptedOnNetwork, listingFeedTags } from '../../../src/protocol/networkIsolation'
 import type { Listing } from '../../../src/types'
 
 export interface RelayClient {
@@ -27,7 +28,7 @@ export function createRelayClient(): RelayClient {
 }
 
 export async function fetchBfireListings(client: RelayClient, limit = 80): Promise<Listing[]> {
-  const events = await client.query({ kinds: [LISTING_KIND], '#t': ['bfire'], limit })
+  const events = await client.query({ kinds: [LISTING_KIND], '#t': listingFeedTags(), limit })
   const byAddr = new Map<string, NostrEvent>()
   for (const event of events) {
     const d = event.tags.find((tag) => tag[0] === 'd')?.[1]
@@ -38,14 +39,15 @@ export async function fetchBfireListings(client: RelayClient, limit = 80): Promi
   }
   return [...byAddr.values()]
     .map((event) => listingFromEvent(event))
-    .filter((listing): listing is Listing => Boolean(listing))
+    .filter((listing): listing is Listing => listing !== null && listingAcceptedOnNetwork(listing))
 }
 
 export async function fetchListingById(client: RelayClient, identifier: string, pubkey?: string): Promise<Listing | null> {
   const filter: Filter = pubkey
     ? { kinds: [LISTING_KIND], authors: [pubkey], '#d': [identifier] }
-    : { kinds: [LISTING_KIND], '#d': [identifier], '#t': ['bfire'] }
+    : { kinds: [LISTING_KIND], '#d': [identifier], '#t': listingFeedTags() }
   const events = await client.query(filter)
   const newest = events.sort((a, b) => b.created_at - a.created_at)[0]
-  return newest ? listingFromEvent(newest) : null
+  const listing = newest ? listingFromEvent(newest) : null
+  return listing && listingAcceptedOnNetwork(listing) ? listing : null
 }

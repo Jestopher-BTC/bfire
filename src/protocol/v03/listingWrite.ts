@@ -7,6 +7,8 @@ import { isHex32 } from './canonical'
 import { CHAT_EXT, DELIVERY_EXT } from './ext'
 import { MAX_LISTING_LIFE_SEC, v03ListingTags, type V03Listing } from './listing'
 import { BF_VERSION } from './types'
+import { stampListingNetworkTags } from '../networkIsolation'
+import { arkadeNetwork } from '../../ark/config'
 
 const V03_TAG_NAMES = new Set(['bf', 'relays', 'contract', 'ext'])
 const WSS_RELAY = /^wss:\/\/[^\s]+$/
@@ -103,8 +105,7 @@ export function attachV03ListingTags(event: EventTemplate, input: V03ListingWrit
   const capped = capExpiration(event)
   const expiration = requireExpiration(capped)
   const withoutV03 = capped.tags.filter((tag) => !V03_TAG_NAMES.has(tag[0] ?? ''))
-  const tags = [...withoutV03]
-  if (!tags.some((tag) => tag[0] === 't' && tag[1] === 'bfire')) tags.push(['t', 'bfire'])
+  const tags = stampListingNetworkTags(withoutV03, input.network)
   tags.push(...v03TagsFor(input, expiration))
   return { ...capped, tags }
 }
@@ -139,11 +140,12 @@ export function unsignedRelistListingEvent(
   if (!tags.some((tag) => tag[0] === 'd')) tags.unshift(['d', listing.d])
   if (!tags.some((tag) => tag[0] === 'title')) tags.push(['title', listing.title])
   tags.push(['expiration', String(expiration)])
+  const stamped = stampListingNetworkTags(tags, options.attachV03?.network ?? arkadeNetwork())
   const next: EventTemplate = {
     kind: 30402,
     created_at,
     content: listing.event.content,
-    tags,
+    tags: stamped,
   }
   if (options.attachV03) return attachV03ListingTags(next, options.attachV03)
   if (eventHasV03ListingTags(next.tags)) requireExpiration(next)

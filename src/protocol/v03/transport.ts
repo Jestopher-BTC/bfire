@@ -4,6 +4,9 @@ import { finalizeEvent, generateSecretKey, getEventHash, verifyEvent, type Event
 import { utf8 } from '../../lib/bytes'
 import { isHex32, isObject } from './canonical'
 import { BF_VERSION, MAX_RUMOR_BYTES, TRADE_MESSAGE_KIND, type TradeMessage } from './types'
+import { v03MessageAcceptedOnNetwork } from '../networkIsolation'
+import { arkadeNetwork } from '../../ark/config'
+import type { ArkadeNetworkName } from '../constants'
 
 const DAY = 24 * 60 * 60
 const TWO_DAYS = 2 * DAY
@@ -31,12 +34,15 @@ export function createTradeRumor(input: {
   trade?: string
   re?: string
   body: Record<string, unknown>
+  network?: ArkadeNetworkName
 }): Rumor {
+  const network = input.network ?? arkadeNetwork()
   const content = JSON.stringify({
     bf: BF_VERSION,
     type: input.type,
     ...(input.trade ? { trade: input.trade } : {}),
     ...(input.re ? { re: input.re } : {}),
+    ...(network === 'mutinynet' ? { network: 'mutinynet' } : {}),
     body: input.body,
   })
   const rumor = createRumor(
@@ -99,9 +105,18 @@ export function openTradeWrap(wrap: NostrEvent, secret: Uint8Array, self: string
   }
 }
 
-export function parseRumor(rumor: Rumor): TradeMessage | null {
+export function parseRumor(rumor: Rumor, network?: ArkadeNetworkName): TradeMessage | null {
   const content: unknown = JSON.parse(rumor.content)
   if (!isObject(content) || content.bf !== BF_VERSION || !isObject(content.body)) return null
+  if (
+    network &&
+    !v03MessageAcceptedOnNetwork(
+      { network: content.network, body: content.body as { params?: { network?: unknown; operator?: unknown } } },
+      network,
+    )
+  ) {
+    return null
+  }
   const { type, trade, re } = content
   if (typeof type !== 'string' || !(CORE_TYPE.test(type) || EXT_TYPE.test(type))) return null
   const base = {

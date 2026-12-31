@@ -88,16 +88,18 @@ function unmarkedV03MutinynetContract(): NostrEvent {
     }),
     sellerPubkey,
   )
-  return sign(
-    attachV03ListingTags(base, {
-      tradeKey: '11'.repeat(32),
-      relays: RELAYS,
-      priceSats: 42000,
-      bondRatio: 1,
-      coinLifetimeSec: COIN_LIFE_SEC,
-      network: 'mutinynet',
-    }),
-  )
+  const tagged = attachV03ListingTags(base, {
+    tradeKey: '11'.repeat(32),
+    relays: RELAYS,
+    priceSats: 42000,
+    bondRatio: 1,
+    coinLifetimeSec: COIN_LIFE_SEC,
+    network: 'mutinynet',
+  })
+  return sign({
+    ...tagged,
+    tags: tagged.tags.filter((tag) => tag[0] !== 'network').map((tag) => (tag[0] === 't' && tag[1] === 'bfire-mutinynet' ? ['t', 'bfire'] : tag)),
+  })
 }
 
 /** Already on relays: v0.2 tags only, tark1 forfeit, no network marker. */

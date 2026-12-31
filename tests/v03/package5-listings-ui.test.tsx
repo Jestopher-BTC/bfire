@@ -70,7 +70,7 @@ function dualListing(restock = true): Listing {
       tradePubkey: tradeKey,
     },
     sellerPubkey,
-    { v03: true, relays: ['wss://relay.example'], network: 'mutinynet', arkSecretHex: bytesToHex(sellerSecret), coinLifetimeSec: 7 * 24 * 60 * 60 },
+    { v03: true, relays: ['wss://relay.example'], network: 'bitcoin', arkSecretHex: bytesToHex(sellerSecret), coinLifetimeSec: 7 * 24 * 60 * 60 },
   )
   const event = finalizeEvent(unsigned, sellerSecret)
   const listing = listingFromEvent(event, false)

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../../src/state/BtcPrice'
@@ -327,7 +327,8 @@ describe('package 6 screens', () => {
     desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'locked', place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }))
     renderTrade()
     expect(await screen.findByText('v0.3 backup and restore')).toBeTruthy()
-    expect(runtime.markBackupNeeded).toHaveBeenCalled()
+    // The effect can run after the panel shows.
+    await waitFor(() => expect(runtime.markBackupNeeded).toHaveBeenCalled())
   })
 
   it('starts restore and then calls endRestore', async () => {

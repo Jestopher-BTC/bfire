@@ -3,8 +3,10 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { bytesToHex } from '../../src/lib/bytes'
 import { deskListingKey, unsignedListingForPublish } from '../../src/lib/v03ListingPublish'
 import {
-  coinLifetimeSecFromInfo,
+  coinLifetimeSec,
+  freshestCoinLifetimeSec,
   offerDeadlineError,
+  readWalletCoinLifetimeSec,
   v03WindowSec,
 } from '../../src/ark/bondEscrow1/coinLifetime'
 import { CHAT_EXT, DELIVERY_EXT } from '../../src/protocol/v03/ext'
@@ -145,20 +147,29 @@ describe('package 5 listings', () => {
   })
 
   it('uses a 7-day coin lifetime minus the 48-hour margin, and caps a long lifetime at 14 days', () => {
-    expect(v03WindowSec(SEVEN_DAY_LIFE)).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
-    expect(v03WindowSec(LONG_LIFE)).toBe(draft.timeoutSec)
-    const short = readV03Listing(dualListing(SEVEN_DAY_LIFE), Math.floor(Date.now() / 1000))
-    const long = readV03Listing(dualListing(LONG_LIFE), Math.floor(Date.now() / 1000))
+    const created = 1_800_000_000
+    const sevenDay = { createdAt: created, expiresAt: created + SEVEN_DAY_LIFE }
+    const longLived = { createdAt: created, expiresAt: created + LONG_LIFE }
+    expect(coinLifetimeSec(sevenDay)).toBe(SEVEN_DAY_LIFE)
+    expect(v03WindowSec(coinLifetimeSec(sevenDay))).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(coinLifetimeSec(longLived)).toBe(LONG_LIFE)
+    expect(v03WindowSec(coinLifetimeSec(longLived))).toBe(draft.timeoutSec)
+    const short = readV03Listing(dualListing(coinLifetimeSec(sevenDay)!), Math.floor(Date.now() / 1000))
+    const long = readV03Listing(dualListing(coinLifetimeSec(longLived)!), Math.floor(Date.now() / 1000))
     expect(short?.contracts[0]?.params.window).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
     expect(long?.contracts[0]?.params.window).toBe(14 * 24 * 60 * 60)
   })
 
-  it('refuses a v0.3 listing when the server does not say how long coins live', () => {
-    expect(coinLifetimeSecFromInfo({})).toBeNull()
-    expect(coinLifetimeSecFromInfo({ vtxoTreeExpiry: undefined })).toBeNull()
+  it('reads the freshest coin, and refuses a v0.3 listing when no coin has an expiry', async () => {
+    const older = { createdAt: 1_800_000_000, expiresAt: 1_800_000_000 + LONG_LIFE }
+    const fresher = { createdAt: 1_800_100_000, expiresAt: 1_800_100_000 + SEVEN_DAY_LIFE }
+    expect(freshestCoinLifetimeSec([older, fresher])).toBe(SEVEN_DAY_LIFE)
+    expect(await readWalletCoinLifetimeSec({
+      getVtxos: async () => [{ createdAt: new Date(1_800_000_000 * 1000) }],
+    })).toBeNull()
     expect(() => unsignedListingForPublish(draft, sellerPubkey, {
       v03: true, relays: RELAYS, network: 'mutinynet', arkSecretHex,
-    })).toThrow(/did not say how long coins live/)
+    })).toThrow(/no coin with an expiry/)
   })
 
   it('tells the buyer when the offer deadline is longer than the coins will live', () => {

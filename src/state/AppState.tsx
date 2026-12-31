@@ -257,6 +257,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const signedOut = useRef(false)
   const hydrated = useRef(false)
   const [arkWallet, setArkWallet] = useState<ManagedArkWallet | null>(null)
+  const arkWalletRef = useRef(arkWallet)
   const [arkStatus, setArkStatus] = useState<ArkWalletStatus | null>(null)
   const [arkError, setArkError] = useState('')
   const [arkOpening, setArkOpening] = useState(false)
@@ -333,7 +334,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     sessionRef.current = session
-  }, [session])
+    arkWalletRef.current = arkWallet
+  }, [session, arkWallet])
 
   useEffect(() => {
     sandboxRef.current = sandbox
@@ -629,7 +631,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       if (listing.pubkey !== currentSession.pubkey) {
         throw new Error('Only the seller can list this item again.')
       }
-      const next = await publishListingRelist(listing, currentSession, customRelaysRef.current)
+      const next = await publishListingRelist(listing, currentSession, customRelaysRef.current, undefined, arkWalletRef.current?.wallet)
       rememberListingUpdate(next)
       return next
     },

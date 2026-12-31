@@ -14,6 +14,7 @@ import { buildBondContract, contractIdentity, type BondContract } from '../../ar
 import { defendExit, exitIsOver, planFromCopy, saveExit, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../ark/bondEscrow1/exit'
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
+import { earliestExpiry, offerDeadlineError, OFFER_COINS_EXPIRE_TOO_SOON } from '../../ark/bondEscrow1/coinLifetime'
 import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, type BondNetwork } from '../../ark/bondEscrow1/terms'
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, combineSignatures,
@@ -42,6 +43,8 @@ export interface DeskWallet {
   address(): Promise<string>
   /** Coins that can be spent inside Arkade now, and that do not expire before `until` (Unix seconds). */
   coins(until: number): Promise<FundingCoin[]>
+  /** Settle coins that expire before `until` into a new batch. */
+  renew?(until: number): Promise<void>
 }
 export type DeskService = Pick<BondService, 'live' | 'liveCoins' | 'status' | 'submit' | 'spender' | 'lockTxids' | 'spendsBothTraders'>
 export interface DeskParts {
@@ -387,6 +390,9 @@ export class Desk {
     if (!parsed.ok) throw new Error(parsed.error)
     if (terms.expires <= now) throw new Error('The offer expiry is in the past')
     if (terms.expires > listing.expiration) throw new Error('The offer cannot expire after the listing')
+    const deadline = Number(terms.params.deadline)
+    const buyerDeposit = Number(terms.params.buyerDeposit)
+    await this.readyCoins(deadline, terms.price + buyerDeposit, false)
     const record: TradeRecord = {
       v: 1, id: '', role: 'buyer', peer: listing.tradeKey, relays: listing.relays, tradeKeyName, contractKeyName, listing: event,
       sent: [], received: [], lockApproved: true, attempts: [], fallbacks: {}, place: { kind: 'none' }, fees: {}, lookAt: 0, slowAt: 0,
@@ -407,6 +413,7 @@ export class Desk {
       const error = trade.profile.termsError(agreement)
       if (error) throw new Error(error)
       if (this.clock() >= trade.profile.lastLockTime(agreement)) throw new Error('It is too late to lock this trade safely')
+      await this.readyCoins(bondParams(agreement).deadline, lockAmounts(agreement).seller)
       record.lockApproved = true
       this.write(record, 'accept', id, { agreement })
     })
@@ -417,6 +424,9 @@ export class Desk {
     return this.act(id, async (record, trade) => {
       const blocker = lockBlocker(trade, this.clock())
       if (blocker) throw new Error(blocker)
+      const agreement = trade.agreement
+      if (!agreement) throw new Error('This offer cannot be locked now')
+      await this.readyCoins(bondParams(agreement).deadline, lockAmounts(agreement)[record.role])
       record.lockApproved = true
     })
   }
@@ -1125,6 +1135,57 @@ export class Desk {
     return false
   }
 
+  /** Renew coins that would expire before the fallback is safe, or refuse before any lock. */
+  private async readyCoins(deadline: number, amount: number, requireFunds = true): Promise<void> {
+    const until = deadline + EXPIRY_MARGIN_SEC
+    const operator = OPERATOR_PINS[this.parts.network][0]!.operator
+    // An offer can be made before the coins are in the wallet. Lock still requires them.
+    if (!requireFunds) {
+      const held = await this.parts.wallet.coins(0).catch(() => [])
+      if (held.reduce((sum, coin) => sum + coin.value, 0) < amount) return
+    }
+    const chosen = async () => {
+      const coins = selectCoveringCoins(await this.parts.wallet.coins(until), amount, DUST_SATS)
+      const live = await this.limit(this.parts.service(operator).liveCoins(coins))
+      return offerDeadlineError(deadline, earliestExpiry(live))
+    }
+    const refusePick = async (error: unknown) => {
+      const all = await this.parts.wallet.coins(0).catch(() => [])
+      const total = all.reduce((sum, coin) => sum + coin.value, 0)
+      if (total >= amount) throw new Error(OFFER_COINS_EXPIRE_TOO_SOON)
+      throw error
+    }
+    let error: string | null
+    try {
+      error = await chosen()
+    } catch (caught) {
+      if (!this.parts.wallet.renew) await refusePick(caught)
+      await this.parts.wallet.renew!(until)
+      try {
+        error = await chosen()
+      } catch (again) {
+        await refusePick(again)
+        return
+      }
+    }
+    if (error && this.parts.wallet.renew) {
+      await this.parts.wallet.renew(until)
+      try {
+        error = await chosen()
+      } catch (again) {
+        await refusePick(again)
+        return
+      }
+    }
+    if (error) throw new Error(error)
+  }
+
+  private async assertCoinsOutlive(deadline: number, coins: FundingCoin[]): Promise<void> {
+    const operator = OPERATOR_PINS[this.parts.network][0]!.operator
+    const error = offerDeadlineError(deadline, earliestExpiry(await this.limit(this.parts.service(operator).liveCoins(coins))))
+    if (error) throw new Error(error)
+  }
+
   private async startAttempt(record: TradeRecord, terms: Agreement, n: number, base: string): Promise<Attempt> {
     const { store, wallet } = this.parts
     // One name for all trades, so that two trades never choose the same coin.
@@ -1132,8 +1193,21 @@ export class Desk {
       if (await store.flag('refresh')) throw new Error('The coins of this wallet must move first, because this wallet comes from a backup')
       // This record is newer than the one in the store.
       const taken = reservedCoins([...(await store.trades()).filter(({ id }) => id !== record.id), record])
-      const free = (await this.limit(wallet.coins(bondParams(terms).deadline + EXPIRY_MARGIN_SEC), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
-      const coins = selectCoveringCoins(free, lockAmounts(terms)[record.role], DUST_SATS)
+      await this.readyCoins(bondParams(terms).deadline, lockAmounts(terms)[record.role])
+      const until = bondParams(terms).deadline + EXPIRY_MARGIN_SEC
+      const pick = async () => {
+        const free = (await this.limit(wallet.coins(until), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
+        return selectCoveringCoins(free, lockAmounts(terms)[record.role], DUST_SATS)
+      }
+      let coins = await pick()
+      try {
+        await this.assertCoinsOutlive(bondParams(terms).deadline, coins)
+      } catch (error) {
+        if (!wallet.renew) throw error
+        await wallet.renew(until)
+        coins = await pick()
+        await this.assertCoinsOutlive(bondParams(terms).deadline, coins)
+      }
       if (coins.length > MAX_COINS) throw new Error('This wallet has too many small coins. Combine them first')
       const attempt: Attempt = { n, coins: coins.map(serializeFundingCoin) }
       record.attempts.push(attempt)
@@ -1159,6 +1233,9 @@ export class Desk {
     const service = this.service(terms)
     const own = lockData(this.myLock(record, 'coins', attempt.n)!).change as string
     const [mine, other] = await Promise.all([attempt.coins.map(deserializeFundingCoin), theirs.coins].map((coins) => this.limit(service.liveCoins(coins))))
+    const deadline = bondParams(terms).deadline
+    const expiry = offerDeadlineError(deadline, earliestExpiry([...(mine ?? []), ...(other ?? [])]))
+    if (expiry) throw new Error(expiry)
     const shares = { [record.role]: { coins: mine!, change: own }, [peerOf(record.role)]: { coins: other!, change: theirs.change } } as Record<Role, LockShare>
     return buildLock(buildBondContract(terms), shares, await this.live(terms))
   }

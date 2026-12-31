@@ -38,6 +38,7 @@ function walletFor(wallet: ManagedArkWallet): DeskWallet {
       }
       return coins.map(fundingCoinFromVtxo)
     },
+    renew: (until) => wallet.renewCoinsExpiringBefore(until).then(() => undefined),
   }
 }
 

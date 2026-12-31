@@ -146,4 +146,38 @@ describe('package 5 review fixes', () => {
     await t.run(t.both('settled'))
     expect(t.balances()).toEqual([60_000, 200_000])
   }, 60_000)
+
+  it('renews a nearly expired coin before lock, and refuses when it cannot renew', async () => {
+    const open = async (renewWorks: boolean) => {
+      const t = new Table(w)
+      withExtensions(t)
+      const event = sellPageListing(getPublicKey(generateSecretKey()))
+      const listing = readV03Listing(event, t.now)!
+      await t.seller.desk.addListing(event)
+      const deadline = t.now + Number(listing.contracts[0]!.params.window)
+      const id = await t.buyer.desk.offer(event, {
+        price: 100_000,
+        contract: 'bond-escrow-arkade/1',
+        params: { ...w.params, buyerDeposit: 50_000, sellerDeposit: 50_000, deadline },
+        ext: { [CHAT_EXT]: {}, [DELIVERY_EXT]: { method: 'ship' } },
+        expires: Math.min(t.now + 86_400, listing.expiration),
+        relays: ['wss://buyer.example.com'],
+      })
+      await t.run(async () => (await t.seller.state()) === 'offered')
+      t.expireCoinsAt(t.now + 3_600)
+      t.operator.renewWorks = renewWorks
+      return { t, id, deadline }
+    }
+
+    const renewed = await open(true)
+    expect(offerDeadlineError(renewed.deadline, renewed.t.now + 3_600)).toMatch(/expire too soon/)
+    await renewed.t.seller.desk.accept(renewed.id)
+    await renewed.t.run(renewed.t.both('locked'))
+    expect(await renewed.t.buyer.state()).toBe('locked')
+
+    const refused = await open(false)
+    await expect(refused.t.seller.desk.accept(refused.id)).rejects.toThrow(/expire too soon/)
+    expect(await refused.t.seller.state()).toBe('offered')
+    expect([...refused.t.operator.ledger.spends.keys()]).toEqual([])
+  }, 60_000)
 })

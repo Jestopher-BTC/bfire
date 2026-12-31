@@ -16,7 +16,7 @@ export interface V03ListingWriteInput {
   relays: string[]
   priceSats: number
   bondRatio: number
-  /** Coin lifetime in seconds, from the operator info. The window is derived from this. */
+  /** Coin lifetime in seconds, from the seller's freshest coin. The window is derived from this. */
   coinLifetimeSec: number
   network: BondNetwork
   market?: string

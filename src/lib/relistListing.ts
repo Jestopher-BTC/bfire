@@ -1,11 +1,11 @@
 import {
   COIN_LIFETIME_UNAVAILABLE,
-  readServerCoinLifetimeSec,
+  readWalletCoinLifetimeSec,
   requireV03WindowSec,
+  type TimedCoin,
 } from '../ark/bondEscrow1/coinLifetime'
 import { signEventWithSession } from '../nostr/auth'
 import { activeRelays } from '../nostr/relayList'
-import { ARKADE_NETWORK } from '../protocol/constants'
 import { listingFromEvent } from '../protocol/listing'
 import { unsignedRelistListingEvent } from '../protocol/v03/listingWrite'
 import type { Listing, Session } from '../types'
@@ -18,6 +18,7 @@ export async function relistListing(
   session: Session,
   relays: string[],
   onStatus?: (message: string) => void,
+  wallet?: { getVtxos(): Promise<TimedCoin[]> } | null,
 ): Promise<Listing> {
   if (listing.sample) {
     throw new Error('Sample listings stay on this phone and cannot be listed again on relays.')
@@ -31,7 +32,7 @@ export async function relistListing(
   const targets = activeRelays(relays)
   let attachV03: ReturnType<typeof v03WriteInputFromListing> | undefined
   if (v03TradesEnabled()) {
-    const coinLifetimeSec = await readServerCoinLifetimeSec(ARKADE_NETWORK)
+    const coinLifetimeSec = await readWalletCoinLifetimeSec(wallet)
     if (coinLifetimeSec == null) throw new Error(COIN_LIFETIME_UNAVAILABLE)
     requireV03WindowSec(coinLifetimeSec)
     attachV03 = v03WriteInputFromListing(listing, targets, {

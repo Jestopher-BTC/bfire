@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -172,6 +172,8 @@ describe('package 6 switch off', () => {
       </AppStateProvider>,
     )
     expect(await screen.findByRole('heading', { name: 'Trades' })).toBeTruthy()
+    // The desk starts in an effect after the trades page is on screen.
+    await act(async () => {})
     expect(screen.queryByText('v0.3 trades')).toBeNull()
     expect(opened.filter((name) => name.startsWith('bfire-v03-'))).toEqual([])
     expect(browserDesk).not.toHaveBeenCalled()
@@ -207,7 +209,7 @@ describe('package 6 switch off', () => {
     )
     expect(await screen.findByRole('heading', { name: 'Trades' })).toBeTruthy()
     await vi.waitFor(() => expect(browserDesk).toHaveBeenCalled())
-    expect(runDesk).toHaveBeenCalled()
+    await vi.waitFor(() => expect(runDesk).toHaveBeenCalled())
     expect(v03TradesEnabled()).toBe(false)
   })
 })

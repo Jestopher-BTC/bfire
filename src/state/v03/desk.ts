@@ -1734,17 +1734,9 @@ export class Desk {
           record.fault = text(error)
         }
         if (valid) {
-          // A short fault tries the payout again. A payout that stays blocked must not hold the fallback past its time.
-          const now = this.clock()
+          // Both traders agreed to this payout, and it stays valid. The fallback pays neither trader, so it is never better than
+          // waiting, however long a fee spike or a network fault lasts. The next look tries the payout again.
           await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch((error: unknown) => { record.fault = text(error) })
-          if (await this.outputSpent(status.coin.txid)) {
-            delete record.payoutWait
-            return
-          }
-          if (!(await this.payoutOpen(status))) return
-          record.payoutWait ??= now
-          if (now - record.payoutWait < QUIET) return
-          await this.publishFallback(record)
           return
         }
       }
@@ -1803,29 +1795,6 @@ export class Desk {
         return
       }
       record.fault = `Publishing on Bitcoin is not complete: ${text(error)}`
-    }
-  }
-
-  private async outputSpent(txid: string): Promise<boolean> {
-    const bitcoin = this.parts.exit?.bitcoin
-    if (!bitcoin) return false
-    try {
-      const [spend] = await bitcoin.getTxOutspends(txid)
-      return Boolean(spend?.spent)
-    } catch {
-      return false
-    }
-  }
-
-  private async payoutOpen(status: Extract<ContractStatus, { kind: 'published' }>): Promise<boolean> {
-    const bitcoin = this.parts.exit?.bitcoin
-    if (!bitcoin) return false
-    try {
-      const seen = await this.chainStatus(bitcoin, status.coin.txid)
-      if (!seen?.confirmed) return false
-      return payoutIsOpen(seen, Number(status.contract.exitDelay.value), bitcoin)
-    } catch {
-      return false
     }
   }
 

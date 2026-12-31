@@ -32,27 +32,27 @@ async function signedPublished(t: Table) {
 }
 
 describe('round 3', () => {
-  it('a signed payout that stays blocked still lets the fallback go out', async () => {
+  it('a long fee spike or network fault never turns a signed payout into the fallback', async () => {
     const t = new Table(w)
     const { id, bitcoin, lock } = await signedPublished(t)
-    expect((await t.seller.view()).record.signedPayout).toBeTruthy()
+    const { signedPayout, fallbacks } = (await t.seller.view()).record
+    expect(signedPayout).toBeTruthy()
+    const fallback = Transaction.fromRaw(hexToBytes(fallbacks[lock]!.onchain), { allowUnknownOutputs: true }).id
     t.now = DEADLINE + w.params.exitDelay + 1
     bitcoin.time = t.now
     const send = bitcoin.broadcastTransaction
-    const fallback = Transaction.fromRaw(hexToBytes((await t.seller.view()).record.fallbacks[lock]!.onchain), { allowUnknownOutputs: true }).id
-    let fallbackOnly = false
+    // For a day, only the fallback could go out.
     bitcoin.broadcastTransaction = async (...txs: string[]) => {
-      const id = Transaction.fromRaw(hexToBytes(txs[0]!), { allowUnknownOutputs: true }).id
-      if (!fallbackOnly || id !== fallback) throw new TypeError('fetch failed')
-      return send(...txs)
+      if (Transaction.fromRaw(hexToBytes(txs[0]!), { allowUnknownOutputs: true }).id === fallback) return send(...txs)
+      throw new TypeError('fetch failed')
     }
-    for (let i = 0; i < 3; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); t.now += 60; bitcoin.time = t.now }
+    for (let i = 0; i < 12; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); bitcoin.mine(); t.now += 7_200; bitcoin.time = t.now }
     expect(bitcoin.spends.get(`${lock}:0`)).toBeUndefined()
-    t.now += 300
-    bitcoin.time = t.now
-    fallbackOnly = true
-    for (let i = 0; i < 4; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); bitcoin.mine(); t.now += 60; bitcoin.time = t.now }
-    expect(bitcoin.spends.get(`${lock}:0`)).toBe(fallback)
+    expect((await t.seller.view()).record.fault).toBeTruthy()
+    bitcoin.broadcastTransaction = send
+    for (let i = 0; i < 3; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); t.now += 60; bitcoin.time = t.now }
+    expect(bitcoin.spends.get(`${lock}:0`)).toBeTruthy()
+    expect(bitcoin.spends.get(`${lock}:0`)).not.toBe(fallback)
   })
 
   it('after a change of the terms, the deadline fallback uses the newest output this device holds', async () => {

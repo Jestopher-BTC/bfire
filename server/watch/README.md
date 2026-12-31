@@ -80,7 +80,7 @@ sudo -u bfire-watch STATE_DIR=/var/lib/bfire-watch node /opt/bfire-watch/index.m
 
 ## Known limits
 
-- **An attacker can waste fees.** A person who trades with themselves can make the watcher pay miner fees. They gain nothing, but they can use the day limit. The limit for each trade, the day limit and the size of the wallet bound this. The traders' own apps do not use this limit.
+- **An attacker can waste fees.** A person who trades with themselves can make the watcher pay miner fees. They gain nothing, but they can use the day limit. The limit for each trade, the day limit and the size of the wallet bound this. Each trader's app has its own day limit for the same reason.
 - **An attacker can fill the list.** A person can lock their own coins in a contract with themselves. Each entry needs a real contract output of `MIN_TRADE_SATS` or more, and one address can add 60 in one hour.
 - **A trade can stay after its expiry.** The watch ends when Bitcoin shows that nothing can come back, and not at the time that the operator reports. If the operator does not sweep the coins, the trade stays in the list.
 - **A small trade can cost too much to protect.** At high fees, half of the value does not pay for the path. The watcher then sends an alert.

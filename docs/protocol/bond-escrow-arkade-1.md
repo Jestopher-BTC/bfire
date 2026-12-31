@@ -1,6 +1,6 @@
 # Contract profile: bond-escrow-arkade/1
 
-**Status:** Draft 7, 2026-12-29. Beta software. Trade only amounts that you can afford to lose.
+**Status:** Draft 8, 2026-12-31. Beta software. Trade only amounts that you can afford to lose.
 **For:** [BFire Protocol v0.3](bfire-protocol-v0.3.md)
 
 Both traders lock a deposit. The buyer also locks the price. Both must sign to pay out the funds before the deadline. If they do not settle, all funds go to a fallback destination and neither trader gets them.
@@ -154,20 +154,20 @@ The times and values in checks 1, 3 and 4 MUST come from the app's own query to 
 
 ## 6. Status
 
-An app reads the status from the operator's indexer.
+An app reads the status from the operator's indexer. After the contract output is on Bitcoin, the operator cannot move it, and the app MUST read the result from Bitcoin. The operator's word is not sufficient.
 
 | Status | Evidence |
 | --- | --- |
 | Not locked | The operator does not show the lock transaction. |
 | Locked | Output 0 of the lock transaction, or of the last amendment, is unspent. Both apps know the transaction id, because they build the same transaction. |
 | Amended | That output is spent by a transaction whose output 0 pays the contract of an amended agreement. The app then reads the status of the new output. The trade stays Locked. |
-| Settled | That output is spent by a transaction that pays the `payout` addresses. The outputs give the allocation. A spend through `exit` is also Settled, and can pay any address that both parties signed for. |
+| Settled | That output is spent by a transaction that pays the `payout` addresses. The outputs give the allocation. A spend through `exit` that pays those addresses is also Settled. |
 | Expired | That output is spent by a fallback transaction, and pays `fallback`. |
-| Published | That output is on Bitcoin. The operator cannot move it, so settlements and amendments inside Arkade are not possible. The app then reads the result from Bitcoin. |
+| Published | That output is on Bitcoin and is unspent. Settlements and amendments inside Arkade are not possible. The parties can agree on a payout through `exit` (section 7.1). |
 
 An app MUST ignore other outputs at the contract address. If it cannot explain how the output was spent, it MUST NOT report an outcome or sign.
 
-While a trade is Locked, an app SHOULD read the status at least one time each day. It MUST save the result when it first sees a settlement or an expiry, because the operator is not an archive.
+While a trade is Locked, an app SHOULD read the status at least one time each day. It MUST save the result when it first sees a settlement or an expiry, because the operator is not an archive. While the status is Published, an app MUST read Bitcoin at least one time each day, and MUST save a settlement or an expiry that Bitcoin shows.
 
 ## 7. Allocations and settlement
 
@@ -200,6 +200,53 @@ The settlement transaction spends the `settle` leaf:
 A signature in `propose` lets the other party choose the time of the payout. For this reason, refund and split proposals SHOULD omit it.
 
 This profile assumes that the operator charges no fee for these transactions. An operator with a fee needs a new profile version.
+
+### 7.1 Payout on Bitcoin
+
+When the newest contract output is on Bitcoin, the operator cannot complete a settlement. The two traders can still pay out the funds, through the `exit` leaf. They use `propose` and `approve` as in section 7. An amendment is not possible. The parties MAY exchange signatures after that output is confirmed, and before `exitDelay` ends. An app MUST NOT broadcast the payout before `exitDelay` ends.
+
+The payout transaction spends that output:
+
+- Version 3. `nLockTime` is 0. The input uses the sequence of `exitDelay`.
+- Output 0 pays the seller's `payout`. Output 1 pays the buyer's `payout`. Each output uses the Bitcoin script of that Arkade address. Omit an output of 0. An amount below the dust limit is refused, and is not left out.
+- The next output is the same anchor as the other transactions of this profile.
+- The transaction pays no miner fee. The party that broadcasts it pays the fee through the anchor, from a fee wallet of confirmed coins on Bitcoin.
+
+Both apps MUST build this same transaction. The transaction id does not include the signatures.
+
+`contract` in `propose` and `approve` has the signer's data:
+
+```json
+{"tx": "<PSBT, base64>"}
+```
+
+The PSBT spends the `exit` leaf. It has no checkpoint.
+
+| Action | Flow |
+| --- | --- |
+| Release | The buyer sends `propose` with a signature. The seller's app checks it, signs and broadcasts. |
+| Refund or split | A party sends `propose` without a signature. The other party sends `approve` with a signature. The proposer signs and broadcasts. |
+
+A signature in `propose` lets the other party choose the time of the payout. For this reason, refund and split proposals SHOULD omit it.
+
+Either party that holds both signatures MAY broadcast the payout. The fee wallet of the party that broadcasts it pays. An app SHOULD broadcast soon after it has both signatures, the `exitDelay` has passed, and its fee wallet has confirmed coins.
+
+**Checks before a party signs:**
+
+1. Bitcoin shows the newest contract output, and that output is confirmed. An app MUST NOT sign a payout for an output that is not confirmed. A signature cannot be withdrawn. An early signature would stay usable if that output later comes to Bitcoin, also after a settlement or a change of the terms.
+2. The allocation obeys section 7. The transaction matches the structure above exactly.
+3. This device has not signed a different allocation for this same output. Two signed payouts can both be valid, and the first one on Bitcoin wins.
+4. The signed data is saved.
+
+A party MUST NOT sign an amendment while the status is Published.
+
+**Time.** The `exit` leaf needs `exitDelay` after the contract output is confirmed. The `onchain` fallback needs `deadline` and `exitDelay`. Before the fallback is valid, an agreed payout is the only way to pay the traders. After the fallback is valid, either trader can complete it, and the first transaction on Bitcoin wins.
+
+The last safe time is the time when the `onchain` fallback becomes valid. An app MUST show this time before the user signs a payout. If that time has passed, the app MUST say that the other trader can complete the fallback now.
+
+A payout and the fallback can both be valid. An app that holds both signatures of a payout SHOULD broadcast the payout before it completes the fallback. After `deadline`, an app SHOULD still complete a payout that both parties signed, and complete the fallback only if no such payout can be broadcast.
+
+The miner fees of the payout count toward the fee limit of the exit. The recommended limit is 50% of `T`, the same as the defense, because the payout saves the funds for the traders. An app MUST ask the user before it spends more.
 
 ## 8. Amendments
 
@@ -266,9 +313,9 @@ The parties SHOULD complete an amendment at least 24 hours before the current de
 
 After `deadline`, either trader can submit the `offchain` fallback transaction with both saved signatures. No action from the other trader is necessary. An app SHOULD do this soon after the deadline. If it already has both signatures for a settlement, or can add its own without a new question, it SHOULD submit the settlement first.
 
-If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). This cannot be undone, and it ends all settlements inside Arkade. An app MUST NOT do it before `deadline`, unless its user confirms that the operator is gone. After `deadline`, an app SHOULD first submit the `offchain` fallback, and publish on Bitcoin only if the operator does not complete it. After `exitDelay`, that trader publishes the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
+If the operator does not respond, either trader can publish the contract output on Bitcoin (section 8.2). This cannot be undone, and it ends all settlements inside Arkade. An app MUST NOT do it before `deadline`, unless its user confirms that the operator is gone. After `deadline`, an app SHOULD first submit the `offchain` fallback, and publish on Bitcoin only if the operator does not complete it. After the output is confirmed, the parties can agree on a payout through `exit` (section 7.1). After `deadline` and `exitDelay`, either trader can publish the `onchain` fallback transaction. The publisher pays the miner fee through the anchor.
 
-The `settle` leaf stays valid until a fallback transaction completes. The first transaction wins. Apps MUST tell users to settle before the deadline.
+The `settle` leaf stays valid until a fallback transaction completes. After the output is on Bitcoin, the `exit` leaf stays valid until a payout or the `onchain` fallback completes. The first transaction wins. Apps MUST tell users to settle before the deadline.
 
 ### 8.2 Exit copy
 
@@ -283,7 +330,7 @@ The contract output is usually only inside Arkade. To publish it on Bitcoin, a t
 
 **Cost.** The shortest path has 4 transactions and the fallback. With the fee transactions, the total is approximately 1900 vB. A coin with a long history has a longer path. For a small trade, the exit can cost more than it saves.
 
-**Fee limit.** An app MUST limit the total miner fees of the full exit to a share of `T`, and ask the user before it spends more. It MUST save the fee of each step before it sends the step, so that the total also counts after a restart. The recommended limits are 10% for the fallback, which pays neither trader, and 50% for the defense in section 8.3.
+**Fee limit.** An app MUST limit the total miner fees of the full exit to a share of `T`, and ask the user before it spends more. It MUST save the fee of each step before it sends the step, so that the total also counts after a restart. The recommended limits are 10% for the fallback, which pays neither trader, and 50% for the defense in section 8.3 and for the payout in section 7.1.
 
 ### 8.3 Defense of the funds
 
@@ -318,7 +365,7 @@ The **Arkade operator** is the only third party.
 | Help a former owner of a coin to spend it a second time, before the coin has a Bitcoin batch of its own | |
 
 - **Recent transactions depend on the operator.** An Arkade transaction is final on Bitcoin only when its coins are in a confirmed batch. Until then, an operator that works together with a person who owned an input can cancel the lock. The operator then breaks its protocol, and its own signatures prove it. All Arkade transactions have this limit.
-- **If the operator stops,** neither trader can freeze the funds. The traders can agree on a payout through `exit`. If they do not agree, either trader can complete the `onchain` fallback after the deadline. This is possible only before the coins expire.
+- **If the operator stops,** neither trader can freeze the funds. The traders can agree on a payout through `exit` (section 7.1). If they do not agree, either trader can complete the `onchain` fallback after the deadline. This is possible only before the coins expire. After the output is on Bitcoin, the operator cannot sweep it.
 - **If the operator changes its key or its checkpoint script,** it can refuse the saved `offchain` fallback. The `onchain` fallback stays valid.
 - **When the coins expire,** the operator can sweep them. The 48-hour margin in section 5 gives time for the `offchain` fallback. If the operator stops, a trader must publish the exit copy (section 8.2) before the coins expire.
 - **An older contract output or a checkpoint can come to Bitcoin.** One device must look at Bitcoin at least two times in each `exitDelay` and in each checkpoint delay (section 8.3). If no device is online for that time, a trader can send all funds to the fallback, also after a settlement. The operator can also take the output of a checkpoint that a former owner of a coin published.

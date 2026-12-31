@@ -31,6 +31,16 @@ export interface CopyState {
   terms?: Agreement
   attempts: Attempt[]
   fallbacks: Record<string, SavedFallback>
+  /** The allocation that this device already signed for a payout on Bitcoin. */
+  signedPayout?: { output: string; buyer: number; seller: number }
+  /** Miner fees that this device paid, by transaction id. A restore must not start the limit again. */
+  fees?: Record<string, number>
+  waiting?: { txid: string; since: number; rate: number }
+  floor?: { txid: string; rate: number; since: number }
+  /** The day's miner-fee spends of this device, for the day limit of all trades together. */
+  daySpends?: { at: number; sats: number }[]
+  /** The user asked to publish on Bitcoin. A restart continues from here. */
+  leaving?: { operatorGone: boolean }
   deadlineLimit?: number
   opened?: boolean
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */

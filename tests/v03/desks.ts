@@ -28,6 +28,7 @@ export class TestOperator {
   online = true
   /** Transactions that the operator accepted but does not show yet. */
   readonly hidden = new Set<string>()
+  readonly unrolled = new Set<string>()
   /** An answer that does not arrive, although the operator did the work. */
   loseAnswer = false
   readonly w: World
@@ -65,7 +66,7 @@ export class TestOperator {
           const coin = this.seen.get(`${txid}:${vout}`)
           const spend = this.ledger.spends.get(`${txid}:${vout}`)
           return coin && !this.hidden.has(txid) ? [{
-            txid, vout, value: coin.value, script: coin.script, status: { confirmed: true }, isUnrolled: false, isSwept: false,
+            txid, vout, value: coin.value, script: coin.script, status: { confirmed: true }, isUnrolled: this.unrolled.has(txid), isSwept: false,
             isSpent: Boolean(spend), spentBy: spend ? 'cd'.repeat(32) : '', ...(spend ? { arkTxId: spend.txid } : {}),
             createdAt: new Date((this.created.get(`${txid}:${vout}`) ?? NOW) * 1000),
             ...(this.expiry.has(`${txid}:${vout}`) ? { expiresAt: new Date(this.expiry.get(`${txid}:${vout}`)! * 1000) } : { expiresAt: new Date(COIN_EXPIRY * 1000) }),

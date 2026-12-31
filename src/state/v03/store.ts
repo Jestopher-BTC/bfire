@@ -1,5 +1,11 @@
 import type { ListingRecord, TradeRecord } from './record'
 
+/** One miner-fee payment of this device, for the day limit of all trades together. */
+export interface FeeSpend {
+  at: number
+  sats: number
+}
+
 export interface TradeStore {
   trades(): Promise<TradeRecord[]>
   trade(id: string): Promise<TradeRecord | null>
@@ -11,6 +17,8 @@ export interface TradeStore {
   saveListing(listing: ListingRecord): Promise<void>
   flag(name: string): Promise<boolean>
   setFlag(name: string, on: boolean): Promise<void>
+  feeSpends(): Promise<FeeSpend[]>
+  saveFeeSpends(spends: FeeSpend[]): Promise<void>
   /** Only one task for one name runs at a time, in all tabs together. */
   exclusive<T>(name: string, task: () => Promise<T>): Promise<T>
 }
@@ -29,6 +37,8 @@ export class MemoryStore implements TradeStore {
   saveListing = async (listing: ListingRecord) => void this.text.set(`listing:${listing.d}`, JSON.stringify(listing))
   flag = async (name: string) => this.text.has(`flag:${name}`)
   setFlag = async (name: string, on: boolean) => void (on ? this.text.set(`flag:${name}`, '1') : this.text.delete(`flag:${name}`))
+  feeSpends = async () => JSON.parse(this.text.get('fee-spends') ?? '[]') as FeeSpend[]
+  saveFeeSpends = async (spends: FeeSpend[]) => void this.text.set('fee-spends', JSON.stringify(spends))
   exclusive<T>(name: string, task: () => Promise<T>): Promise<T> {
     const turn = (this.queues.get(name) ?? Promise.resolve()).then(task, task)
     this.queues.set(name, turn.catch(() => {}))
@@ -54,8 +64,10 @@ export class BrowserStore implements TradeStore {
 
   private open(): Promise<IDBDatabase> {
     this.db ??= (async () => {
-      const request = indexedDB.open(this.name, 1)
-      request.onupgradeneeded = () => ['trades', 'listings', 'flags'].forEach((table) => request.result.createObjectStore(table))
+      const request = indexedDB.open(this.name, 2)
+      request.onupgradeneeded = () => ['trades', 'listings', 'flags', 'spends'].forEach((table) => {
+        if (!request.result.objectStoreNames.contains(table)) request.result.createObjectStore(table)
+      })
       const db = await done(request)
       // Another tab with a newer app must be able to update the database.
       db.onversionchange = () => { db.close(); this.db = null }
@@ -88,5 +100,7 @@ export class BrowserStore implements TradeStore {
   saveListing = (listing: ListingRecord) => this.write('listings', (store) => store.put(listing, listing.d))
   flag = async (name: string) => Boolean(await this.read('flags', (store) => store.get(name)))
   setFlag = (name: string, on: boolean) => this.write('flags', (store) => (on ? store.put(true, name) : store.delete(name)))
+  feeSpends = async () => (await this.read<FeeSpend[] | undefined>('spends', (store) => store.get('day'))) ?? []
+  saveFeeSpends = (spends: FeeSpend[]) => this.write('spends', (store) => store.put(spends, 'day'))
   exclusive = <T>(name: string, task: () => Promise<T>) => navigator.locks.request(`${this.name}:${name}`, task) as Promise<T>
 }

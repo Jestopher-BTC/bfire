@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../../src/state/BtcPrice'
@@ -171,7 +171,8 @@ describe('package 6 review screens', () => {
     renderTrade(summary.record.id)
     expect(await screen.findByText('The funds are locked.')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Release' })).toBeTruthy()
-    expect(publishes).toBe(1)
+    // The effect can run after the text shows.
+    await waitFor(() => expect(publishes).toBe(1))
     expect(screen.queryByText(/Maximum update depth/)).toBeNull()
   })
 
@@ -186,6 +187,8 @@ describe('package 6 review screens', () => {
     }))
     renderTrade(summary.record.id)
     expect(await screen.findByText('The funds are locked.')).toBeTruthy()
+    // The backup effect runs after this text. Flush it before checking that a saved txid stays quiet.
+    await act(async () => {})
     expect(marks).toBe(0)
   })
 

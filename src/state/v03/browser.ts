@@ -10,6 +10,7 @@ import { BondService } from '../../ark/bondEscrow1/service'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
 import { publishEvent, subscribeEvents } from '../../nostr/relays'
 import { Desk, type DeskParts, type DeskWallet } from './desk'
+import { lazyFeeWallet } from './feeWallet'
 import { KeyRing } from './keys'
 import { BrowserStore } from './store'
 
@@ -61,9 +62,11 @@ export function browserDesk(input: { user: string; seedHex: string; wallet: Mana
   const relays = input.relays.filter((url) => /^wss:\/\/[^\s]+$/.test(url))
   if (relays.length === 0) throw new Error('The desk needs the relays of this user')
   const { watcher } = input
+  const keys = new KeyRing(input.seedHex)
+  const bitcoin = new EsploraProvider(EXPLORER[network], { forcePolling: true })
   const parts: DeskParts = {
     store: new BrowserStore(input.user),
-    keys: new KeyRing(input.seedHex),
+    keys,
     network,
     profiles: new Map([[bondEscrow1.id, bondEscrow1]]),
     relays,
@@ -74,7 +77,7 @@ export function browserDesk(input: { user: string; seedHex: string; wallet: Mana
       const { ok } = await publishEvent(wrap, relays)
       if (ok.length === 0) throw new Error('No relay took the message')
     },
-    exit: { indexer: new RestIndexerProvider(OPERATOR_PINS[network][0]!.operator), bitcoin: new EsploraProvider(EXPLORER[network], { forcePolling: true }) },
+    exit: { indexer: new RestIndexerProvider(OPERATOR_PINS[network][0]!.operator), bitcoin, fees: lazyFeeWallet(keys, network, bitcoin) },
     ...(watcher === undefined ? {} : { watch: (output, contract) => askWatcher(watcher, output, contract) }),
   }
   return new Desk(parts)

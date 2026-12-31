@@ -69,6 +69,29 @@ describe('relay resume handling', () => {
     subscribeSpy.mockRestore()
   })
 
+  it('does not reset healthy relay connections when the tab only flickers hidden', async () => {
+    const { document } = createDom()
+    const relays = await import('../src/nostr/relays')
+    const pool = relays.currentRelayPool()
+    const reasons: string[] = []
+    const stop = relays.onRelayReconnect((reason) => {
+      reasons.push(reason)
+    })
+
+    document.visibilityState = 'hidden'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'visible'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'hidden'
+    document.dispatch('visibilitychange')
+    document.visibilityState = 'visible'
+    document.dispatch('visibilitychange')
+
+    expect(relays.currentRelayPool()).toBe(pool)
+    expect(reasons).toEqual([])
+    stop()
+  })
+
   it('does not reset healthy relay connections on the first pageshow', async () => {
     const { window } = createDom()
     const relays = await import('../src/nostr/relays')

@@ -1592,6 +1592,12 @@ export class Desk {
     const { exit, watch } = this.parts
     if (status.kind !== 'locked' && status.kind !== 'published' && status.kind !== 'spent') return false
     const txid = status.kind === 'spent' ? status.txid : status.coin.txid
+    // A payout already on Bitcoin is not an Arkade output. Do not ask the operator for its exit copy,
+    // and do not keep a fault while the operator is gone. The trade can close.
+    if (status.kind === 'spent') {
+      const seen = txid && exit?.bitcoin ? await this.chainStatus(exit.bitcoin, txid).catch(() => null) : null
+      if (seen?.confirmed || record.operatorAway !== undefined) return true
+    }
     // Never replace the exit copy with the copy of an older output.
     if (record.exit && this.olderOutput(record, txid)) return true
     const copied = !exit || record.exit?.tip.txid === txid
@@ -1796,11 +1802,14 @@ export class Desk {
       record.fault = 'This device has no exit copy'
       return
     }
-    const maxFee = await this.feeLimit(record, plan.value, DEFENSE_FEE_SHARE)
+    // The automatic publish pays neither trader, so it stays inside the fallback limit.
+    // A leave the user confirmed keeps the defense limit.
+    const share = record.leaving.operatorGone ? DEFENSE_FEE_SHARE : FALLBACK_FEE_SHARE
+    const maxFee = await this.feeLimit(record, plan.value, share)
     try {
       const step = await raiseStep({
         run: (fees, options) => publishExit(plan.copy, exit.bitcoin, fees, options),
-        fees: this.raiseWallet(record, plan.value, DEFENSE_FEE_SHARE),
+        fees: this.raiseWallet(record, plan.value, share),
         state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
       })
       if (step.kind === 'costly') {

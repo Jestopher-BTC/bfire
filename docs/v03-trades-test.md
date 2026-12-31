@@ -4,21 +4,19 @@ This is for Jesse. The live app stays on v0.2 until you turn `v03Trades` on. Use
 
 ## Turn the switch on
 
-The switch is off by default.
+The switch is off by default. Package 5 (PR #160) adds the Settings toggle. Merge that first.
 
 **Mainnet** (the live site):
 
 1. Open `https://bfire.org/?v03Trades=1`
-2. Or open You → Advanced → v0.3 trades → On
+2. Or, after #160, open You → For experts → v0.3 trades
 
 **Mutinynet**:
 
 1. Use a build with `VITE_ARKADE_NETWORK=mutinynet`
-2. Open that app with `?v03Trades=1`, or You → Advanced → v0.3 trades → On
+2. Open that app with `?v03Trades=1`, or the same Settings toggle after #160
 
-Turn it off with `?v03Trades=0`, or the same Advanced row.
-
-Keep the switch on while a v0.3 trade is open. With the switch off, this version does not run the v0.3 desk.
+Turn it off with `?v03Trades=0`, or the same Settings toggle. The switch can safely be turned off. An open v0.3 trade keeps running and stays on Trades. New v0.3 offers wait until the switch is on again.
 
 ## What you need first
 

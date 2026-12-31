@@ -9,6 +9,7 @@ import {
   type ArkadeNetworkName,
 } from '../protocol/constants'
 import { diagLog } from '../lib/diagLog'
+import { sendSpendable } from './v03Spend'
 
 export interface ArkWalletStatus {
   connected: boolean
@@ -166,7 +167,7 @@ export async function openArkWallet(
       async send(input) {
         try {
           validateArkadeSend(input, network)
-          const txid = await wallet.send({ address: input.address.trim(), amount: input.amount })
+          const txid = await sendSpendable(wallet, { address: input.address.trim(), amount: input.amount })
           diagLog('arkade', 'send', { amountSats: input.amount, txid })
           return txid
         } catch (error) {

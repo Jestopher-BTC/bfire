@@ -16,18 +16,34 @@ import { Shell } from '../../src/components/Shell'
 import { ItemPage } from '../../src/pages/Item'
 import { TradesPage } from '../../src/pages/Trades'
 import { markOnboardingComplete } from '../../src/lib/onboarding'
-import { setV03Trades, v03TradesOn } from '../../src/lib/v03Trades'
+import { setV03OpenTradeCount } from '../../src/lib/v03OpenTrades'
+import { setV03TradesEnabled, v03TradesEnabled } from '../../src/lib/v03Trades'
 import type { Listing, Session } from '../../src/types'
 
 const fetchListings = vi.fn(async () => [] as NostrEvent[])
 const subscribeEvents = vi.fn(() => ({ close: () => {} }))
 const browserDesk = vi.fn()
 const runDesk = vi.fn(() => () => {})
+const ensureArkWallet = vi.fn(async () => ({
+  wallet: {},
+  refresh: async () => ({ address: 'tark1test', boardingAddress: 'tb1test', balanceSats: 50_000 }),
+  dispose: async () => {},
+}))
 
 vi.mock('../../src/state/v03/browser', () => ({
   browserDesk: (...args: unknown[]) => browserDesk(...args),
   runDesk: (...args: unknown[]) => runDesk(...args),
 }))
+
+vi.mock('../../src/ark/wallet', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/ark/wallet')>()
+  return {
+    ...actual,
+    ensureArkWallet: (...args: unknown[]) => ensureArkWallet(...args),
+    disposeArkWallet: vi.fn(async () => undefined),
+    getActiveArkWallet: () => null,
+  }
+})
 
 vi.mock('../../src/nostr/relays', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/nostr/relays')>()
@@ -92,8 +108,10 @@ beforeEach(() => {
   const current = session()
   localStorage.setItem('bfire:session', JSON.stringify(current))
   markOnboardingComplete(current.pubkey)
-  setV03Trades(false)
+  setV03TradesEnabled(false)
   subscribeEvents.mockClear()
+  browserDesk.mockClear()
+  runDesk.mockClear()
 })
 
 afterEach(() => {
@@ -126,7 +144,7 @@ describe('package 6 switch off', () => {
     expect(screen.queryByText('Review the terms')).toBeNull()
     expect(document.querySelector('[data-v03-offer]')).toBeNull()
     expect(document.querySelector('[data-v03-one-device]')).toBeNull()
-    expect(v03TradesOn()).toBe(false)
+    expect(v03TradesEnabled()).toBe(false)
   })
 
   it('does not open the v0.3 database or subscribe the desk while the switch is off', async () => {
@@ -159,5 +177,37 @@ describe('package 6 switch off', () => {
     expect(browserDesk).not.toHaveBeenCalled()
     expect(runDesk).not.toHaveBeenCalled()
     expect(document.querySelector('[data-v03-one-device]')).toBeNull()
+  })
+
+  it('starts the desk for an open trade even when the switch is off', async () => {
+    const current = JSON.parse(localStorage.getItem('bfire:session') ?? '{}') as { pubkey: string }
+    setV03OpenTradeCount(current.pubkey, 1)
+    browserDesk.mockReturnValue({
+      onChange: () => () => {},
+      list: async () => [],
+      reserved: async () => new Set(),
+      restoring: async () => false,
+      listingKey: () => '',
+      addListing: async () => {},
+    })
+    render(
+      <AppStateProvider>
+        <ActionFeedbackProvider>
+          <BtcPriceProvider>
+            <MemoryRouter initialEntries={['/trades']}>
+              <Routes>
+                <Route element={<Shell />}>
+                  <Route path="/trades" element={<TradesPage />} />
+                </Route>
+              </Routes>
+            </MemoryRouter>
+          </BtcPriceProvider>
+        </ActionFeedbackProvider>
+      </AppStateProvider>,
+    )
+    expect(await screen.findByRole('heading', { name: 'Trades' })).toBeTruthy()
+    await vi.waitFor(() => expect(browserDesk).toHaveBeenCalled())
+    expect(runDesk).toHaveBeenCalled()
+    expect(v03TradesEnabled()).toBe(false)
   })
 })

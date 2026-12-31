@@ -12,7 +12,7 @@ import { V03ItemOffer } from '../../src/components/v03/ItemOffer'
 import { BackupPanel } from '../../src/components/v03/BackupPanel'
 import { BitcoinPayoutHook } from '../../src/components/v03/BitcoinPayoutHook'
 import { lastSafeLockWords } from '../../src/components/v03/words'
-import { setV03Trades } from '../../src/lib/v03Trades'
+import { setV03TradesEnabled } from '../../src/lib/v03Trades'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1 } from '../../src/ark/bondEscrow1/terms'
 import type { TradeSummary } from '../../src/state/v03/desk'
@@ -235,7 +235,7 @@ function renderTrade() {
 
 beforeEach(() => {
   localStorage.clear()
-  setV03Trades(true)
+  setV03TradesEnabled(true)
   runtime.backupNeeded = false
   runtime.restoring = false
   desk.get.mockReset()

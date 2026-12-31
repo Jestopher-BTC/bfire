@@ -2,7 +2,7 @@ import { useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { readDeliveryListing } from '../../protocol/v03/delivery'
-import { v03TradesOn } from '../../lib/v03Trades'
+import { v03TradesEnabled } from '../../lib/v03Trades'
 import type { Listing } from '../../types'
 import { useAppState } from '../../state/AppState'
 import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms'
@@ -13,7 +13,7 @@ import { activeRelays } from '../../nostr/relayList'
 
 export function V03ItemOffer({ listing, fallback }: { listing: Listing; fallback: ReactNode }) {
   const v03 = readV03Listing(listing.event, Math.floor(Date.now() / 1000))
-  if (!v03TradesOn() || !v03 || listing.sample) return fallback
+  if (!v03TradesEnabled() || !v03 || listing.sample) return fallback
   return <OfferFlow listing={listing} />
 }
 

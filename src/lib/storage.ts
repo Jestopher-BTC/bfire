@@ -34,6 +34,7 @@ export const STORAGE_KEYS = {
   snapToListEnabled: 'snapToListEnabled',
   recoverySaved: 'recoverySaved',
   tradeOutbox: 'tradeOutbox',
+  v03Trades: 'v03Trades',
 } as const
 
 const PROTECTED_KEYS = new Set<string>([

@@ -27,7 +27,6 @@ import { UnsavedChangesModal } from '../components/UnsavedChangesModal'
 import { settingsDraftDirty } from '../lib/settingsDraft'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { AdvancedSettings, SettingGroup, SettingRow, openSettingRow } from '../components/SettingRow'
-import { LazyV03SwitchSetting } from '../components/v03/LazyBits'
 import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
@@ -502,7 +501,6 @@ export function SettingsPage() {
       </SettingGroup>
 
       <AdvancedSettings>
-      <LazyV03SwitchSetting />
       <SettingGroup title="Snap to List">
         <SettingRow id="snap-to-list" title="Snap to List service URL" value="Optional">
           <p className="muted">Most people can leave this as it is. Change it only if you use a different Snap to List service.</p>

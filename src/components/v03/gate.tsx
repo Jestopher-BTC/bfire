@@ -1,15 +1,32 @@
 import { useEffect, useState, type ComponentType } from 'react'
-import { subscribeV03Trades, v03TradesOn } from '../../lib/v03Trades'
+import { useAppState } from '../../state/AppState'
+import { subscribeV03OpenTrades, v03OpenTradesMarked } from '../../lib/v03OpenTrades'
+import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 
-/** Loads the v0.3 runtime only while the switch is on. */
+function shouldLoad(user: string): boolean {
+  return v03TradesEnabled() || v03OpenTradesMarked(user)
+}
+
+/** Loads the v0.3 runtime when the switch is on, or when this wallet still has an open v0.3 trade. */
 export function V03Gate() {
-  const [on, setOn] = useState(v03TradesOn)
+  const { session } = useAppState()
+  const user = session?.pubkey ?? ''
+  const [load, setLoad] = useState(() => shouldLoad(user))
   const [Runtime, setRuntime] = useState<ComponentType | null>(null)
 
-  useEffect(() => subscribeV03Trades(() => setOn(v03TradesOn())), [])
+  useEffect(() => {
+    const sync = () => setLoad(shouldLoad(user))
+    sync()
+    const offSwitch = subscribeV03Trades(sync)
+    const offOpen = subscribeV03OpenTrades(sync)
+    return () => {
+      offSwitch()
+      offOpen()
+    }
+  }, [user])
 
   useEffect(() => {
-    if (!on) {
+    if (!load) {
       setRuntime(null)
       return
     }
@@ -20,7 +37,7 @@ export function V03Gate() {
     return () => {
       cancelled = true
     }
-  }, [on])
+  }, [load])
 
   return Runtime ? <Runtime /> : null
 }

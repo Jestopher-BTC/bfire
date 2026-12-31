@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PROTOCOL_VERSION } from '../../src/protocol/constants'
-import { v03TradesOn } from '../../src/lib/v03Trades'
+import { v03TradesEnabled } from '../../src/lib/v03Trades'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..')
 
@@ -14,7 +14,7 @@ function read(path: string): string {
 describe('package 6 leaves v0.2 unchanged while the switch is off', () => {
   it('keeps the live protocol version and the switch off by default', () => {
     expect(PROTOCOL_VERSION).toBe('0.2')
-    expect(v03TradesOn()).toBe(false)
+    expect(v03TradesEnabled()).toBe(false)
   })
 
   it('does not import the v0.3 desk from the live pages', () => {
@@ -34,10 +34,13 @@ describe('package 6 leaves v0.2 unchanged while the switch is off', () => {
     expect(read('src/pages/Trade.tsx')).not.toMatch(/v03|browserDesk|runDesk/)
   })
 
-  it('does not start the desk unless the switch is on', () => {
+  it('does not start the desk unless the switch is on or an open trade is marked', () => {
     const runtime = read('src/components/v03/runtime.tsx')
-    expect(runtime.indexOf('v03TradesOn()')).toBeGreaterThan(-1)
-    expect(runtime.indexOf('v03TradesOn()')).toBeLessThan(runtime.indexOf('browserDesk('))
-    expect(read('src/components/v03/gate.tsx')).toMatch(/if \(!on\)/)
+    expect(runtime).toMatch(/v03TradesEnabled\(\)/)
+    expect(runtime).toMatch(/v03OpenTradesMarked/)
+    expect(runtime.indexOf('v03OpenTradesMarked')).toBeLessThan(runtime.indexOf('browserDesk('))
+    expect(read('src/components/v03/gate.tsx')).toMatch(/v03OpenTradesMarked/)
+    expect(read('src/lib/v03Trades.ts')).toMatch(/export function v03TradesEnabled/)
+    expect(read('src/lib/v03Trades.ts')).toMatch(/export function setV03TradesEnabled/)
   })
 })

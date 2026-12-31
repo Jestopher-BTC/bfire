@@ -1,4 +1,5 @@
 import type { IWallet } from '@arkade-os/sdk'
+import { walletSpendableView } from './v03Spend'
 import { isLightningAddress } from '../lib/lightning'
 import { ARKADE_NETWORK, type ArkadeNetworkName } from '../protocol/constants'
 import { arkadeRuntimeConfig, type ArkadeRuntimeMode } from './config'
@@ -285,7 +286,7 @@ async function liveAdapter(input: {
       ? new swap.InMemoryAssetSwapRepository()
       : new swap.IndexedDbAssetSwapRepository()
   const client = swap.createSwapClient({
-    wallet: input.wallet,
+    wallet: walletSpendableView(input.wallet),
     repository,
     discovery: swapDiscoveryFor(input.network),
   }) as unknown as LiveSwapClient

@@ -10,7 +10,8 @@ import { readV03Listing } from '../../protocol/v03/listing'
 import { activeRelays } from '../../nostr/relayList'
 import { clearReservedV03Coins, setReservedV03Coins } from '../../ark/v03Reserved'
 import { tradeAwaitingEscrowLock } from '../../lib/tradeReservation'
-import { v03TradesOn } from '../../lib/v03Trades'
+import { setV03OpenTradeCount, v03OpenTradesMarked } from '../../lib/v03OpenTrades'
+import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import type { StoredTrade } from '../../types'
 
 const WATCHER = 'https://bfire.org'
@@ -80,13 +81,15 @@ export function V03Runtime() {
   const user = session?.pubkey ?? ''
   const seedHex = session?.arkSecretHex ?? ''
   const [desk, setDesk] = useState<Desk | null>(null)
+  const [switchOn, setSwitchOn] = useState(v03TradesEnabled)
+  useEffect(() => subscribeV03Trades(() => setSwitchOn(v03TradesEnabled())), [])
   const v02Ref = useRef(v02Trades)
   useEffect(() => {
     v02Ref.current = v02Trades
   }, [v02Trades])
 
   useEffect(() => {
-    if (!v03TradesOn() || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
+    if ((!v03TradesEnabled() && !v03OpenTradesMarked(user)) || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
       setDesk(null)
       publish({ ...empty, fault: current.fault })
       clearReservedV03Coins()
@@ -119,10 +122,10 @@ export function V03Runtime() {
       publish(empty)
       setDesk(null)
     }
-  }, [sandbox, session?.vaultUnlocked, user, seedHex, arkWallet, relayKey])
+  }, [sandbox, session?.vaultUnlocked, user, seedHex, arkWallet, relayKey, switchOn])
 
   useEffect(() => {
-    if (!desk || !session?.pubkey) return
+    if (!desk || !session?.pubkey || !v03TradesEnabled()) return
     const now = Math.floor(Date.now() / 1000)
     for (const listing of listings) {
       if (listing.pubkey !== session.pubkey || listing.sample) continue
@@ -132,13 +135,14 @@ export function V03Runtime() {
         publish({ ...current, fault: error instanceof Error ? error.message : String(error) })
       })
     }
-  }, [desk, listings, session?.pubkey])
+  }, [desk, listings, session?.pubkey, switchOn])
 
   return <V03Banners />
 }
 
 async function sync(desk: Desk, user: string, seedHex: string, relays: string[], v02Trades: StoredTrade[]) {
   const trades = await desk.list()
+  setV03OpenTradeCount(user, trades.filter(({ record }) => !record.closed).length)
   setReservedV03Coins(await desk.reserved())
   const restoring = await desk.restoring()
   publish({

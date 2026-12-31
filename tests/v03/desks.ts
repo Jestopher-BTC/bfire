@@ -7,6 +7,7 @@ import { decodePsbt } from '../../src/ark/offchain'
 import { bytesToHex } from '../../src/lib/bytes'
 import { v03ListingTags } from '../../src/protocol/v03/listing'
 import { openTradeWrap } from '../../src/protocol/v03/transport'
+import { openCopyWrap } from '../../src/state/v03/copies'
 import type { Role } from '../../src/protocol/v03/types'
 import { Desk, type DeskParts } from '../../src/state/v03/desk'
 import { KeyRing } from '../../src/state/v03/keys'
@@ -43,6 +44,7 @@ export class TestOperator {
         if (this.txs.has(arkTx.id)) throw new Error(`duplicated offchain tx ${arkTx.id}`)
         this.ledger.submit({ arkTx, checkpoints: checkpoints.map(decodePsbt), arkTxPsbt: tx, checkpointPsbts: checkpoints })
         this.txs.set(arkTx.id, tx)
+        checkpoints.forEach((checkpoint, index) => this.txs.set(decodePsbt(checkpoint).id, checkpoint))
         this.remember()
         if (this.loseAnswer) throw new TypeError('fetch failed')
         return { arkTxid: arkTx.id, signedCheckpointTxs: [] }
@@ -79,6 +81,8 @@ export class Phone {
   /** Counts each save, message and submission, to stop the app at one of them. */
   steps = 0
   stopAt = Infinity
+  /** Called after each send and submit, so a restore test can record one run. */
+  trace?: () => void
   private dead = { value: false }
   watched: { txid: string; terms: string }[] = []
   readonly t: Table
@@ -109,10 +113,12 @@ export class Phone {
       saveTrade: async (record: Parameters<MemoryStore['saveTrade']>[0]) => {
         this.count(dead)
         await store.saveTrade(record)
+        this.trace?.()
       },
     })
     return {
       store: guarded, keys: this.keys, network: 'mutinynet', profiles: PROFILES, clock: () => t.operator.ledger.now,
+      relays: ['wss://desk.example.com'],
       wallet: {
         identity: this.me.identity,
         address: async () => this.me.payout,
@@ -132,15 +138,19 @@ export class Phone {
             await this.checkSaved(signed.arkTx.id, bytesToHex(signed.arkTx.getOutput(0).script!))
             const id = await real.submit(signed)
             this.count(dead)
+            this.trace?.()
             return id
           },
         })
       },
       publish: async (wrap) => {
-        this.count(dead)
+        // A copy is a send to this device. The crash test of the trade itself still stops at each peer message.
+        const copy = wrap.tags[0]![1] === this.keys.publicKey('copy')
+        if (!copy) this.count(dead)
         await this.checkSent(wrap)
         t.publish(wrap)
-        this.count(dead)
+        if (!copy) this.count(dead)
+        this.trace?.()
       },
       watch: async ({ txid }, contract) => void this.watched.push({ txid, terms: contract.hash }),
       ...this.extra,
@@ -154,6 +164,14 @@ export class Phone {
   /** Rule 1: what leaves the device is already in the store. */
   private async checkSent(wrap: NostrEvent) {
     const key = wrap.tags[0]![1]!
+    if (key === this.keys.publicKey('copy')) {
+      const opened = openCopyWrap(wrap, this.keys.secret('copy'), key)
+      const rumor = opened?.payload?.rumor
+      if (!rumor) return
+      const saved = (await this.store.trades()).some(({ sent }) => sent.some((item) => item.rumor.id === rumor.id))
+      if (!saved) this.t.broken.push(`${this.role} sent a copy before it saved the message`)
+      return
+    }
     const secret = this.t.secretOf(key)
     const message = openTradeWrap(wrap, secret, key)!
     const saved = (await this.store.trades()).some(({ sent }) => sent.some(({ rumor }) => rumor.id === message.id))
@@ -195,6 +213,8 @@ export class Table {
   readonly buyer: Phone
   readonly seller: Phone
   readonly queue: NostrEvent[] = []
+  /** Every wrap that a relay took, so a restore can read the copies again. */
+  readonly published: NostrEvent[] = []
   /** Each time that rule 1 (save first) was broken. */
   readonly broken: string[] = []
   readonly listing: NostrEvent
@@ -226,6 +246,8 @@ export class Table {
   secretOf(key: string): Uint8Array {
     for (const phone of [this.buyer, this.seller]) {
       if (phone.keys.publicKey('listing/bitaxe') === key) return phone.keys.secret('listing/bitaxe')
+      if (phone.keys.publicKey('listing/other') === key) return phone.keys.secret('listing/other')
+      if (phone.keys.publicKey('copy') === key) return phone.keys.secret('copy')
       for (const [name, text] of phone.store.text) {
         if (!name.startsWith('trade:')) continue
         const { tradeKeyName } = JSON.parse(text) as { tradeKeyName: string }
@@ -237,15 +259,20 @@ export class Table {
   publish(wrap: NostrEvent) {
     if (this.r.chance(this.loss)) return
     this.queue.push(wrap)
+    this.published.push(wrap)
     if (this.loss && this.r.chance(0.3)) this.queue.push(wrap)
   }
   take(phone: Phone): NostrEvent[] {
     const other = phone === this.buyer ? this.seller : this.buyer
-    const listingKey = other.keys.publicKey('listing/bitaxe')
+    const listingKeys = ['bitaxe', 'other'].map((d) => this.seller.keys.publicKey(`listing/${d}`))
+    const copyKey = phone.keys.publicKey('copy')
     const mine = this.queue.filter((wrap) => {
       const key = wrap.tags[0]![1]!
-      const seller = key === this.seller.keys.publicKey('listing/bitaxe')
-      return key !== listingKey && seller === (phone === this.seller) && (!this.loss || this.r.chance(0.8))
+      if (key === copyKey) return !this.loss || this.r.chance(0.8)
+      if (key === other.keys.publicKey('copy')) return false
+      const seller = listingKeys.includes(key)
+      const otherListing = ['bitaxe', 'other'].map((d) => other.keys.publicKey(`listing/${d}`)).includes(key)
+      return !otherListing && seller === (phone === this.seller) && (!this.loss || this.r.chance(0.8))
     })
     for (const wrap of mine) this.queue.splice(this.queue.indexOf(wrap), 1)
     return this.r.shuffle(mine)
@@ -274,6 +301,56 @@ export class Table {
     }
     const show = async (phone: Phone) => { const v = await phone.desk.get(await phone.id()); return `${phone.role}: ${v?.trade.state} ${v?.record.fault ?? ''} attempts ${JSON.stringify(v?.record.attempts.map(({ n, dead, signedAt }) => ({ n, dead, signedAt })))} types ${v?.trade.locks.map((m) => `${m.author === phone.t.w.buyer.tradeKey}${(m.body.contract as { step: string; attempt: number }).step}${(m.body.contract as { attempt: number }).attempt}`)}` }
     throw new Error(`Not finished. ${await show(this.buyer)} | ${await show(this.seller)}`)
+  }
+  /** Both stores, the ledger, the relay and the clock, so a restore can continue from this moment. */
+  snapshot() {
+    return {
+      buyer: [...this.buyer.store.text],
+      seller: [...this.seller.store.text],
+      coins: [...this.operator.ledger.coins].map(([key, coin]) => [key, { ...coin }] as const),
+      spends: [...this.operator.ledger.spends].map(([key, spend]) => [key, structuredClone(spend)] as const),
+      txs: [...this.operator.txs],
+      seen: [...this.operator.seen].map(([key, coin]) => [key, { ...coin }] as const),
+      hidden: [...this.operator.hidden],
+      now: this.now,
+      queue: this.queue.slice(),
+      published: this.published.slice(),
+      buyerWatched: this.buyer.watched.map((item) => ({ ...item })),
+      sellerWatched: this.seller.watched.map((item) => ({ ...item })),
+    }
+  }
+  load(snap: ReturnType<Table['snapshot']>) {
+    const fill = (store: MemoryStore, rows: [string, string][]) => {
+      store.text.clear()
+      for (const [key, value] of rows) store.text.set(key, value)
+    }
+    fill(this.buyer.store, snap.buyer)
+    fill(this.seller.store, snap.seller)
+    this.operator.ledger.coins.clear()
+    for (const [key, coin] of snap.coins) this.operator.ledger.coins.set(key, { ...coin })
+    this.operator.ledger.spends.clear()
+    for (const [key, spend] of snap.spends) this.operator.ledger.spends.set(key, structuredClone(spend))
+    this.operator.txs.clear()
+    for (const [key, tx] of snap.txs) this.operator.txs.set(key, tx)
+    this.operator.seen.clear()
+    for (const [key, coin] of snap.seen) this.operator.seen.set(key, { ...coin })
+    this.operator.hidden.clear()
+    for (const id of snap.hidden) this.operator.hidden.add(id)
+    this.now = snap.now
+    this.queue.length = 0
+    this.queue.push(...snap.queue)
+    this.published.length = 0
+    this.published.push(...snap.published)
+    this.buyer.watched = snap.buyerWatched.map((item) => ({ ...item }))
+    this.seller.watched = snap.sellerWatched.map((item) => ({ ...item }))
+    this.buyer.steps = 0
+    this.seller.steps = 0
+    this.buyer.stopAt = Infinity
+    this.seller.stopAt = Infinity
+    this.buyer.trace = undefined
+    this.seller.trace = undefined
+    this.buyer.restart()
+    this.seller.restart()
   }
   both = (state: string) => async () => (await this.buyer.state()) === state && (await this.seller.state()) === state
   /** Offer, accept and lock. */

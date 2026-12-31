@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { exportBackup, openBackup } from '../../src/state/v03/backup'
-import { MAX_OPEN_OFFERS } from '../../src/state/v03/record'
+import { MAX_OPEN_OFFERS_PER_LISTING } from '../../src/state/v03/record'
 import { Table } from './desks'
 import { DEADLINE, NOW, makeWorld, type World } from './world'
 
@@ -53,11 +53,11 @@ describe('G2: open offers can be held forever, and closed offers are never remov
     const t = new Table(w)
     await t.seller.desk.addListing(t.listing)
     // Anyone can send these. The listing itself expires at NOW + 10 days.
-    for (let i = 0; i < MAX_OPEN_OFFERS; i++) {
+    for (let i = 0; i < MAX_OPEN_OFFERS_PER_LISTING; i++) {
       await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 100_000 + i, expires: NOW + 10 * 86_400 })
     }
     await t.seller.receive()
-    expect(await t.seller.store.trades()).toHaveLength(MAX_OPEN_OFFERS)
+    expect(await t.seller.store.trades()).toHaveLength(MAX_OPEN_OFFERS_PER_LISTING)
     // A day later, while the listing is still valid, a real buyer sends an offer that expires in one hour.
     t.now = NOW + 86_400
     await t.seller.desk.tick()
@@ -70,7 +70,7 @@ describe('G2: open offers can be held forever, and closed offers are never remov
     const t = new Table(w)
     await t.seller.desk.addListing(t.listing)
     for (let round = 0; round < 3; round++) {
-      for (let i = 0; i < MAX_OPEN_OFFERS; i++) {
+      for (let i = 0; i < MAX_OPEN_OFFERS_PER_LISTING; i++) {
         await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 100_000 + round * 1_000 + i, expires: t.now + 60 })
       }
       await t.seller.receive()
@@ -79,6 +79,6 @@ describe('G2: open offers can be held forever, and closed offers are never remov
     }
     const all = await t.seller.store.trades()
     expect(all.filter(({ closed }) => !closed)).toHaveLength(0)
-    expect(all.length, 'records of offers that nobody answered are bounded').toBeLessThanOrEqual(MAX_OPEN_OFFERS)
+    expect(all.length, 'records of offers that nobody answered are bounded').toBeLessThanOrEqual(MAX_OPEN_OFFERS_PER_LISTING)
   }, 300_000)
 })

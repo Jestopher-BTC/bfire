@@ -60,6 +60,8 @@ export interface TradeRecord {
   listing: unknown
   sent: Sent[]
   received: TradeMessage[]
+  /** The offer rumor. The seller keeps it so a state copy can restore the offer if the peer message is gone. */
+  offerRumor?: Rumor
   /** The user saw the terms and agreed to lock. */
   lockApproved: boolean
   /** The first agreement, fixed at the first lock step. */
@@ -77,8 +79,22 @@ export interface TradeRecord {
   deadlineLimit?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
+  /** The newest state copy that this device wrote or restored. */
+  copySeq?: number
   /** For the seller: when the offer arrived, by the clock of this device. */
   offeredAt?: number
+  /** The seller opened this offer. A full list does not remove it. */
+  opened?: boolean
+  /** Relays that already have a copy of this trade. A later change of relays still reads them. */
+  copyRelays?: string[]
+  /** rumor ids whose copy a relay took. */
+  copied?: string[]
+  /** Hash of the last state copy that a relay took. */
+  copiedState?: string
+  /** A copy still has to go out. */
+  copyDirty?: boolean
+  /** Do not try the copy again before this time. */
+  copyAt?: number
   /** Nothing remains to do. */
   closed?: boolean
   /** When the automatic part looks at this trade again, and when it repeats slow work that failed. */
@@ -107,6 +123,10 @@ export const MAX_EXTENSION_MESSAGES = 1_000
 export const MAX_COINS = 30
 /** Offers that the seller did not answer, for all listings together. Anyone can send an offer, so a new one replaces the oldest. */
 export const MAX_OPEN_OFFERS = 100
+/** The same, for one listing, so that a flood on one listing does not empty the others. */
+export const MAX_OPEN_OFFERS_PER_LISTING = 20
+/** Offers that the seller opened. They stay when the list is full, up to this limit. */
+export const MAX_HELD_OFFERS = 20
 
 export const coinKey = ({ txid, vout }: { txid: string; vout: number }) => `${txid}:${vout}`
 

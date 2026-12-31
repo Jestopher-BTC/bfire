@@ -10,6 +10,7 @@ import type { FundingCoin } from '../funding'
 import { decodePsbt, submitSignedOffchainTx, type SignedOffchainTx } from '../offchain'
 import type { BondContract } from './contract'
 import { classifySpend, type SpendResult } from './status'
+import { addressScript, partyData } from './terms'
 import type { Live, LiveCoin, LiveOutpoint, Outpoint } from './transactions'
 
 export type ContractStatus =
@@ -80,6 +81,33 @@ export class BondService {
     const { vtxos } = await getNormalizedVtxos(this.indexer, { scripts: [bytesToHex(contract.pkScript)] })
     return vtxos.filter(({ vout, value, script }) => vout === 0 && value === contract.total && script === bytesToHex(contract.pkScript))
       .sort((a, b) => Number(isVtxoSpent(b)) - Number(isVtxoSpent(a))).map(({ txid }) => txid)
+  }
+
+  /**
+   * True when this transaction spent coins of both traders. A lock does that. A later payment of the same amount to the
+   * same script does not, and a coin with no transaction does not.
+   * Each input of the Arkade transaction is a checkpoint. The checkpoint spends the trader's coin (`getVirtualTxs`).
+   */
+  async spendsBothTraders(contract: BondContract, txid: string): Promise<boolean> {
+    try {
+      const { txs } = await this.indexer.getVirtualTxs([txid])
+      const tx = txs.map(decodeTransaction).find((item) => item.id === txid) ?? null
+      if (!tx || tx.inputsLength === 0) return false
+      const checkpointIds = Array.from({ length: tx.inputsLength }, (_, index) => bytesToHex(tx.getInput(index).txid!))
+      const { txs: checkpoints } = await this.indexer.getVirtualTxs(checkpointIds)
+      const coins = checkpoints.map(decodeTransaction).flatMap((checkpoint) => {
+        const input = checkpoint.getInput(0)
+        return input.txid !== undefined && input.index !== undefined ? [{ txid: bytesToHex(input.txid), vout: input.index }] : []
+      })
+      if (coins.length === 0) return false
+      const found = await this.find(coins)
+      const scripts = new Set(found.flatMap((coin) => (coin ? [coin.script] : [])))
+      const buyer = bytesToHex(addressScript(partyData(contract.agreement.buyer).payout))
+      const seller = bytesToHex(addressScript(partyData(contract.agreement.seller).payout))
+      return scripts.has(buyer) && scripts.has(seller)
+    } catch {
+      return false
+    }
   }
 
   /**

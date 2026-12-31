@@ -23,6 +23,14 @@ export class KeyRing {
 
 const random = () => bytesToHex(crypto.getRandomValues(new Uint8Array(16)))
 export const newTradeKeyName = () => `trade/${random()}`
+/** Old records keep a random name. New seller records use the offer id, so the seed finds the key again. */
 export const newContractKeyName = () => `contract/${random()}`
+export const contractKeyNameForOffer = (offerId: string) => `contract/${offerId}`
 /** The `d` tag is public, so a restored device finds the key of each listing again. */
 export const listingKeyName = (d: string) => `listing/${d}`
+/**
+ * One key for every copy that this wallet sends to itself. A restore from the seed alone can find it.
+ * Relays see how many copies go to this key. A key for each trade would hide that, and a restore from
+ * the seed alone could not find those keys.
+ */
+export const COPY_KEY_NAME = 'copy'

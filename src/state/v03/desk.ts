@@ -1255,7 +1255,10 @@ export class Desk {
       if (await this.completeOne(record, trade, status)) return
       await this.finishPublished(record, trade, status)
     }
+    // A later protection fault must not hide why a signed payout is still unsent.
+    const payoutFault = status.kind === 'published' && record.signedPayout?.output === status.coin.txid ? record.fault : undefined
     const saved = await this.protect(record, status, now)
+    if (payoutFault) record.fault = payoutFault
     const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
     if (record.lookAt) record.lookAt = now + (busy ? SOON : QUIET)
     // An unknown payment stays open: a message that explains it can still arrive.
@@ -1697,7 +1700,7 @@ export class Desk {
   private async broadcastPayout(record: TradeRecord, contract: BondContract, coin: LiveOutpoint, allocation: Allocation, parts: string[]) {
     const { exit } = this.parts
     if (!exit?.fees || !(await this.canDefend())) {
-      record.fault = 'This device cannot send the payout: the fee wallet has no confirmed coins'
+      record.fault = 'The payout is not sent: the fee wallet has no confirmed coins. Top up the fee wallet.'
       return
     }
     const seen = await this.chainStatus(exit.bitcoin, coin.txid)
@@ -1712,7 +1715,7 @@ export class Desk {
       fees: this.raiseWallet(record, contract.total, PAYOUT_FEE_SHARE),
       state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
     })
-    if (step.kind === 'costly') record.fault = `The payout costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+    if (step.kind === 'costly') record.fault = 'The payout is not sent: the fee is above your cap. Raise the cap.'
   }
 
   /** After publish: send a signed payout, or the fallback if no payout can go out. */
@@ -1736,7 +1739,10 @@ export class Desk {
         if (valid) {
           // Both traders agreed to this payout, and it stays valid. The fallback pays neither trader, so it is never better than
           // waiting, however long a fee spike or a network fault lasts. The next look tries the payout again.
-          await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch((error: unknown) => { record.fault = text(error) })
+          await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch(() => {
+            // A valid payout stays signed. The next look tries it again. The fallback is not sent.
+            record.fault = 'The payout is not sent: the send was rejected. Wait, and this device will try again.'
+          })
           return
         }
       }

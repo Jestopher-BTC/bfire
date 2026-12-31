@@ -55,6 +55,42 @@ describe('round 3', () => {
     expect(bitcoin.spends.get(`${lock}:0`)).not.toBe(fallback)
   })
 
+  it('a blocked signed payout shows why it is unsent and never sends the fallback', async () => {
+    const t = new Table(w)
+    const { id, bitcoin, lock } = await signedPublished(t)
+    const fallback = Transaction.fromRaw(hexToBytes((await t.seller.view()).record.fallbacks[lock]!.onchain), { allowUnknownOutputs: true }).id
+    t.now = DEADLINE + w.params.exitDelay + 1
+    bitcoin.time = t.now
+    const send = bitcoin.broadcastTransaction
+    bitcoin.broadcastTransaction = async (...txs: string[]) => {
+      if (Transaction.fromRaw(hexToBytes(txs[0]!), { allowUnknownOutputs: true }).id === fallback) return send(...txs)
+      throw new TypeError('fetch failed')
+    }
+    for (let i = 0; i < 3; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); t.now += 60; bitcoin.time = t.now }
+    const rejected = (await t.seller.view()).record
+    expect(rejected.fault).toBe('The payout is not sent: the send was rejected. Wait, and this device will try again.')
+    expect(bitcoin.spends.get(`${lock}:0`)).toBeUndefined()
+
+    bitcoin.broadcastTransaction = send
+    bitcoin.fees.coins = async () => ({ address: 'tb1qfee', balance: 0, confirmed: 0 })
+    t.seller.restart()
+    for (let i = 0; i < 3; i++) { await edit(t.seller, id, {}); await t.seller.round().catch(() => {}); t.now += 60; bitcoin.time = t.now }
+    expect((await t.seller.view()).record.fault).toBe('The payout is not sent: the fee wallet has no confirmed coins. Top up the fee wallet.')
+    expect(bitcoin.spends.get(`${lock}:0`)).toBeUndefined()
+
+    const capped = new Table(w)
+    const cap = await signedPublished(capped)
+    capped.seller.extra = { ...capped.seller.extra, dayFees: 0 }
+    capped.seller.restart()
+    capped.now = DEADLINE + w.params.exitDelay + 1
+    cap.bitcoin.time = capped.now
+    const capFallback = Transaction.fromRaw(hexToBytes((await capped.seller.view()).record.fallbacks[cap.lock]!.onchain), { allowUnknownOutputs: true }).id
+    for (let i = 0; i < 3; i++) { await edit(capped.seller, cap.id, {}); await capped.seller.round().catch(() => {}); capped.now += 60; cap.bitcoin.time = capped.now }
+    expect((await capped.seller.view()).record.fault).toBe('The payout is not sent: the fee is above your cap. Raise the cap.')
+    expect(cap.bitcoin.spends.get(`${cap.lock}:0`)).toBeUndefined()
+    expect(cap.bitcoin.spends.get(`${cap.lock}:0`)).not.toBe(capFallback)
+  })
+
   it('after a change of the terms, the deadline fallback uses the newest output this device holds', async () => {
     const t = new Table(w)
     const id = await t.lock()

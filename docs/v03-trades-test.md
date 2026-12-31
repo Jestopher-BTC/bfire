@@ -26,11 +26,11 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 
 - Live mode, vault unlocked, wallet funded
 - The same relays on a restore as on the first phone
-- A listing that carries the v0.3 tags (`bf` `0.3`, `relays`, `contract`, `expiration`). Package 5 adds those tags to new listings. Until that lands, a current Sell listing still uses the v0.2 offer button.
+- A listing that carries the v0.3 tags (`bf` `0.3`, `relays`, `contract`, `expiration`). With the switch on, Sell writes those tags on a new goods listing.
 
 ## A full trade
 
-1. Seller posts a v0.3 goods listing. Buyer opens it and taps **Review the terms**. Check the lock amounts, release, refund, last safe time, deadline and operator. Then send the offer.
+1. Seller posts a v0.3 goods listing. Buyer opens it and taps **Review the terms**. If the deadline is longer than the buyer's coins will live, the screen says the coins expire too soon. Otherwise check the lock amounts, release, refund, last safe time, deadline and operator. Then send the offer.
 2. Seller opens Trades → the v0.3 row, reviews the terms, and accepts. If the offer differs from the listing, those differences are shown.
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.

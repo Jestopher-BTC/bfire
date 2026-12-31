@@ -8,8 +8,40 @@ import { useAppState } from '../../state/AppState'
 import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms'
 import { TermsCard } from './TermsCard'
 import { useV03 } from './runtime'
-import { BOND_ESCROW_1 } from '../../ark/bondEscrow1/terms'
+import { BOND_ESCROW_1, EXPIRY_MARGIN_SEC } from '../../ark/bondEscrow1/terms'
+import { earliestExpiry, offerDeadlineError } from '../../ark/bondEscrow1/coinLifetime'
 import { activeRelays } from '../../nostr/relayList'
+
+function coinExpirySeconds(value: Date | number | null | undefined): number | null {
+  if (value instanceof Date) {
+    const seconds = Math.floor(value.getTime() / 1000)
+    return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null
+  }
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
+  return null
+}
+
+/** Plain message when this deadline is longer than the buyer's coins will live. */
+async function buyerOfferDeadlineError(
+  wallet: { getVtxos(): Promise<{ expiresAt?: Date | number | null }[]> } | null | undefined,
+  deadline: number,
+): Promise<string | null> {
+  if (!wallet?.getVtxos) return null
+  let coins: { expiresAt?: Date | number | null }[]
+  try {
+    coins = await wallet.getVtxos()
+  } catch {
+    return null
+  }
+  // An offer can be made before the coins are in the wallet. Lock still checks them.
+  if (coins.length === 0) return null
+  const expiries = coins.map((coin) => coinExpirySeconds(coin.expiresAt))
+  if (expiries.every((value) => value == null)) return offerDeadlineError(deadline, null)
+  const known = expiries.filter((value): value is number => value != null)
+  const lasting = known.filter((expiresAt) => expiresAt >= deadline + EXPIRY_MARGIN_SEC)
+  if (lasting.length === 0) return offerDeadlineError(deadline, Math.min(...known))
+  return offerDeadlineError(deadline, earliestExpiry(lasting.map((expiresAt) => ({ expiresAt }))))
+}
 
 export function V03ItemOffer({ listing, fallback }: { listing: Listing; fallback: ReactNode }) {
   const v03 = readV03Listing(listing.event, Math.floor(Date.now() / 1000))
@@ -50,6 +82,12 @@ function OfferFlow({ listing }: { listing: Listing }) {
         price: Number(price),
         zone: ship && zone.trim() ? zone.trim() : undefined,
       })
+      const deadline = Number(next.params.deadline)
+      const expiry = await buyerOfferDeadlineError(arkWallet.wallet, deadline)
+      if (expiry) {
+        setError(expiry)
+        return
+      }
       setTerms(next)
       setReview(true)
     } catch (caught) {
@@ -67,6 +105,12 @@ function OfferFlow({ listing }: { listing: Listing }) {
     setBusy(true)
     setError('')
     try {
+      const deadline = Number(terms.params.deadline)
+      const expiry = await buyerOfferDeadlineError(arkWallet?.wallet, deadline)
+      if (expiry) {
+        setError(expiry)
+        return
+      }
       const id = await runtime.desk.offer(listing.event, terms)
       navigate(`/v03/${id}`)
     } catch (caught) {

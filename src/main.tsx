@@ -16,6 +16,13 @@ import './styles.css'
 registerSW({ immediate: true })
 listenForPwaInstall()
 
+// Mutinynet-only tester upload. Vite drops this import from mainnet builds.
+if (import.meta.env.VITE_ARKADE_NETWORK === 'mutinynet') {
+  void import('./lib/testerLogUpload').then((mod) => {
+    mod.installTesterLogUpload()
+  })
+}
+
 window.addEventListener('unhandledrejection', (event) => {
   const message = String(event.reason ?? '')
   if (

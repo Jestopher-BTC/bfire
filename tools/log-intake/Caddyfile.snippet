@@ -1,0 +1,14 @@
+# Put this in the test.bfire.org site block, above the static PWA handler.
+# Same origin as the Mutinynet app, so the browser does not need CORS.
+# Caddy strips /api/logs and forwards /v1/logs to the intake service.
+handle_path /api/logs/* {
+	reverse_proxy 127.0.0.1:8798
+}
+
+# Optional: keep admin downloads off the public internet and use them on the server:
+#   curl -H "Authorization: Bearer $ADMIN_TOKEN" \
+#     "http://127.0.0.1:8798/v1/admin/logs?trade=TRADE_ID"
+#
+# If you prefer a subdomain instead of the path above, point logs.test.bfire.org
+# at this service and set VITE_TESTER_LOG_ENDPOINT at build time. Same-origin
+# /api/logs is the default and needs no client rebuild.

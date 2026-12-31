@@ -12,6 +12,7 @@ import { useNow } from '../hooks/useNow'
 import { sampleListings } from '../sandbox/samples'
 import { shouldPersistLiveTrade } from '../lib/tradeVisibility'
 import type { StoredTrade } from '../types'
+import { LazyV03TradesList } from '../components/v03/LazyBits'
 
 export function TradesPage() {
   const { trades, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus } = useAppState()
@@ -88,6 +89,7 @@ export function TradesPage() {
       </div>
       <SaveAccountCard />
       {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
+      <LazyV03TradesList />
 
       {mine.length ? (
         <section className="trade-group">

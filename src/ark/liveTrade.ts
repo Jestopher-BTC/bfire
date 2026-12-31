@@ -24,6 +24,7 @@ import {
   type LiveFundingShare,
 } from './liveEscrow'
 import { coinOutlivesDeadline, coinsNeededUntil } from './coinLife'
+import { reservedV03Coins } from './v03Reserved'
 import { buildMadEscrowVtxo, exitDelayFromOperator, operatorXOnlyHex, type MadEscrowVtxo } from './madVtxo'
 import { decodePsbt, encodePsbt, mergeSignedTransactions, type SignedOffchainTx } from './offchain'
 import { buildCooperativeSettleTx, coSignSettleTx, type CooperativeSettleAction } from './settle'
@@ -38,6 +39,13 @@ export interface LiveEscrowContext {
   priceSats: number
   bondSats: number
   timeoutAt: number
+}
+
+/** Empty until a v0.3 desk is running, so v0.2 funding stays the same. */
+function coinsFreeForV02<T extends { txid: string; vout: number }>(vtxos: T[]): T[] {
+  const reserved = reservedV03Coins()
+  if (reserved.size === 0) return vtxos
+  return vtxos.filter((vtxo) => !reserved.has(`${vtxo.txid}:${vtxo.vout}`))
 }
 
 function partyFromShare(share: LiveFundingShare, role: Role): FundingParty {
@@ -64,7 +72,7 @@ async function selectLongLivedCoins(input: {
 }) {
   const pick = (vtxos: typeof input.vtxos) =>
     selectCoveringCoins(
-      vtxos.filter((vtxo) => coinOutlivesDeadline(vtxo, input.timeoutAt)).map(fundingCoinFromVtxo),
+      coinsFreeForV02(vtxos).filter((vtxo) => coinOutlivesDeadline(vtxo, input.timeoutAt)).map(fundingCoinFromVtxo),
       input.amountSats,
       input.dust,
     )
@@ -106,9 +114,10 @@ export async function collectLiveFundingShare(input: {
     input.operator ? Promise.resolve(input.operator) : input.wallet.wallet.getOperatorInfo(),
   ])
   const dust = dustAmountFromOperator(operator)
+  const available = coinsFreeForV02(vtxos)
   // Report a balance that is too small first. A refresh cannot fix that.
-  selectCoveringCoins(vtxos.map(fundingCoinFromVtxo), input.amountSats, dust)
-  const coins = await selectLongLivedCoins({ ...input, vtxos, dust })
+  selectCoveringCoins(available.map(fundingCoinFromVtxo), input.amountSats, dust)
+  const coins = await selectLongLivedCoins({ ...input, vtxos: available, dust })
   return {
     role: input.role,
     pubkey: input.pubkey,

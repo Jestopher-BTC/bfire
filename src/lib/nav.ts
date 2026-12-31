@@ -14,6 +14,7 @@ const TAB_PATHS: [string, TabId][] = [
   ['/btc', 'market'],
   ['/sell', 'market'],
   ['/trades', 'trades'],
+  ['/v03', 'trades'],
   ['/wallet', 'wallet'],
   ['/settings', 'you'],
   ['/about', 'you'],
@@ -30,7 +31,7 @@ export function tabForPath(pathname: string): TabId | null {
 export function backLinkForPath(pathname: string): { to: string; label: string } | null {
   if (pathname === '/btc/new') return { to: '/btc', label: 'Bitcoin offers' }
   if (under(pathname, '/item') || under(pathname, '/l') || pathname === '/sell') return { to: '/listings', label: 'Market' }
-  if (pathname.startsWith('/trades/')) return { to: '/trades', label: 'Trades' }
+  if (pathname.startsWith('/trades/') || pathname.startsWith('/v03/')) return { to: '/trades', label: 'Trades' }
   if (pathname.startsWith('/docs/')) return { to: '/docs', label: 'Docs' }
   if (pathname === '/settings/logs' || pathname === '/about' || pathname === '/docs') return { to: '/settings', label: 'You' }
   return null
@@ -67,7 +68,7 @@ export function viewTitleForPath(pathname: string): string {
   if (pathname === '/btc') return 'Bitcoin offers'
   if (pathname.startsWith('/btc/')) return 'Post BTC offer'
   if (pathname === '/trades') return 'Trades'
-  if (pathname.startsWith('/trades/')) return 'Trade'
+  if (pathname.startsWith('/trades/') || pathname.startsWith('/v03/')) return 'Trade'
   if (pathname.startsWith('/item/') || pathname.startsWith('/l/')) return 'Offer details'
   if (pathname.startsWith('/settings/logs')) return 'Logs'
   if (pathname.startsWith('/settings')) return 'You'

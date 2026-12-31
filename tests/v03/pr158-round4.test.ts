@@ -168,4 +168,25 @@ describe('round 4', () => {
     await t.buyer.desk.work(id)
     expect(sent.length).toBeGreaterThan(0)
   })
+
+  it('P7: a trade that was paid inside Arkade stays open until this device has the copy, also when the operator is away', async () => {
+    const t = new Table(w)
+    const id = await t.lock()
+    const bitcoin = new TestBitcoin(t.now)
+    const lock = await lockOf(t.seller)
+    // The copy of the payout is not available yet.
+    const indexer = { getVtxoChain: async () => { throw new TypeError('fetch failed') }, getVirtualTxs: async () => ({ txs: [] }) }
+    t.seller.extra = { ...t.seller.extra, exit: { indexer: indexer as never, bitcoin: bitcoin as never, fees: bitcoin.fees } }
+    t.seller.restart()
+    await edit(t.seller, id, { exit: { v: 1, tip: { txid: lock, vout: 0 }, txs: [{ txid: lock, hex: hexOf(t, lock) }] } })
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+    expect((await t.seller.view()).record.closed).toBeFalsy()
+    t.operator.online = false
+    for (let i = 0; i < 3; i++) { await edit(t.seller, id, {}); await t.seller.desk.work(id); t.now += 60; bitcoin.time = t.now }
+    const { record } = await t.seller.view()
+    expect(record.place.kind).toBe('settled')
+    // A closed trade is not defended if the other trader publishes the old lock.
+    expect(record.closed).toBeFalsy()
+  })
 })

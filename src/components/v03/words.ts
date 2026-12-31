@@ -145,7 +145,7 @@ function lockWaitWords(role: Role, state: ViewerState): string | null {
 function statusWords(role: Role, state: ViewerState): string {
   if (state.state === 'offered') {
     return role === 'seller'
-      ? 'New offer from the buyer — review and accept or reject.'
+      ? 'The buyer sent an offer. Accept or reject it.'
       : 'Waiting for the seller to answer your offer.'
   }
   if (state.state === 'accepted') {

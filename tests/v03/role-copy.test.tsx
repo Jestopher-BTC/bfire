@@ -297,7 +297,7 @@ describe('v0.3 role-aware copy', () => {
   it('gives the seller an action line and the buyer a waiting line for a pending offer', () => {
     const seller = viewerCopy('seller', { state: 'offered', reason: null })
     const buyer = viewerCopy('buyer', { state: 'offered', reason: null })
-    expect(seller.status).toBe('New offer from the buyer — review and accept or reject.')
+    expect(seller.status).toBe('The buyer sent an offer. Accept or reject it.')
     expect(buyer.status).toBe('Waiting for the seller to answer your offer.')
     expect(seller.notification.body).toMatch(/accept or reject/)
     expect(buyer.notification.body).toBe('Waiting for the seller to answer your offer.')
@@ -350,7 +350,7 @@ describe('v0.3 role-aware copy', () => {
   it('puts seller accept and reject near the top of a pending offer', async () => {
     desk.get.mockResolvedValue(summary('seller', 'offer'))
     renderTrade()
-    expect(await screen.findByText('New offer from the buyer — review and accept or reject.')).toBeTruthy()
+    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
     const accept = screen.getByRole('button', { name: 'Accept' })
     const reject = screen.getByRole('button', { name: 'Reject' })
     const terms = document.querySelector('[data-v03-terms="true"]')
@@ -378,7 +378,7 @@ describe('v0.3 role-aware copy', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('New offer from the buyer — review and accept or reject.')).toBeTruthy()
+    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
     expectNoOwnRoleThirdPerson('seller', visibleText())
     cleanup()
     render(
@@ -388,7 +388,7 @@ describe('v0.3 role-aware copy', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('New offer from the buyer — review and accept or reject.')).toBeTruthy()
+    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
   })
 
   it('covers helper copy for every named state and both roles', () => {

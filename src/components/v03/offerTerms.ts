@@ -7,7 +7,8 @@ import { isObject, isUint, type JsonObject } from '../../protocol/v03/canonical'
 import { CHAT_EXT, DELIVERY_EXT, REPUTATION_EXT } from '../../protocol/v03/ext'
 import { readDeliveryListing } from '../../protocol/v03/delivery'
 import { readV03Listing } from '../../protocol/v03/listing'
-import type { Agreement } from '../../protocol/v03/types'
+import type { Agreement, Role } from '../../protocol/v03/types'
+import { listingDepositDiffWords } from './words'
 import { OFFER_EXPIRE_SEC } from '../../protocol/constants'
 import type { BondNetwork } from '../../ark/bondEscrow1/terms'
 
@@ -130,12 +131,12 @@ export function termsView(terms: Pick<Agreement, 'price' | 'params'>) {
   }
 }
 
-export function listingDifferences(listing: ListingBond, offer: Pick<Agreement, 'price' | 'params'>, listingPrice: number | null): string[] {
+export function listingDifferences(listing: ListingBond, offer: Pick<Agreement, 'price' | 'params'>, listingPrice: number | null, role: Role = 'buyer'): string[] {
   const params = bondParams(offer)
   const lines: string[] = []
   if (listingPrice !== null && offer.price !== listingPrice) lines.push(`The offer price is ${offer.price} sats. The listing asks ${listingPrice} sats.`)
-  if (params.buyerDeposit !== listing.buyerDeposit) lines.push(`The buyer deposit is ${params.buyerDeposit} sats. The listing asks ${listing.buyerDeposit} sats.`)
-  if (params.sellerDeposit !== listing.sellerDeposit) lines.push(`The seller deposit is ${params.sellerDeposit} sats. The listing asks ${listing.sellerDeposit} sats.`)
+  if (params.buyerDeposit !== listing.buyerDeposit) lines.push(listingDepositDiffWords(role, 'buyer', params.buyerDeposit, listing.buyerDeposit))
+  if (params.sellerDeposit !== listing.sellerDeposit) lines.push(listingDepositDiffWords(role, 'seller', params.sellerDeposit, listing.sellerDeposit))
   return lines
 }
 

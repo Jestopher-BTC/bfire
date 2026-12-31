@@ -1,5 +1,5 @@
 import { PriceAmount } from '../PriceAmount'
-import { deadlineWords, lastSafeLockWords } from './words'
+import { deadlineWords, lastSafeLockWords, termsLabels } from './words'
 import { termsView } from './offerTerms'
 import type { Agreement } from '../../protocol/v03/types'
 
@@ -16,45 +16,50 @@ export function TermsCard({
 }) {
   const view = termsView(terms)
   const mine = role === 'buyer' ? view.buyerLocks : view.sellerLocks
+  const labels = termsLabels(role)
+  const completeMine = role === 'buyer' ? view.release.buyer : view.release.seller
+  const completeTheirs = role === 'buyer' ? view.release.seller : view.release.buyer
+  const cancelMine = role === 'buyer' ? view.refund.buyer : view.refund.seller
+  const cancelTheirs = role === 'buyer' ? view.refund.seller : view.refund.buyer
   return (
     <article className="panel v03-terms" data-v03-terms="true">
       <h2>{title}</h2>
       <dl className="money-lines">
         <div className="total">
-          <dt>You lock</dt>
+          <dt>{labels.youLock}</dt>
           <dd><PriceAmount sats={mine} both /></dd>
         </div>
         <div>
-          <dt>Price</dt>
+          <dt>{labels.price}</dt>
           <dd><PriceAmount sats={view.price} both /></dd>
         </div>
         <div>
-          <dt>Buyer deposit</dt>
+          <dt>{labels.buyerDeposit}</dt>
           <dd><PriceAmount sats={view.params.buyerDeposit} /></dd>
         </div>
         <div>
-          <dt>Seller deposit</dt>
+          <dt>{labels.sellerDeposit}</dt>
           <dd><PriceAmount sats={view.params.sellerDeposit} /></dd>
         </div>
         <div>
-          <dt>If the trade completes, buyer gets</dt>
-          <dd><PriceAmount sats={view.release.buyer} both /></dd>
+          <dt>{labels.completeYou}</dt>
+          <dd><PriceAmount sats={completeMine} both /></dd>
         </div>
         <div>
-          <dt>If the trade completes, seller gets</dt>
-          <dd><PriceAmount sats={view.release.seller} both /></dd>
+          <dt>{labels.completeThem}</dt>
+          <dd><PriceAmount sats={completeTheirs} both /></dd>
         </div>
         <div>
-          <dt>If the trade is canceled, buyer gets</dt>
-          <dd><PriceAmount sats={view.refund.buyer} both /></dd>
+          <dt>{labels.cancelYou}</dt>
+          <dd><PriceAmount sats={cancelMine} both /></dd>
         </div>
         <div>
-          <dt>If the trade is canceled, seller gets</dt>
-          <dd><PriceAmount sats={view.refund.seller} both /></dd>
+          <dt>{labels.cancelThem}</dt>
+          <dd><PriceAmount sats={cancelTheirs} both /></dd>
         </div>
         {view.params.advance > 0 ? (
           <div>
-            <dt>Already paid to the seller</dt>
+            <dt>{labels.advance}</dt>
             <dd><PriceAmount sats={view.params.advance} both /></dd>
           </div>
         ) : null}

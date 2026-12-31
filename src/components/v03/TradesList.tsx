@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { PriceAmount } from '../PriceAmount'
 import { listingTitle } from './offerTerms'
-import { stateWords } from './words'
+import { stateWords, viewerStateOf } from './words'
 import { useV03 } from './runtime'
 import { BackupPanel } from './BackupPanel'
 
@@ -17,7 +17,7 @@ export function V03TradesList() {
           <div className="trade-row-main">
             <p className="kicker">{record.role}</p>
             <h3>{listingTitle(record.listing)}</h3>
-            <p>{stateWords(trade.state, trade.reason)}</p>
+            <p>{stateWords(record.role, viewerStateOf({ record, trade }))}</p>
             {record.fault ? <p className="error">{record.fault}</p> : null}
           </div>
           <strong><PriceAmount sats={trade.agreement?.price ?? trade.offer.price} /></strong>

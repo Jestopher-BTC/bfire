@@ -8,7 +8,7 @@ import type { BondContract } from '../../ark/bondEscrow1/contract'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { BondService } from '../../ark/bondEscrow1/service'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
-import { publishEvent, subscribeEvents } from '../../nostr/relays'
+import { onRelayReconnect, publishEvent, queryEvents, subscribeEvents } from '../../nostr/relays'
 import { Desk, type DeskParts, type DeskWallet } from './desk'
 import { lazyFeeWallet } from './feeWallet'
 import { KeyRing } from './keys'
@@ -96,6 +96,19 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     // A message that was not saved must be able to come again.
     desk.receive(wrap).then((id) => { if (id) void turn() }, (error: unknown) => { seen.delete(wrap.id); onFault(error) })
   }
+  const inboxFilter = (key: string, since: number | undefined) => ({ kinds: [1059], '#p': [key], ...(since === undefined ? {} : { since }) })
+  /** One-shot catch-up. Gift wraps hide created_at by up to two days, so this must not use a last-seen cursor. */
+  const catchUp = async (since: number | undefined) => {
+    for (const { key, relays } of await desk.inboxes()) {
+      if (stopped || relays.length === 0) continue
+      try {
+        const wraps = await queryEvents(inboxFilter(key, since), 4_000, relays)
+        for (const wrap of wraps) take(wrap)
+      } catch (error) {
+        onFault(error)
+      }
+    }
+  }
   const listen = async () => {
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.
     const restoring = await desk.restoring()
@@ -105,8 +118,10 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     for (const [id, close] of open) if (!wanted.has(id)) { close(); open.delete(id) }
     for (const [id, { key, relays }] of wanted) {
       if (open.has(id) || stopped || relays.length === 0) continue
-      open.set(id, subscribeEvents({ kinds: [1059], '#p': [key], ...(since === undefined ? {} : { since }) }, take, relays).close)
+      open.set(id, subscribeEvents(inboxFilter(key, since), take, relays).close)
     }
+    // Live subscribe misses wraps that arrived while the phone was asleep. Catch-up still has to find them.
+    await catchUp(since)
   }
   const turn = async () => {
     if (busy || stopped) return
@@ -124,9 +139,13 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
   void globalThis.navigator?.storage?.persist?.().catch(() => false)
   void turn()
   const timer = setInterval(() => void turn(), 5_000)
+  const stopReconnect = onRelayReconnect(() => {
+    void turn()
+  })
   return () => {
     stopped = true
     clearInterval(timer)
+    stopReconnect()
     open.forEach((close) => close())
   }
 }

@@ -9,6 +9,7 @@ import {
   type ListingShareLookup,
 } from '../protocol/listing'
 import { activeRelays } from './relayList'
+import { shouldResetDisconnectedPool } from './relayStatus'
 import type { Listing } from '../types'
 
 const CONNECTION_WAIT_MS = 8_000
@@ -36,10 +37,13 @@ interface TrackedSubscription {
   relays: string[]
   sub: { close: (reason?: string) => void } | null
   closed: boolean
+  lastReopenAt: number
 }
 
 const trackedSubscriptions = new Set<TrackedSubscription>()
 const reconnectListeners = new Set<(reason: string) => void>()
+let resettingPool = false
+const PING_TIMEOUT_MS = 45_000
 
 const relayErrors = new Map<string, string>()
 let configuredRelays: string[] = [...DEFAULT_RELAYS]
@@ -74,12 +78,21 @@ export function relayLastError(url: string): string {
 }
 
 function createPool(): SimplePool {
-  const next = new SimplePool({ enablePing: true })
+  const next = new SimplePool({ enablePing: true, enableReconnect: false })
   next.maxWaitForConnection = CONNECTION_WAIT_MS
+  // Constructor ignores idleTimeout 0, and the pool default of 20s closes sockets after a query.
+  // Keep sockets open in the browser. Node tests still need the idle close so the process can exit.
+  if (typeof window !== 'undefined') next.idleTimeout = 0
   // SimplePool's constructor type omits these callbacks, but the pool stores them.
   next.onRelayConnectionSuccess = (url) => noteRelaySuccess(url)
   next.onRelayConnectionFailure = (url) => noteRelayFailure(url)
   return next
+}
+
+function keepRelayAlive(relay: { pingTimeout: number; idleTimeout: number }): void {
+  if (typeof window !== 'undefined') relay.idleTimeout = 0
+  // Browser sockets have no ping(); the dummy REQ needs longer than a slow EOSE.
+  relay.pingTimeout = PING_TIMEOUT_MS
 }
 
 /** Open sockets for the active relays even before a trade subscription exists. */
@@ -89,7 +102,10 @@ export function ensureRelayConnections(relays: string[] = configuredRelays): voi
   const poolNow = pool
   for (const url of configuredRelays) {
     void poolNow.ensureRelay(url).then(
-      () => noteRelaySuccess(url),
+      (relay) => {
+        keepRelayAlive(relay)
+        noteRelaySuccess(url)
+      },
       (error: unknown) => noteRelayFailure(url, error instanceof Error ? error.message : 'connection failed'),
     )
   }
@@ -114,6 +130,22 @@ function openTrackedSubscription(tracked: TrackedSubscription): void {
   const targets = relayTargets(tracked.relays)
   tracked.sub = pool.subscribeMany(targets, tracked.filter, {
     onevent: tracked.onEvent,
+    onclose: () => {
+      if (tracked.closed || resettingPool) return
+      tracked.sub = null
+      // subscribeMany can close synchronously when a relay is down. Reopen later so that cannot recurse.
+      queueMicrotask(() => {
+        if (tracked.closed || resettingPool || tracked.sub) return
+        const now = Date.now()
+        if (now - tracked.lastReopenAt < 1_000) return
+        tracked.lastReopenAt = now
+        try {
+          openTrackedSubscription(tracked)
+        } catch {
+          tracked.sub = null
+        }
+      })
+    },
   })
 }
 
@@ -155,6 +187,7 @@ export function currentRelayGeneration(): number {
 export function resetRelayConnections(): void {
   clearPersistedRelayBackoff()
   relayGeneration += 1
+  resettingPool = true
   try {
     pool.destroy()
   } catch {
@@ -163,6 +196,7 @@ export function resetRelayConnections(): void {
   pool = createPool()
   reopenTrackedSubscriptions()
   ensureRelayConnections(configuredRelays)
+  resettingPool = false
   notifyRelayReconnect('reset')
 }
 
@@ -180,11 +214,19 @@ export function installRelayResumeHandler(): void {
     tabWasHidden = false
     if (resumed) resetRelayConnections()
   })
-  window.addEventListener('pageshow', () => {
+  window.addEventListener('pageshow', (event) => {
     // Mobile PWAs often resume with pageshow and no prior hidden visibility event.
-    // Dead sockets must be replaced before the next trade publish.
+    // The first pageshow on a healthy load must not tear down in-flight queries.
+    const persisted = Boolean(event && 'persisted' in event && (event as PageTransitionEvent).persisted)
+    const resumed = tabWasHidden || persisted
     tabWasHidden = false
-    resetRelayConnections()
+    if (resumed) {
+      resetRelayConnections()
+      return
+    }
+    if (shouldResetDisconnectedPool(pool.listConnectionStatus(), configuredRelays)) {
+      resetRelayConnections()
+    }
   })
   window.addEventListener('online', () => {
     resetRelayConnections()
@@ -418,6 +460,29 @@ async function queryRelaysViaSubscribe(
   })
 }
 
+function isSharedPoolClient(client: RelayClient): boolean {
+  if (client === pool) return true
+  const maybePool = client as SimplePool
+  return typeof maybePool.destroy === 'function' && typeof maybePool.listConnectionStatus === 'function'
+}
+
+async function queryRelaysOnce(
+  targets: string[],
+  filter: Filter,
+  timeoutMs: number,
+  client: RelayClient,
+  options: QueryRelaysOptions,
+): Promise<QueryRelaysResult> {
+  if (hasSubscribeMany(client)) {
+    try {
+      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
+    } catch {
+      // Fall through to querySync when a subscribe-capable client still fails to open.
+    }
+  }
+  return await queryRelaysViaQuerySync(targets, filter, timeoutMs, client)
+}
+
 async function queryRelays(
   targets: string[],
   filter: Filter,
@@ -427,15 +492,20 @@ async function queryRelays(
 ): Promise<QueryRelaysResult> {
   if (targets.length === 0) return { events: [], timedOut: false }
   inFlightQueries += 1
+  const usingSharedPool = isSharedPoolClient(client)
+  let seenGeneration = relayGeneration
   try {
-    if (hasSubscribeMany(client)) {
-      try {
-        return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
-      } catch {
-        // Fall through to querySync when a subscribe-capable client still fails to open.
+    let result = await queryRelaysOnce(targets, filter, timeoutMs, usingSharedPool ? pool : client, options)
+    // A reset closes the old socket. Re-issue on the new pool instead of treating that empty close as final.
+    for (let attempt = 0; usingSharedPool && attempt < 3 && relayGeneration !== seenGeneration; attempt += 1) {
+      seenGeneration = relayGeneration
+      const retry = await queryRelaysOnce(targets, filter, timeoutMs, pool, options)
+      result = {
+        events: dedupeEvents([...result.events, ...retry.events]),
+        timedOut: retry.timedOut && result.events.length === 0 && retry.events.length === 0,
       }
     }
-    return await queryRelaysViaQuerySync(targets, filter, timeoutMs, client)
+    return result
   } finally {
     inFlightQueries = Math.max(0, inFlightQueries - 1)
   }
@@ -704,6 +774,7 @@ export function subscribeEvents(
     relays,
     sub: null,
     closed: false,
+    lastReopenAt: 0,
   }
   openTrackedSubscription(tracked)
   trackedSubscriptions.add(tracked)

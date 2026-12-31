@@ -208,7 +208,7 @@ When the newest contract output is on Bitcoin, the operator cannot complete a se
 The payout transaction spends that output:
 
 - Version 3. `nLockTime` is 0. The input uses the sequence of `exitDelay`.
-- Output 0 pays the seller's `payout`. Output 1 pays the buyer's `payout`. Each output uses the Bitcoin script of that Arkade address. Omit an output of 0.
+- Output 0 pays the seller's `payout`. Output 1 pays the buyer's `payout`. Each output uses the Bitcoin script of that Arkade address. Omit an output of 0. An amount below the dust limit is refused, and is not left out.
 - The next output is the same anchor as the other transactions of this profile.
 - The transaction pays no miner fee. The party that broadcasts it pays the fee through the anchor, from a fee wallet of confirmed coins on Bitcoin.
 

@@ -87,6 +87,7 @@ describe('payout on Bitcoin', () => {
     const onlySeller = payoutOutputs(contract, { buyer: 0, seller: contract.total })
     expect(onlySeller).toHaveLength(1)
     expect(Number(onlySeller[0]!.amount)).toBe(contract.total)
+    expect(() => payoutOutputs(contract, { buyer: 100, seller: contract.total - 100 })).toThrow(/dust|at least/)
   })
 
   it('two desks: the operator stops, one trader publishes, both agree, and the payout arrives', async () => {
@@ -254,5 +255,20 @@ describe('payout on Bitcoin', () => {
     const after = await t.buyer.desk.payoutDeadline(id)
     expect(after?.fallbackOpen).toBe(true)
     expect(after?.text).toMatch(/fallback now/)
+  })
+
+  it('the last safe time comes from the terms, also without this device\'s fallback signatures', async () => {
+    const t = new Table(w)
+    const bitcoin = new TestBitcoin(t.now)
+    const id = await t.lock()
+    await onBitcoin(t, bitcoin)
+    t.operator.online = false
+    await tick(t, bitcoin)
+    const record = (await t.buyer.store.trade(id))!
+    record.fallbacks = {}
+    await t.buyer.store.saveTrade(record)
+    const deadline = await t.buyer.desk.payoutDeadline(id)
+    expect(deadline).not.toBeNull()
+    expect(deadline?.text).toMatch(/Sign the payout before/)
   })
 })

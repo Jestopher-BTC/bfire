@@ -11,7 +11,7 @@ import type { Allocation, Role } from '../../protocol/v03/types'
 import { decodePsbt, encodePsbt } from '../offchain'
 import type { BondContract } from './contract'
 import { DEFENSE_FEE_SHARE, type Bitcoin } from './exit'
-import { addressScript, bondEscrow1, bondParams, partyData } from './terms'
+import { DUST_SATS, addressScript, bondEscrow1, bondParams, partyData } from './terms'
 import type { Outpoint } from './transactions'
 
 /** Output 0 pays the seller, then the buyer. Same order as a settlement inside Arkade. */
@@ -37,6 +37,9 @@ export function payoutOutputs(contract: BondContract, allocation: Allocation): {
     script: addressScript(partyData(contract.agreement[role]).payout),
     amount: BigInt(allocation[role]),
   }))
+  for (const { amount } of outputs) {
+    if (amount > 0n && amount < BigInt(DUST_SATS)) throw new Error(`Each amount must be 0 or at least ${DUST_SATS} sats`)
+  }
   return OMIT_ZERO_OUTPUTS ? outputs.filter(({ amount }) => amount > 0n) : outputs
 }
 

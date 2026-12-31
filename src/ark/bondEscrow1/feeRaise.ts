@@ -33,19 +33,18 @@ export interface FeeRaiseState {
 }
 
 /**
- * One defense step, with the same raise rule as the watcher.
- * `used` is the rate of the last `bumpAnchor` of this call, so a published step can record it.
+ * One exit step, with the same raise rule as the watcher.
+ * Publish, payout, fallback and defense all use this, so a low fee or a pin cannot stop only one of them.
  */
-export async function defendWithRaise(input: {
-  plan: ExitPlan
-  bitcoin: Bitcoin
+export async function raiseStep(input: {
+  run: (fees: FeeWallet, options: FeeOptions) => Promise<ExitStep>
   fees: FeeWallet
   state: FeeRaiseState
   now: number
   maxFee: number
   feeRate: () => Promise<number | undefined>
 }): Promise<ExitStep> {
-  const { plan, bitcoin, fees, state, now, maxFee } = input
+  const { fees, state, now, maxFee } = input
   let used = 0
   const wallet: FeeWallet = {
     bumpAnchor: (hex, rate) => {
@@ -62,7 +61,7 @@ export async function defendWithRaise(input: {
     const { floor } = state
     try {
       // After one day at its limit, this step can also use the money of the later steps. Without it, they never start.
-      const result = await defendExit(plan, bitcoin, wallet, { maxFee, ...options, ...(floor ? { floor: { txid: floor.txid, rate: floor.rate, last: now - floor.since >= FEE_DAY } } : {}) })
+      const result = await input.run(wallet, { maxFee, ...options, ...(floor ? { floor: { txid: floor.txid, rate: floor.rate, last: now - floor.since >= FEE_DAY } } : {}) })
       if (result.kind === 'published') delete state.floor
       return result
     } catch (error) {
@@ -88,6 +87,26 @@ export async function defendWithRaise(input: {
   if (step.kind === 'published') state.waiting = { txid: step.txid, since: now, rate: used }
   else if (step.kind !== 'waiting' && step.kind !== 'costly') delete state.waiting
   return step
+}
+
+/**
+ * One defense step, with the same raise rule as the watcher.
+ * `used` is the rate of the last `bumpAnchor` of this call, so a published step can record it.
+ */
+export async function defendWithRaise(input: {
+  plan: ExitPlan
+  bitcoin: Bitcoin
+  fees: FeeWallet
+  state: FeeRaiseState
+  now: number
+  maxFee: number
+  feeRate: () => Promise<number | undefined>
+}): Promise<ExitStep> {
+  const { plan, bitcoin, fees, state, now, maxFee, feeRate } = input
+  return raiseStep({
+    run: (wallet, options) => defendExit(plan, bitcoin, wallet, options),
+    fees, state, now, maxFee, feeRate,
+  })
 }
 
 /** A share of the trade value, but never more than what remains for this day. */

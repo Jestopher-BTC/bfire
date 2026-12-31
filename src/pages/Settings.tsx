@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react'
+import { useEffect, useState, useSyncExternalStore, type ComponentType } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
@@ -102,6 +102,14 @@ export function SettingsPage() {
   const [snapEndpoint, setSnapEndpoint] = useState(() => loadSnapEndpointUrl())
   const [snapEndpointNote, setSnapEndpointNote] = useState('')
   const recoveryKey = recoveryKeyFromSession(session)
+  const [TesterLogUploadSetting, setTesterLogUploadSetting] = useState<ComponentType | null>(null)
+
+  useEffect(() => {
+    if (import.meta.env.VITE_ARKADE_NETWORK !== 'mutinynet') return
+    void import('../components/TesterLogUploadSetting').then((mod) => {
+      setTesterLogUploadSetting(() => mod.TesterLogUploadSetting)
+    })
+  }, [])
 
   const dirty = settingsDraftDirty({
     displayName: displayNameDraft,
@@ -489,6 +497,8 @@ export function SettingsPage() {
           )}
         </>
       ) : null}
+
+      {TesterLogUploadSetting ? <TesterLogUploadSetting /> : null}
 
       <SettingGroup title="Help">
         <Link className="setting-link" to="/tutorial">

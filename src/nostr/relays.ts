@@ -22,7 +22,6 @@ const LISTING_LOOKUP_MS = 8_000
 const LISTING_FEED_TIMEOUT_MS = 5_000
 const QUERY_TIMEOUT_BUFFER_MS = 1_500
 const QUERY_EOSE_GRACE_MS = 250
-const LISTING_FEED_GRACE_MS = 1_200
 
 let pool = createPool()
 let inFlightQueries = 0
@@ -262,10 +261,6 @@ interface QueryRelaysResult {
   timedOut: boolean
 }
 
-interface QueryRelaysOptions {
-  graceAfterFirstEventMs?: number
-}
-
 export interface PublishResult {
   ok: string[]
   failed: string[]
@@ -405,7 +400,6 @@ async function queryRelaysViaSubscribe(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient & { subscribeMany: NonNullable<RelayClient['subscribeMany']> },
-  options: QueryRelaysOptions,
 ): Promise<QueryRelaysResult> {
   return new Promise((resolve, reject) => {
     const byId = new Map<string, NostrEvent>()
@@ -441,10 +435,6 @@ async function queryRelaysViaSubscribe(
         onevent: (event) => {
           if (!event?.id || byId.has(event.id)) return
           byId.set(event.id, event)
-          const graceMs = options.graceAfterFirstEventMs
-          if (graceMs && byId.size === 1 && !graceTimer) {
-            graceTimer = setTimeout(() => finish(false), graceMs)
-          }
         },
         oneose: () => finish(false),
         onclose: () => finish(byId.size === 0),
@@ -471,11 +461,10 @@ async function queryRelaysOnce(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient,
-  options: QueryRelaysOptions,
 ): Promise<QueryRelaysResult> {
   if (hasSubscribeMany(client)) {
     try {
-      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, options)
+      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client)
     } catch {
       // Fall through to querySync when a subscribe-capable client still fails to open.
     }
@@ -488,18 +477,17 @@ async function queryRelays(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient,
-  options: QueryRelaysOptions = {},
 ): Promise<QueryRelaysResult> {
   if (targets.length === 0) return { events: [], timedOut: false }
   inFlightQueries += 1
   const usingSharedPool = isSharedPoolClient(client)
   let seenGeneration = relayGeneration
   try {
-    let result = await queryRelaysOnce(targets, filter, timeoutMs, usingSharedPool ? pool : client, options)
+    let result = await queryRelaysOnce(targets, filter, timeoutMs, usingSharedPool ? pool : client)
     // A reset closes the old socket. Re-issue on the new pool instead of treating that empty close as final.
     for (let attempt = 0; usingSharedPool && attempt < 3 && relayGeneration !== seenGeneration; attempt += 1) {
       seenGeneration = relayGeneration
-      const retry = await queryRelaysOnce(targets, filter, timeoutMs, pool, options)
+      const retry = await queryRelaysOnce(targets, filter, timeoutMs, pool)
       result = {
         events: dedupeEvents([...result.events, ...retry.events]),
         timedOut: retry.timedOut && result.events.length === 0 && retry.events.length === 0,
@@ -520,9 +508,7 @@ export async function fetchListings(
   const filter: Filter = { kinds: [LISTING_KIND], '#t': ['bfire'], limit: 80 }
   const targets = relayTargets(relays)
   try {
-    const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client, {
-      graceAfterFirstEventMs: LISTING_FEED_GRACE_MS,
-    })
+    const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client)
     const byAddr = new Map<string, NostrEvent>()
     for (const event of events) {
       const d = event.tags.find((t) => t[0] === 'd')?.[1]

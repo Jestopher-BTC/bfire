@@ -55,7 +55,8 @@ describe('review of the status sources', () => {
     t.operator.online = false
     t.now = DEADLINE + 60
     bitcoin.time = t.now
-    for (let i = 0; i < 5; i++) { await edit(t.buyer, id, {}); await t.buyer.round().catch(() => {}); t.now += 60; bitcoin.time = t.now }
+    // The operator must be away for one hour.
+    for (let i = 0; i < 5; i++) { await edit(t.buyer, id, {}); await t.buyer.round().catch(() => {}); t.now += 900; bitcoin.time = t.now }
     expect(sent).toBeGreaterThan(0)
   })
 

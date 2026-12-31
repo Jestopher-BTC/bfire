@@ -97,6 +97,8 @@ const COPY_RETRY_SEC = 30
 /** While restoring, wraps for a trade that is not here yet wait for the copies. */
 const MAX_HELD_WRAPS = 200
 const SOON = 15
+/** A publish on Bitcoin cannot be undone. A restart or an update of the operator must not start it. */
+const OPERATOR_AWAY = 60 * 60
 const QUIET = 300
 const SLOW = 600
 /** Look on Bitcoin this often. The spec needs two checks in the shorter delay, and the delays are 7 days on the main network. */
@@ -114,6 +116,12 @@ interface LockData {
   change?: unknown
 }
 const lockData = (message: TradeMessage): LockData => (message.type === 'lock' && isObject(message.body.contract) ? message.body.contract : {})
+
+/** The explorers show the block of a spend. The SDK type does not name it. */
+const inBlock = (spend: object) => {
+  const { status } = spend as { status?: { confirmed?: boolean; block_height?: number } }
+  return status?.confirmed === true || status?.block_height !== undefined
+}
 
 export class Desk {
   private readonly parts: DeskParts
@@ -191,10 +199,11 @@ export class Desk {
   async payoutDeadline(id: string): Promise<{ at: number | null; fallbackOpen: boolean; text: string } | null> {
     const record = await this.parts.store.trade(id)
     const bitcoin = this.parts.exit?.bitcoin
-    if (!record?.terms || !bitcoin || record.place.kind !== 'published') return null
+    const terms = record && this.agreementFor(record)
+    if (!terms || !bitcoin || record.place.kind !== 'published') return null
     const seen = await this.chainStatus(bitcoin, record.place.txid)
     if (!seen?.confirmed) return null
-    const { deadline, exitDelay } = bondParams(record.terms)
+    const { deadline, exitDelay } = bondParams(terms)
     const time = await lastSafeTime({ deadline, exitDelay }, seen, bitcoin)
     return {
       ...time,
@@ -212,10 +221,12 @@ export class Desk {
       // The saved place can be old: the trade can have new terms, or it can be paid already.
       await this.look(record)
       const now = this.clock()
-      if (!operatorGone && record.terms && now <= bondParams(record.terms).deadline) {
+      const terms = this.agreementFor(record)
+      const deadline = terms ? bondParams(terms).deadline : 0
+      if (!operatorGone && now <= deadline) {
         throw new Error('Publish on Bitcoin only after the deadline, or after the user confirms that the operator is gone')
       }
-      record.leaving = { operatorGone: operatorGone || now > (record.terms ? bondParams(record.terms).deadline : 0) }
+      record.leaving = { operatorGone: operatorGone || now > deadline }
       await this.save(record)
       await this.continueLeave(record)
       await this.save(record)
@@ -1031,7 +1042,8 @@ export class Desk {
       const seen = await this.chainStatus(bitcoin, txid)
       if (!seen) return 'nothing'
       const [spend] = await bitcoin.getTxOutspends(txid)
-      if (spend?.spent) return 'spent'
+      // A payment without a block can still be dropped or replaced. Until then, the output counts as open.
+      if (spend?.spent && inBlock(spend)) return 'spent'
       return seen.confirmed ? 'confirmed' : 'unconfirmed'
     } catch {
       return 'none'
@@ -1243,11 +1255,13 @@ export class Desk {
         } catch (error) {
           // The operator did not complete the fallback. After the deadline, publish on Bitcoin.
           // A short fault of the operator must not publish. Wait until it has been away for a while.
-          const away = record.operatorAway !== undefined && now - record.operatorAway >= SOON
-          if (this.parts.exit?.fees && (away || record.leaving)) {
+          const away = record.operatorAway !== undefined && now - record.operatorAway >= OPERATOR_AWAY
+          if (!this.parts.exit?.fees) throw error
+          record.fault = text(error)
+          if (away || record.leaving) {
             record.leaving ??= { operatorGone: false }
             await this.continueLeave(record)
-          } else if (!this.parts.exit?.fees) throw error
+          }
         }
       }
     }
@@ -1284,7 +1298,8 @@ export class Desk {
             if (proposal.approved) continue
             await this.answer(record, proposal, contract, coin, data)
           } else await this.complete(record, proposal, contract, coin, data)
-          record.lookAt = 0
+          // A payout on Bitcoin can wait for days. Do not ask the explorer at each turn.
+          record.lookAt = status.kind === 'published' ? this.clock() + QUIET : 0
           return true
         } catch (error) {
           // One bad signature must not stop a different proposal.

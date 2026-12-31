@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ComponentType } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import {
@@ -112,6 +112,16 @@ function DiagnosticLogViewer() {
 
 export function LogsPage() {
   const { trade } = useAppState()
+  const [TesterLogUploadSetting, setTesterLogUploadSetting] = useState<ComponentType<{ compact?: boolean }> | null>(
+    null,
+  )
+
+  useEffect(() => {
+    if (import.meta.env.VITE_ARKADE_NETWORK !== 'mutinynet') return
+    void import('../components/TesterLogUploadSetting').then((mod) => {
+      setTesterLogUploadSetting(() => mod.TesterLogUploadSetting)
+    })
+  }, [])
 
   return (
     <section className="stack settings-page" data-settings-logs="page">
@@ -125,6 +135,8 @@ export function LogsPage() {
           Back to Settings
         </Link>
       </p>
+
+      {TesterLogUploadSetting ? <TesterLogUploadSetting compact /> : null}
 
       <DiagnosticLogViewer />
 

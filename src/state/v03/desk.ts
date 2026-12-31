@@ -5,13 +5,19 @@
  * 1. Save first. A signature leaves this device only after the record with it is on disk.
  * 2. One task for one trade at a time, in all tabs. Each task reads the record again from the store.
  */
-import type { Identity, OnchainProvider, RestIndexerProvider } from '@arkade-os/sdk'
+import { Transaction, type Identity, type OnchainProvider, type RestIndexerProvider } from '@arkade-os/sdk'
 import { verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
 import { selectCoveringCoins, type FundingCoin } from '../../ark/funding'
 import { deserializeFundingCoin, serializeFundingCoin, type SerializedFundingCoin } from '../../ark/liveEscrow'
 import { signedOffchainFromPsbts, type SignedOffchainTx } from '../../ark/offchain'
+import { bytesToHex } from '../../lib/bytes'
 import { buildBondContract, contractIdentity, type BondContract } from '../../ark/bondEscrow1/contract'
-import { defendExit, exitIsOver, planFromCopy, saveExit, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../ark/bondEscrow1/exit'
+import { DEFENSE_FEE_SHARE, FALLBACK_FEE_SHARE, FeeTooLow, exitIsOver, exitToFallback, planFromCopy, publishExit, saveExit, type Bitcoin, type ExitPlan, type ExitStep } from '../../ark/bondEscrow1/exit'
+import {
+  PAYOUT_FEE_SHARE, assertPeerPayout, buildPayoutTx, finalizePayout, lastSafeTime, payoutIsOpen, signPayout, signedOtherAllocation,
+} from '../../ark/bondEscrow1/payout'
+import { classifySpend } from '../../ark/bondEscrow1/status'
+import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee } from '../../ark/bondEscrow1/feeRaise'
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, type BondNetwork } from '../../ark/bondEscrow1/terms'
@@ -59,10 +65,19 @@ export interface DeskParts {
   service(operator: string): DeskService
   publish(wrap: NostrEvent, relays: string[]): Promise<void>
   /** For the exit copy. Without it, the trade works, but this device cannot leave Arkade alone. */
-  exit?: { indexer: Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>; bitcoin: Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>; fees?: Omit<FeeWallet, 'paid'> }
+  exit?: { indexer: Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>; bitcoin: Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>; fees?: DeskFeeWallet }
+  /** The most sats for miner fees in 24 hours, for all trades together. */
+  dayFees?: number
   /** Tell the watcher about the newest output. */
   watch?(output: { txid: string; vout: number }, contract: BondContract): Promise<void>
   clock?(): number
+}
+
+/** The fee wallet of the app. `paid` belongs to each trade, so the desk adds it. */
+export interface DeskFeeWallet {
+  bumpAnchor(parentHex: string, feeRate: number): Promise<[parent: string, child: string]>
+  coins?(): Promise<{ address: string; balance: number; confirmed: number }>
+  sendAll?(address: string): Promise<string>
 }
 
 export interface TradeSummary {
@@ -144,6 +159,57 @@ export class Desk {
 
   /** Coins that the wallet must not spend. */
   reserved = async () => reservedCoins(await this.parts.store.trades())
+
+  /** Address and balance of the fee wallet, or null when this device has none. */
+  async feeWallet(): Promise<{ address: string; balance: number; confirmed: number } | null> {
+    return this.parts.exit?.fees?.coins ? this.parts.exit.fees.coins() : null
+  }
+
+  /** True when this device can pay a defense now. */
+  async canDefend(): Promise<boolean> {
+    const fees = this.parts.exit?.fees
+    if (!fees) return false
+    if (!fees.coins) return true
+    return (await fees.coins()).confirmed > 0
+  }
+
+  /** Send every fee-wallet coin to an address of the user. Only a user action calls this. */
+  async sendFeeCoins(address: string): Promise<string> {
+    const send = this.parts.exit?.fees?.sendAll
+    if (!send) throw new Error('This device has no fee wallet')
+    return send(address)
+  }
+
+  /**
+   * The last safe time of a published output: when the `onchain` fallback becomes valid.
+   * After that time, the other trader can complete the fallback.
+   */
+  async payoutDeadline(id: string): Promise<{ at: number | null; fallbackOpen: boolean; text: string } | null> {
+    const record = await this.parts.store.trade(id)
+    const bitcoin = this.parts.exit?.bitcoin
+    if (!record?.terms || !bitcoin || record.place.kind !== 'published') return null
+    const seen = await this.chainStatus(bitcoin, record.place.txid)
+    if (!seen?.confirmed) return null
+    const fallback = record.fallbacks[record.place.txid]
+    if (!fallback) return null
+    const time = await lastSafeTime(fallback, seen, bitcoin)
+    return {
+      ...time,
+      text: time.fallbackOpen
+        ? 'The other trader can complete the fallback now'
+        : time.at === null
+          ? 'Sign the payout before the fallback becomes valid'
+          : `Sign the payout before ${time.at}`,
+    }
+  }
+
+  /** Publish the contract output on Bitcoin. Before the deadline, the user must confirm that the operator is gone. */
+  leaveArkade(id: string, operatorGone = false): Promise<void> {
+    return this.change(id, async (record) => {
+      await this.publishOnBitcoin(record, operatorGone)
+      await this.save(record)
+    })
+  }
 
   /** The keys and relays where this device reads. A sender hides the time, so ask for the wraps of the last days again. */
   async inboxes(): Promise<{ key: string; relays: string[] }[]> {
@@ -234,6 +300,7 @@ export class Desk {
       n: record.copySeq ?? 1,
       role: record.role, peer: record.peer, relays: record.relays, tradeKeyName: record.tradeKeyName, contractKeyName: record.contractKeyName,
       listing: record.listing, lockApproved: record.lockApproved, attempts: record.attempts, fallbacks: record.fallbacks,
+      ...(record.signedPayout ? { signedPayout: record.signedPayout } : {}),
       ...(record.terms ? { terms: record.terms } : {}),
       ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}),
       ...(record.opened ? { opened: true } : {}),
@@ -437,6 +504,11 @@ export class Desk {
       const { contract, coin } = this.locked(record, trade, status)
       if (record.role !== 'buyer') throw new Error('Only the buyer releases')
       const allocation = trade.profile.release(contract.agreement)
+      if (status.kind === 'published') {
+        const signature = await this.signBitcoinPayout(record, contract, coin, allocation)
+        this.write(record, 'propose', trade.baseId, { allocation, contract: { tx: signature } })
+        return
+      }
       const { operator } = await this.live(contract.agreement)
       const signature = await signFor(buildSettleTx(contract, coin, allocation, operator), this.identity(record, contract), [0])
       this.write(record, 'propose', trade.baseId, { allocation, contract: signature })
@@ -449,6 +521,7 @@ export class Desk {
       const { contract, coin } = this.locked(record, trade, status)
       const body: Record<string, unknown> = { ...action, ...(note ? { note: note.slice(0, 500) } : {}) }
       if ('amend' in action) {
+        if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
         const next = applyAmend(contract.agreement, action.amend, trade.profile)
         if (!next.ok) throw new Error(next.error)
         const plan = buildAmend(contract, buildBondContract(next.value), coin, await this.live(contract.agreement))
@@ -778,6 +851,10 @@ export class Desk {
       record.fallbacks[txid] = fallback
       changed = true
     }
+    if (state.signedPayout && !record.signedPayout) {
+      record.signedPayout = state.signedPayout
+      changed = true
+    }
     return changed
   }
 
@@ -844,8 +921,60 @@ export class Desk {
 
   /** Ask the operator where the funds are. An operator that does not answer throws, and never looks like "not locked". */
   private async look(record: TradeRecord): Promise<ContractStatus> {
-    const status = await this.follow(record)
-    return status.kind === 'none' && record.restored && (await this.findLock(record)) ? this.follow(record) : status
+    try {
+      const status = await this.follow(record)
+      return status.kind === 'none' && record.restored && (await this.findLock(record)) ? this.follow(record) : status
+    } catch (error) {
+      // The state stays as it was. Bitcoin can still show a published output.
+      if (record.place.kind === 'published' || record.place.kind === 'locked') {
+        const fromChain = await this.fromBitcoin(record, this.statusFromPlace(record)).catch(() => null)
+        if (fromChain && (fromChain.kind === 'published' || fromChain.kind === 'spent')) return fromChain
+      }
+      throw error
+    }
+  }
+
+  private statusFromPlace(record: TradeRecord): ContractStatus {
+    if (!record.terms || (record.place.kind !== 'locked' && record.place.kind !== 'published')) return { kind: 'none' }
+    const contract = buildBondContract(record.terms)
+    return { kind: record.place.kind, contract, coin: { txid: record.place.txid, vout: 0, expiresAt: Number.NaN } }
+  }
+
+  /**
+   * After the contract output is on Bitcoin, the operator cannot move it. Read the result from Bitcoin.
+   * A network fault throws, and never looks like "unspent".
+   */
+  private async fromBitcoin(record: TradeRecord, status: ContractStatus): Promise<ContractStatus> {
+    const bitcoin = this.parts.exit?.bitcoin
+    if (!bitcoin || (status.kind !== 'locked' && status.kind !== 'published')) return status
+    const seen = await this.chainStatus(bitcoin, status.coin.txid)
+    if (!seen) return status
+    record.place = { kind: 'published', agreementHash: status.contract.hash, txid: status.coin.txid }
+    const [spend] = await bitcoin.getTxOutspends(status.coin.txid)
+    if (!spend?.spent) return { kind: 'published', contract: status.contract, coin: status.coin }
+    if (!spend.txid) return { kind: 'spent', contract: status.contract, txid: '', result: { kind: 'unknown' } }
+    const raw = await bitcoin.getRawTransaction(spend.txid)
+    const tx = Transaction.fromRaw(raw, { allowUnknownOutputs: true })
+    if (tx.id !== spend.txid) throw new Error('The explorer showed a different payment transaction')
+    const outputs = Array.from({ length: tx.outputsLength }, (_, index) => {
+      const output = tx.getOutput(index)
+      return { scriptHex: bytesToHex(output.script ?? new Uint8Array()), sats: Number(output.amount ?? 0n) }
+    })
+    const result = classifySpend(status.contract, { txid: spend.txid, outputs }, [])
+    if (result.kind === 'amended') return { kind: 'spent', contract: status.contract, txid: spend.txid, result: { kind: 'unknown' } }
+    record.place = result.kind === 'settled'
+      ? { kind: 'settled', agreementHash: status.contract.hash, txid: spend.txid, allocation: result.allocation }
+      : { kind: result.kind, agreementHash: status.contract.hash, txid: spend.txid }
+    return { kind: 'spent', contract: status.contract, txid: spend.txid, result }
+  }
+
+  private async chainStatus(bitcoin: Bitcoin, txid: string) {
+    try {
+      return await bitcoin.getTxStatus(txid)
+    } catch (error) {
+      if ((error as { status?: number }).status === 404) return null
+      throw error
+    }
   }
 
   /**
@@ -927,13 +1056,23 @@ export class Desk {
         const { result, txid: by } = status
         record.place = result.kind === 'settled' ? { kind: 'settled', agreementHash, txid: by, allocation: result.allocation } : { kind: result.kind, agreementHash, txid: by }
       } else record.place = { kind: status.kind, agreementHash, txid: status.kind === 'swept' ? record.place.kind === 'none' ? txid : record.place.txid : status.coin.txid }
+      if (status.kind === 'locked' || status.kind === 'published') return this.fromBitcoin(record, status)
+      if (status.kind === 'spent' && this.parts.exit?.bitcoin) {
+        const coinTxid = record.place.kind === 'locked' || record.place.kind === 'published' ? record.place.txid : txid
+        const seen = await this.chainStatus(this.parts.exit.bitcoin, coinTxid).catch(() => null)
+        if (seen) {
+          return this.fromBitcoin(record, { kind: 'published', contract: status.contract, coin: { txid: coinTxid, vout: 0, expiresAt: Number.NaN } })
+        }
+      }
       return status
     }
     return { kind: 'none' }
   }
 
   private locked(record: TradeRecord, trade: Trade, status: ContractStatus): { contract: BondContract; coin: LiveOutpoint } {
-    if (status.kind !== 'locked' || trade.state !== 'locked' || trade.unknownTerms || trade.hash !== status.contract.hash || record.place.kind !== 'locked') {
+    const open = status.kind === 'locked' || status.kind === 'published'
+    const place = record.place.kind === 'locked' || record.place.kind === 'published'
+    if (!open || trade.state !== 'locked' || trade.unknownTerms || trade.hash !== status.contract.hash || !place) {
       throw new Error('The funds of this trade are not available now')
     }
     return status
@@ -961,7 +1100,19 @@ export class Desk {
     if (status.kind === 'locked') {
       // A payout that both traders signed goes first, also after the deadline. The fallback pays neither of them.
       if (await this.completeOne(record, trade, status)) return
-      if (now > bondParams(status.contract.agreement).deadline) await this.expire(record, status)
+      if (now > bondParams(status.contract.agreement).deadline) {
+        try {
+          await this.expire(record, status)
+        } catch (error) {
+          // The operator did not complete the fallback. After the deadline, publish on Bitcoin.
+          if (this.parts.exit?.fees) await this.publishOnBitcoin(record, false)
+          else throw error
+        }
+      }
+    }
+    if (status.kind === 'published') {
+      if (await this.completeOne(record, trade, status)) return
+      await this.finishPublished(record, trade, status)
     }
     const saved = await this.protect(record, status, now)
     const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
@@ -973,9 +1124,11 @@ export class Desk {
   /** Complete at most one proposal that needs no new question. */
   private async completeOne(record: TradeRecord, trade: Trade, status: ContractStatus): Promise<boolean> {
     if (trade.unknownTerms) return false
+    if (status.kind !== 'locked' && status.kind !== 'published') return false
     const { contract, coin } = this.locked(record, trade, status)
     const limits = { now: this.clock(), fundsExpireAt: coin.expiresAt }
     for (const proposal of trade.proposals) {
+      if (status.kind === 'published' && proposal.action.kind === 'amend') continue
       if (!maySignWithoutAsking({ trade, proposal, role: record.role, live: limits, ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}) })) continue
       const answers = proposal.from === record.role
         ? record.received.filter((m) => m.type === 'approve' && m.re === proposal.id).map((m) => m.body.contract)
@@ -999,6 +1152,11 @@ export class Desk {
   }
 
   private async answer(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
+      const signature = await this.signBitcoinPayout(record, contract, coin, proposal.action.allocation)
+      this.write(record, 'approve', proposal.id, { contract: { tx: signature } })
+      return
+    }
     const live = await this.live(contract.agreement)
     if (proposal.action.kind === 'settle') {
       const tx = buildSettleTx(contract, coin, proposal.action.allocation, live.operator)
@@ -1013,6 +1171,10 @@ export class Desk {
 
   /** Check the other signature, add this one, save, and submit. */
   private async complete(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
+      await this.completeBitcoinPayout(record, proposal, contract, coin, data)
+      return
+    }
     const live = await this.live(contract.agreement)
     const signers = new Map([[0, [contract.signers[peerOf(record.role)]]]])
     const identity = this.identity(record, contract)
@@ -1202,8 +1364,8 @@ export class Desk {
   /** Save the exit copy of the newest output, tell the watcher, and look on Bitcoin. A fault here never stops the trade. */
   private async protect(record: TradeRecord, status: ContractStatus, now: number): Promise<boolean> {
     const { exit, watch } = this.parts
-    if (status.kind !== 'locked' && status.kind !== 'spent') return false
-    const txid = status.kind === 'locked' ? status.coin.txid : status.txid
+    if (status.kind !== 'locked' && status.kind !== 'published' && status.kind !== 'spent') return false
+    const txid = status.kind === 'spent' ? status.txid : status.coin.txid
     const copied = !exit || record.exit?.tip.txid === txid
     const watched = !watch || record.watched === txid
     if (copied && watched && !exit?.fees) return true
@@ -1217,33 +1379,190 @@ export class Desk {
         await this.limit(watch({ txid, vout: 0 }, status.contract))
         record.watched = txid
       }
+      if (exit?.fees && !(await this.canDefend())) {
+        const plan = this.exitPlan(record)
+        if (plan && (await this.attackSeen(plan, exit.bitcoin))) {
+          record.fault = 'This device cannot defend: the fee wallet has no confirmed coins'
+          record.slowAt = now + SLOW
+          return false
+        }
+        return true
+      }
       const step = await this.defend(record)
       if (step && step.kind !== 'quiet') {
-        record.slowAt = now + SOON
-        record.fault = `An older transaction of this trade is on Bitcoin (${step.kind})`
+        record.slowAt = now + (step.kind === 'costly' ? FEE_RETRY : SOON)
+        record.fault = step.kind === 'costly'
+          ? `The defense costs ${step.sats} sats, more than the limit allows`
+          : `An older transaction of this trade is on Bitcoin (${step.kind})`
         return false
       }
       // With a fee wallet, this device defends the trade itself, until nothing can come back.
       return !exit?.fees || exitIsOver(record.exit!, exit.bitcoin)
     } catch (error) {
+      if (error instanceof FeeTooLow) {
+        record.fault = 'Bitcoin refused the fee of a protection step. This device raises it up to the limit.'
+        record.slowAt = now + FEE_RETRY
+        return false
+      }
       record.fault = `The safety copy is not complete: ${text(error)}`
       record.slowAt = now + SLOW
       return false
     }
   }
 
+  /** True when an older contract output or a checkpoint of this plan is on Bitcoin. A network fault throws. */
+  private async attackSeen(plan: ExitPlan, bitcoin: Bitcoin): Promise<boolean> {
+    const look = async (txid: string) => {
+      try {
+        return await bitcoin.getTxStatus(txid)
+      } catch (error) {
+        if ((error as { status?: number }).status === 404) return null
+        throw error
+      }
+    }
+    for (const txid of plan.replaced) if (await look(txid)) return true
+    for (const { txid } of plan.copy.txs) if (await look(txid)) return true
+    return false
+  }
+
   private async defend(record: TradeRecord): Promise<ExitStep | null> {
     const { exit } = this.parts
     const plan = this.exitPlan(record)
     if (!exit?.fees || !plan) return null
-    const paid = {
+    const paid = this.paidFees(record)
+    const maxFee = await this.feeLimit(record, plan.value, DEFENSE_FEE_SHARE)
+    return defendWithRaise({
+      plan, bitcoin: exit.bitcoin, fees: { bumpAnchor: (hex, rate) => exit.fees!.bumpAnchor(hex, rate), paid },
+      state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
+    })
+  }
+
+  /** Sign a payout only for a confirmed output, and only for one allocation of that output. Save first. */
+  private async signBitcoinPayout(record: TradeRecord, contract: BondContract, coin: LiveOutpoint, allocation: Allocation): Promise<string> {
+    const bitcoin = this.parts.exit?.bitcoin
+    if (!bitcoin) throw new Error('This device cannot read Bitcoin')
+    const seen = await this.chainStatus(bitcoin, coin.txid)
+    if (!seen?.confirmed) throw new Error('Sign a payout only after the contract output is confirmed on Bitcoin')
+    if (signedOtherAllocation(record.signedPayout, coin.txid, allocation)) {
+      throw new Error('This device already signed a different payout for this output')
+    }
+    const tx = buildPayoutTx(contract, coin, allocation)
+    record.signedPayout = { output: coin.txid, buyer: allocation.buyer, seller: allocation.seller }
+    await this.save(record)
+    return signPayout(tx, this.identity(record, contract))
+  }
+
+  private async completeBitcoinPayout(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    if (proposal.action.kind !== 'settle') throw new Error('This proposal is not a payout')
+    const expected = buildPayoutTx(contract, coin, proposal.action.allocation)
+    const peer = assertPeerPayout(expected, data, contract.signers[peerOf(record.role)])
+    const mine = await this.signBitcoinPayout(record, contract, coin, proposal.action.allocation)
+    // The other party can broadcast only if it holds this signature too.
+    if (proposal.from !== record.role && !record.sent.map(messageOf).some((m) => m.type === 'approve' && m.re === proposal.id)) {
+      this.write(record, 'approve', proposal.id, { contract: { tx: mine } })
+    }
+    await this.save(record)
+    await this.flushCopies(record)
+    await this.broadcastPayout(record, contract, coin, proposal.action.allocation, [peer, mine])
+  }
+
+  /** Broadcast a payout that both parties signed, after `exitDelay`, if the fee wallet can pay. */
+  private async broadcastPayout(record: TradeRecord, contract: BondContract, coin: LiveOutpoint, allocation: Allocation, parts: string[]) {
+    const { exit } = this.parts
+    if (!exit?.fees || !(await this.canDefend())) {
+      record.fault = 'This device cannot send the payout: the fee wallet has no confirmed coins'
+      return
+    }
+    const seen = await this.chainStatus(exit.bitcoin, coin.txid)
+    if (!seen?.confirmed) return
+    const delay = Number(contract.exitDelay.value)
+    if (!(await payoutIsOpen(seen, delay, exit.bitcoin))) return
+    const finalized = finalizePayout(buildPayoutTx(contract, coin, allocation), contract, parts)
+    const paid = this.paidFees(record)
+    const maxFee = await this.feeLimit(record, contract.total, PAYOUT_FEE_SHARE)
+    const copy = { v: 1 as const, tip: { txid: finalized.id, vout: 0 }, txs: [{ txid: finalized.id, hex: finalized.hex }] }
+    const step = await publishExit(copy, exit.bitcoin, { bumpAnchor: (parent, rate) => exit.fees!.bumpAnchor(parent, rate), paid }, { maxFee })
+    if (step.kind === 'costly') record.fault = `The payout costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+  }
+
+  /** After publish: send a signed payout, or the fallback if no payout can go out. */
+  private async finishPublished(record: TradeRecord, trade: Trade, status: Extract<ContractStatus, { kind: 'published' }>) {
+    const signed = trade.proposals.find((proposal) => proposal.action.kind === 'settle' && !proposal.rejected && (proposal.approved || proposal.from !== record.role && proposal.message.body.contract))
+    if (signed && signed.action.kind === 'settle') {
+      const data = signed.from === record.role
+        ? record.received.find((m) => m.type === 'approve' && m.re === signed.id)?.body.contract
+        : signed.message.body.contract
+      const mine = record.sent.map(messageOf).find((m) => (m.type === 'approve' && m.re === signed.id) || (m.type === 'propose' && m.id === signed.id))?.body.contract
+      if (data && mine) {
+        try {
+          await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, [
+            (data as { tx: string }).tx, (mine as { tx: string }).tx,
+          ])
+          return
+        } catch (error) {
+          record.fault = text(error)
+          return
+        }
+      }
+    }
+    const now = this.clock()
+    if (now <= bondParams(status.contract.agreement).deadline) return
+    await this.publishFallback(record)
+  }
+
+  private async publishOnBitcoin(record: TradeRecord, operatorGone: boolean) {
+    const { exit } = this.parts
+    if (!exit?.fees || !record.exit) throw new Error('This device cannot publish on Bitcoin')
+    if (!(await this.canDefend())) throw new Error('The fee wallet has no confirmed coins')
+    const plan = this.exitPlan(record)
+    if (!plan) throw new Error('This device has no exit copy')
+    const now = this.clock()
+    if (!operatorGone && record.terms && now <= bondParams(record.terms).deadline) {
+      throw new Error('Publish on Bitcoin only after the deadline, or after the user confirms that the operator is gone')
+    }
+    const paid = this.paidFees(record)
+    const maxFee = await this.feeLimit(record, plan.value, DEFENSE_FEE_SHARE)
+    await publishExit(plan.copy, exit.bitcoin, { bumpAnchor: (hex, rate) => exit.fees!.bumpAnchor(hex, rate), paid }, { maxFee })
+  }
+
+  private async publishFallback(record: TradeRecord) {
+    const { exit } = this.parts
+    const plan = this.exitPlan(record)
+    if (!exit?.fees || !plan?.fallback) return
+    const paid = this.paidFees(record)
+    const maxFee = await this.feeLimit(record, plan.value, FALLBACK_FEE_SHARE)
+    await exitToFallback(plan, exit.bitcoin, { bumpAnchor: (hex, rate) => exit.fees!.bumpAnchor(hex, rate), paid }, { maxFee })
+  }
+
+  /** Save first, and count the day limit first, so a stop never pays more than the record shows. */
+  private paidFees(record: TradeRecord) {
+    return {
       load: async () => ({ ...record.fees }),
       save: async (fees: Record<string, number>) => {
-        record.fees = fees
-        await this.save(record)
+        await this.parts.store.exclusive('fees', async () => {
+          const total = (all: Record<string, number>) => Object.values(all).reduce((sum, sats) => sum + sats, 0)
+          const sats = total(fees) - total(record.fees)
+          if (sats !== 0) await this.addDaySpend(sats)
+          record.fees = fees
+          await this.save(record)
+        })
       },
     }
-    return defendExit(plan, exit.bitcoin, { bumpAnchor: (hex, rate) => exit.fees!.bumpAnchor(hex, rate), paid })
+  }
+
+  private async feeLimit(record: TradeRecord, value: number, share: number) {
+    const spent = Object.values(record.fees).reduce((sum, sats) => sum + sats, 0)
+    const today = (await this.parts.store.feeSpends()).filter(({ at }) => at > this.clock() - FEE_DAY).reduce((sum, { sats }) => sum + sats, 0)
+    return defenseMaxFee(value, spent, this.parts.dayFees ?? 50_000, today, share)
+  }
+
+  /** A refused fee comes back in the same second, so both sums belong to one entry. */
+  private async addDaySpend(sats: number) {
+    const at = this.clock()
+    const recent = (await this.parts.store.feeSpends()).filter((spend) => spend.at > at - FEE_DAY)
+    const others = recent.filter((spend) => spend.at !== at)
+    const sum = recent.filter((spend) => spend.at === at).reduce((all, spend) => all + spend.sats, sats)
+    await this.parts.store.saveFeeSpends(sum === 0 ? others : [...others, { at, sats: sum }])
   }
 
   // -------------------------------------------------------------------------

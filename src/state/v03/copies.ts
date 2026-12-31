@@ -31,6 +31,8 @@ export interface CopyState {
   terms?: Agreement
   attempts: Attempt[]
   fallbacks: Record<string, SavedFallback>
+  /** The allocation that this device already signed for a payout on Bitcoin. */
+  signedPayout?: { output: string; buyer: number; seller: number }
   deadlineLimit?: number
   opened?: boolean
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */

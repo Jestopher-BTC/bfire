@@ -7,7 +7,8 @@
  */
 import type { OnchainProvider } from '@arkade-os/sdk'
 import { bondScript, type BondScriptTerms } from '../../src/ark/bondEscrow1/contract'
-import { DEFENSE_FEE_SHARE, FeeTooLow, defendExit, exitIsOver, planFromCopy, saveExit, scriptsOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeOptions, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
+import { DEFENSE_FEE_SHARE, FeeTooLow, exitIsOver, planFromCopy, saveExit, scriptsOf, type Bitcoin, type ExitPlan, type ExitStep, type FeeWallet } from '../../src/ark/bondEscrow1/exit'
+import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee } from '../../src/ark/bondEscrow1/feeRaise'
 import type { Outpoint } from '../../src/ark/bondEscrow1/transactions'
 import { bytesToHex } from '../../src/lib/bytes'
 
@@ -82,13 +83,10 @@ export class Refused extends Error {
   }
 }
 
-const DAY = 86_400
-const RETRY = 300
+const DAY = FEE_DAY
+const RETRY = FEE_RETRY
 /** The operator reports the expiry. Watch at least this long, so that a false early expiry does not end the watch. */
 const MIN_WATCH = 35 * DAY
-/** After this time without a block for a step, pay a higher fee. */
-const SLOW = 3_600
-const RAISE = 1.5
 
 export const tradeId = ({ txid, vout }: Outpoint) => `${txid}-${vout}`
 
@@ -197,12 +195,8 @@ export class Watcher {
 
   private async defend(id: string, trade: Watched): Promise<ExitStep> {
     const bitcoin = this.cached()
-    let used = 0
     const fees: FeeWallet = {
-      bumpAnchor: (hex, rate) => {
-        used = rate
-        return this.parts.wallet.bumpAnchor(hex, rate)
-      },
+      bumpAnchor: (hex, rate) => this.parts.wallet.bumpAnchor(hex, rate),
       paid: {
         load: async () => ({ ...trade.paid }),
         save: async (paid) => this.pay(id, trade, paid),
@@ -210,47 +204,17 @@ export class Watcher {
     }
     const maxFee = this.maxFee(trade)
     const now = this.clock()
-    /**
-     * A refusal must raise the rate. An attacker can send our next transaction first, with a large fee transaction that
-     * pays just less than what confirms. Bitcoin then takes ours only if it pays more in total.
-     */
-    const attempt = async (options: FeeOptions): Promise<ExitStep> => {
-      const { floor } = trade
-      try {
-        // After one day at its limit, this step can also use the money of the later steps. Without it, they never start.
-        const result = await defendExit(trade.plan, bitcoin, fees, { maxFee, ...options, ...(floor ? { floor: { ...floor, last: now - floor.since >= DAY } } : {}) })
-        if (result.kind === 'published') delete trade.floor
-        return result
-      } catch (error) {
-        if (error instanceof FeeTooLow) {
-          const { txid, rate, needed } = error
-          trade.floor = { txid, rate: Math.max(needed ?? 0, rate * RAISE), since: floor?.txid === txid ? floor.since : now }
-          // Try again soon, and not after one more hour.
-          if (trade.waiting) trade.waiting.since = now - SLOW + RETRY
-        }
-        throw error
-      }
-    }
-    let step = await attempt({})
-    if (step.kind === 'waiting') {
-      const { txid } = step
-      if (trade.waiting?.txid !== txid) trade.waiting = { txid, since: now, rate: 0 }
-      if (now - trade.waiting.since >= SLOW) {
-        const rate = Math.max((await this.parts.bitcoin.getFeeRate()) ?? 1, trade.waiting.rate * RAISE)
-        trade.waiting.since = now
-        step = await attempt({ rate, replace: true })
-      }
-    }
-    if (step.kind === 'published') trade.waiting = { txid: step.txid, since: now, rate: used }
-    else if (step.kind !== 'waiting' && step.kind !== 'costly') delete trade.waiting
-    return step
+    return defendWithRaise({
+      plan: trade.plan, bitcoin, fees, state: trade, now, maxFee,
+      feeRate: () => this.parts.bitcoin.getFeeRate(),
+    })
   }
 
   /** A share of the trade value, but never more than what remains for this day. */
   private maxFee(trade: Watched): number {
     const spent = Object.values(trade.paid).reduce((sum, sats) => sum + sats, 0)
     const today = this.recent().reduce((sum, { sats }) => sum + sats, 0)
-    return Math.min(trade.plan.value * DEFENSE_FEE_SHARE, spent + Math.max(0, this.parts.limits.dayFees - today))
+    return defenseMaxFee(trade.plan.value, spent, this.parts.limits.dayFees, today, DEFENSE_FEE_SHARE)
   }
 
   private recent = () => this.parts.store.spends.filter(({ at }) => at > this.clock() - DAY)

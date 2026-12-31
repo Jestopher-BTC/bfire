@@ -75,6 +75,12 @@ export interface TradeRecord {
   watched?: string
   /** Miner fees that this device paid to defend the trade, by transaction id. */
   fees: Record<string, number>
+  /** The one allocation that this device signed for a contract output on Bitcoin. */
+  signedPayout?: { output: string; buyer: number; seller: number }
+  /** The step that waits for a block, and the fee rate that this device gave it. */
+  waiting?: { txid: string; since: number; rate: number }
+  /** Bitcoin refused a fee for this transaction, so its next one pays at least `rate`. */
+  floor?: { txid: string; rate: number; since: number }
   /** The latest deadline that the user approved in advance. */
   deadlineLimit?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */

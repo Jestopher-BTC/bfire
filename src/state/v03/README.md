@@ -12,6 +12,7 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 | `backup.ts` | One encrypted file with all trades |
 | `copies.ts` | Encrypted copies that this device sends to itself |
 | `browser.ts` | Connects the desk to the relays, the wallet, the operator and the watcher |
+| `feeWallet.ts` | The Bitcoin fee wallet. Its key comes from the seed, and is not a trading key |
 
 **Rules for a change here**
 
@@ -19,6 +20,7 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 2. **One task for one trade at a time.** Change a record only inside `change` or `act`. They read it again from the store.
 3. **No key in a record.** A record has the names of the keys only.
 4. **An error is not an answer.** If the operator does not reply, the state stays as it was.
+5. **The fee wallet spends only for a defense, or when the user asks.** Restored knowledge alone never signs, locks or spends fee coins. `sendFeeCoins` runs only after the user asks.
 
 **For the screens (package 6)**
 
@@ -27,6 +29,10 @@ It keeps the v0.3 trades of one user, sends the messages, and does every step th
 - `record.lockApproved` is false when the seller answered after the offer expired. Ask the buyer again.
 - Give `browserDesk` the extensions that the app supports. Send chat and delivery messages with `desk.send`, and read them from `record.received`.
 - `record.fault` has the last problem of the automatic part.
+- `desk.feeWallet()` shows the address and the balance. `desk.sendFeeCoins(address)` sends every fee coin back, and only after the user asks. Without confirmed coins, the desk reports that it cannot defend.
+- The day limit of miner fees is for all trades together. The raise rule is the same as the watcher.
+- After the contract output is on Bitcoin, `release`, `propose` and `approve` pay through the `exit` leaf. `desk.payoutDeadline(id)` is the last safe time. `desk.leaveArkade(id)` publishes the output. Before the deadline, pass `true` only after the user confirms that the operator is gone.
+- A payout uses seller then buyer, omits an output of 0, pays only the `payout` addresses, and this device signs one allocation for one output. Those four choices are constants in `payout.ts`.
 - The desk copies each of its own messages one time, and copies the state that no message shows: key names, role, peer, relays, the listing, the offer, approvals, attempts and fallbacks. It does not copy an offer that the seller never answered, and it does not copy the peer's messages. The copy is sealed by one key from the seed, so a restore from the seed alone can find it. Relays see how many copies go to that key. A key for each trade would hide that count, and a restore from the seed alone could not find those keys.
 - Copies go to the relays of this user (the relays given to `browserDesk`, and the listing relays and offer relays). If those relays change, the desk still reads the old ones that a copy already used.
 - The desk reads copies only while a restore is in progress. `restore` starts that, also for a restore from the seed alone, and `endRestore` stops it. A normal device ignores its own copies, so a removed offer stays removed. While restoring, `runDesk` asks the relays without a start time. The desk keeps a valid peer message for a trade that is not here yet, and applies it when the copies make that trade. An expired offer is not stored again.

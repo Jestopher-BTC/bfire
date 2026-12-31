@@ -34,3 +34,5 @@ export const listingKeyName = (d: string) => `listing/${d}`
  * the seed alone could not find those keys.
  */
 export const COPY_KEY_NAME = 'copy'
+/** The Bitcoin fee wallet. It is not a trading key, and a restore from the seed finds it again. */
+export const FEE_KEY_NAME = 'fee'

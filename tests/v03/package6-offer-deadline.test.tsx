@@ -16,7 +16,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 
 const pin = OPERATOR_PINS.mutinynet[0]!
 const now = Math.floor(Date.now() / 1000)
-const walletCoins = vi.hoisted(() => ({ expiresAt: new Date((Math.floor(Date.now() / 1000) + 2 * 86_400) * 1000) }))
+const walletCoins = vi.hoisted(() => ({ createdAt: undefined as Date | undefined, expiresAt: new Date((Math.floor(Date.now() / 1000) + 2 * 86_400) * 1000) }))
 
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => ({
@@ -44,7 +44,7 @@ vi.mock('../../src/state/AppState', () => ({
     customRelays: [],
     arkWallet: {
       network: 'mutinynet',
-      wallet: { getVtxos: async () => [{ expiresAt: walletCoins.expiresAt }] },
+      wallet: { getVtxos: async () => [{ createdAt: walletCoins.createdAt, expiresAt: walletCoins.expiresAt }] },
     },
   }),
 }))
@@ -64,7 +64,7 @@ vi.mock('../../src/nostr/relayList', () => ({
   activeRelays: () => ['wss://relay.example'],
 }))
 
-function listing(): Listing {
+function listing(window = 7 * 86_400): Listing {
   const event: NostrEvent = {
     id: 'ab'.repeat(32),
     pubkey: '33'.repeat(32),
@@ -82,7 +82,7 @@ function listing(): Listing {
         operator: pin.operator,
         buyerDeposit: 1000,
         sellerDeposit: 1000,
-        window: 7 * 86_400,
+        window,
         fallback: pin.fallback,
       })],
     ],
@@ -113,6 +113,7 @@ function listing(): Listing {
 beforeEach(() => {
   localStorage.clear()
   setV03TradesEnabled(true)
+  walletCoins.createdAt = undefined
   walletCoins.expiresAt = new Date((now + 2 * 86_400) * 1000)
 })
 
@@ -134,5 +135,22 @@ describe('buyer offer deadline', () => {
     await user.click(screen.getByRole('button', { name: 'Review the terms' }))
     expect(await screen.findByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeTruthy()
     expect(screen.queryByText('Check these terms before you offer')).toBeNull()
+  })
+
+  it('lets the buyer review when the desk can renew old coins', async () => {
+    // Coins of a 7-day batch, three days old. The deadline is four days from now.
+    walletCoins.createdAt = new Date((now - 3 * 86_400) * 1000)
+    walletCoins.expiresAt = new Date((now + 4 * 86_400) * 1000)
+    const user = userEvent.setup()
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter>
+          <V03ItemOffer listing={listing(4 * 86_400)} fallback={<p>v0.2 offer</p>} />
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+    await user.click(screen.getByRole('button', { name: 'Review the terms' }))
+    expect(await screen.findByText('Check these terms before you offer')).toBeTruthy()
+    expect(screen.queryByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeNull()
   })
 })

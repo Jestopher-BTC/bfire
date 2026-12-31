@@ -9,7 +9,7 @@ import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms
 import { TermsCard } from './TermsCard'
 import { useV03 } from './runtime'
 import { BOND_ESCROW_1, EXPIRY_MARGIN_SEC } from '../../ark/bondEscrow1/terms'
-import { earliestExpiry, offerDeadlineError } from '../../ark/bondEscrow1/coinLifetime'
+import { earliestExpiry, longestCoinLifetimeSec, offerDeadlineError, type TimedCoin } from '../../ark/bondEscrow1/coinLifetime'
 import { activeRelays } from '../../nostr/relayList'
 
 function coinExpirySeconds(value: Date | number | null | undefined): number | null {
@@ -23,11 +23,11 @@ function coinExpirySeconds(value: Date | number | null | undefined): number | nu
 
 /** Plain message when this deadline is longer than the buyer's coins will live. */
 async function buyerOfferDeadlineError(
-  wallet: { getVtxos(): Promise<{ expiresAt?: Date | number | null }[]> } | null | undefined,
+  wallet: { getVtxos(): Promise<TimedCoin[]> } | null | undefined,
   deadline: number,
 ): Promise<string | null> {
   if (!wallet?.getVtxos) return null
-  let coins: { expiresAt?: Date | number | null }[]
+  let coins: TimedCoin[]
   try {
     coins = await wallet.getVtxos()
   } catch {
@@ -39,6 +39,9 @@ async function buyerOfferDeadlineError(
   if (expiries.every((value) => value == null)) return offerDeadlineError(deadline, null)
   const known = expiries.filter((value): value is number => value != null)
   const lasting = known.filter((expiresAt) => expiresAt >= deadline + EXPIRY_MARGIN_SEC)
+  // The desk renews old coins before the offer. A renewed coin lives for one full lifetime from now.
+  const renewed = Math.floor(Date.now() / 1000) + (longestCoinLifetimeSec(coins) ?? 0)
+  if (lasting.length === 0 && offerDeadlineError(deadline, renewed) === null) return null
   if (lasting.length === 0) return offerDeadlineError(deadline, Math.min(...known))
   return offerDeadlineError(deadline, earliestExpiry(lasting.map((expiresAt) => ({ expiresAt }))))
 }

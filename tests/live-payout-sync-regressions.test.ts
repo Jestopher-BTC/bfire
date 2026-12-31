@@ -331,6 +331,8 @@ describe('redacted Protocol & Sync Log export', () => {
     leaked.secretHex = '44'.repeat(32)
 
     const exported = exportProtocolSyncLog({ stored: leaked, localTradePubkey: stored.actors.buyerTradePubkey })
+    expect(exported).toMatch(/"appCommit"/)
+    expect(exported).toMatch(/"appVersion"/)
     expect(exported).toMatch(/trade_debug_log/)
     expect(exported).toMatch(/buyerSeq/)
     expect(protocolSyncLogContainsSecrets(exported)).toBe(false)

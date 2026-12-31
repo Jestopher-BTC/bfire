@@ -17,7 +17,7 @@ export function V03TradesList() {
           <div className="trade-row-main">
             <p className="kicker">{record.role}</p>
             <h3>{listingTitle(record.listing)}</h3>
-            <p>{stateWords(trade.state, trade.reason)}</p>
+            <p>{stateWords(trade.state, trade.reason, record.role)}</p>
             {record.fault ? <p className="error">{record.fault}</p> : null}
           </div>
           <strong><PriceAmount sats={trade.agreement?.price ?? trade.offer.price} /></strong>

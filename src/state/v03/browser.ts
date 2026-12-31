@@ -8,6 +8,7 @@ import type { BondContract } from '../../ark/bondEscrow1/contract'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { BondService } from '../../ark/bondEscrow1/service'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
+import { diagLog } from '../../lib/diagLog'
 import { onRelayReconnect, publishEvent, queryEvents, subscribeEvents } from '../../nostr/relays'
 import { Desk, type DeskParts, type DeskWallet } from './desk'
 import { lazyFeeWallet } from './feeWallet'
@@ -99,15 +100,24 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
   const inboxFilter = (key: string, since: number | undefined) => ({ kinds: [1059], '#p': [key], ...(since === undefined ? {} : { since }) })
   /** One-shot catch-up. Gift wraps hide created_at by up to two days, so this must not use a last-seen cursor. */
   const catchUp = async (since: number | undefined) => {
-    for (const { key, relays } of await desk.inboxes()) {
+    const inboxes = await desk.inboxes()
+    let wraps = 0
+    let queried = 0
+    let failed = 0
+    for (const { key, relays } of inboxes) {
       if (stopped || relays.length === 0) continue
+      queried += 1
       try {
-        const wraps = await queryEvents(inboxFilter(key, since), 4_000, relays)
-        for (const wrap of wraps) take(wrap)
+        const found = await queryEvents(inboxFilter(key, since), 4_000, relays)
+        wraps += found.length
+        for (const wrap of found) take(wrap)
       } catch (error) {
+        failed += 1
         onFault(error)
       }
     }
+    // The v0.2 `catch-up` line walks the trade key. This is the v0.3 inbox walk.
+    diagLog('trade', 'v03-catch-up', { inboxes: queried, wraps, failed }, failed ? 'warn' : 'info')
   }
   const listen = async () => {
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.

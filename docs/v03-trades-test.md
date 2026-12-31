@@ -31,7 +31,7 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 ## A full trade
 
 1. Seller posts a v0.3 goods listing. Buyer opens it and taps **Review the terms**. If the deadline is longer than the buyer's coins will live, the screen says the coins expire too soon. Otherwise check the lock amounts, release, refund, last safe time, deadline and operator. Then send the offer.
-2. Seller opens Trades → the v0.3 row, reviews the terms, and accepts. If the offer differs from the listing, those differences are shown.
+2. Seller opens Trades → the v0.3 row. Accept and Reject are at the top, above the terms. If the offer differs from the listing, those differences are shown.
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.
 5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.

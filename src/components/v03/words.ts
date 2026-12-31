@@ -21,7 +21,8 @@ export function faultWords(fault: string | undefined): string | null {
   return `This trade has a problem: ${fault}`
 }
 
-export function stateWords(state: string, reason: string | null): string {
+export function stateWords(state: string, reason: string | null, role?: 'buyer' | 'seller'): string {
+  if (state === 'offered' && role === 'seller') return 'The buyer sent an offer. Accept or reject it.'
   if (state === 'offered') return 'Waiting for the seller to answer the offer.'
   if (state === 'accepted') return 'The terms are agreed. The funds are not locked yet.'
   if (state === 'locked') return 'The funds are locked.'

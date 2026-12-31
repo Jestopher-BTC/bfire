@@ -21,7 +21,7 @@ export function V03ListingOffers({ listing }: { listing: Listing }) {
           <div className="trade-row-main">
             <p className="kicker">{record.role}</p>
             <h3>{listingTitle(record.listing)}</h3>
-            <p>{stateWords(trade.state, trade.reason)}</p>
+            <p>{stateWords(trade.state, trade.reason, record.role)}</p>
           </div>
           <strong><PriceAmount sats={trade.offer.price} /></strong>
         </Link>

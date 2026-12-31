@@ -125,7 +125,10 @@ function TradeBody({
     <section className="stack v03-trade" data-v03-trade={record.id}>
       <p className="kicker">v0.3 trade · {record.role}</p>
       <h1>{listingTitle(record.listing)}</h1>
-      <p>{stateWords(trade.state, trade.reason)}</p>
+      <p data-v03-status="true">{stateWords(trade.state, trade.reason, record.role)}</p>
+      {record.role === 'seller' && trade.state === 'offered' ? (
+        <SellerAccept onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
+      ) : null}
       {fault ? <p className="error" data-v03-fault="true">{fault}</p> : null}
       {!v03WatcherUrl() && (record.place.kind === 'locked' || record.place.kind === 'published') ? (
         <p className="notice" data-v03-no-watcher="true">This build has no watcher. The trade still works. Keep this app open so this device can check Bitcoin.</p>
@@ -136,17 +139,13 @@ function TradeBody({
       <TermsCard terms={terms} role={record.role} now={now} />
       {differences.map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
 
-      {record.role === 'seller' && trade.state === 'offered' ? (
-        <SellerAccept summary={summary} now={now} differences={differences} onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
-      ) : null}
-
       {record.role === 'buyer' && trade.state === 'accepted' && !record.lockApproved ? (
         <BuyerLateLock summary={summary} now={now} onApprove={() => run(() => runtime.desk!.approveLock(record.id))} />
       ) : null}
 
       {trade.state === 'offered' || trade.state === 'accepted' ? (
         <p className="muted" data-v03-lock-wait="true">
-          {trade.state === 'accepted' ? (lockBlocker(trade, now) ?? (record.lockApproved ? 'The funds lock after both sides are ready. Keep this app open.' : 'Waiting for your approval before the lock.')) : 'The funds stay unlocked until the seller accepts.'}
+          {trade.state === 'accepted' ? (lockBlocker(trade, now) ?? (record.lockApproved ? 'The funds lock after both sides are ready. Keep this app open.' : 'Waiting for your approval before the lock.')) : record.role === 'seller' ? 'The funds stay unlocked until you accept.' : 'The funds stay unlocked until the seller accepts.'}
         </p>
       ) : null}
 
@@ -212,31 +211,16 @@ function TradeBody({
 }
 
 function SellerAccept({
-  summary,
-  now,
-  differences,
   onAccept,
   onReject,
 }: {
-  summary: TradeSummary
-  now: number
-  differences: string[]
   onAccept: () => void
   onReject: () => void
 }) {
-  const [review, setReview] = useState(false)
   return (
     <div className="stack" data-v03-accept="true">
-      {!review ? (
-        <button type="button" className="primary tap" onClick={() => setReview(true)}>Review the terms</button>
-      ) : (
-        <>
-          <TermsCard terms={{ price: summary.trade.offer.price, params: summary.trade.offer.params }} role="seller" now={now} title="Check these terms before you accept" />
-          {differences.map((line) => <p key={line} className="notice">{line}</p>)}
-          <button type="button" className="primary tap" data-v03-accept-confirm="true" onClick={onAccept}>Accept these terms</button>
-        </>
-      )}
-      <button type="button" className="ghost tap" onClick={onReject}>Decline</button>
+      <button type="button" className="primary tap" data-v03-accept-confirm="true" onClick={onAccept}>Accept</button>
+      <button type="button" className="ghost tap" onClick={onReject}>Reject</button>
     </div>
   )
 }

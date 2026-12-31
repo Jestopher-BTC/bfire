@@ -1,4 +1,5 @@
 import { ARKADE_NETWORK } from '../protocol/constants'
+import { appCommit, appVersion } from './appBuild'
 import { loadJson, STORAGE_KEYS } from './storage'
 
 export const DIAG_SETTINGS_KEY = 'bfire.diag.v1'
@@ -33,6 +34,8 @@ export interface DiagEntry {
 
 export interface DiagnosticExport {
   deviceId: string
+  appVersion: string
+  appCommit: string
   mode: 'practice' | 'live'
   network: string
   exportedAt: string
@@ -442,6 +445,8 @@ export async function flushDiagnosticLog(): Promise<void> {
   try {
     const body = JSON.stringify({
       deviceId: settings.deviceId,
+      appVersion: appVersion(),
+      appCommit: appCommit(),
       network: ARKADE_NETWORK,
       sentAt: new Date().toISOString(),
       entries: batch,
@@ -510,6 +515,8 @@ export function exportDiagnosticLog(): DiagnosticExport {
   const settings = getDiagSettings()
   return {
     deviceId: settings.deviceId,
+    appVersion: appVersion(),
+    appCommit: appCommit(),
     mode: currentMode(),
     network: ARKADE_NETWORK,
     exportedAt: new Date().toISOString(),

@@ -39,11 +39,13 @@ describe('relay resume handling', () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
     vi.resetModules()
   })
 
   it('resets stale relay connections when a hidden tab becomes visible again', async () => {
+    vi.useFakeTimers()
     const { document } = createDom()
     const subscribeSpy = vi.spyOn(SimplePool.prototype, 'subscribeMany').mockReturnValue({
       close() {},
@@ -59,6 +61,7 @@ describe('relay resume handling', () => {
 
     document.visibilityState = 'hidden'
     document.dispatch('visibilitychange')
+    vi.advanceTimersByTime(relays.RELAY_RESUME_RESET_MS)
     document.visibilityState = 'visible'
     document.dispatch('visibilitychange')
 

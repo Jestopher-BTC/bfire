@@ -1,7 +1,7 @@
 /** Review fixes for package 5 listings, using the desks in tests/v03/desks.ts. */
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { offerDeadlineError, v03WindowSec } from '../../src/ark/bondEscrow1/coinLifetime'
+import { OFFER_SLACK_SEC, offerDeadlineError, v03WindowSec } from '../../src/ark/bondEscrow1/coinLifetime'
 import { EXPIRY_MARGIN_SEC } from '../../src/ark/bondEscrow1/terms'
 import { deskListingKey, unsignedListingForPublish } from '../../src/lib/v03ListingPublish'
 import type { ListingDraft } from '../../src/protocol/listing'
@@ -108,7 +108,7 @@ describe('package 5 review fixes', () => {
     const tNow = 1_799_000_000
     const deadline = tNow + 14 * 24 * 60 * 60
     const coinsLiveUntil = tNow + SEVEN_DAY_LIFE
-    expect(v03WindowSec(SEVEN_DAY_LIFE)).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(v03WindowSec(SEVEN_DAY_LIFE)).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC)
     expect(offerDeadlineError(deadline, coinsLiveUntil)).toBe(
       'These coins expire too soon for this deadline. Refresh the coins, or use a shorter deadline.',
     )

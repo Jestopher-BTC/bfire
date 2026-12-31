@@ -32,25 +32,25 @@ export function coinLifetimeSec(coin: TimedCoin): number | null {
   return expires - created
 }
 
-/** The seller's freshest coin that has both a creation time and an expiry. */
-export function freshestCoinLifetimeSec(coins: TimedCoin[]): number | null {
-  let best: { created: number; lifetime: number } | null = null
-  for (const coin of coins) {
-    const created = unixSeconds(coin.createdAt)
-    const lifetime = coinLifetimeSec(coin)
-    if (created == null || lifetime == null) continue
-    if (!best || created > best.created) best = { created, lifetime }
-  }
-  return best?.lifetime ?? null
+/**
+ * The longest lifetime of the coins in this wallet. No coin can live longer than a new batch, and a coin that was
+ * received inside Arkade keeps the expiry of its old batch. So the longest one is the best value for a renewed coin.
+ */
+export function longestCoinLifetimeSec(coins: TimedCoin[]): number | null {
+  const lifetimes = coins.map(coinLifetimeSec).filter((value): value is number => value != null)
+  return lifetimes.length > 0 ? Math.max(...lifetimes) : null
 }
 
+/** An offer comes after the listing, and the coins are older than the offer. Without this time, no coin could live long enough. */
+export const OFFER_SLACK_SEC = 24 * 60 * 60
+
 /**
- * v0.3 window: at most the coin lifetime minus the 48-hour margin, and at most the current 14 days.
+ * v0.3 window: at most the coin lifetime minus the 48-hour margin and one day for the age of the coins, and at most the current 14 days.
  * Returns null when the lifetime cannot support a trade.
  */
 export function v03WindowSec(coinLifetimeSec: number | null | undefined): number | null {
   if (coinLifetimeSec == null || !Number.isSafeInteger(coinLifetimeSec)) return null
-  const window = Math.min(DEFAULT_TIMEOUT_SEC, coinLifetimeSec - EXPIRY_MARGIN_SEC)
+  const window = Math.min(DEFAULT_TIMEOUT_SEC, coinLifetimeSec - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC)
   return window > 0 ? window : null
 }
 
@@ -60,13 +60,13 @@ export function requireV03WindowSec(coinLifetimeSec: number | null | undefined):
   return window
 }
 
-/** Read the freshest coin from the wallet indexer the app already uses. */
+/** Read the coin lifetime from the wallet indexer the app already uses. */
 export async function readWalletCoinLifetimeSec(
   wallet: { getVtxos(): Promise<TimedCoin[]> } | null | undefined,
 ): Promise<number | null> {
   if (!wallet) return null
   try {
-    return freshestCoinLifetimeSec(await wallet.getVtxos())
+    return longestCoinLifetimeSec(await wallet.getVtxos())
   } catch {
     return null
   }

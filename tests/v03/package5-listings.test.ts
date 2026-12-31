@@ -4,7 +4,8 @@ import { bytesToHex } from '../../src/lib/bytes'
 import { deskListingKey, unsignedListingForPublish } from '../../src/lib/v03ListingPublish'
 import {
   coinLifetimeSec,
-  freshestCoinLifetimeSec,
+  longestCoinLifetimeSec,
+  OFFER_SLACK_SEC,
   offerDeadlineError,
   readWalletCoinLifetimeSec,
   v03WindowSec,
@@ -141,35 +142,43 @@ describe('package 5 listings', () => {
       fallback: OPERATOR_PINS.mutinynet[0]!.fallback,
       buyerDeposit: bonds.buyerBond,
       sellerDeposit: bonds.sellerBond,
-      window: SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC,
+      window: SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC,
     })
     expect(params?.window).not.toBe(draft.timeoutSec)
   })
 
-  it('uses a 7-day coin lifetime minus the 48-hour margin, and caps a long lifetime at 14 days', () => {
+  it('uses a 7-day coin lifetime minus the 48-hour margin and one day, and caps a long lifetime at 14 days', () => {
     const created = 1_800_000_000
     const sevenDay = { createdAt: created, expiresAt: created + SEVEN_DAY_LIFE }
     const longLived = { createdAt: created, expiresAt: created + LONG_LIFE }
     expect(coinLifetimeSec(sevenDay)).toBe(SEVEN_DAY_LIFE)
-    expect(v03WindowSec(coinLifetimeSec(sevenDay))).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(v03WindowSec(coinLifetimeSec(sevenDay))).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC)
     expect(coinLifetimeSec(longLived)).toBe(LONG_LIFE)
     expect(v03WindowSec(coinLifetimeSec(longLived))).toBe(draft.timeoutSec)
     const short = readV03Listing(dualListing(coinLifetimeSec(sevenDay)!), Math.floor(Date.now() / 1000))
     const long = readV03Listing(dualListing(coinLifetimeSec(longLived)!), Math.floor(Date.now() / 1000))
-    expect(short?.contracts[0]?.params.window).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(short?.contracts[0]?.params.window).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC)
     expect(long?.contracts[0]?.params.window).toBe(14 * 24 * 60 * 60)
   })
 
-  it('reads the freshest coin, and refuses a v0.3 listing when no coin has an expiry', async () => {
-    const older = { createdAt: 1_800_000_000, expiresAt: 1_800_000_000 + LONG_LIFE }
-    const fresher = { createdAt: 1_800_100_000, expiresAt: 1_800_100_000 + SEVEN_DAY_LIFE }
-    expect(freshestCoinLifetimeSec([older, fresher])).toBe(SEVEN_DAY_LIFE)
+  it('reads the longest coin lifetime, and refuses a v0.3 listing when no coin has an expiry', async () => {
+    // Change from a payment has the expiry of its old batch, so the newest coin can look short.
+    const batch = { createdAt: 1_800_000_000, expiresAt: 1_800_000_000 + SEVEN_DAY_LIFE }
+    const change = { createdAt: 1_800_500_000, expiresAt: batch.expiresAt }
+    expect(longestCoinLifetimeSec([change, batch])).toBe(SEVEN_DAY_LIFE)
     expect(await readWalletCoinLifetimeSec({
       getVtxos: async () => [{ createdAt: new Date(1_800_000_000 * 1000) }],
     })).toBeNull()
     expect(() => unsignedListingForPublish(draft, sellerPubkey, {
       v03: true, relays: RELAYS, network: 'mutinynet', arkSecretHex,
     })).toThrow(/no coin with an expiry/)
+  })
+
+  it('leaves time for coins that are older than the offer', () => {
+    // A buyer got coins, and makes an offer 20 hours later.
+    const created = 1_800_000_000
+    const offered = created + 20 * 60 * 60
+    expect(offerDeadlineError(offered + v03WindowSec(SEVEN_DAY_LIFE)!, created + SEVEN_DAY_LIFE)).toBeNull()
   })
 
   it('tells the buyer when the offer deadline is longer than the coins will live', () => {

@@ -25,7 +25,7 @@ export function unsignedListingForPublish(
     network?: ArkadeNetworkName
     /** Wallet seed. The v0.3 `bf` key comes from this seed and the listing `d`. */
     arkSecretHex?: string
-    /** Coin lifetime in seconds from the seller's freshest coin. Required when v0.3 tags are written. */
+    /** Coin lifetime in seconds from the seller's coins. Required when v0.3 tags are written. */
     coinLifetimeSec?: number
   },
 ): EventTemplate {

@@ -206,6 +206,8 @@ export class Desk {
   /** Publish the contract output on Bitcoin. Before the deadline, the user must confirm that the operator is gone. */
   leaveArkade(id: string, operatorGone = false): Promise<void> {
     return this.change(id, async (record) => {
+      // The saved place can be old: the trade can have new terms, or it can be paid already.
+      await this.look(record)
       const now = this.clock()
       if (!operatorGone && record.terms && now <= bondParams(record.terms).deadline) {
         throw new Error('Publish on Bitcoin only after the deadline, or after the user confirms that the operator is gone')
@@ -1632,14 +1634,19 @@ export class Desk {
         : signed.message.body.contract
       const mine = record.sent.map(messageOf).find((m) => (m.type === 'approve' && m.re === signed.id) || (m.type === 'propose' && m.id === signed.id))?.body.contract
       if (data && mine) {
+        const parts = [(data as { tx: string }).tx, (mine as { tx: string }).tx]
+        let valid = false
         try {
-          await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, [
-            (data as { tx: string }).tx, (mine as { tx: string }).tx,
-          ])
-          return
+          finalizePayout(buildPayoutTx(status.contract, status.coin, signed.action.allocation), status.contract, parts)
+          valid = true
         } catch (error) {
           // Data that is not valid is ignored. The fallback can still go out.
           record.fault = text(error)
+        }
+        if (valid) {
+          // A fault here is a network or a fee problem. The next look tries the payout again. The fallback pays neither trader.
+          await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch((error: unknown) => { record.fault = text(error) })
+          return
         }
       }
     }
@@ -1652,8 +1659,20 @@ export class Desk {
   private async continueLeave(record: TradeRecord) {
     const { exit } = this.parts
     if (!record.leaving) return
+    if (seenPlace(record.place.kind) === 'spent') {
+      // The funds are paid inside Arkade. The old output must not go to Bitcoin now.
+      delete record.leaving
+      return
+    }
+    if (record.place.kind !== 'locked' && record.place.kind !== 'published') return
     if (!exit?.fees || !record.exit) {
       record.fault = 'This device cannot publish on Bitcoin'
+      return
+    }
+    if (record.exit.tip.txid !== record.place.txid) {
+      // After a change of the terms, the copy of the old output is a cancelled state. `protect` gets the new copy.
+      record.fault = 'This device does not have the copy of the newest output yet'
+      record.lookAt = 0
       return
     }
     if (!(await this.canDefend())) {

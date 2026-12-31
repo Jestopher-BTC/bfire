@@ -83,6 +83,8 @@ export interface TradeRecord {
   floor?: { txid: string; rate: number; since: number }
   /** The user asked to publish on Bitcoin. Each step sends the next transaction until the output is confirmed. */
   leaving?: { operatorGone: boolean }
+  /** When a signed payout first failed to go out. After a while, the fallback can still go out. */
+  payoutWait?: number
   /** When the operator first failed to answer. A short fault must not publish on Bitcoin. */
   operatorAway?: number
   /** The latest deadline that the user approved in advance. */

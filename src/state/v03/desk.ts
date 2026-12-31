@@ -973,9 +973,19 @@ export class Desk {
     return this.decide(record, operator)
   }
 
+  /** The agreement of the place this device follows. After a change of the terms, that is not the first agreement. */
+  private agreementFor(record: TradeRecord): Agreement | undefined {
+    const trade = this.read(record)
+    const hash = record.place.kind === 'none' ? undefined : record.place.agreementHash
+    if (trade?.agreement && (!hash || trade.hash === hash)) return trade.agreement
+    if (record.terms && (!hash || agreementHash(record.terms) === hash)) return record.terms
+    return trade?.agreement ?? record.terms
+  }
+
   private statusFromPlace(record: TradeRecord): ContractStatus {
-    if (!record.terms) return { kind: 'none' }
-    const contract = buildBondContract(record.terms)
+    const agreement = this.agreementFor(record)
+    if (!agreement) return { kind: 'none' }
+    const contract = buildBondContract(agreement)
     if (record.place.kind === 'locked' || record.place.kind === 'published') {
       return { kind: record.place.kind, contract, coin: { txid: record.place.txid, vout: 0, expiresAt: Number.NaN } }
     }
@@ -1032,16 +1042,17 @@ export class Desk {
       if (newest && record.terms) return this.spentOnBitcoin(record, newest)
       return this.statusFromPlace(record)
     }
-    if (answer === 'published' && newest && record.terms) {
-      const contract = operator !== 'none' && 'contract' in operator ? operator.contract : buildBondContract(record.terms)
+    const held = this.agreementFor(record)
+    if (answer === 'published' && newest && held) {
+      const contract = operator !== 'none' && 'contract' in operator ? operator.contract : buildBondContract(held)
       const coin = operator !== 'none' && (operator.kind === 'locked' || operator.kind === 'published')
         ? operator.coin
         : { txid: newest, vout: 0, expiresAt: Number.NaN }
       record.place = { kind: 'published', agreementHash: contract.hash, txid: newest }
       return { kind: 'published', contract, coin }
     }
-    if (answer === 'locked' && record.terms) {
-      const contract = operator !== 'none' && 'contract' in operator ? operator.contract : buildBondContract(record.terms)
+    if (answer === 'locked' && held) {
+      const contract = operator !== 'none' && 'contract' in operator ? operator.contract : buildBondContract(held)
       const coin = operator !== 'none' && (operator.kind === 'locked' || operator.kind === 'published')
         ? operator.coin
         : newest ? { txid: newest, vout: 0, expiresAt: Number.NaN } : null
@@ -1057,7 +1068,9 @@ export class Desk {
   /** The newest output is spent on Bitcoin. Read that payment. A fault leaves the saved place. */
   private async spentOnBitcoin(record: TradeRecord, txid: string): Promise<ContractStatus> {
     const bitcoin = this.parts.exit?.bitcoin
-    const contract = buildBondContract(record.terms!)
+    const agreement = this.agreementFor(record)
+    if (!agreement) return this.statusFromPlace(record)
+    const contract = buildBondContract(agreement)
     if (!bitcoin) return this.statusFromPlace(record)
     try {
       const [spend] = await bitcoin.getTxOutspends(txid)
@@ -1644,8 +1657,17 @@ export class Desk {
           record.fault = text(error)
         }
         if (valid) {
-          // A fault here is a network or a fee problem. The next look tries the payout again. The fallback pays neither trader.
+          // A short fault tries the payout again. A payout that stays blocked must not hold the fallback past its time.
+          const now = this.clock()
           await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch((error: unknown) => { record.fault = text(error) })
+          if (await this.outputSpent(status.coin.txid)) {
+            delete record.payoutWait
+            return
+          }
+          if (!(await this.payoutOpen(status))) return
+          record.payoutWait ??= now
+          if (now - record.payoutWait < QUIET) return
+          await this.publishFallback(record)
           return
         }
       }
@@ -1671,7 +1693,7 @@ export class Desk {
     }
     if (record.exit.tip.txid !== record.place.txid) {
       // After a change of the terms, the copy of the old output is a cancelled state. `protect` gets the new copy.
-      record.fault = 'This device does not have the copy of the newest output yet'
+      record.fault = 'This device does not have the copy of the newest contract output. It will not publish the old output. After the deadline, the fallback needs the copy of the newest output.'
       record.lookAt = 0
       return
     }
@@ -1704,6 +1726,29 @@ export class Desk {
         return
       }
       record.fault = `Publishing on Bitcoin is not complete: ${text(error)}`
+    }
+  }
+
+  private async outputSpent(txid: string): Promise<boolean> {
+    const bitcoin = this.parts.exit?.bitcoin
+    if (!bitcoin) return false
+    try {
+      const [spend] = await bitcoin.getTxOutspends(txid)
+      return Boolean(spend?.spent)
+    } catch {
+      return false
+    }
+  }
+
+  private async payoutOpen(status: Extract<ContractStatus, { kind: 'published' }>): Promise<boolean> {
+    const bitcoin = this.parts.exit?.bitcoin
+    if (!bitcoin) return false
+    try {
+      const seen = await this.chainStatus(bitcoin, status.coin.txid)
+      if (!seen?.confirmed) return false
+      return payoutIsOpen(seen, Number(status.contract.exitDelay.value), bitcoin)
+    } catch {
+      return false
     }
   }
 

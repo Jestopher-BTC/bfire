@@ -35,6 +35,7 @@ describe('round 2', () => {
     process.stderr.write(`>> place=${end.place.kind} leaving=${JSON.stringify(end.leaving)} fault=${end.fault} sent=${sent.length - before} lockSent=${sent.includes(hexOf(t, lock))}\n`)
     expect(before).toBe(0)
     expect(sent.includes(hexOf(t, lock))).toBe(false)
+    expect(end.leaving).toBeUndefined()
   })
 
   it('N2: a short fault while the signed payout is sent does not start the fallback', async () => {

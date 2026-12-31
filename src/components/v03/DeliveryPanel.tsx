@@ -15,6 +15,7 @@ import { messageOf } from '../../state/v03/outbox'
 import type { TradeRecord } from '../../state/v03/record'
 import type { Trade } from '../../protocol/v03/trade'
 import { partyKeys } from './partyKeys'
+import { arrivedWords } from './words'
 import { useV03 } from './runtime'
 
 function handoffMethod(trade: Trade): HandoffMethod {
@@ -61,7 +62,7 @@ export function DeliveryPanel({ record, trade }: { record: TradeRecord; trade: T
       <h2>Delivery</h2>
       {view.details.at(-1) ? <p>Place: {view.details.at(-1)!.details}</p> : <p className="muted">No place yet.</p>}
       {view.handoff ? <p>Handoff: {view.handoff.details}{view.handoff.tracking ? ` · ${view.handoff.tracking}` : ''}</p> : null}
-      {view.arrived ? <p>The buyer marked the item as received.</p> : null}
+      {view.arrived ? <p>{arrivedWords(record.role)}</p> : null}
       {record.role === 'buyer' ? (
         <>
           <label>

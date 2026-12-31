@@ -11,7 +11,15 @@ import { BitcoinPayoutHook } from './BitcoinPayoutHook'
 import { BackupPanel } from './BackupPanel'
 import { useV03 } from './runtime'
 import { listingDifferences, listingPriceSats, listingTitle, readListingBond, termsView } from './offerTerms'
-import { faultWords, stateWords } from './words'
+import {
+  allocationWords,
+  amendChangeWords,
+  earlyPayoutHelpWords,
+  faultWords,
+  releasePreviewWords,
+  viewerCopy,
+  viewerStateOf,
+} from './words'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import type { Place } from '../../state/v03/record'
@@ -118,14 +126,17 @@ function TradeBody({
   const listingBond = listing?.contracts.find((item) => item.id === BOND_ESCROW_1)
   const bond = listingBond ? readListingBond(listingBond.params) : null
   const differences = bond
-    ? listingDifferences(bond, { price: trade.offer.price, params: trade.offer.params }, listingPriceSats(listingEvent))
+    ? listingDifferences(bond, { price: trade.offer.price, params: trade.offer.params }, listingPriceSats(listingEvent), record.role)
     : []
+  const copy = viewerCopy(record.role, viewerStateOf({ record, trade }))
+  const blocker = trade.state === 'accepted' ? lockBlocker(trade, now) : null
+  const lockWait = trade.state === 'accepted' && blocker && !trade.conflict ? blocker : copy.lockWait
 
   return (
     <section className="stack v03-trade" data-v03-trade={record.id}>
       <p className="kicker">v0.3 trade · {record.role}</p>
       <h1>{listingTitle(record.listing)}</h1>
-      <p data-v03-status="true">{stateWords(trade.state, trade.reason, record.role)}</p>
+      <p data-v03-status="true">{copy.status}</p>
       {record.role === 'seller' && trade.state === 'offered' ? (
         <SellerAccept onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
       ) : null}
@@ -136,16 +147,17 @@ function TradeBody({
       {record.restored ? (
         <p className="notice">This trade came from a restore. It will not start a lock. If the funds are not locked, start a new trade.</p>
       ) : null}
+
+      {record.role === 'buyer' && trade.state === 'accepted' && !record.lockApproved ? (
+        <BuyerLateLock summary={summary} now={now} notice={copy.lateLock} onApprove={() => run(() => runtime.desk!.approveLock(record.id))} />
+      ) : null}
+
       <TermsCard terms={terms} role={record.role} now={now} />
       {differences.map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
 
-      {record.role === 'buyer' && trade.state === 'accepted' && !record.lockApproved ? (
-        <BuyerLateLock summary={summary} now={now} onApprove={() => run(() => runtime.desk!.approveLock(record.id))} />
-      ) : null}
-
       {trade.state === 'offered' || trade.state === 'accepted' ? (
         <p className="muted" data-v03-lock-wait="true">
-          {trade.state === 'accepted' ? (lockBlocker(trade, now) ?? (record.lockApproved ? 'The funds lock after both sides are ready. Keep this app open.' : 'Waiting for your approval before the lock.')) : record.role === 'seller' ? 'The funds stay unlocked until you accept.' : 'The funds stay unlocked until the seller accepts.'}
+          {lockWait}
         </p>
       ) : null}
 
@@ -225,11 +237,11 @@ function SellerAccept({
   )
 }
 
-function BuyerLateLock({ summary, now, onApprove }: { summary: TradeSummary; now: number; onApprove: () => void }) {
+function BuyerLateLock({ summary, now, notice, onApprove }: { summary: TradeSummary; now: number; notice: string | null; onApprove: () => void }) {
   const [review, setReview] = useState(false)
   return (
     <div className="stack" data-v03-late-lock="true">
-      <p className="notice">The seller answered after the offer expired. Check the terms again before the funds lock.</p>
+      {notice ? <p className="notice">{notice}</p> : null}
       {!review ? (
         <button type="button" className="primary tap" onClick={() => setReview(true)}>Review the terms again</button>
       ) : (
@@ -298,15 +310,18 @@ function LockedActions({
     const nextView = termsView(next.value)
     const before = termsView(agreement)
     const paidNow = bondParams(next.value).advance - params.advance
-    const changes = [
-      next.value.price !== agreement.price ? `Price ${agreement.price} → ${next.value.price} sats.` : '',
-      bondParams(next.value).buyerDeposit !== params.buyerDeposit ? `Buyer deposit ${params.buyerDeposit} → ${bondParams(next.value).buyerDeposit} sats.` : '',
-      paidNow ? `Early payout now: ${paidNow} sats. A later refund does not return that payout.` : '',
-      bondParams(next.value).deadline !== params.deadline ? `Deadline moves later.` : '',
-    ].filter(Boolean)
+    const changes = amendChangeWords({
+      role: record.role,
+      priceFrom: agreement.price,
+      priceTo: next.value.price,
+      depositFrom: params.buyerDeposit,
+      depositTo: bondParams(next.value).buyerDeposit,
+      paidNow,
+      deadlineMoved: bondParams(next.value).deadline !== params.deadline,
+    })
     onConfirm({
       title: 'Propose this change',
-      body: `The trade continues. ${changes.join(' ')} New release: buyer ${nextView.release.buyer} sats, seller ${nextView.release.seller} sats. Current release: buyer ${before.release.buyer} sats, seller ${before.release.seller} sats.`,
+      body: `The trade continues. ${changes.join(' ')} ${releasePreviewWords(record.role, nextView.release)} Current release: ${allocationWords(record.role, before.release)}`,
       run: () => onRun(() => runtime.desk!.propose(record.id, { amend })),
     })
   }
@@ -319,7 +334,7 @@ function LockedActions({
           className="primary tap"
           onClick={() => onConfirm({
             title: 'Release the funds',
-            body: `This ends the trade. Buyer gets ${release.buyer} sats. Seller gets ${release.seller} sats.`,
+            body: `This ends the trade. ${allocationWords(record.role, release)}`,
             confirmLabel: 'Release the funds',
             run: () => onRun(() => runtime.desk!.release(record.id)),
           })}
@@ -332,7 +347,7 @@ function LockedActions({
         className="ghost tap"
         onClick={() => onConfirm({
           title: 'Ask for a refund',
-          body: `This ends the trade if the other person agrees. Buyer gets ${refund.buyer} sats. Seller gets ${refund.seller} sats.`,
+          body: `This ends the trade if the other person agrees. ${allocationWords(record.role, refund)}`,
           run: () => onRun(() => runtime.desk!.propose(record.id, { allocation: refund })),
         })}
       >
@@ -340,9 +355,9 @@ function LockedActions({
       </button>
       <article className="panel stack">
         <h2>Change the terms</h2>
-        <p className="muted">The trade continues. An early payout must be at least {DUST_SATS} sats and less than the seller deposit. Enter the new total already paid to the seller.</p>
+        <p className="muted">{earlyPayoutHelpWords(record.role, DUST_SATS)}</p>
         <label>New price in sats<input inputMode="numeric" value={amendPrice} onChange={(event) => setAmendPrice(event.target.value)} /></label>
-        <label>New buyer deposit in sats<input inputMode="numeric" value={amendDeposit} onChange={(event) => setAmendDeposit(event.target.value)} /></label>
+        <label>{record.role === 'buyer' ? 'New deposit in sats' : 'New buyer deposit in sats'}<input inputMode="numeric" value={amendDeposit} onChange={(event) => setAmendDeposit(event.target.value)} /></label>
         <label>New early payout total in sats<input inputMode="numeric" value={advanceTotal} onChange={(event) => setAdvanceTotal(event.target.value)} /></label>
         <label>Add hours to the deadline<input inputMode="numeric" value={deadlineHours} onChange={(event) => setDeadlineHours(event.target.value)} /></label>
         <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
@@ -386,11 +401,11 @@ function txidOf(place: Place): string {
 function proposalWords(proposal: Proposal, summary: TradeSummary): string {
   if (proposal.action.kind === 'settle') {
     const { allocation } = proposal.action
-    return `This settlement ends the trade. Buyer gets ${allocation.buyer} sats. Seller gets ${allocation.seller} sats.`
+    return `This settlement ends the trade. ${allocationWords(summary.record.role, allocation)}`
   }
   const next = proposal.action.next
   const view = termsView(next)
   const before = summary.trade.agreement ? bondParams(summary.trade.agreement).advance : 0
   const paidNow = bondParams(next).advance - before
-  return `This change continues the trade. New release: buyer ${view.release.buyer} sats, seller ${view.release.seller} sats.${paidNow ? ` Early payout now: ${paidNow} sats. A later refund does not return that payout.` : ''}`
+  return `This change continues the trade. ${releasePreviewWords(summary.record.role, view.release)}${paidNow ? ` Early payout now: ${paidNow} sats. A later refund does not return that payout.` : ''}`
 }

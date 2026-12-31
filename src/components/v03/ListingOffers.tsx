@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import { PriceAmount } from '../PriceAmount'
 import { listingTitle } from './offerTerms'
-import { stateWords } from './words'
+import { stateWords, viewerStateOf } from './words'
 import { useV03 } from './runtime'
 import type { Listing } from '../../types'
 
@@ -21,7 +21,7 @@ export function V03ListingOffers({ listing }: { listing: Listing }) {
           <div className="trade-row-main">
             <p className="kicker">{record.role}</p>
             <h3>{listingTitle(record.listing)}</h3>
-            <p>{stateWords(trade.state, trade.reason, record.role)}</p>
+            <p>{stateWords(record.role, viewerStateOf({ record, trade }))}</p>
           </div>
           <strong><PriceAmount sats={trade.offer.price} /></strong>
         </Link>

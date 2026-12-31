@@ -3625,3 +3625,10 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .gavin { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
 .gavin img { width: 84px; height: 100px; object-fit: cover; border-radius: 12px; }
 .gavin p { margin: 4px 0 0; }
+
+/* v0.3 trade screens */
+.v03-banners { display: grid; gap: 8px; padding: 8px 16px 0; }
+.v03-trade, .v03-terms { max-width: 100%; }
+.v03-trade label, .v03-trade input, .v03-trade textarea,
+[data-v03-offer] label, [data-v03-offer] input { width: 100%; }
+.v03-trade .tap, [data-v03-offer] .tap, [data-v03-backup] .tap { min-height: 44px; }

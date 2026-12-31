@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { subscribeV03DeskLoaded, v03DeskLoaded } from '../ark/v03Reserved'
 import { useAppState } from '../state/AppState'
 import { createSwapAdapter, type LightningPayQuote, type SwapAdapter } from '../ark/swap'
 import { payoutChunkUiStatus, planPartialPayout, sizeExactDrain, sizeExactDrainFromQuotes, sizePartialPayoutFromQuotes } from '../ark/partialPayout'
@@ -21,6 +22,7 @@ export function LightningPayoutPanel({
   compact?: boolean
 }) {
   const { sandbox, session, arkWallet, arkStatus, arkOpening, refreshArkWallet, trades } = useAppState()
+  const deskLoaded = useSyncExternalStore(subscribeV03DeskLoaded, v03DeskLoaded, () => false)
   const balanceSummary = summarizeWalletBalances(arkStatus?.balanceSats, trades ?? [], session)
   const reservedSats = balanceSummary.reservedSats
   const readySats = balanceSummary.readyToWithdrawSats
@@ -73,7 +75,7 @@ export function LightningPayoutPanel({
     return () => {
       cancelled = true
     }
-  }, [arkWallet, sandbox])
+  }, [arkWallet, sandbox, deskLoaded])
 
   useEffect(() => {
     return () => {

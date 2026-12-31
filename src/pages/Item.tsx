@@ -49,6 +49,7 @@ import {
   takerRoleForListing,
 } from '../lib/btcOffers'
 import type { Listing } from '../types'
+import { LazyV03ItemOffer, LazyV03ListingOffers } from '../components/v03/LazyBits'
 
 export function ItemPage() {
   const { id: itemId = '', pubkey: routePubkey = '', dTag: routeDTag = '' } = useParams()
@@ -60,7 +61,7 @@ export function ItemPage() {
     }
     return itemId
   }, [itemId, routeDTag, routePubkey])
-  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setListingRestock, setSandbox } = useAppState()
+  const { listings, startTrade, customRelays, session, trades, sandbox, markListingSold, setListingRestock, relistListing, setSandbox } = useAppState()
   const navigate = useNavigate()
   const location = useLocation()
   const justPublished = Boolean((location.state as { sellerSetup?: boolean } | null)?.sellerSetup)
@@ -75,6 +76,8 @@ export function ItemPage() {
   const [soldDone, setSoldDone] = useState(false)
   const [restockBusy, setRestockBusy] = useState(false)
   const [restockError, setRestockError] = useState('')
+  const [relistBusy, setRelistBusy] = useState(false)
+  const [relistError, setRelistError] = useState('')
 
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
@@ -290,6 +293,29 @@ export function ItemPage() {
               </label>
             ) : null}
             {restockError ? <p className="error">{restockError}</p> : null}
+            {session?.pubkey && listing.pubkey === session.pubkey && listing.status !== 'sold' && !listing.sample ? (
+              <button
+                type="button"
+                className="quiet-link tap"
+                disabled={relistBusy}
+                onClick={() => {
+                  setRelistBusy(true)
+                  setRelistError('')
+                  notify('Listing this item again…', 'working')
+                  void relistListing(current)
+                    .then(() => notify('Listed again ✓'))
+                    .catch((error) => {
+                      const message = error instanceof Error ? error.message : 'Could not list this item again.'
+                      setRelistError(message)
+                      notify(message, 'error')
+                    })
+                    .finally(() => setRelistBusy(false))
+                }}
+              >
+                {relistBusy ? 'Listing again…' : 'List again for 7 days'}
+              </button>
+            ) : null}
+            {relistError ? <p className="error">{relistError}</p> : null}
             {canMarkSold ? (
               <button
                 type="button"
@@ -316,6 +342,7 @@ export function ItemPage() {
               </button>
             ) : null}
             {soldError ? <p className="error">{soldError}</p> : null}
+            <LazyV03ListingOffers listing={listing} />
             <section className="listing-trades">
               <h2>Offers</h2>
               {listingTrades.length === 0 ? (
@@ -357,25 +384,30 @@ export function ItemPage() {
                 />
               </>
             ) : (
-              <>
-              {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
-              <div className="hero-actions item-actions">
-                <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                  {busy
-                    ? 'Starting…'
-                    : listing.sample && defaultPracticeRole(listing) === 'seller'
-                      ? 'Practice as seller'
-                      : isBtcListing(listing)
-                        ? listingBtcSide(listing) === 'buy'
-                          ? 'Sell BTC to this buyer'
-                          : 'Buy this BTC'
-                        : 'Make an offer'}
-                </button>
-                <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
-                  {copied ? 'Copied ✓' : 'Copy share link'}
-                </button>
-              </div>
-              </>
+              <LazyV03ItemOffer
+                listing={listing}
+                fallback={(
+                  <>
+                    {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
+                    <div className="hero-actions item-actions">
+                      <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
+                        {busy
+                          ? 'Starting…'
+                          : listing.sample && defaultPracticeRole(listing) === 'seller'
+                            ? 'Practice as seller'
+                            : isBtcListing(listing)
+                              ? listingBtcSide(listing) === 'buy'
+                                ? 'Sell BTC to this buyer'
+                                : 'Buy this BTC'
+                              : 'Make an offer'}
+                      </button>
+                      <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
+                        {copied ? 'Copied ✓' : 'Copy share link'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              />
             )}
             {buyError ? <p className="error">{buyError}</p> : null}
           </>

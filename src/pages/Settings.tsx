@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { Event as NostrEvent } from 'nostr-tools'
 import { useAppState } from '../state/AppState'
@@ -30,6 +30,7 @@ import { AdvancedSettings, SettingGroup, SettingRow, openSettingRow } from '../c
 import { ThemeSwitcher } from '../components/ThemeSwitcher'
 import { TimerAlertToggle } from '../components/TimerAlertToggle'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
+import { setV03TradesEnabled, subscribeV03Trades, v03TradesEnabled } from '../lib/v03Trades'
 import { isRecoverySaved } from '../lib/accountSaved'
 import { RECOVERY_KEY_BACKUP_TIP } from '../lib/recoveryCopy'
 import {
@@ -70,6 +71,7 @@ export function SettingsPage() {
   const relays = activeRelays(customRelays)
   const { notify } = useActionFeedback()
   const unit = usePriceUnit()
+  const v03On = useSyncExternalStore(subscribeV03Trades, v03TradesEnabled, () => false)
   const [status, setStatus] = useState('')
   const [payoutPhase, setPayoutPhase] = useState<'idle' | 'working' | 'saved' | 'error'>('idle')
   const [payoutNote, setPayoutNote] = useState('')
@@ -546,6 +548,19 @@ export function SettingsPage() {
         </SettingRow>
       </SettingGroup>
       <SettingGroup title="For experts">
+        <SettingRow id="v03-trades" title="v0.3 trades" value={v03On ? 'On' : 'Off'}>
+          <p className="notice" data-v03-beta-warning="true">
+            This is beta software. Real funds can be locked. On the main network, only this setting can turn v0.3 trades on.
+          </p>
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={v03On}
+              onChange={(event) => setV03TradesEnabled(event.target.checked)}
+            />
+            Turn on v0.3 trades
+          </label>
+        </SettingRow>
         <SettingRow id="mode" title="Mode" value={sandbox ? 'Practice' : 'Live'}>
           <p>{copy.detail}</p>
           <div className="role-switch" role="group" aria-label="Payment mode">

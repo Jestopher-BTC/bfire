@@ -3,6 +3,7 @@ import { EsploraProvider, RestIndexerProvider } from '@arkade-os/sdk'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { fundingCoinFromVtxo } from '../../ark/funding'
 import type { ManagedArkWallet } from '../../ark/wallet'
+import { currentV02TradesAwaitingLock } from '../../lib/v02AwaitingLock'
 import type { BondContract } from '../../ark/bondEscrow1/contract'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { BondService } from '../../ark/bondEscrow1/service'
@@ -26,6 +27,9 @@ function walletFor(wallet: ManagedArkWallet): DeskWallet {
     identity: wallet.wallet.identity,
     address: () => wallet.getAddress(),
     async coins(until) {
+      if (currentV02TradesAwaitingLock()) {
+        throw new Error('Finish the v0.2 funding that is in progress before a v0.3 lock or coin move.')
+      }
       const all = await wallet.wallet.getVtxos()
       let coins = await lasting(until)
       if (coins.length < all.length) {
@@ -39,6 +43,7 @@ function walletFor(wallet: ManagedArkWallet): DeskWallet {
       }
       return coins.map(fundingCoinFromVtxo)
     },
+    renew: (until) => wallet.renewCoinsExpiringBefore(until).then(() => undefined),
   }
 }
 

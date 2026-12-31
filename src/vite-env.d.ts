@@ -11,4 +11,5 @@ interface ImportMetaEnv {
   readonly VITE_BFIRE_MUTINYNET_FORFEIT_ARK_ADDRESS?: string
   readonly VITE_OPENSATS_FORFEIT_ARK?: string
   readonly VITE_BRINK_FORFEIT_ARK?: string
+  readonly VITE_V03_WATCHER_URL?: string
 }

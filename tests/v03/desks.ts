@@ -20,6 +20,11 @@ export class TestOperator {
   readonly txs = new Map<string, string>()
   /** Every coin that was ever there. */
   readonly seen = new Map<string, { value: number; script: string }>()
+  /** Batch expiry of each coin, Unix seconds. Missing means the long default. */
+  readonly expiry = new Map<string, number>()
+  readonly created = new Map<string, number>()
+  /** When false, renew leaves the short expiry in place. */
+  renewWorks = true
   online = true
   /** Transactions that the operator accepted but does not show yet. */
   readonly hidden = new Set<string>()
@@ -61,8 +66,10 @@ export class TestOperator {
           const coin = this.seen.get(`${txid}:${vout}`)
           const spend = this.ledger.spends.get(`${txid}:${vout}`)
           return coin && !this.hidden.has(txid) ? [{
-            txid, vout, value: coin.value, script: coin.script, status: { confirmed: true }, createdAt: new Date(), isUnrolled: this.unrolled.has(txid), isSwept: false,
-            isSpent: Boolean(spend), spentBy: spend ? 'cd'.repeat(32) : '', ...(spend ? { arkTxId: spend.txid } : {}), expiresAt: new Date(COIN_EXPIRY * 1000),
+            txid, vout, value: coin.value, script: coin.script, status: { confirmed: true }, isUnrolled: this.unrolled.has(txid), isSwept: false,
+            isSpent: Boolean(spend), spentBy: spend ? 'cd'.repeat(32) : '', ...(spend ? { arkTxId: spend.txid } : {}),
+            createdAt: new Date((this.created.get(`${txid}:${vout}`) ?? NOW) * 1000),
+            ...(this.expiry.has(`${txid}:${vout}`) ? { expiresAt: new Date(this.expiry.get(`${txid}:${vout}`)! * 1000) } : { expiresAt: new Date(COIN_EXPIRY * 1000) }),
           }] : []
         }) }
       },
@@ -123,12 +130,28 @@ export class Phone {
       wallet: {
         identity: this.me.identity,
         address: async () => this.me.payout,
-        coins: async () => {
+        coins: async (until: number) => {
           const script = bytesToHex(ArkAddress.decode(this.me.payout).pkScript)
-          return [...t.operator.ledger.coins].filter(([, coin]) => coin.script === script).map(([key, { value }]) => {
+          return [...t.operator.ledger.coins].filter(([key, coin]) => {
+            if (coin.script !== script) return false
+            const expires = t.operator.expiry.get(key) ?? COIN_EXPIRY
+            return !until || expires >= until
+          }).map(([key, { value }]) => {
             const [txid, vout] = key.split(':')
             return { ...t.w.coin(this.me, value, '00'), txid: txid!, vout: Number(vout) }
           })
+        },
+        renew: async (until: number) => {
+          if (!t.operator.renewWorks) return
+          const script = bytesToHex(ArkAddress.decode(this.me.payout).pkScript)
+          for (const [key, coin] of t.operator.ledger.coins) {
+            if (coin.script !== script) continue
+            const expires = t.operator.expiry.get(key) ?? COIN_EXPIRY
+            if (expires < until) {
+              t.operator.expiry.set(key, COIN_EXPIRY)
+              t.operator.created.set(key, t.now)
+            }
+          }
         },
       },
       service: () => {
@@ -243,6 +266,14 @@ export class Table {
   mint(person: Person, value: number, tag: string) {
     const coin = this.w.coin(person, value, tag)
     this.operator.ledger.mint(coin, person.payout)
+    const key = `${coin.txid}:${coin.vout}`
+    this.operator.expiry.set(key, coin.expiresAt)
+    this.operator.created.set(key, this.now)
+  }
+
+  /** Shorten every live coin so a lock must renew or refuse. */
+  expireCoinsAt(expiresAt: number) {
+    for (const key of this.operator.ledger.coins.keys()) this.operator.expiry.set(key, expiresAt)
   }
   secretOf(key: string): Uint8Array {
     for (const phone of [this.buyer, this.seller]) {
@@ -312,6 +343,9 @@ export class Table {
       spends: [...this.operator.ledger.spends].map(([key, spend]) => [key, structuredClone(spend)] as const),
       txs: [...this.operator.txs],
       seen: [...this.operator.seen].map(([key, coin]) => [key, { ...coin }] as const),
+      expiry: [...this.operator.expiry],
+      created: [...this.operator.created],
+      renewWorks: this.operator.renewWorks,
       hidden: [...this.operator.hidden],
       now: this.now,
       queue: this.queue.slice(),
@@ -335,6 +369,11 @@ export class Table {
     for (const [key, tx] of snap.txs) this.operator.txs.set(key, tx)
     this.operator.seen.clear()
     for (const [key, coin] of snap.seen) this.operator.seen.set(key, { ...coin })
+    this.operator.expiry.clear()
+    for (const [key, expires] of snap.expiry) this.operator.expiry.set(key, expires)
+    this.operator.created.clear()
+    for (const [key, created] of snap.created) this.operator.created.set(key, created)
+    this.operator.renewWorks = snap.renewWorks
     this.operator.hidden.clear()
     for (const id of snap.hidden) this.operator.hidden.add(id)
     this.now = snap.now

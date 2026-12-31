@@ -69,11 +69,19 @@ describe('relay resume handling', () => {
     subscribeSpy.mockRestore()
   })
 
-  it('resets stale relay connections when a mobile page is shown again', async () => {
+  it('does not reset healthy relay connections on the first pageshow', async () => {
     const { window } = createDom()
     const relays = await import('../src/nostr/relays')
     const pool = relays.currentRelayPool()
     window.dispatch('pageshow', { persisted: false })
+    expect(relays.currentRelayPool()).toBe(pool)
+  })
+
+  it('resets stale relay connections when a mobile page is restored from the background', async () => {
+    const { window } = createDom()
+    const relays = await import('../src/nostr/relays')
+    const pool = relays.currentRelayPool()
+    window.dispatch('pageshow', { persisted: true })
     expect(relays.currentRelayPool()).not.toBe(pool)
   })
 

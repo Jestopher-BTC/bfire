@@ -6,6 +6,11 @@ import { MeetupMap } from '../components/MeetupMap'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { assertListingFitsRelays, listingFromEvent } from '../protocol/listing'
 import { unsignedListingForPublish } from '../lib/v03ListingPublish'
+import { v03TradesEnabled } from '../lib/v03Trades'
+import {
+  COIN_LIFETIME_UNAVAILABLE,
+  readServerCoinLifetimeSec,
+} from '../ark/bondEscrow1/coinLifetime'
 import type { FulfillmentKind, Listing, ShippingRegion } from '../types'
 import { ARKADE_NETWORK, DEFAULT_FORFEIT, DEFAULT_TIMEOUT_SEC, MAX_LISTING_PHOTOS, addressPrefixFor } from '../protocol/constants'
 import { assertLiveForfeitDestination, isArkadeAddressForNetwork } from '../ark/liveEscrow'
@@ -310,9 +315,19 @@ export function SellPage() {
         restock,
       }
 
+      let coinLifetimeSec: number | undefined
+      if (v03TradesEnabled()) {
+        const lifetime = await readServerCoinLifetimeSec(ARKADE_NETWORK)
+        if (lifetime == null) {
+          fail(COIN_LIFETIME_UNAVAILABLE)
+          return
+        }
+        coinLifetimeSec = lifetime
+      }
       const unsigned = unsignedListingForPublish(listingDraft, active.pubkey, {
         relays: activeRelays(customRelays),
-        tradeKey: active.tradePubkey,
+        arkSecretHex: active.arkSecretHex,
+        coinLifetimeSec,
       })
       assertSafeLiveTerms({ ...listingDraft, event: { ...unsigned, id: '', pubkey: '', sig: '' } })
       const signed = await signEventWithSession(active, unsigned, setStatus)

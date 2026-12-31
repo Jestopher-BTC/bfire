@@ -1,8 +1,10 @@
 import type { EventTemplate } from 'nostr-tools/pure'
+import { requireV03WindowSec } from '../../ark/bondEscrow1/coinLifetime'
 import { bondListingParams, bondListingParamsJson } from '../../ark/bondEscrow1/listingParams'
 import type { BondNetwork } from '../../ark/bondEscrow1/terms'
 import { bondAmounts } from '../payoff'
 import { isHex32 } from './canonical'
+import { CHAT_EXT, DELIVERY_EXT } from './ext'
 import { MAX_LISTING_LIFE_SEC, v03ListingTags, type V03Listing } from './listing'
 import { BF_VERSION } from './types'
 
@@ -14,10 +16,14 @@ export interface V03ListingWriteInput {
   relays: string[]
   priceSats: number
   bondRatio: number
-  timeoutSec: number
+  /** Coin lifetime in seconds, from the operator info. The window is derived from this. */
+  coinLifetimeSec: number
   network: BondNetwork
   market?: string
 }
+
+/** Goods trades need chat and a way to send a delivery address. */
+export const GOODS_LISTING_EXT = [CHAT_EXT, DELIVERY_EXT] as const
 
 function tagValue(tags: string[][], name: string): string | undefined {
   return tags.find((tag) => tag[0] === name)?.[1]
@@ -76,13 +82,13 @@ function v03TagsFor(input: V03ListingWriteInput, expiration: number): string[][]
     network: input.network,
     buyerDeposit: bonds.buyerBond,
     sellerDeposit: bonds.sellerBond,
-    window: input.timeoutSec,
+    window: requireV03WindowSec(input.coinLifetimeSec),
   })
   const listing: V03Listing = {
     tradeKey,
     relays,
     contracts: [{ id: 'bond-escrow-arkade/1', params: bondListingParamsJson(params) }],
-    requiredExt: [],
+    requiredExt: [...GOODS_LISTING_EXT],
     expiration,
   }
   return v03ListingTags(listing)

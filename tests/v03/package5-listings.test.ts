@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../../src/lib/bytes'
-import { unsignedListingForPublish } from '../../src/lib/v03ListingPublish'
+import { deskListingKey, unsignedListingForPublish } from '../../src/lib/v03ListingPublish'
+import {
+  coinLifetimeSecFromInfo,
+  offerDeadlineError,
+  v03WindowSec,
+} from '../../src/ark/bondEscrow1/coinLifetime'
+import { CHAT_EXT, DELIVERY_EXT } from '../../src/protocol/v03/ext'
+import { EXPIRY_MARGIN_SEC } from '../../src/ark/bondEscrow1/terms'
 import { v03TradesEnabled } from '../../src/lib/v03Trades'
 import { bondListingParams, bondListingParamsError } from '../../src/ark/bondEscrow1/listingParams'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
@@ -30,6 +37,10 @@ const sellerSecretHex = bytesToHex(sellerSecret)
 const sellerPubkey = getPublicKey(sellerSecret)
 const tradeSecret = generateSecretKey()
 const tradeKey = getPublicKey(tradeSecret)
+const arkSecretHex = bytesToHex(generateSecretKey())
+const listingKey = deskListingKey(arkSecretHex, 'package5-camera')
+const SEVEN_DAY_LIFE = 7 * 24 * 60 * 60
+const LONG_LIFE = 40 * 24 * 60 * 60
 const RELAYS = ['wss://relay.example', 'wss://nos.example', 'wss://relay.example', 'wss://extra.example', 'wss://fourth.example']
 
 const draft: ListingDraft = {
@@ -58,14 +69,24 @@ function v02Listing() {
   return sign(unsignedListingEvent(draft, sellerPubkey))
 }
 
-function dualListing() {
+function dualListing(coinLifetimeSec = SEVEN_DAY_LIFE) {
   return sign(unsignedListingForPublish(draft, sellerPubkey, {
     v03: true,
     relays: RELAYS,
     network: 'mutinynet',
-    tradeKey,
+    arkSecretHex,
+    coinLifetimeSec,
   }))
 }
+
+const v03Input = (coinLifetimeSec = SEVEN_DAY_LIFE) => ({
+  tradeKey: listingKey,
+  relays: RELAYS,
+  priceSats: draft.priceSats,
+  bondRatio: 1,
+  coinLifetimeSec,
+  network: 'mutinynet' as const,
+})
 
 function parsed(event: ReturnType<typeof v02Listing>): NonNullable<ReturnType<typeof listingFromEvent>> {
   const listing = listingFromEvent(event, false)
@@ -82,7 +103,7 @@ describe('package 5 listings', () => {
     const unsigned = unsignedListingForPublish(draft, sellerPubkey, {
       v03: false,
       relays: RELAYS,
-      tradeKey,
+      arkSecretHex,
     })
     const baseline = unsignedListingEvent(draft, sellerPubkey)
     expect(unsigned.tags.some((tag) => tag[0] === 'bf')).toBe(false)
@@ -99,11 +120,15 @@ describe('package 5 listings', () => {
     expect(event.tags.some((tag) => tag[0] === 'bond_ratio')).toBe(true)
     expect(event.tags.some((tag) => tag[0] === 'tp' && tag[1] === tradeKey)).toBe(true)
     expect(event.tags.some((tag) => tag[0] === 'restock' && tag[1] === '1')).toBe(true)
-    expect(event.tags.find((tag) => tag[0] === 'bf')).toEqual(['bf', '0.3', tradeKey])
+    expect(event.tags.find((tag) => tag[0] === 'bf')).toEqual(['bf', '0.3', listingKey])
+    expect(event.tags.find((tag) => tag[0] === 'tp')?.[1]).toBe(tradeKey)
+    expect(event.tags.find((tag) => tag[0] === 'ext')?.slice(1)).toEqual([CHAT_EXT, DELIVERY_EXT])
     expect(event.tags.find((tag) => tag[0] === 'relays')?.slice(1)).toEqual(v03ListingRelays(RELAYS))
     expect(v03ListingRelays(RELAYS)).toHaveLength(3)
     const v03 = readV03Listing(event, now)
-    expect(v03?.tradeKey).toBe(tradeKey)
+    expect(v03?.tradeKey).toBe(listingKey)
+    expect(v03?.tradeKey).not.toBe(tradeKey)
+    expect(v03?.requiredExt).toEqual([CHAT_EXT, DELIVERY_EXT])
     expect(v03?.contracts[0]?.id).toBe('bond-escrow-arkade/1')
     const params = v03?.contracts[0]?.params
     expect(bondListingParamsError(params)).toBeNull()
@@ -114,8 +139,35 @@ describe('package 5 listings', () => {
       fallback: OPERATOR_PINS.mutinynet[0]!.fallback,
       buyerDeposit: bonds.buyerBond,
       sellerDeposit: bonds.sellerBond,
-      window: draft.timeoutSec,
+      window: SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC,
     })
+    expect(params?.window).not.toBe(draft.timeoutSec)
+  })
+
+  it('uses a 7-day coin lifetime minus the 48-hour margin, and caps a long lifetime at 14 days', () => {
+    expect(v03WindowSec(SEVEN_DAY_LIFE)).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(v03WindowSec(LONG_LIFE)).toBe(draft.timeoutSec)
+    const short = readV03Listing(dualListing(SEVEN_DAY_LIFE), Math.floor(Date.now() / 1000))
+    const long = readV03Listing(dualListing(LONG_LIFE), Math.floor(Date.now() / 1000))
+    expect(short?.contracts[0]?.params.window).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC)
+    expect(long?.contracts[0]?.params.window).toBe(14 * 24 * 60 * 60)
+  })
+
+  it('refuses a v0.3 listing when the server does not say how long coins live', () => {
+    expect(coinLifetimeSecFromInfo({})).toBeNull()
+    expect(coinLifetimeSecFromInfo({ vtxoTreeExpiry: undefined })).toBeNull()
+    expect(() => unsignedListingForPublish(draft, sellerPubkey, {
+      v03: true, relays: RELAYS, network: 'mutinynet', arkSecretHex,
+    })).toThrow(/did not say how long coins live/)
+  })
+
+  it('tells the buyer when the offer deadline is longer than the coins will live', () => {
+    const now = 1_800_000_000
+    const deadline = now + 14 * 24 * 60 * 60
+    const coinsLiveUntil = now + SEVEN_DAY_LIFE
+    expect(offerDeadlineError(deadline, coinsLiveUntil)).toMatch(/expire too soon/)
+    expect(offerDeadlineError(now + SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC, coinsLiveUntil)).toBeNull()
+    expect(offerDeadlineError(deadline, null)).toMatch(/does not show when these coins expire/)
   })
 
   it('lets the current v0.2 parser read a listing that carries both tag sets', () => {
@@ -136,9 +188,7 @@ describe('package 5 listings', () => {
   it('requires a valid expiration on a v0.3 listing', () => {
     const unsigned = unsignedListingEvent(draft, sellerPubkey)
     const without = { ...unsigned, tags: unsigned.tags.filter((tag) => tag[0] !== 'expiration') }
-    expect(() => attachV03ListingTags(without, {
-      tradeKey, relays: RELAYS, priceSats: draft.priceSats, bondRatio: 1, timeoutSec: draft.timeoutSec, network: 'mutinynet',
-    })).toThrow(/expiration/)
+    expect(() => attachV03ListingTags(without, v03Input())).toThrow(/expiration/)
     const event = dualListing()
     expect(readV03Listing(event, event.created_at)).not.toBeNull()
     expect(readV03Listing({ ...event, tags: event.tags.filter((tag) => tag[0] !== 'expiration') }, event.created_at)).toBeNull()
@@ -148,9 +198,7 @@ describe('package 5 listings', () => {
 
   it('caps a v0.3 listing at 30 days and keeps at most 3 relays', () => {
     const unsigned = unsignedListingEvent({ ...draft, expirationHours: 24 * 40 }, sellerPubkey)
-    const attached = attachV03ListingTags(unsigned, {
-      tradeKey, relays: RELAYS, priceSats: draft.priceSats, bondRatio: 1, timeoutSec: draft.timeoutSec, network: 'mutinynet',
-    })
+    const attached = attachV03ListingTags(unsigned, v03Input())
     const expiration = Number(attached.tags.find((tag) => tag[0] === 'expiration')![1])
     expect(expiration).toBe(attached.created_at + MAX_LISTING_LIFE_SEC)
     expect(attached.tags.find((tag) => tag[0] === 'relays')!.length - 1).toBe(3)
@@ -158,9 +206,7 @@ describe('package 5 listings', () => {
 
   it('does not write v0.3 tags on a Bitcoin listing', () => {
     const btc = unsignedListingEvent({ ...draft, market: 'btc', category: 'btc' }, sellerPubkey)
-    const attached = attachV03ListingTags(btc, {
-      tradeKey, relays: RELAYS, priceSats: draft.priceSats, bondRatio: 0.15, timeoutSec: draft.timeoutSec, network: 'mutinynet', market: 'btc',
-    })
+    const attached = attachV03ListingTags(btc, { ...v03Input(), bondRatio: 0.15, market: 'btc' })
     expect(attached.tags.some((tag) => tag[0] === 'bf')).toBe(false)
   })
 
@@ -180,10 +226,13 @@ describe('package 5 listings', () => {
     const relisted = unsignedRelistListingEvent(pending, {
       now: pending.event.created_at + 10,
       attachV03: {
-        tradeKey, relays: RELAYS, priceSats: pending.priceSats, bondRatio: pending.bondRatio,
-        timeoutSec: pending.timeoutSec, network: 'mutinynet',
+        ...v03Input(),
+        priceSats: pending.priceSats,
+        bondRatio: pending.bondRatio,
       },
     })
+    expect(relisted.tags.find((tag) => tag[0] === 'bf')).toEqual(['bf', '0.3', listingKey])
+    expect(relisted.tags.find((tag) => tag[0] === 'tp')?.[1]).toBe(tradeKey)
     expect(relisted.created_at).toBeGreaterThan(pending.event.created_at)
     expect(relisted.tags.find((tag) => tag[0] === 'd')?.[1]).toBe(pending.d)
     expect(relisted.tags.find((tag) => tag[0] === 'status')?.[1]).toBe('pending')

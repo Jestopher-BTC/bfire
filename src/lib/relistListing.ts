@@ -1,5 +1,11 @@
+import {
+  COIN_LIFETIME_UNAVAILABLE,
+  readServerCoinLifetimeSec,
+  requireV03WindowSec,
+} from '../ark/bondEscrow1/coinLifetime'
 import { signEventWithSession } from '../nostr/auth'
 import { activeRelays } from '../nostr/relayList'
+import { ARKADE_NETWORK } from '../protocol/constants'
 import { listingFromEvent } from '../protocol/listing'
 import { unsignedRelistListingEvent } from '../protocol/v03/listingWrite'
 import type { Listing, Session } from '../types'
@@ -23,7 +29,16 @@ export async function relistListing(
     throw new Error('A sold listing stays off the market.')
   }
   const targets = activeRelays(relays)
-  const attachV03 = v03TradesEnabled() ? v03WriteInputFromListing(listing, targets) : undefined
+  let attachV03: ReturnType<typeof v03WriteInputFromListing> | undefined
+  if (v03TradesEnabled()) {
+    const coinLifetimeSec = await readServerCoinLifetimeSec(ARKADE_NETWORK)
+    if (coinLifetimeSec == null) throw new Error(COIN_LIFETIME_UNAVAILABLE)
+    requireV03WindowSec(coinLifetimeSec)
+    attachV03 = v03WriteInputFromListing(listing, targets, {
+      arkSecretHex: session.arkSecretHex,
+      coinLifetimeSec,
+    })
+  }
   const unsigned = unsignedRelistListingEvent(listing, { attachV03 })
   const signed = await signEventWithSession(session, unsigned, onStatus)
   const next = listingFromEvent(signed, false)

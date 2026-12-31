@@ -33,6 +33,7 @@ import { BrandMark } from './BrandMark'
 import { Wordmark } from './Wordmark'
 import { peekOnboardingReturn, rememberOnboardingReturn, takeOnboardingReturn } from '../lib/liveOfferGate'
 import { PracticeModeBanner } from './PracticeModeBanner'
+import { V03Gate } from './v03/gate'
 
 function BrandLink({ to }: { to: string }) {
   return (
@@ -145,6 +146,7 @@ export function Shell() {
         )}
         {landing || onWelcome ? null : <PracticeModeBanner />}
         {landing ? null : <SettledBalanceBanner />}
+        {landing ? null : <V03Gate />}
       </div>
 
       <main className="page">

@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import { subscribeV03DeskLoaded, v03DeskLoaded } from '../ark/v03Reserved'
 import { useAppState } from '../state/AppState'
 import { qrDataUrl } from '../lib/qr'
 import { formatSats } from '../lib/format'
@@ -62,6 +63,7 @@ function AddressBlock({
 
 export function ArkadeWalletPanel() {
   const { sandbox, session, arkWallet, arkStatus, arkError, arkOpening, refreshArkWallet, trades } = useAppState()
+  const deskLoaded = useSyncExternalStore(subscribeV03DeskLoaded, v03DeskLoaded, () => false)
   const reservedSummary = summarizeWalletBalances(arkStatus?.balanceSats, trades ?? [], session)
   const { notify } = useActionFeedback()
   const [status, setStatus] = useState('')
@@ -167,7 +169,7 @@ export function ArkadeWalletPanel() {
     return () => {
       cancelled = true
     }
-  }, [arkWallet, sandbox])
+  }, [arkWallet, sandbox, deskLoaded])
 
   useEffect(() => {
     return () => {

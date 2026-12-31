@@ -49,6 +49,7 @@ import {
   takerRoleForListing,
 } from '../lib/btcOffers'
 import type { Listing } from '../types'
+import { LazyV03ItemOffer, LazyV03ListingOffers } from '../components/v03/LazyBits'
 
 export function ItemPage() {
   const { id: itemId = '', pubkey: routePubkey = '', dTag: routeDTag = '' } = useParams()
@@ -341,6 +342,7 @@ export function ItemPage() {
               </button>
             ) : null}
             {soldError ? <p className="error">{soldError}</p> : null}
+            <LazyV03ListingOffers listing={listing} />
             <section className="listing-trades">
               <h2>Offers</h2>
               {listingTrades.length === 0 ? (
@@ -382,25 +384,30 @@ export function ItemPage() {
                 />
               </>
             ) : (
-              <>
-              {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
-              <div className="hero-actions item-actions">
-                <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
-                  {busy
-                    ? 'Starting…'
-                    : listing.sample && defaultPracticeRole(listing) === 'seller'
-                      ? 'Practice as seller'
-                      : isBtcListing(listing)
-                        ? listingBtcSide(listing) === 'buy'
-                          ? 'Sell BTC to this buyer'
-                          : 'Buy this BTC'
-                        : 'Make an offer'}
-                </button>
-                <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
-                  {copied ? 'Copied ✓' : 'Copy share link'}
-                </button>
-              </div>
-              </>
+              <LazyV03ItemOffer
+                listing={listing}
+                fallback={(
+                  <>
+                    {isBtcListing(listing) ? null : <ItemPromises listing={listing} />}
+                    <div className="hero-actions item-actions">
+                      <button type="button" className="primary tap" onClick={() => void buy()} disabled={busy}>
+                        {busy
+                          ? 'Starting…'
+                          : listing.sample && defaultPracticeRole(listing) === 'seller'
+                            ? 'Practice as seller'
+                            : isBtcListing(listing)
+                              ? listingBtcSide(listing) === 'buy'
+                                ? 'Sell BTC to this buyer'
+                                : 'Buy this BTC'
+                              : 'Make an offer'}
+                      </button>
+                      <button type="button" className="ghost tap" onClick={() => void copyShareLink()}>
+                        {copied ? 'Copied ✓' : 'Copy share link'}
+                      </button>
+                    </div>
+                  </>
+                )}
+              />
             )}
             {buyError ? <p className="error">{buyError}</p> : null}
           </>

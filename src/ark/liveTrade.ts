@@ -24,6 +24,7 @@ import {
   type LiveFundingShare,
 } from './liveEscrow'
 import { coinOutlivesDeadline, coinsNeededUntil } from './coinLife'
+import { coinsFreeForWallet, ensureReservedCoinsReady } from './v03Reserved'
 import { buildMadEscrowVtxo, exitDelayFromOperator, operatorXOnlyHex, type MadEscrowVtxo } from './madVtxo'
 import { decodePsbt, encodePsbt, mergeSignedTransactions, type SignedOffchainTx } from './offchain'
 import { buildCooperativeSettleTx, coSignSettleTx, type CooperativeSettleAction } from './settle'
@@ -64,7 +65,7 @@ async function selectLongLivedCoins(input: {
 }) {
   const pick = (vtxos: typeof input.vtxos) =>
     selectCoveringCoins(
-      vtxos.filter((vtxo) => coinOutlivesDeadline(vtxo, input.timeoutAt)).map(fundingCoinFromVtxo),
+      coinsFreeForWallet(vtxos).filter((vtxo) => coinOutlivesDeadline(vtxo, input.timeoutAt)).map(fundingCoinFromVtxo),
       input.amountSats,
       input.dust,
     )
@@ -100,15 +101,17 @@ export async function collectLiveFundingShare(input: {
   /** Agreed escrow deadline. The coins must outlive it. */
   timeoutAt: number
 }): Promise<LiveFundingShare> {
+  await ensureReservedCoinsReady()
   const [address, vtxos, operator] = await Promise.all([
     input.wallet.getAddress(),
     input.wallet.wallet.getVtxos(),
     input.operator ? Promise.resolve(input.operator) : input.wallet.wallet.getOperatorInfo(),
   ])
   const dust = dustAmountFromOperator(operator)
+  const available = coinsFreeForWallet(vtxos)
   // Report a balance that is too small first. A refresh cannot fix that.
-  selectCoveringCoins(vtxos.map(fundingCoinFromVtxo), input.amountSats, dust)
-  const coins = await selectLongLivedCoins({ ...input, vtxos, dust })
+  selectCoveringCoins(available.map(fundingCoinFromVtxo), input.amountSats, dust)
+  const coins = await selectLongLivedCoins({ ...input, vtxos: available, dust })
   return {
     role: input.role,
     pubkey: input.pubkey,

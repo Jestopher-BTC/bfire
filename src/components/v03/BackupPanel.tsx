@@ -1,0 +1,63 @@
+import { useState } from 'react'
+import { useV03 } from './runtime'
+
+export function BackupPanel() {
+  const runtime = useV03()
+  const [note, setNote] = useState('')
+  const [error, setError] = useState('')
+
+  async function download() {
+    setError('')
+    try {
+      const text = await runtime.saveBackup()
+      const blob = new Blob([text], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'bfire-v03-backup.json'
+      link.click()
+      URL.revokeObjectURL(url)
+      setNote('Backup saved.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'The backup could not be saved')
+    }
+  }
+
+  async function onFile(file: File | undefined) {
+    if (!file) return
+    setError('')
+    try {
+      await runtime.restoreBackup(await file.text())
+      setNote('Backup restored. Keep this app open while the copies are read.')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'The backup could not be restored')
+    }
+  }
+
+  return (
+    <section className="panel stack" data-v03-backup="true">
+      <h2>v0.3 backup and restore</h2>
+      <p className="muted">
+        Make a new backup after each lock and each change of the terms. A restore from the seed alone reads copies on the same relays.
+        Finish any v0.2 funding that is in progress first. After a restore, a trade that is not locked must start again.
+      </p>
+      <button type="button" className="primary tap" onClick={() => void download()} disabled={!runtime.desk}>
+        Save a backup
+      </button>
+      <label>
+        Restore from a backup file
+        <input type="file" accept="application/json" onChange={(event) => void onFile(event.target.files?.[0])} />
+      </label>
+      <button type="button" className="ghost tap" onClick={() => void runtime.restoreFromSeed().then(() => setNote('Reading copies from the relays.')).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Restore failed'))} disabled={!runtime.desk}>
+        Restore from this seed
+      </button>
+      {runtime.restoring ? (
+        <button type="button" className="primary tap" data-v03-end-restore="true" onClick={() => void runtime.finishRestore().then(() => setNote('Restore finished.'))}>
+          Finish restore
+        </button>
+      ) : null}
+      {note ? <p className="muted">{note}</p> : null}
+      {error ? <p className="error">{error}</p> : null}
+    </section>
+  )
+}

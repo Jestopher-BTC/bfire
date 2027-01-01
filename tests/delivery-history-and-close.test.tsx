@@ -3,6 +3,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import type { Event as NostrEvent } from 'nostr-tools'
@@ -341,7 +342,10 @@ describe('closed trades and listing takedown', () => {
       trade: liveTrade(listingItem, 'closed', 'seller'),
     })
     render(<AppRoutes path="/trades" />)
-    expect(await screen.findByText('Finished')).toBeTruthy()
+    expect(await screen.findByText('No active trades')).toBeTruthy()
+    expect((document.querySelector('[data-completed-trades] > summary') as HTMLElement).textContent).toBe('Completed trades (1)')
+    expect(screen.queryByText(LISTING_TITLE)).toBeNull()
+    await userEvent.setup().click(document.querySelector('[data-completed-trades] > summary') as HTMLElement)
     expect(screen.getByText(LISTING_TITLE)).toBeTruthy()
     expect(screen.getByText('Completed')).toBeTruthy()
     expect(screen.queryByText(/Step \d of 4/)).toBeNull()

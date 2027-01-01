@@ -14,7 +14,9 @@ import { shouldPersistLiveTrade } from '../lib/tradeVisibility'
 import type { StoredTrade } from '../types'
 import { LazyV03TradesList } from '../components/v03/LazyBits'
 import { TradeSkeletons } from '../components/ListingSkeletons'
+import { CompletedTrades } from '../components/CompletedTrades'
 import { checkedAgoLabel } from '../lib/listingFeed'
+import { V02_COMPLETED_OPEN_KEY, newestFirst, v02TradeActivityAt } from '../lib/tradesList'
 
 export function TradesPage() {
   const { trades, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus, tradeSyncing, lastTradeSyncAt } = useAppState()
@@ -54,11 +56,10 @@ export function TradesPage() {
     const role = roleForStoredTrade(item, session)
     return { item, role, waiting: waitingOnRole(item.trade, role), done: isTradeFinished(item.trade) }
   })
-  const mine = rows.filter((row) => !row.done && row.waiting === null)
-  const theirs = rows.filter((row) => !row.done && row.waiting !== null)
+  const active = newestFirst(rows.filter((row) => !row.done), (row) => v02TradeActivityAt(row.item))
   // Hiding only ever applies to finished trades, so an open trade always stays visible.
   const finishedRows = rows.filter((row) => row.done)
-  const past = finishedRows.filter((row) => !hiddenIds.has(row.item.id))
+  const past = newestFirst(finishedRows.filter((row) => !hiddenIds.has(row.item.id)), (row) => v02TradeActivityAt(row.item))
   const hiddenCount = finishedRows.length - past.length
   const failedVisible = past.filter((row) => isTradeFailed(row.item.trade))
 
@@ -105,33 +106,25 @@ export function TradesPage() {
       ) : null}
       <LazyV03TradesList />
 
-      {mine.length ? (
-        <section className="trade-group">
-          <h2>Your turn</h2>
-          {mine.map(({ item, role }) => {
+      {active.length ? (
+        <section className="trade-group" data-active-trades="true">
+          {active.map(({ item, role, waiting }) => {
             const due = dueLabel(item)
-            return (
-              <Link key={item.id} to={`/trades/${item.id}`} className="turn-card">
-                {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
-                <div>
-                  <h3>{whoseTurnLabel(item.trade, role)}</h3>
-                  <p className="muted">
-                    {item.trade.listing.title} · <PriceAmount sats={item.trade.listing.priceSats} />
-                  </p>
-                  {due ? <p className={`due ${due.tone}`}>{due.text}</p> : null}
-                </div>
-                <span className="primary tap">Open trade</span>
-              </Link>
-            )
-          })}
-        </section>
-      ) : null}
-
-      {theirs.length ? (
-        <section className="trade-group">
-          <h2>Waiting on them</h2>
-          {theirs.map(({ item, role }) => {
-            const due = dueLabel(item)
+            if (waiting === null) {
+              return (
+                <Link key={item.id} to={`/trades/${item.id}`} className="turn-card">
+                  {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
+                  <div>
+                    <h3>{whoseTurnLabel(item.trade, role)}</h3>
+                    <p className="muted">
+                      {item.trade.listing.title} · <PriceAmount sats={item.trade.listing.priceSats} />
+                    </p>
+                    {due ? <p className={`due ${due.tone}`}>{due.text}</p> : null}
+                  </div>
+                  <span className="primary tap">Open trade</span>
+                </Link>
+              )
+            }
             return (
               <Link key={item.id} to={`/trades/${item.id}`} className="trade-row">
                 {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
@@ -146,9 +139,11 @@ export function TradesPage() {
         </section>
       ) : null}
 
-      {mine.length + theirs.length === 0 && Boolean(tradeSyncing) ? (
+      {active.length === 0 && Boolean(tradeSyncing) ? (
         <TradeSkeletons />
-      ) : mine.length + theirs.length === 0 ? (
+      ) : active.length === 0 && past.length + hiddenCount > 0 ? (
+        <p className="muted" data-no-active-trades="true">No active trades</p>
+      ) : active.length === 0 ? (
         <article className="empty-state">
           <h2>No trades yet</h2>
           <p>When someone makes an offer on your item, it shows up here.</p>
@@ -161,44 +156,41 @@ export function TradesPage() {
         </article>
       ) : null}
 
-      {past.length ? (
-        <section className="trade-group">
+      <CompletedTrades count={past.length} storageKey={V02_COMPLETED_OPEN_KEY}>
+        {failedVisible.length ? (
           <div className="title-row trade-group-header">
-            <h2>Finished</h2>
-            {failedVisible.length ? (
-              <button
-                type="button"
-                className="quiet-link tap"
-                onClick={() => hideTrades(failedVisible.map((row) => row.item.id))}
-              >
-                Clear failed
-              </button>
-            ) : null}
+            <button
+              type="button"
+              className="quiet-link tap"
+              onClick={() => hideTrades(failedVisible.map((row) => row.item.id))}
+            >
+              Clear failed
+            </button>
           </div>
-          {past.map(({ item }) => (
-            <div key={item.id} className="trade-row finished-trade-row">
-              <Link to={`/trades/${item.id}`} className="finished-trade-link">
-                {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
-                <div className="trade-row-main">
-                  <h3>{item.trade.listing.title}</h3>
-                  <p className="muted">{tradeStatusLabel(item.trade)}</p>
-                </div>
-                <span className="muted">
-                  <PriceAmount sats={item.trade.listing.priceSats} />
-                </span>
-              </Link>
-              <button
-                type="button"
-                className="quiet-link tap hide-trade"
-                aria-label={`Hide ${item.trade.listing.title}`}
-                onClick={() => hideTrades([item.id])}
-              >
-                Hide
-              </button>
-            </div>
-          ))}
-        </section>
-      ) : null}
+        ) : null}
+        {past.map(({ item }) => (
+          <div key={item.id} className="trade-row finished-trade-row">
+            <Link to={`/trades/${item.id}`} className="finished-trade-link">
+              {item.trade.listing.image ? <img src={item.trade.listing.image} alt="" /> : null}
+              <div className="trade-row-main">
+                <h3>{item.trade.listing.title}</h3>
+                <p className="muted">{tradeStatusLabel(item.trade)}</p>
+              </div>
+              <span className="muted">
+                <PriceAmount sats={item.trade.listing.priceSats} />
+              </span>
+            </Link>
+            <button
+              type="button"
+              className="quiet-link tap hide-trade"
+              aria-label={`Hide ${item.trade.listing.title}`}
+              onClick={() => hideTrades([item.id])}
+            >
+              Hide
+            </button>
+          </div>
+        ))}
+      </CompletedTrades>
 
       {hiddenCount > 0 ? (
         <button
@@ -214,7 +206,7 @@ export function TradesPage() {
         </button>
       ) : null}
 
-      {mine.length + theirs.length > 0 ? (
+      {active.length > 0 ? (
         <Link className="quiet-link tap" to="/tutorial">
             Practice with Gavin
           </Link>

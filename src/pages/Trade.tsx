@@ -19,6 +19,8 @@ import { TradeTimerCard } from '../components/TradeTimerCard'
 import { TradeHeader } from '../components/TradeHeader'
 import { GavinCoach } from '../components/GavinCoach'
 import { isGavinTrade } from '../lib/gavin'
+import { markTradeSeen } from '../lib/tradePending'
+import { v02TradeActivityAt } from '../lib/tradesList'
 import type { OfferDraft } from '../components/OfferBuilder'
 import { applyOfferTerms } from '../protocol/offerTerms'
 import {
@@ -192,6 +194,7 @@ export function TradePage() {
     if (!stored) return
     setTrade(stored.trade)
     markTradesRead(stored.id)
+    markTradeSeen(stored.id, v02TradeActivityAt(stored))
   }, [stored, setTrade, markTradesRead])
 
   useEffect(() => {

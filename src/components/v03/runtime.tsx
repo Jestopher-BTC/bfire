@@ -13,6 +13,7 @@ import { setReservedV03Coins, setV03DeskLoaded } from '../../ark/v03Reserved'
 import { currentV02TradesAwaitingLock } from '../../lib/v02AwaitingLock'
 import { markV03BackupSaved } from '../../lib/v03Backup'
 import { setV03OpenTradeCount, v03OpenTradesMarked, v03OpenWorkCount } from '../../lib/v03OpenTrades'
+import { setV03TradeSnapshot } from '../../lib/v03TradeSnapshot'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import { alertForTrades } from './alerts'
@@ -90,6 +91,7 @@ export function V03Runtime() {
     if ((!v03TradesEnabled() && !v03OpenTradesMarked(user)) || sandbox || !session?.vaultUnlocked || !user || !seedHex || !arkWallet) {
       setDesk(null)
       setV03DeskLoaded(false)
+      setV03TradeSnapshot([])
       publish({ ...empty, fault: current.fault })
       return
     }
@@ -163,6 +165,7 @@ async function sync(desk: Desk, user: string, seedHex: string, relays: string[])
   } catch {
     // An alert must never stop the trades from updating.
   }
+  setV03TradeSnapshot(trades)
   publish({
     ...helpers(desk, user, seedHex),
     desk,

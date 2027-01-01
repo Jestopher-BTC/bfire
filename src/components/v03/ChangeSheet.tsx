@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { applyAmend } from '../../protocol/v03/agreement'
 import type { Agreement, Allocation, Amend } from '../../protocol/v03/types'
 import { bondEscrow1, bondParams, DUST_SATS, lockedTotal } from '../../ark/bondEscrow1/terms'
@@ -6,7 +6,8 @@ import type { TradeSummary } from '../../state/v03/desk'
 import { LineIcon, type LineIconName } from '../LineIcon'
 import { PriceAmount } from '../PriceAmount'
 import { PriceField } from '../PriceField'
-import { ChangeRows, PayoutRows } from './ProposalCard'
+import { matchedBuyerDeposit, maxPriceIncreaseSats, originalBuyerDepositOf } from './amendPrice'
+import { ChangeRows, PayoutRows, StartAgainFacts } from './ProposalCard'
 import { Fact } from './parts'
 import { otherRole } from './stage'
 import { whenWords } from './words'
@@ -17,21 +18,27 @@ type Want = 'time' | 'price' | 'cancel' | 'split'
 export type ChangeAction = { allocation: Allocation } | { amend: Amend }
 
 /** Every way to change or end a locked trade. The user picks a goal, sees the result, and only then asks. */
-export function ChangeSheet({ summary, busy, offline, onAsk }: {
+export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onStartAgain }: {
   summary: TradeSummary
+  /** The seller already sent the item. */
+  sent?: boolean
   busy: boolean
   offline: boolean
   onAsk: (action: ChangeAction, note: string) => void
+  /** The seller asks for a refund and a new offer, for a price that the locked money cannot cover. */
+  onStartAgain?: (price: number) => void
 }) {
   const { record, trade } = summary
   const agreement = trade.agreement!
   const params = bondParams(agreement)
-  const them = otherRole(record.role)
+  const role = record.role
+  const them = otherRole(role)
   const onBitcoin = record.place.kind !== 'locked'
   const [want, setWant] = useState<Want | null>(null)
   const [days, setDays] = useState(3)
   const [price, setPrice] = useState(agreement.price)
-  const [now, setNow] = useState(0)
+  const [extraNow, setExtraNow] = useState(false)
+  const [newMoney, setNewMoney] = useState(false)
   const [buyerGets, setBuyerGets] = useState(0)
   const [note, setNote] = useState('')
 
@@ -46,9 +53,9 @@ export function ChangeSheet({ summary, busy, offline, onAsk }: {
     return (
       <div className="stack" data-v03-change="true">
         <h1>What do you need?</h1>
-        <p>The {them} must agree. Until then, nothing changes.</p>
+        <p>{role === 'seller' ? 'The buyer must agree, except to a full refund.' : 'The seller must agree.'} Until then, nothing changes.</p>
         {onBitcoin ? null : goal('time', 'clock', 'More time', 'Move the last day later')}
-        {onBitcoin ? null : goal('price', 'check', 'A different price', record.role === 'seller' ? 'You can get part of it now, for shipping' : 'The seller can get part of it now, for shipping')}
+        {onBitcoin ? null : goal('price', 'check', 'A different price', 'For example, to add shipping')}
         {goal('cancel', 'return', 'Cancel and refund', 'Each side gets its own money back')}
         {goal('split', 'person', 'End it and split the money', 'Choose what each side gets')}
         <Fact icon="clock" tone="warn">
@@ -58,6 +65,16 @@ export function ChangeSheet({ summary, busy, offline, onAsk }: {
     )
   }
 
+  // A higher price comes out of the buyer's deposit first. Above the limit, only new money can pay for it.
+  const increase = want === 'price' ? price - agreement.price : 0
+  const mostFromDeposit = maxPriceIncreaseSats({ originalBuyerDeposit: originalBuyerDepositOf(summary), buyerDeposit: params.buyerDeposit, price: agreement.price })
+  const overLimit = increase > mostFromDeposit
+  const canAdd = summary.topUpSupported === true && increase >= DUST_SATS
+  const adds = canAdd && (overLimit || newMoney)
+  const stuck = overLimit && !adds
+  // These follow from the price each time, so an old choice cannot stay after the price goes back.
+  const paidNow = extraNow && !adds && increase >= DUST_SATS && !overLimit ? increase : 0
+
   let action: ChangeAction | null = null
   let next: Agreement | null = null
   let problem = ''
@@ -66,75 +83,99 @@ export function ChangeSheet({ summary, busy, offline, onAsk }: {
     const allocation = { buyer: buyerGets, seller: lockedTotal(agreement) - buyerGets }
     problem = allocation.seller < 0 ? 'That is more than the money in this trade.' : bondEscrow1.allocationError(agreement, allocation) ?? ''
     if (!problem) action = { allocation }
-  } else {
+  } else if (!stuck && (want === 'time' || increase !== 0)) {
     const amend: Amend = want === 'time'
       ? { params: { deadline: params.deadline + days * DAY } }
-      : {
-          price,
-          // No one adds money to a locked trade. A higher price comes out of the buyer's deposit, and a lower price goes back to it.
-          params: { buyerDeposit: agreement.price + params.buyerDeposit - price, ...(now ? { advance: params.advance + now } : {}) },
-        }
+      : adds
+        ? { price, topUp: increase }
+        : { price, params: { buyerDeposit: matchedBuyerDeposit(agreement.price, params.buyerDeposit, price), ...(paidNow ? { advance: params.advance + paidNow } : {}) } }
     const made = applyAmend(agreement, amend, trade.profile)
     if (made.ok) {
       next = made.value
       action = { amend }
-    } else if (want === 'price' && agreement.price + params.buyerDeposit - price < DUST_SATS) {
-      problem = 'The new price is too high. It can only use the money that is already in this trade.'
     } else problem = made.error
-    if (want === 'price' && price === agreement.price && !now) {
-      action = null
-      problem = ''
-    }
   }
+
+  const choice = (label: ReactNode, on: boolean, pick: () => void) => (
+    <button type="button" className={on ? 'chip on' : 'chip'} aria-pressed={on} onClick={pick}>{label}</button>
+  )
 
   return (
     <div className="stack" data-v03-change={want}>
-      <h1>{want === 'time' ? 'Ask for more time' : want === 'price' ? 'Ask for a different price' : want === 'cancel' ? 'Ask to cancel' : 'Split the money'}</h1>
+      <h1>{want === 'time' ? 'Ask for more time' : want === 'price' ? 'Ask for a different price' : want === 'cancel' ? role === 'seller' ? 'Cancel and refund' : 'Ask to cancel' : 'Split the money'}</h1>
       {want === 'time' ? (
         <fieldset className="v03-choices">
           <legend>How much more?</legend>
-          {[1, 3, 7].map((count) => (
-            <button key={count} type="button" className={days === count ? 'chip on' : 'chip'} aria-pressed={days === count} onClick={() => setDays(count)}>
-              {count === 1 ? '1 day' : `${count} days`}
-            </button>
-          ))}
+          {[1, 3, 7].map((count) => <span key={count}>{choice(count === 1 ? '1 day' : `${count} days`, days === count, () => setDays(count))}</span>)}
         </fieldset>
       ) : null}
       {want === 'price' ? (
         <>
           <PriceField sats={price} onChange={setPrice} />
-          <fieldset className="v03-choices">
-            <legend>{record.role === 'seller' ? 'Paid to you now' : 'Paid to the seller now'}</legend>
-            <button type="button" className={now ? 'chip' : 'chip on'} aria-pressed={!now} onClick={() => setNow(0)}>Nothing now</button>
-            {price > agreement.price ? (
-              <button type="button" className={now === price - agreement.price ? 'chip on' : 'chip'} aria-pressed={now > 0} onClick={() => setNow(price - agreement.price)}>
-                The extra <PriceAmount sats={price - agreement.price} />
-              </button>
-            ) : null}
-          </fieldset>
+          {canAdd && !overLimit ? (
+            <fieldset className="v03-choices">
+              <legend>Where does the extra come from?</legend>
+              {choice(role === 'buyer' ? 'My deposit' : 'The buyer’s deposit', !newMoney, () => setNewMoney(false))}
+              {choice(role === 'buyer' ? 'I add money' : 'The buyer adds money', newMoney, () => setNewMoney(true))}
+            </fieldset>
+          ) : null}
+          {increase >= DUST_SATS && !adds && !overLimit ? (
+            <fieldset className="v03-choices">
+              <legend>{role === 'seller' ? 'Paid to you now' : 'Paid to the seller now'}</legend>
+              {choice('Nothing now', !extraNow, () => setExtraNow(false))}
+              {choice(<>The extra <PriceAmount sats={increase} /></>, extraNow, () => setExtraNow(true))}
+            </fieldset>
+          ) : null}
         </>
       ) : null}
       {want === 'split' ? (
         <>
-          <p>There is <PriceAmount sats={lockedTotal(agreement)} both /> in this trade. {record.role === 'buyer' ? 'How much do you get?' : 'How much does the buyer get?'} The rest goes to {record.role === 'buyer' ? 'the seller' : 'you'}.</p>
+          <p>There is <PriceAmount sats={lockedTotal(agreement)} both /> in this trade. {role === 'buyer' ? 'How much do you get?' : 'How much does the buyer get?'} The rest goes to {role === 'buyer' ? 'the seller' : 'you'}.</p>
           <PriceField sats={buyerGets} onChange={setBuyerGets} />
         </>
       ) : null}
 
-      {action && 'allocation' in action ? <PayoutRows role={record.role} allocation={action.allocation} /> : null}
-      {next ? <ChangeRows role={record.role} from={agreement} to={next} /> : null}
+      {stuck ? (
+        <div className="notice stack" data-v03-over-limit="true">
+          <p>The money in this trade can raise the price by <PriceAmount sats={mostFromDeposit} both /> at most.</p>
+          {role === 'seller' ? (
+            <p>For a higher price, you can start again:</p>
+          ) : <p>To add more money, the seller needs a newer version of BFire. The seller can also start again at a new price.</p>}
+        </div>
+      ) : null}
+      {stuck && role === 'seller' ? <StartAgainFacts role={role} /> : null}
+      {action && 'allocation' in action ? <PayoutRows role={role} allocation={action.allocation} /> : null}
+      {next ? <ChangeRows role={role} from={agreement} to={next} topUp={adds ? increase : 0} /> : null}
       {problem ? <p className="error" data-v03-change-problem="true">{problem}</p> : null}
-      <label>
-        Tell them why
-        <textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
-      </label>
-      {'cancel' === want || 'split' === want
-        ? <Fact icon="clock" tone="warn">This ends the trade if the {them} agrees. You cannot undo it.</Fact>
-        : <Fact icon="check" tone="good">The trade continues. Nobody adds money.</Fact>}
+      {stuck ? null : (
+        <label>
+          Tell them why
+          <textarea rows={2} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} />
+        </label>
+      )}
+      {want === 'cancel' || want === 'split'
+        ? (
+          <div className="v03-facts">
+            {role === 'seller' && sent ? <Fact icon="clock" tone="warn"><strong>You already sent the item.</strong> Get it back first.</Fact> : null}
+            {role === 'seller' && want === 'cancel'
+              ? <Fact icon="clock" tone="warn">The buyer does not have to agree to a full refund. It ends the trade when they next open BFire, and you cannot undo it.</Fact>
+              : <Fact icon="clock" tone="warn">This ends the trade if the {them} agrees. You cannot undo it.</Fact>}
+          </div>
+        )
+        : stuck ? null
+          : adds
+            ? <Fact icon="lock">{role === 'buyer' ? 'You add' : 'The buyer adds'} <PriceAmount sats={increase} /> after you both agree. {role === 'buyer' ? 'We ask you one more time before your money moves.' : ''}</Fact>
+            : <Fact icon="check" tone="good">The trade continues. Nobody adds money.</Fact>}
       <div className="v03-actions">
-        <button type="button" className="primary tap" data-v03-ask="true" disabled={!action || busy || offline} onClick={() => action && onAsk(action, note.trim())}>
-          {offline ? 'Ask the other person. Needs internet' : busy ? 'Asking…' : `Ask the ${them}`}
-        </button>
+        {stuck && role === 'seller' && onStartAgain ? (
+          <button type="button" className="primary tap" data-v03-start-again="true" disabled={busy || offline} onClick={() => onStartAgain(price)}>
+            {offline ? 'Needs internet' : <>Ask to start again at <PriceAmount sats={price} /></>}
+          </button>
+        ) : (
+          <button type="button" className="primary tap" data-v03-ask="true" disabled={!action || busy || offline} onClick={() => action && onAsk(action, note.trim())}>
+            {offline ? 'Ask the other person. Needs internet' : busy ? 'Asking…' : role === 'seller' && want === 'cancel' ? 'Refund the buyer' : `Ask the ${them}`}
+          </button>
+        )}
         <button type="button" className="quiet-link tap" onClick={() => setWant(null)}>Choose something else</button>
       </div>
     </div>

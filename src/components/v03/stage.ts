@@ -24,6 +24,12 @@ export interface ViewerState {
   proposals?: readonly Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>[]
   refund?: Allocation | null
   release?: Allocation | null
+  /** The buyer's app signs this refund without a question: waiting for that signature, or for the contract. */
+  autoRefund?: 'waiting' | 'approved' | null
+  /** The re-offer handshake: the seller's open question, or the price that both agreed. */
+  reoffer?: { asked: boolean; agreed: boolean }
+  /** A top-up that needs the buyer's last tap. */
+  topUpReady?: boolean
   handOver?: HandOver
   hasPlace?: boolean
   sent?: boolean
@@ -34,7 +40,7 @@ export type StageKey =
   | 'offer-sent' | 'offer-answer'
   | 'check-again' | 'locking' | 'stopped'
   | 'place' | 'send' | 'on-its-way' | 'check'
-  | 'answer' | 'finishing' | 'on-bitcoin' | 'unknown'
+  | 'answer' | 'reoffer' | 'top-up' | 'refunded' | 'finishing' | 'on-bitcoin' | 'unknown'
   | 'paid' | 'canceled' | 'split' | 'expired' | 'ended'
 
 export interface Stage {
@@ -108,13 +114,29 @@ function lockedStage(role: Role, state: ViewerState): Stage {
     }
   }
   const live = (state.proposals ?? []).filter((item) => !item.rejected)
+  if (state.autoRefund) {
+    return {
+      key: 'refunded', step: 4, label: 'Refund', turn: 'none',
+      headline: state.autoRefund === 'approved' ? 'Full refund on its way. No action needed.' : 'The seller refunded you in full. No action needed.',
+      lead: 'Keep BFire open. The money comes back to your wallet by itself.',
+      alert: ends('You get a full refund', 'Open BFire to get your money back.'),
+    }
+  }
+  if (role === 'buyer' && state.topUpReady) {
+    return {
+      key: 'top-up', step: 3, label: 'Your answer is needed', turn: 'you',
+      headline: 'The seller agreed. Add the money now', lead: 'Until you do, nothing changes.',
+      alert: ends('Your trade needs an answer', 'The other person agreed. Finish the change.'),
+    }
+  }
   const incoming = incomingProposal(role, live, state.release)
   if (incoming) {
+    const adds = incoming.action.kind === 'amend' && Boolean(incoming.action.topUp)
     const refund = incoming.action.kind === 'settle' && sameAllocation(incoming.action.allocation, state.refund)
     return {
       key: 'answer', step: 3, label: 'Your answer is needed', turn: 'you',
       headline: incoming.action.kind === 'amend'
-        ? `The ${them} asks for a change`
+        ? adds ? role === 'buyer' ? 'The seller asks you to add money' : 'The buyer wants to add money' : `The ${them} asks for a change`
         : refund ? `The ${them} asks to cancel` : `The ${them} asks to split the money`,
       lead: 'Until you agree, nothing changes.',
       alert: ends('Your trade needs an answer', 'The other person asked for a change.'),
@@ -152,6 +174,21 @@ function lockedStage(role: Role, state: ViewerState): Stage {
         : state.placeKind === 'published' || state.placeKind === 'swept' ? 'The money is on Bitcoin now' : 'The money is moving to Bitcoin',
       lead: 'This takes hours or days, not minutes.',
       alert: ends('Your trade moved to Bitcoin', 'Open BFire to see what to do.'),
+    }
+  }
+  if (state.reoffer?.agreed) {
+    return {
+      key: 'refunded', step: 4, label: 'Refund', turn: 'none',
+      headline: role === 'buyer' ? 'You agreed to the new price. Your refund comes first' : 'The buyer agreed to the new price. The refund comes first',
+      lead: 'Keep BFire open. It moves the money back by itself.',
+      alert: ends('Open BFire to continue', 'You both agreed on a new price.'),
+    }
+  }
+  if (role === 'buyer' && state.reoffer?.asked) {
+    return {
+      key: 'reoffer', step: 3, label: 'Your answer is needed', turn: 'you',
+      headline: 'The seller wants to start again at a new price', lead: 'Until you agree, nothing changes.',
+      alert: ends('Your trade needs an answer', 'The other person asked for a new price.'),
     }
   }
 

@@ -106,6 +106,9 @@ describe('v0.3 trade page, on real desks', () => {
     await userEvent.type(screen.getByLabelText('Tracking number, if you have one'), '1Z999')
     await click('I sent it')
     await waitFor(() => expect(headline()).toBe('Sent. Now the buyer checks it'))
+    await click('I need something changed')
+    await click(/Cancel and refund/)
+    expect(screen.getByText('You already sent the item.')).toBeTruthy()
     await t.run(async () => (await t.buyer.view()).record.received.some((m) => m.type === 'delivery/1/handoff'))
 
     await look(t, 'buyer', id)
@@ -223,5 +226,113 @@ describe('v0.3 trade page, on real desks', () => {
     await click('Send my address')
     vi.spyOn(Date, 'now').mockReturnValue((t.now + 60) * 1000)
     await waitFor(() => expect(document.querySelector('[data-v03-strip="unsent"]')).toBeTruthy(), { timeout: 8_000 })
+  })
+
+  async function lockedMeetup(funds = false) {
+    const made = await offered('meetup')
+    if (funds) made.t.mint(w.buyer, 40_000, 'b2')
+    await made.t.seller.desk.accept(made.id)
+    await made.t.run(made.t.both('locked'))
+    if (funds) await made.t.run(async () => Boolean((await made.t.buyer.view()).topUpSupported && (await made.t.seller.view()).topUpSupported))
+    return made
+  }
+  const askPrice = async (t: Table, side: Side, id: string, to: number) => {
+    await look(t, side, id)
+    await click(side === 'buyer' ? 'Something is wrong' : 'I need something changed')
+    await click(/A different price/)
+    await userEvent.clear(screen.getByLabelText('Price in sats'))
+    await userEvent.type(screen.getByLabelText('Price in sats'), String(to))
+  }
+
+  it('adds money: both agree, and the buyer taps once more before the money moves', async () => {
+    const { t, id } = await lockedMeetup(true)
+    await askPrice(t, 'seller', id, 130_000)
+    await click('Ask the buyer')
+    await t.run(async () => (await t.buyer.view()).trade.proposals.length > 0)
+
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('The seller asks you to add money')
+    expect(document.querySelector('[data-v03-change-rows]')!.textContent).toMatch(/You add.*30,000/)
+    await click('Agree to the change')
+    await waitFor(() => expect(document.querySelector('[data-v03-topup-waiting]')).toBeTruthy())
+    await t.run(async () => {
+      await look(t, 'buyer', id)
+      return headline() === 'The seller agreed. Add the money now'
+    })
+    expect((await t.buyer.view()).trade.agreement!.price).toBe(100_000)
+    await click(/^Add /)
+    await t.run(async () => (await t.buyer.view()).trade.agreement!.price === 130_000 && (await t.seller.view()).trade.agreement!.price === 130_000)
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('The money is locked. Where will you meet?')
+    await t.buyer.desk.release(id)
+    await t.run(t.both('settled'))
+    expect(t.balances()).toEqual([70_000, 230_000])
+  })
+
+  it('lets the buyer stop a top-up at the last tap, and the old trade continues with no question left', async () => {
+    const { t, id } = await lockedMeetup(true)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await t.seller.view()).trade.proposals.length > 0)
+    await look(t, 'seller', id)
+    expect(headline()).toBe('The buyer wants to add money')
+    await click('Agree to the change')
+    await t.run(async () => {
+      await look(t, 'buyer', id)
+      return headline() === 'The seller agreed. Add the money now'
+    })
+    await click('Do not add money')
+    await waitFor(() => expect(headline()).toBe('The money is locked. Where will you meet?'))
+    await t.run(async () => (await t.seller.view()).trade.proposals.every((item) => item.rejected))
+    expect(await t.both('locked')()).toBe(true)
+    expect((await t.seller.view()).trade.agreement!.price).toBe(100_000)
+    await look(t, 'seller', id)
+    expect(document.querySelector('[data-v03-topup-waiting]')).toBeNull()
+  })
+
+  it('starts again at a new price only after the buyer agrees, and leads the buyer to the new offer', async () => {
+    const { t, id } = await lockedMeetup()
+    await t.seller.desk.askReoffer(id, 180_000)
+    await look(t, 'seller', id)
+    expect(document.querySelector('[data-v03-start-again-asked]')).toBeTruthy()
+    await t.run(async () => {
+      await look(t, 'buyer', id)
+      return headline() === 'The seller wants to start again at a new price'
+    })
+    expect(await t.buyer.state()).toBe('locked')
+    await click('Agree and get my money back')
+    await waitFor(() => expect(headline()).toBe('You agreed to the new price. Your refund comes first'))
+    await t.run(t.both('settled'))
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('Canceled. Your money is back')
+    expect(screen.getByRole('link', { name: /^Offer/ }).getAttribute('href')).toMatch(/^\/l\//)
+  })
+
+  it('keeps the trade when the buyer does not want to start again', async () => {
+    const { t, id } = await lockedMeetup()
+    await t.seller.desk.askReoffer(id, 180_000)
+    await t.run(async () => {
+      await look(t, 'buyer', id)
+      return headline() === 'The seller wants to start again at a new price'
+    })
+    await click('No, keep this trade')
+    await waitFor(() => expect(headline()).toBe('The money is locked. Where will you meet?'))
+    await t.run(async () => {
+      await look(t, 'seller', id)
+      return document.querySelector('[data-v03-start-again-declined]') !== null
+    })
+    expect(await t.both('locked')()).toBe(true)
+  })
+
+  it('refunds a buyer in full without a question, and says so to the seller first', async () => {
+    const { t, id } = await lockedMeetup()
+    await look(t, 'seller', id)
+    await click('I need something changed')
+    await click(/Cancel and refund/)
+    expect(screen.getByText(/does not have to agree to a full refund/)).toBeTruthy()
+    await click('Refund the buyer')
+    await waitFor(() => expect(screen.getByText('You refunded the buyer')).toBeTruthy())
+    await t.run(t.both('settled'))
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('Canceled. Your money is back')
   })
 })

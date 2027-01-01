@@ -5,6 +5,7 @@ import { lockBlocker } from '../../protocol/v03/consent'
 import { DELIVERY_ARRIVED_TYPE, type DeliveryView } from '../../protocol/v03/delivery'
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { Proposal } from '../../protocol/v03/trade'
+import type { Role } from '../../protocol/v03/types'
 import { bondEscrow1, BOND_ESCROW_1, lockedTotal } from '../../ark/bondEscrow1/terms'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
@@ -18,13 +19,15 @@ import { BitcoinPayoutHook } from './BitcoinPayoutHook'
 import { ChangeSheet, type ChangeAction } from './ChangeSheet'
 import { chatLines, ChatPanel, hasChat } from './ChatPanel'
 import { ConsentCard } from './ConsentCard'
-import { DeliveryFacts, HandOffForm, PlaceForm } from './DeliveryPanel'
+import { DeliveryFacts, HAND_OFF_FORM, HandOffForm, PLACE_FORM, PlaceForm } from './DeliveryPanel'
 import { listingDifferences, listingPriceSats, listingTitle, readListingBond, termsView } from './offerTerms'
 import { Fact, MoneyRow, Strip, Timeline, TradeProgress, type TimelineItem } from './parts'
-import { PayoutRows, ProposalBody } from './ProposalCard'
+import { PayoutRows, ProposalBody, StartAgainFacts } from './ProposalCard'
+import { reofferState, sellerAgreedReoffer } from './reofferView'
+import { sellerSignedTopUp, topUpCoinsListed, topUpOf } from './topUpView'
 import { useV03 } from './runtime'
 import { SaveCopyCard } from './SaveCopyCard'
-import { deliveryOf, handOverOf, incomingProposal, otherRole, type HandOver, type Stage } from './stage'
+import { deliveryOf, handOverOf, incomingProposal, otherRole, sameAllocation, type HandOver, type Stage } from './stage'
 import { TermsCard } from './TermsCard'
 import { useConnection, type Connection } from './useConnection'
 import { errorWords, faultWords, leftWords, viewerCopy, viewerStateOf, whenWords } from './words'
@@ -106,6 +109,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
   const open = trade.state === 'locked'
   // A buyer can have the item before the seller marks it as sent.
   const checking = hasItem && role === 'buyer' && (base.key === 'send' || base.key === 'on-its-way' || base.key === 'place')
+  const checked = hasItem && role === 'buyer'
   const stage: Stage = checking ? { ...base, key: 'check', step: 4, label: 'Check and pay', turn: 'you', lead: null } : base
   const view: View = params.get('view') === 'chat' && hasChat(trade) ? 'chat' : params.get('view') === 'change' && open ? 'change' : 'trade'
   const offline = connection === 'offline'
@@ -148,7 +152,9 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
 
   const live = trade.proposals.filter((item) => !item.rejected)
   const incoming = open ? incomingProposal(role, live, money.release) : undefined
-  const mine = open && stage.key !== 'finishing' ? live.find((item) => item.from === role && !item.approved) : undefined
+  const mine = open && stage.key !== 'finishing' && stage.key !== 'refunded' ? live.find((item) => item.from === role && !item.approved) : undefined
+  const topUp = open ? live.find((item) => topUpOf(item) > 0 && item.approved) : undefined
+  const reoffer = reofferState(summary, now)
   const fault = faultWords(record.fault)
   const title = <p className="kicker v03-item">{listingTitle(record.listing)}</p>
   const errorLine = error ? <p className="error" role="alert">{error}</p> : null
@@ -176,9 +182,11 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         {strip}
         <ChangeSheet
           summary={summary}
+          sent={Boolean(delivery.handoff)}
           busy={busy}
           offline={offline}
           onAsk={(action: ChangeAction, note) => void run(() => desk!.propose(record.id, action, note || undefined)).then((ok) => { if (ok) show('trade') })}
+          onStartAgain={reoffer.pending || reoffer.agreed ? undefined : (price) => void run(() => desk!.askReoffer(record.id, price)).then((ok) => { if (ok) show('trade') })}
         />
         {errorLine}
         {toTrade}
@@ -191,6 +199,14 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       {offline && primary ? `${label}. Needs internet` : busy && primary ? 'One moment…' : label}
     </button>
   )
+  const submit = (label: string, form: string) => (
+    <button type="submit" form={form} className="primary tap" disabled={busy || offline}>{offline ? 'Needs internet' : busy ? 'Sending…' : label}</button>
+  )
+  // The coins named in a top-up go back to the wallet first, so that the old plan can never finish.
+  const cancelTopUp = (proposal: Proposal) => void run(async () => {
+    if (role === 'buyer' && topUpCoinsListed(summary, proposal)) await desk!.withdrawTopUp(record.id, proposal.id)
+    await desk!.reject(record.id, proposal.id)
+  })
   const send = (type: string, body: Record<string, unknown>) => void run(() => desk!.send(record.id, type, body))
   const needChange = (label: string) => <button type="button" className="quiet-link tap" onClick={() => show('change')}>{label}</button>
   const blocker = trade.state === 'accepted' ? lockBlocker(trade, now) : null
@@ -211,6 +227,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       body = (
         <>
           <p className="due warn">Answer by {whenWords(trade.offer.expires)}</p>
+          {sellerAgreedReoffer(runtime.trades, summary) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you both agreed on.</p> : null}
           {differences(summary).map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
           <ConsentCard terms={terms} role={role} now={now} />
         </>
@@ -240,10 +257,10 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       break
     case 'place':
       body = role === 'buyer'
-        ? <PlaceForm handOver={handOver} busy={busy} offline={offline} first onSend={send} />
+        ? <PlaceForm handOver={handOver} onSend={send} />
         : null
       actions = role === 'buyer'
-        ? null
+        ? submit(handOver === 'ship' ? 'Send my address' : 'Send the place', PLACE_FORM)
         : <>{hasChat(trade) ? <button type="button" className="primary tap" onClick={() => show('chat')}>Ask in chat</button> : null}{needChange('I need something changed')}</>
       break
     case 'send':
@@ -251,7 +268,8 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       if (role === 'seller' && handOver === 'none') {
         actions = <><Link className="primary tap" to="/trades">Back to trades</Link>{needChange('I need something changed')}</>
       } else if (role === 'seller') {
-        body = <>{body}<HandOffForm handOver={handOver} busy={busy} offline={offline} onSend={send} onChange={() => show('change')} /></>
+        body = <>{body}<HandOffForm handOver={handOver} onSend={send} /></>
+        actions = <>{submit(handOver === 'meet' ? 'I handed it over' : 'I sent it', HAND_OFF_FORM)}{needChange('I need something changed')}</>
       } else {
         actions = handOver === 'ship'
           ? <><Link className="primary tap" to="/trades">Back to trades</Link><button type="button" className="quiet-link tap" onClick={() => setHasItem(true)}>I already have it</button></>
@@ -268,11 +286,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       if (role === 'buyer') {
         body = (
           <>
-            <div className="panel v03-facts">
-              <Fact icon="check" tone="good">It is the item in the photos</Fact>
-              <Fact icon="check" tone="good">It works</Fact>
-              <Fact icon="check" tone="good">Nothing is missing or broken</Fact>
-            </div>
+            <CheckList />
             <p>Not right? Keep the money locked and tell the seller. You can agree on a lower price or a full refund.</p>
           </>
         )
@@ -293,11 +307,40 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       )
       break
     case 'on-bitcoin':
-      body = <BitcoinPayoutHook record={record} />
+      body = <>{checked && !record.signedPayout ? <CheckList /> : null}<BitcoinPayoutHook record={record} /></>
       actions = record.signedPayout
         ? null
-        : <>{role === 'buyer' ? act('I have it, pay the seller', () => setPaying(true)) : null}{needChange('I need something changed')}</>
+        : <>{role !== 'buyer' ? null : checked || delivery.arrived
+          ? act('It is good, pay the seller', () => setPaying(true))
+          : <button type="button" className="primary tap" onClick={() => setHasItem(true)}>I have it</button>}{needChange('I need something changed')}</>
       break
+    case 'reoffer':
+      body = (
+        <>
+          <dl className="panel money-lines" data-v03-reoffer="true">
+            <MoneyRow label="Price now" sats={terms.price} both />
+            <MoneyRow label="New price" sats={reoffer.pending!.price} total both />
+          </dl>
+          <StartAgainFacts role="buyer" />
+        </>
+      )
+      actions = <>{act('Agree and get my money back', () => void run(() => desk!.agreeReoffer(record.id)))}{act('No, keep this trade', () => void run(() => desk!.declineReoffer(record.id)), false)}</>
+      break
+    case 'top-up': {
+      const ready = live.find((item) => topUpOf(item) > 0 && item.approved && sellerSignedTopUp(summary, item))
+      if (!ready) break
+      body = <ProposalBody proposal={ready} trade={trade} role={role} last />
+      actions = (
+        <>
+          <button type="button" className="primary tap" data-v03-complete-topup="true" disabled={busy || offline} onClick={() => void run(() => desk!.completeTopUp(record.id, ready.id))}>
+            {offline ? 'Needs internet' : busy ? 'One moment…' : <>Add <PriceAmount sats={topUpOf(ready)} /></>}
+          </button>
+          {act('Do not add money', () => cancelTopUp(ready), false)}
+        </>
+      )
+      break
+    }
+    case 'refunded':
     case 'finishing':
       actions = <Link className="primary tap" to="/trades">Back to trades</Link>
       break
@@ -305,6 +348,11 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
     case 'canceled':
     case 'split':
       body = record.place.kind === 'settled' ? <PayoutRows role={role} allocation={record.place.allocation} done /> : null
+      if (stage.key === 'canceled' && role === 'buyer' && reoffer.agreed && itemPath(summary)) {
+        body = <>{body}<p>You and the seller agreed on a new price. Nothing is locked until your new offer locks.</p></>
+        actions = <><Link className="primary tap" data-v03-reoffer-next="true" to={itemPath(summary)!}><span>Offer <PriceAmount sats={reoffer.agreed} /></span></Link><Link className="quiet-link tap" to="/listings">Back to Market</Link></>
+        break
+      }
       actions = <Link className="primary tap" to={role === 'seller' ? '/wallet' : '/listings'}>{role === 'seller' ? 'Open my wallet' : 'Back to Market'}</Link>
       break
     case 'expired':
@@ -342,7 +390,9 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
           <details><summary>Details for support</summary><p className="break">{record.fault}</p></details>
         </div>
       ) : null}
-      {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => void run(() => desk!.reject(record.id, mine.id))} /> : null}
+      {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => (topUpOf(mine) ? cancelTopUp(mine) : void run(() => desk!.reject(record.id, mine.id)))} /> : null}
+      {topUp && stage.key !== 'top-up' ? <TopUpWaiting role={role} sats={topUpOf(topUp)} busy={busy || offline} onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : undefined} /> : null}
+      {open && role === 'seller' ? <StartAgainAsked state={reoffer} /> : null}
 
       {body}
       {errorLine}
@@ -425,16 +475,65 @@ function StatusStrip({ connection, now, open, deadline, awaySince, unsentSince: 
 
 function MyRequest({ proposal, summary, busy, onTakeBack }: { proposal: Proposal; summary: TradeSummary; busy: boolean; onTakeBack: () => void }) {
   const them = otherRole(summary.record.role)
+  const { agreement, profile } = summary.trade
+  // The buyer's app signs a full refund without a question.
+  const refunds = summary.record.role === 'seller' && proposal.action.kind === 'settle' && Boolean(agreement) && sameAllocation(proposal.action.allocation, profile.refund(agreement!))
   return (
     <details className="panel v03-request" data-v03-my-request={proposal.id}>
       <summary>
-        <strong>{proposal.action.kind === 'settle' ? 'You asked to end this trade' : 'You asked for a change'}</strong>
-        <span className="muted">Waiting for the {them} to answer. Until then, nothing changes.</span>
+        <strong>{refunds ? 'You refunded the buyer' : proposal.action.kind === 'settle' ? 'You asked to end this trade' : 'You asked for a change'}</strong>
+        <span className="muted">{refunds ? 'It finishes when the buyer next opens BFire.' : `Waiting for the ${them} to answer. Until then, nothing changes.`}</span>
       </summary>
       <ProposalBody proposal={proposal} trade={summary.trade} role={summary.record.role} />
       <button type="button" className="ghost tap" disabled={busy} onClick={onTakeBack}>Take it back</button>
     </details>
   )
+}
+
+function CheckList() {
+  return (
+    <div className="panel v03-facts">
+      <Fact icon="check" tone="good">It is the item in the photos</Fact>
+      <Fact icon="check" tone="good">It works</Fact>
+      <Fact icon="check" tone="good">Nothing is missing or broken</Fact>
+    </div>
+  )
+}
+
+/** Both agreed to add money, and the other person's app has the next step. */
+function TopUpWaiting({ role, sats, busy, onCancel }: { role: Role; sats: number; busy: boolean; onCancel?: () => void }) {
+  return (
+    <div className="panel stack" data-v03-topup-waiting="true">
+      <p>
+        <strong>{role === 'buyer' ? 'You agreed to add' : 'The buyer adds'} <PriceAmount sats={sats} />.</strong>{' '}
+        {role === 'buyer' ? 'The seller must open BFire once more. Then you add the money.' : 'We tell you when the money is in.'} Until then, nothing changes.
+      </p>
+      {onCancel ? <button type="button" className="ghost tap" disabled={busy} onClick={onCancel}>Do not add money</button> : null}
+    </div>
+  )
+}
+
+/** The seller asked to start again at a new price. */
+function StartAgainAsked({ state }: { state: ReturnType<typeof reofferState> }) {
+  if (state.agreed) return null
+  if (state.pending) {
+    return (
+      <div className="panel" data-v03-start-again-asked="true">
+        <strong>You asked to start again at <PriceAmount sats={state.pending.price} /></strong>
+        <p className="muted">
+          Waiting for the buyer to answer. Until then, nothing changes.
+          {state.timedOut ? ' If they do not see your question, they need a newer version of BFire. You can write to them in chat.' : ''}
+        </p>
+      </div>
+    )
+  }
+  return state.declined ? <p className="notice" data-v03-start-again-declined="true">The buyer does not want to start again. This trade continues as it was.</p> : null
+}
+
+function itemPath({ record }: TradeSummary): string | null {
+  const event = record.listing as NostrEvent | undefined
+  const d = event?.tags?.find((tag) => tag[0] === 'd')?.[1]
+  return event?.pubkey && d ? `/l/${event.pubkey}/${encodeURIComponent(d)}` : null
 }
 
 /** When the newest step of this user was made, if no relay took it yet. The lock steps repeat by themselves and have their own screen. */

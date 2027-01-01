@@ -9,7 +9,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '../src/lib/bytes'
 import { sampleListings } from '../src/sandbox/samples'
 import { createOfferTrade, offerBodyFor, applyLocalAction } from '../src/protocol/tradeRuntime'
-import { RelayStatusPill } from '../src/components/RelayStatusPill'
+import { ConnectionLight } from '../src/components/ConnectionLight'
 import { TradeActionProgress } from '../src/components/TradeActionProgress'
 import { TradeStepper } from '../src/components/TradeStepper'
 import type { StoredTrade } from '../src/types'
@@ -63,13 +63,18 @@ function practiceOffer(): StoredTrade {
 }
 
 describe('relay loading UI', () => {
-  it('shows the header relay pill and opens the status sheet', async () => {
+  it('shows one ring section for each relay, and explains the light in plain words', async () => {
     const user = userEvent.setup()
-    render(<RelayStatusPill />)
-    expect(screen.getByRole('button', { name: /4 of 5 relays/ })).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: /4 of 5 relays/ }))
-    expect(screen.getByRole('dialog', { name: 'Relay status' })).toBeTruthy()
+    render(<ConnectionLight />)
+    const button = screen.getByRole('button', { name: 'Connection: Everything is working' })
+    expect(button.textContent).toBe('')
+    expect(button.querySelectorAll('[data-ring-section="on"]')).toHaveLength(4)
+    expect(button.querySelectorAll('[data-ring-section="off"]')).toHaveLength(1)
+    await user.click(button)
+    expect(screen.getByRole('dialog', { name: 'Everything is working' })).toBeTruthy()
     expect(screen.getByText('relay.ditto.pub')).toBeTruthy()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('shows per-action relay progress and a retry when nothing confirmed', async () => {

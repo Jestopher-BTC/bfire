@@ -14,7 +14,7 @@ const WITHOUT_ANSWER = 6
 const REPEAT_ANSWER = 30
 
 export const messageOf = ({ rumor }: Sent): TradeMessage => parseRumor(rumor)!
-const lockStep = (message: TradeMessage) => (message.type === 'lock' ? (message.body.contract as { step?: string; attempt?: number } | undefined) : undefined)
+const lockStep = (message: TradeMessage) => (message.type === 'lock' ? (message.body.contract as { step?: string; attempt?: number; proposal?: string } | undefined) : undefined)
 
 /** Does this message still wait for the other person? */
 function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
@@ -28,7 +28,14 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
       // A restored seller sends its accept again, because the old message and its id are lost.
       return (trade.state === 'accepted' && !answered(['lock'])) || (Boolean(record.restored) && trade.state === 'locked' && sent.tries < WITHOUT_ANSWER)
     case 'lock': {
-      const { step, attempt } = lockStep(message) ?? {}
+      const data = lockStep(message) ?? {}
+      const { step, attempt } = data
+      // Caps and a top-up signature go out after the lock, while the trade is still locked.
+      if (step === 'caps') return trade.state === 'locked'
+      if (step === 'topup-sign') {
+        const proposal = trade.proposals.find((item) => item.id === data.proposal)
+        return trade.state === 'locked' && Boolean(proposal && !proposal.rejected)
+      }
       const current = record.attempts.at(-1)
       if (!open || !current || current.n !== attempt || current.dead) return false
       // The next step of the other person shows that this one arrived.
@@ -43,6 +50,8 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
       const proposal = trade.proposals.find((item) => item.id === id)
       return Boolean(proposal && !proposal.rejected && (message.type === 'approve' || !proposal.approved))
     }
+    case 'reoffer/1/ask':
+      return trade.state === 'locked' && !answered(['reoffer/1/agree', 'reoffer/1/decline'])
     default:
       return sent.tries < WITHOUT_ANSWER
   }
@@ -65,7 +74,7 @@ export function sentNow(sent: Sent, now: number) {
 
 /** True when no `reject` or extension message must go out again. */
 export const finalWords = (record: TradeRecord): boolean =>
-  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve'].includes(messageOf(sent).type))
+  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve', 'reoffer/1/ask'].includes(messageOf(sent).type))
 
 /** The other person repeated a message, so the answer of this device did not arrive. */
 export function repeatAnswer(record: TradeRecord, message: TradeMessage, now: number) {

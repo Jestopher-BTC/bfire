@@ -31,6 +31,7 @@ import {
   expiryError,
   liveOperatorError,
   partyData,
+  topUpAmount,
   type BondNetwork,
   type LiveOperator,
 } from './terms'
@@ -298,30 +299,124 @@ export interface AmendPlan {
   tx: UnsignedOffchainTx
   coin: Outpoint
   fallback: FallbackPlan
+  /** Present only for a top-up. The buyer signs these inputs last. */
+  topUp?: number
+  buyerInputs?: number[]
+  buyerSigners?: ReadonlyMap<number, string[]>
 }
 
-/** Move the funds to the amended terms. The seller is paid now only if `advance` goes up. */
-export function buildAmend(current: BondContract, next: BondContract, coin: LiveOutpoint, live: Live): AmendPlan {
+/** Coins and change that the buyer adds in a top-up. */
+export type TopUpShare = LockShare
+
+/**
+ * Move the funds to the amended terms. The seller is paid now only if `advance` goes up.
+ * A top-up also spends the buyer's coins. Then `next.total + paidNow === current.total + topUp`.
+ * Without a top-up the transaction is the same as before: one input, and no buyer change.
+ */
+export function buildAmend(
+  current: BondContract,
+  next: BondContract,
+  coin: LiveOutpoint,
+  live: Live,
+  topUp?: TopUpShare,
+): AmendPlan {
   if (next.agreement.prior !== agreementHash(current.agreement)) throw new Error('The amendment does not follow the current terms')
-  refuse(bondEscrow1.amendError(current.agreement, next.agreement))
+  const added = topUpAmount(current.agreement, next.agreement)
+  refuse(bondEscrow1.amendError(current.agreement, next.agreement, added > 0 ? added : undefined))
   refuse(liveOperatorError(current.agreement, live.operator))
   refuse(checkpointError(current, live.operator))
   refuse(bondEscrow1.liveAmendError(current.agreement, next.agreement, { now: live.now, fundsExpireAt: coin.expiresAt }))
   const paidNow = bondParams(next.agreement).advance - bondParams(current.agreement).advance
-  if (next.total + paidNow !== current.total) throw new Error('The amendment does not keep the total')
+  if (added < 0) throw new Error('The amendment does not keep the total')
+  if (added === 0) {
+    if (topUp) throw new Error('This amendment does not add funds')
+    if (next.total + paidNow !== current.total) throw new Error('The amendment does not keep the total')
+    const outputs = [{ script: next.pkScript, amount: BigInt(next.total) }]
+    if (paidNow > 0) outputs.push(pay(partyData(current.agreement.seller).payout, paidNow))
+    const tx = buildUnsignedOffchainTx(
+      [contractInput(current, coin, 'settle')], outputs, serverUnrollFromInfo(live.operator, network(current)),
+    )
+    const created = { txid: tx.arkTx.id, vout: 0 }
+    return { current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator) }
+  }
+  if (!topUp) throw new Error('A top-up needs the buyer coins')
+  if (next.total + paidNow !== current.total + added) throw new Error('The amendment does not keep the total')
+  const coins = topUp.coins
+  if (coins.length === 0) throw new Error('The buyer listed no coins')
+  if (new Set(coins.map(({ txid, vout }) => `${txid}:${vout}`)).size !== coins.length) throw new Error('A coin is listed two times')
+  if (coins.some(({ txid, vout }) => txid === coin.txid && vout === coin.vout)) throw new Error('A coin is listed two times')
+  if (!coins.every(({ value }) => Number.isSafeInteger(value) && value > 0)) throw new Error('A coin value is not valid')
+  const deadline = bondParams(next.agreement).deadline
+  for (const item of coins) refuse(expiryError(deadline, item.expiresAt))
+  const change = sum(coins) - added
+  if (change < 0) throw new Error('The buyer coins do not cover the top-up')
+  if (change > 0 && change < DUST_SATS) throw new Error('The buyer change is too small')
   const outputs = [{ script: next.pkScript, amount: BigInt(next.total) }]
   if (paidNow > 0) outputs.push(pay(partyData(current.agreement.seller).payout, paidNow))
+  if (change > 0) outputs.push(pay(topUp.change, change))
   const tx = buildUnsignedOffchainTx(
-    [contractInput(current, coin, 'settle')], outputs, serverUnrollFromInfo(live.operator, network(current)),
+    [
+      contractInput(current, coin, 'settle'),
+      ...coins.map(({ txid, vout, value, tapLeafScript, tapTree }) => ({ txid, vout, value, tapLeafScript, tapTree })),
+    ],
+    outputs,
+    serverUnrollFromInfo(live.operator, network(current)),
   )
   const created = { txid: tx.arkTx.id, vout: 0 }
-  return { current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator) }
+  const buyerInputs = coins.map((_, index) => index + 1)
+  const operatorKey = bondParams(current.agreement).operatorKey
+  return {
+    current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator),
+    topUp: added, buyerInputs,
+    buyerSigners: new Map(buyerInputs.map((index, i) => [index, coinSigners(coins[i]!, operatorKey)])),
+  }
 }
 
 /** Sign an amendment only after the other trader signed the fallback of the new contract. */
 export function signAmend(plan: AmendPlan, identity: Identity, peerFallback: VerifiedFallback): Promise<SignatureData> {
   requireFallback(plan.fallback, peerFallback)
   return signFor(plan.tx, identity, [0])
+}
+
+/** The seller signs a top-up first, and only the contract input. The buyer coins stay unsigned. */
+export function signSellerTopUp(plan: AmendPlan, identity: Identity, buyerFallback: VerifiedFallback): Promise<SignatureData> {
+  if (!plan.topUp) throw new Error('This amendment is not a top-up')
+  requireFallback(plan.fallback, buyerFallback)
+  return signFor(plan.tx, identity, [0])
+}
+
+/**
+ * The buyer signs last. The result is complete: submit it now and do not send it to the seller.
+ * Only the buyer can then hold a complete top-up.
+ */
+export async function completeBuyerTopUp(input: {
+  plan: AmendPlan
+  wallet: Identity
+  contract: Identity
+  sellerFallback: VerifiedFallback
+  sellerSignature: unknown
+}): Promise<SignedOffchainTx> {
+  const { plan } = input
+  if (!plan.topUp || !plan.buyerInputs) throw new Error('This amendment is not a top-up')
+  requireFallback(plan.fallback, input.sellerFallback)
+  const sellerKey = plan.current.signers.seller
+  const theirs = assertPeerSignature({
+    expected: plan.tx, received: input.sellerSignature, signers: new Map([[0, [sellerKey]]]),
+  })
+  const contractSig = await signFor(plan.tx, input.contract, [0])
+  const coinSig = await signFor(plan.tx, input.wallet, plan.buyerInputs)
+  return combineSignatures(plan.tx, [theirs, contractSig, coinSig])
+}
+
+/** Spend one buyer coin of a signed top-up. The old top-up signature is then useless. */
+export function buildTopUpWithdraw(plan: AmendPlan, coin: FundingCoin, address: string, live: Live): UnsignedOffchainTx {
+  if (!plan.topUp || !plan.buyerInputs) throw new Error('This amendment is not a top-up')
+  const listed = plan.buyerInputs.some((index) => {
+    const input = plan.tx.checkpoints[index]!.getInput(0)
+    return bytesToHex(input.txid!) === coin.txid && input.index === coin.vout
+  })
+  if (!listed) throw new Error('This coin is not in the top-up')
+  return buildSelfSpend([coin], address, live.operator, network(plan.current))
 }
 
 // ---------------------------------------------------------------------------

@@ -37,6 +37,32 @@ If this build has no `VITE_V03_WATCHER_URL`, **All the terms** on a locked trade
 5. Buyer checks the item and taps **It is good, pay the seller**, then **Pay the seller**. Either person can tap **Something is wrong** or **I need something changed** to ask for more time, a different price, a refund or a split. Read the amounts before you agree. A settlement ends the trade. An amendment continues it.
 6. After each lock and each change of the terms, save a new copy.
 
+## A higher price
+
+Tap **I need something changed**, then **A different price**. There are three ways, and the page picks the ones that are possible:
+
+- **From the deposit.** The price rises and the buyer's deposit falls by the same amount. The app allows at most half of the first deposit, and 25% of the new price must stay as a deposit.
+- **New money from the buyer.** This needs an app on both devices that can add funds. Above the deposit limit, the page chooses this way by itself. The other person agrees, then the buyer taps **Add**, and only then does the money move. The buyer can stop with **Do not add money** until that tap. The seller never holds a complete top-up.
+- **Start again.** Without that support, the seller taps **Ask to start again**. The buyer gets a full refund only after the buyer taps **Agree and get my money back**. After the refund, the buyer's trade page has a button for the new offer at the agreed price. The seller sees **This is the new price that you both agreed on** only for that buyer, listing and price.
+
+## Mutinynet two-device top-up
+
+Two devices, Mutinynet, `v03Trades` on, two wallets. Do not use mainnet funds.
+
+1. **Lock, add money, pay.** Both balances match the new price.
+2. **Add money, then refund.** Each person gets the refund of the new terms.
+3. **Add money, then wait for the deadline.** The fallback of the new output pays. Neither trader should need the old output.
+4. **Add money, then change the price again** with no new money. The change uses the new total.
+5. **Restore after a top-up.** The restored trade shows the new terms and can still pay or refund.
+6. **Old app on the other side.** No top-up starts. The seller can still start again at a new price.
+
+## Test B: full refund
+
+1. Lock a v0.3 trade. The seller taps **I need something changed**, **Cancel and refund**, then **Refund the buyer**.
+2. The buyer's device approves a full refund by itself. The buyer never sees a question. The trade page and the Trades list show **The seller refunded you in full. No action needed.**, then **Full refund on its way. No action needed.**, then **Canceled. Your money is back**.
+3. On a second trade, the seller asks for a split that pays the buyer less than the full refund. The buyer must still answer.
+4. On a third trade, a refund tagged as a re-offer must still ask, unless this buyer already agreed to that trade and price.
+
 At the deadline, all locked funds go to the fallback.
 
 ## Restore

@@ -46,6 +46,8 @@ export interface Allocation {
 export interface Amend {
   price?: number
   params?: JsonObject
+  /** Sats that the buyer adds. Allowed only when this amendment raises `price + buyerDeposit` by that amount. */
+  topUp?: number
 }
 
 /** A decrypted message whose seal, author and id were already checked by the transport. */

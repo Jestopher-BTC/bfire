@@ -27,6 +27,7 @@ import type { BondContract } from './contract'
 import {
   DUST_SATS,
   addressScript,
+  DAY_SEC,
   bondEscrow1,
   bondParams,
   expiryError,
@@ -69,10 +70,10 @@ export interface FallbackSignature {
 
 /** How long the buyer has to complete a lock after the seller signs. Then the seller withdraws. */
 export const LOCK_WINDOW_SEC = 10 * 60
-/** How long the buyer has to complete a top-up after the seller signs. Same window as the lock. */
-export const TOP_UP_WINDOW_SEC = LOCK_WINDOW_SEC
+/** How long the buyer has to complete a top-up after the seller signs. The first lock stays on the short window. */
+export const TOP_UP_WINDOW_SEC = DAY_SEC
 
-/** The seller's top-up signature dies at this time: the lock window, or the old deadline if that is sooner. */
+/** The seller's top-up signature dies at this time: 24 hours after approval, or the old deadline if that is sooner. */
 export function topUpExpiresAt(signedAt: number, oldDeadline: number): number {
   return Math.min(signedAt + TOP_UP_WINDOW_SEC, oldDeadline)
 }

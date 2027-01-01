@@ -2,6 +2,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { TOP_UP_UPDATE_REQUIRED } from '../../src/protocol/v03/caps'
 import { TOP_UP_WINDOW_SEC } from '../../src/ark/bondEscrow1/transactions'
+import { bondParams } from '../../src/ark/bondEscrow1/terms'
 import { Table, type Phone } from './desks'
 import { makeWorld, type World } from './world'
 
@@ -112,7 +113,36 @@ describe('buyer top-up on the desk', () => {
     expect(await t.buyer.state()).toBe('locked')
   }, 60_000)
 
-  it('refuses to complete a top-up after the lock window', async () => {
+  it('writes a 24-hour expiry on the seller top-up signature', async () => {
+    const t = new Table(w)
+    const id = await lockedWithFunds(t)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).length > 0)
+    const proposal = (await proposals(t.seller))[0]!
+    const signedAt = t.now
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    const view = await t.buyer.view()
+    const signed = view.record.received.find((message) => message.type === 'approve' && message.re === proposal.id)
+    const expires = (signed?.body.contract as { expires?: number } | undefined)?.expires
+    const deadline = bondParams(view.trade.agreement!).deadline
+    expect(expires).toBe(Math.min(signedAt + TOP_UP_WINDOW_SEC, deadline))
+  }, 60_000)
+
+  it('lets the buyer finish a top-up more than 10 minutes after the seller signs', async () => {
+    const t = new Table(w)
+    const id = await lockedWithFunds(t)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).length > 0)
+    const proposal = (await proposals(t.seller))[0]!
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    t.now += 10 * 60 + 1
+    await t.buyer.desk.completeTopUp(id, proposal.id)
+    await t.run(async () => (await price(t.buyer)) === 120_000 && (await price(t.seller)) === 120_000)
+  }, 60_000)
+
+  it('refuses to complete a top-up after the 24-hour approval window', async () => {
     const t = new Table(w)
     const id = await lockedWithFunds(t)
     await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })

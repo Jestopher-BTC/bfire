@@ -6,7 +6,7 @@ import { DELIVERY_ARRIVED_TYPE, type DeliveryView } from '../../protocol/v03/del
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { Proposal } from '../../protocol/v03/trade'
 import type { Role } from '../../protocol/v03/types'
-import { bondEscrow1, BOND_ESCROW_1, lockedTotal } from '../../ark/bondEscrow1/terms'
+import { bondEscrow1, BOND_ESCROW_1, bondParams, lockedTotal } from '../../ark/bondEscrow1/terms'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import { messageOf } from '../../state/v03/outbox'
@@ -25,7 +25,7 @@ import { listingDifferences, listingPriceSats, listingTitle, readListingBond, te
 import { Fact, MoneyRow, Strip, Timeline, TradeProgress, type TimelineItem } from './parts'
 import { PayoutRows, ProposalBody, StartAgainFacts } from './ProposalCard'
 import { reofferState, sellerAgreedReoffer } from './reofferView'
-import { sellerSignedTopUp, topUpCoinsListed, topUpOf } from './topUpView'
+import { sellerSignedTopUp, topUpApprovalUntil, topUpCoinsListed, topUpOf } from './topUpView'
 import { useV03 } from './runtime'
 import { SaveCopyCard } from './SaveCopyCard'
 import { deliveryOf, handOverOf, incomingProposal, otherRole, sameAllocation, type HandOver, type Stage } from './stage'
@@ -401,7 +401,15 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       ) : null}
       {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => (topUpOf(mine) ? cancelTopUp(mine) : void run(() => desk!.reject(record.id, mine.id)))} /> : null}
       {agreedChange ? <p className="notice" role="status" data-v03-agreed-change="true">You both agreed to the change. Keep BFire open while it updates this trade.</p> : null}
-      {topUp && stage.key !== 'top-up' ? <TopUpWaiting role={role} sats={topUpOf(topUp)} busy={busy || offline} onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : undefined} /> : null}
+      {topUp && stage.key !== 'top-up' ? (
+        <TopUpWaiting
+          role={role}
+          sats={topUpOf(topUp)}
+          busy={busy || offline}
+          until={role === 'seller' && trade.agreement ? topUpApprovalUntil(summary, topUp, bondParams(trade.agreement).deadline) : null}
+          onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : role === 'seller' ? () => void run(() => desk!.reject(record.id, topUp.id)) : undefined}
+        />
+      ) : null}
       {open && role === 'seller' ? <StartAgainAsked state={reoffer} /> : null}
 
       {body}
@@ -512,14 +520,15 @@ function CheckList() {
 }
 
 /** Both agreed to add money, and the other person's app has the next step. */
-function TopUpWaiting({ role, sats, busy, onCancel }: { role: Role; sats: number; busy: boolean; onCancel?: () => void }) {
+function TopUpWaiting({ role, sats, busy, until, onCancel }: { role: Role; sats: number; busy: boolean; until?: number | null; onCancel?: () => void }) {
   return (
     <div className="panel stack" data-v03-topup-waiting="true">
       <p>
         <strong>{role === 'buyer' ? 'You agreed to add' : 'The buyer adds'} <Amount sats={sats} />.</strong>{' '}
         {role === 'buyer' ? 'The seller must open BFire once more. Then you add the money.' : 'We tell you when the money is in.'} Until then, nothing changes.
       </p>
-      {onCancel ? <button type="button" className="ghost tap" disabled={busy} onClick={onCancel}>Do not add money</button> : null}
+      {role === 'seller' && until ? <p data-v03-topup-approval-until="true">Approval open until {whenWords(until)}</p> : null}
+      {onCancel ? <button type="button" className="ghost tap" disabled={busy} onClick={onCancel}>{role === 'seller' ? 'Withdraw' : 'Do not add money'}</button> : null}
     </div>
   )
 }

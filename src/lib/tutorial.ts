@@ -134,10 +134,10 @@ export function tutorialLockReassuranceLine(itemSats: number, usdPerBtc: number 
 }
 
 export const TUTORIAL_BOND_WHY =
-  'On the open trail—and on Bitcoin—there’s no sheriff, no bank, and no middleman to step in and reverse a trade. Without a bond, a crooked buyer could take the goods and walk off, or a crooked seller could send junk and stall forever. Both of us put a refundable bond in the shared firepit lockbox: Buyer puts in Price + Bond, Seller puts in Bond. Cheating then costs more than playing fair. The second both sides sign off honest, both get 100% of their bond right back—so it’s never a fee.'
+  'On the open trail there’s no sheriff, no bank, and no middleman to step in and reverse a trade. Without a bond, a crooked buyer could take the goods and walk off, or a crooked seller could send junk and stall forever. Both of us put a refundable bond in the shared firepit lockbox: Buyer puts in Price + Bond, Seller puts in Bond. Cheating then costs more than playing fair. The second both sides sign off honest, both get 100% of their bond right back—so it’s never a fee.'
 
 export const TUTORIAL_BITCOIN_WHY =
-  'Sats are tiny slices of a Bitcoin, so every price still reads in everyday dollars. A Lightning Address works just like an email address for receiving Bitcoin when a trade finishes—like you@wallet.com. Cash App turns a $cashtag into cashtag@cash.app.'
+  'Paper IOUs bounce, and cards get clawed back three towns later. Bitcoin is gold you can hand across the firepit—nobody can freeze it, charge it back, or skim a 15% toll. Sats are tiny slices of a Bitcoin, so every price still reads in everyday dollars. Lightning lands it at your Lightning Address, an email-style address like you@wallet.com. Cash App turns a $cashtag into cashtag@cash.app.'
 
 export const TUTORIAL_ESCROW_WHY =
   'Mutual Escrow means both keys are needed. This 2-of-2 shared firepit lockbox cannot be opened by Buyer or Seller alone.'
@@ -152,12 +152,12 @@ export const TUTORIAL_BEATS = [
   {
     id: 'log',
     title: 'Take a seat by the fire',
-    line: 'Long road, traveler. I’m Gavin—camp leader here. Warm your hands. Out on the open trail, and out on Bitcoin, there’s no sheriff, no bank, and no middleman to reverse a trade—just strangers with goods, and the need to deal fair.',
+    line: 'Long road, traveler. I’m Gavin—camp leader here. Warm your hands. Out on the open trail there’s no sheriff, no bank, and no middleman to undo a bad deal—just strangers with goods, and the need to deal fair.',
   },
   {
     id: 'gold',
     title: 'Gold that works on the Internet',
-    line: 'Paper IOUs bounce, and cards get clawed back three towns later. Bitcoin is gold you can hand across the firepit—nobody can freeze it, charge it back, or skim a 15% toll. Lightning lands it at your Lightning Address.',
+    line: 'So we keep a trail code. Both sides put a little skin in the game, so playing fair always pays better than cheating—and you get every bit of it back. Easier to show you than tell you.',
   },
   {
     id: 'pick',

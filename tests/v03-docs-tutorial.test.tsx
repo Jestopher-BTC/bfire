@@ -143,7 +143,9 @@ describe('v0.3 docs and tutorial gating', () => {
     expect(document.querySelector('[data-tutorial-relay]')).toBeTruthy()
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Continue →' })).toBeTruthy()
-    })
+      expect(document.querySelector('[data-tutorial-relay-reply]')).toBeTruthy()
+      expect(document.querySelector('[data-tutorial-relay-pending]')).toBeNull()
+    }, { timeout: 2500 })
     await user.click(screen.getByRole('button', { name: 'Continue →' }))
     await user.click(screen.getByRole('button', { name: 'Both sides put money in' }))
     await user.click(screen.getByRole('button', { name: 'Continue →' }))

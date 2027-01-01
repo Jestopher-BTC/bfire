@@ -3,6 +3,7 @@ import { Amount } from './Amount'
 import { Fact, MoneyRow } from './parts'
 import { termsView } from './offerTerms'
 import { otherRole } from './stage'
+import { Disclosure } from '../Section'
 import { TermsCard } from './TermsCard'
 import { whenWords } from './words'
 
@@ -51,10 +52,9 @@ export function ConsentCard({ terms, role, now, asksAgain = false }: { terms: Pi
         </Fact>
         <Fact icon="shield">Arkade, a Bitcoin payment network, holds the money. No one can move it alone.</Fact>
       </div>
-      <details className="v03-more">
-        <summary>All the terms</summary>
+      <Disclosure className="v03-more" title="All the terms">
         <TermsCard terms={terms} role={role} now={now} />
-      </details>
+      </Disclosure>
     </div>
   )
 }

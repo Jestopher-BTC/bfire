@@ -1,3 +1,7 @@
+:root {
+  --app-tabs-bottom: 0px;
+}
+
 :root,
 :root[data-theme='light'] {
   --bg: #FAF7F2;
@@ -2045,7 +2049,7 @@ pre {
   gap: 16px;
 }
 .tutorial-page.has-scroll-cue {
-  padding-bottom: 52px;
+  padding-bottom: calc(52px + var(--app-tabs-bottom));
 }
 .tutorial-head h1 {
   border: 0;
@@ -2388,7 +2392,7 @@ pre {
 .tutorial-scroll-cue-wrap {
   position: fixed;
   left: 50%;
-  bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+  bottom: calc(var(--app-tabs-bottom) + max(10px, env(safe-area-inset-bottom, 0px)));
   transform: translateX(-50%);
   z-index: 60;
   display: flex;
@@ -2857,11 +2861,18 @@ pre {
 
 @media (prefers-reduced-motion: reduce) {
   .trader-frame,
-.trader-loop { transition: none; }
+  .trader-loop { transition: none; }
 .trader-portrait::after,
 .tutorial-caret,
 .tutorial-scroll-cue-chevron { animation: none; }
   .tutorial-scroll-cue { transition: none; }
+  .disclosure > summary::after,
+  .plain-details > summary::after,
+  .advanced-box > summary::after,
+  .advanced-settings > summary::after,
+  .v03-more > summary::after,
+  .completed-trades > summary::after,
+  .v03-trade details > summary::after { transition: none; }
 }
 
 @media (min-width: 720px) {
@@ -2974,6 +2985,14 @@ pre {
   background: var(--surface);
   border-top: 1px solid var(--line);
   font-size: 13px;
+}
+@media (max-width: 859px) {
+  body:has(.tabs-bottom) {
+    --app-tabs-bottom: calc(68px + env(safe-area-inset-bottom, 0px));
+  }
+  .tutorial-scroll-cue-wrap {
+    bottom: calc(var(--app-tabs-bottom) + 10px);
+  }
 }
 .tabs-bottom .tab { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; }
 .tabs-bottom .nav-badge { position: absolute; top: 0; left: calc(50% + 4px); }
@@ -3358,7 +3377,20 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 /* ---------- Trades list ---------- */
 .trades-page, .wallet-page, .settings-page { gap: 26px; }
 .trade-group { display: grid; gap: 6px; }
-.trade-group > h2, .setting-group > h2 { margin: 0 0 4px; font-family: var(--font-sans); font-size: 15px; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.section-heading,
+.trade-group > h2,
+.setting-group > h2 {
+  margin: 4px 0 8px;
+  padding: 0 0 6px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  color: var(--ink);
+}
+h3.section-heading { font-size: 18px; }
 .trade-row h3, .turn-card h3 { margin: 0; font-family: var(--font-sans); font-weight: 600; letter-spacing: 0; line-height: 1.3; }
 .trade-row p, .turn-card p { margin: 0; font-size: 14px; }
 .trade-row { display: flex; align-items: center; gap: 14px; min-height: 76px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -3373,6 +3405,17 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .due.urgent, .due.expired { color: var(--bad); }
 .empty-state { display: grid; gap: 14px; justify-items: stretch; padding: 40px 0; text-align: center; }
 .empty-state p, .empty-state h2 { margin: 0; }
+.empty-note {
+  margin: 0;
+  padding: 16px 14px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius-md);
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: center;
+}
 
 /* ---------- Wallet and You ---------- */
 .balance-card { display: grid; gap: 10px; padding: 24px 20px 20px; border-radius: 22px; background: #2A1C14; color: #F5F0E8; }
@@ -3386,6 +3429,8 @@ label { gap: 8px; font-size: 16px; font-weight: 600; }
 .setting-list { padding: 2px 18px; border-radius: var(--radius-lg); background: var(--surface); }
 .setting-list > * + * { border-top: 1px solid var(--line); }
 .setting-row > summary, .setting-link { display: flex; align-items: center; gap: 10px; min-height: 54px; padding: 8px 0; cursor: pointer; list-style: none; }
+.setting-row > summary:hover, .setting-link:hover { background: color-mix(in srgb, var(--subtle) 70%, transparent); }
+.setting-row > summary:active, .setting-link:active { background: var(--accent-soft); }
 .setting-row > summary > span:first-child, .setting-link > span:first-child { flex: 1; min-width: 0; }
 .setting-link { justify-content: space-between; }
 .setting-link small { display: block; color: var(--muted); font-size: 14px; }
@@ -3635,7 +3680,7 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .sell-next h2, .save-account h2 { margin: 0; font-size: 19px; }
 .quiet-check { color: var(--muted); font-size: 14px; font-weight: 400; }
 .form > .muted { margin: 0; }
-.advanced-settings > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 600; cursor: pointer; }
+.advanced-settings > summary { min-height: 48px; }
 
 /* Gavin, the practice partner */
 .gavin { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; padding: 14px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--surface); }
@@ -3756,6 +3801,12 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
   animation: tutorial-relay-pulse 1s ease-in-out infinite;
 }
 .tutorial-skeleton { display: grid; gap: 6px; width: min(240px, 100%); }
+.tutorial-relay-reply {
+  margin: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
 .tutorial-add-funds svg { width: min(320px, 100%); height: auto; }
 .tutorial-add-funds:not(.still) .tutorial-add-coin {
   transition: cx 0.7s ease;
@@ -3809,8 +3860,112 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .v03-amount-field p { margin: 0; }
 .v03-consent { gap: 16px; }
 .v03-trade .money-lines dd .price-amount, [data-v03-offer] .money-lines dd .price-amount { white-space: nowrap; }
-.v03-more > summary, .v03-trade details > summary, .completed-trades > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 500; cursor: pointer; }
-.completed-trades[open] > summary { margin-bottom: 8px; }
+.disclosure,
+.plain-details,
+.advanced-box,
+.advanced-settings,
+.v03-more,
+.completed-trades {
+  min-width: 0;
+}
+.disclosure > summary,
+.plain-details > summary,
+.advanced-box > summary,
+.advanced-settings > summary,
+.v03-more > summary,
+.completed-trades > summary,
+.v03-trade details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 10px 4px;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  cursor: pointer;
+  list-style: none;
+}
+.disclosure > summary::-webkit-details-marker,
+.plain-details > summary::-webkit-details-marker,
+.advanced-box > summary::-webkit-details-marker,
+.advanced-settings > summary::-webkit-details-marker,
+.v03-more > summary::-webkit-details-marker,
+.completed-trades > summary::-webkit-details-marker,
+.v03-trade details > summary::-webkit-details-marker { display: none; }
+.disclosure > summary::after,
+.plain-details > summary::after,
+.advanced-box > summary::after,
+.advanced-settings > summary::after,
+.v03-more > summary::after,
+.completed-trades > summary::after,
+.v03-trade details > summary::after {
+  content: '';
+  flex: 0 0 auto;
+  width: 9px;
+  height: 9px;
+  margin-left: auto;
+  border: solid var(--ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  transition: transform 140ms ease;
+}
+.disclosure[open] > summary::after,
+.plain-details[open] > summary::after,
+.advanced-box[open] > summary::after,
+.advanced-settings[open] > summary::after,
+.v03-more[open] > summary::after,
+.completed-trades[open] > summary::after,
+.v03-trade details[open] > summary::after { transform: rotate(45deg); }
+.disclosure > summary:hover,
+.plain-details > summary:hover,
+.advanced-box > summary:hover,
+.advanced-settings > summary:hover,
+.v03-more > summary:hover,
+.completed-trades > summary:hover,
+.v03-trade details > summary:hover { background: var(--subtle); }
+.disclosure > summary:active,
+.plain-details > summary:active,
+.advanced-box > summary:active,
+.advanced-settings > summary:active,
+.v03-more > summary:active,
+.completed-trades > summary:active,
+.v03-trade details > summary:active { background: var(--accent-soft); }
+.disclosure-title { flex: 1; min-width: 0; }
+.disclosure-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.6em;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--subtle);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1.3;
+}
+.completed-trades[open] > summary,
+.disclosure[open] > summary,
+.v03-more[open] > summary { margin-bottom: 8px; }
+.v03-request > summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  font-family: var(--font-sans);
+  font-size: 16px;
+  letter-spacing: 0;
+}
+.v03-request .disclosure-title { display: grid; gap: 2px; }
+.v03-request > summary::after { margin-top: 6px; }
 .v03-trade .notice p { margin: 0; }
 .v03-trade .v03-request { display: block; }
 .v03-trade .v03-request > summary { display: grid; gap: 2px; color: var(--ink); }

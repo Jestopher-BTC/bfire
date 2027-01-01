@@ -3,6 +3,7 @@ import type { TradeSummary } from '../../state/v03/desk'
 import { Amount } from './Amount'
 import { NotifySwitch } from '../NotifySwitch'
 import { CompletedTrades } from '../CompletedTrades'
+import { Disclosure, EmptyNote } from '../Section'
 import { BackupPanel } from './BackupPanel'
 import { listingImage, listingTitle } from './offerTerms'
 import { useV03 } from './runtime'
@@ -67,7 +68,7 @@ export function V03TradesList() {
   const completed = newestFirst(runtime.trades.filter((item) => isV03TradeCompleted(item)), v03TradeActivityAt)
   return (
     <div className="stack" data-v03-trades="true">
-      {active.length === 0 && completed.length > 0 ? <p className="muted" data-no-active-trades="true">No active trades</p> : null}
+      {active.length === 0 && completed.length > 0 ? <EmptyNote data-no-active-trades="true">No active trades</EmptyNote> : null}
       {active.length ? (
         <section className="trade-group" data-active-trades="true">
           {active.map((summary) => (
@@ -78,10 +79,9 @@ export function V03TradesList() {
       <CompletedTrades count={completed.length} storageKey={V03_COMPLETED_OPEN_KEY}>
         {completed.map((summary) => <V03TradeRow key={summary.record.id} summary={summary} />)}
       </CompletedTrades>
-      <details className="v03-more" open={runtime.restoring || undefined}>
-        <summary>Copies and restore</summary>
-        <BackupPanel />
-      </details>
+      <Disclosure className="v03-more" title="Copies and restore" startOpen={runtime.restoring}>
+        <BackupPanel hideTitle />
+      </Disclosure>
       <NotifySwitch />
     </div>
   )

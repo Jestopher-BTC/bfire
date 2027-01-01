@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type SyntheticEvent } from 'react'
 import { readCompletedTradesOpen, saveCompletedTradesOpen } from '../lib/tradesList'
+import { Disclosure } from './Section'
 
 export function CompletedTrades({
   count,
@@ -20,9 +21,15 @@ export function CompletedTrades({
   }
 
   return (
-    <details className="trade-group completed-trades" open={open} onToggle={onToggle} data-completed-trades="true">
-      <summary>Completed trades ({count})</summary>
+    <Disclosure
+      className="trade-group completed-trades"
+      title="Completed trades"
+      count={count}
+      open={open}
+      onToggle={onToggle}
+      data-completed-trades="true"
+    >
       {open ? children : null}
-    </details>
+    </Disclosure>
   )
 }

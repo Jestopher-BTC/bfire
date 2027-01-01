@@ -9,6 +9,7 @@ export function TutorialRelayConfirm({ onDone }: { onDone: () => void }) {
   const reduced = prefersReducedMotion()
   const [ok, setOk] = useState(reduced ? 3 : 0)
   const [tick, setTick] = useState(reduced)
+  const [settled, setSettled] = useState(reduced)
   const doneRef = useRef(onDone)
 
   useEffect(() => {
@@ -24,10 +25,11 @@ export function TutorialRelayConfirm({ onDone }: { onDone: () => void }) {
       window.setTimeout(() => setOk(1), 280),
       window.setTimeout(() => setOk(2), 560),
       window.setTimeout(() => setOk(3), 840),
+      window.setTimeout(() => setTick(true), 1120),
       window.setTimeout(() => {
-        setTick(true)
+        setSettled(true)
         doneRef.current()
-      }, 1120),
+      }, 1480),
     ]
     return () => {
       for (const timer of timers) window.clearTimeout(timer)
@@ -65,10 +67,16 @@ export function TutorialRelayConfirm({ onDone }: { onDone: () => void }) {
           {tick ? '✓✓ seen by the other side' : '✓ sent to relays'}
         </p>
         {!tick ? <p className="waiting-on-phone">Still waiting for the other person</p> : null}
-        <div className="tutorial-skeleton" aria-hidden="true">
-          <span className="skeleton-block" />
-          <span className="skeleton-block skeleton-short" />
-        </div>
+        {settled ? (
+          <p className="tutorial-relay-reply" data-tutorial-relay-reply="true">
+            The other side has the offer. They can Accept or Decline.
+          </p>
+        ) : (
+          <div className="tutorial-skeleton" aria-hidden="true" data-tutorial-relay-pending="true">
+            <span className="skeleton-block" />
+            <span className="skeleton-block skeleton-short" />
+          </div>
+        )}
       </figcaption>
     </figure>
   )

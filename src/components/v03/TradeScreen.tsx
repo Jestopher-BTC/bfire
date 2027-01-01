@@ -32,6 +32,7 @@ import { deliveryOf, handOverOf, incomingProposal, otherRole, sameAllocation, ty
 import { markTradeSeen } from '../../lib/tradePending'
 import { TradeScreenSkeleton } from '../ListingSkeletons'
 import { v03TradeActivityAt } from '../../lib/tradesList'
+import { Disclosure } from '../Section'
 import { TermsCard } from './TermsCard'
 import { useConnection, type Connection } from './useConnection'
 import { errorWords, faultWords, leftWords, viewerCopy, viewerStateOf, whenWords } from './words'
@@ -402,7 +403,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       {fault ? (
         <div className="notice" data-v03-fault="true">
           <p>{fault}</p>
-          <details><summary>Details for support</summary><p className="break">{record.fault}</p></details>
+          <Disclosure title="Details for support"><p className="break">{record.fault}</p></Disclosure>
         </div>
       ) : null}
       {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => (topUpOf(mine) ? cancelTopUp(mine) : void run(() => desk!.reject(record.id, mine.id)))} /> : null}
@@ -446,11 +447,10 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       {backup ? <SaveCopyCard /> : null}
       {(open && stage.key !== 'unknown') || stage.key === 'offer-answer' || stage.key === 'check-again' ? <NotifySwitch /> : null}
       {open ? (
-        <details className="v03-more">
-          <summary>All the terms</summary>
+        <Disclosure className="v03-more" title="All the terms">
           <TermsCard terms={terms} role={role} now={now} />
           {v03WatcherUrl() ? null : <p className="muted" data-v03-no-watcher="true">This version has no extra guard on a server. Open BFire at least once a day, so that this device can check the trade.</p>}
-        </details>
+        </Disclosure>
       ) : null}
 
       {paying ? (
@@ -513,14 +513,19 @@ function MyRequest({ proposal, summary, busy, onTakeBack }: { proposal: Proposal
   // The buyer's app signs a full refund without a question.
   const refunds = summary.record.role === 'seller' && proposal.action.kind === 'settle' && Boolean(agreement) && sameAllocation(proposal.action.allocation, profile.refund(agreement!))
   return (
-    <details className="panel v03-request" data-v03-my-request={proposal.id}>
-      <summary>
-        <strong>{refunds ? 'You refunded the buyer' : proposal.action.kind === 'settle' ? 'You asked to end this trade' : 'You asked for a change'}</strong>
-        <span className="muted">{refunds ? 'It finishes when the buyer next opens BFire.' : `Waiting for the ${them} to answer. Until then, nothing changes.`}</span>
-      </summary>
+    <Disclosure
+      className="panel v03-request"
+      data-v03-my-request={proposal.id}
+      title={
+        <>
+          <strong>{refunds ? 'You refunded the buyer' : proposal.action.kind === 'settle' ? 'You asked to end this trade' : 'You asked for a change'}</strong>
+          <span className="muted">{refunds ? 'It finishes when the buyer next opens BFire.' : `Waiting for the ${them} to answer. Until then, nothing changes.`}</span>
+        </>
+      }
+    >
       <ProposalBody proposal={proposal} trade={summary.trade} role={summary.record.role} />
       <button type="button" className="ghost tap" disabled={busy} onClick={onTakeBack}>Take it back</button>
-    </details>
+    </Disclosure>
   )
 }
 

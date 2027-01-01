@@ -597,7 +597,7 @@ export function ArkadeWalletPanel() {
           <button type="button" className="ghost tap" onClick={() => void refreshArkWallet()} disabled={!arkWallet}>
             Refresh balance
           </button>
-        <h3>Recovery and diagnostics</h3>
+        <h3 className="section-heading">Recovery and diagnostics</h3>
         <p className="muted">Virtual outputs: {arkStatus?.vtxoCount ?? '—'}.</p>
         <p className="muted">
           Expiring soon: {arkStatus?.expiringVtxoCount ?? 0} output(s)
@@ -617,7 +617,7 @@ export function ArkadeWalletPanel() {
           Recover virtual outputs
         </button>
 
-        <h3>Escrow contract</h3>
+        <h3 className="section-heading">Escrow contract</h3>
         <p className="muted">
           Derive a MAD escrow address and read its live virtual-output balance. Funding is atomic: both buyer and seller
           sign the 2-of-2 transaction on the trade screen. One-sided sends into escrow are refused.

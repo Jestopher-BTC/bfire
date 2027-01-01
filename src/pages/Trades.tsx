@@ -15,6 +15,7 @@ import type { StoredTrade } from '../types'
 import { LazyV03TradesList } from '../components/v03/LazyBits'
 import { TradeSkeletons } from '../components/ListingSkeletons'
 import { CompletedTrades } from '../components/CompletedTrades'
+import { EmptyNote } from '../components/Section'
 import { checkedAgoLabel } from '../lib/listingFeed'
 import { V02_COMPLETED_OPEN_KEY, newestFirst, v02TradeActivityAt } from '../lib/tradesList'
 
@@ -142,7 +143,7 @@ export function TradesPage() {
       {active.length === 0 && Boolean(tradeSyncing) ? (
         <TradeSkeletons />
       ) : active.length === 0 && past.length + hiddenCount > 0 ? (
-        <p className="muted" data-no-active-trades="true">No active trades</p>
+        <EmptyNote data-no-active-trades="true">No active trades</EmptyNote>
       ) : active.length === 0 ? (
         <article className="empty-state">
           <h2>No trades yet</h2>

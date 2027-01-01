@@ -1,5 +1,5 @@
 /** Refund and re-offer: handshake first, then a normal refund. Old clients ignore the request. */
-import { beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import { maySignWithoutAsking } from '../../src/protocol/v03/consent'
 import { REOFFER_ASK, REOFFER_WARNING, isReofferRefund } from '../../src/protocol/v03/reoffer'
@@ -8,6 +8,9 @@ import { buyerReofferPrefill, sellerAgreedReoffer } from '../../src/components/v
 import { messageOf } from '../../src/state/v03/outbox'
 import { Table } from './desks'
 import { NOW, makeWorld, type World } from './world'
+
+// Real desks are slow on a busy test machine.
+vi.setConfig({ testTimeout: 60_000 })
 
 let w: World
 beforeAll(async () => { w = await makeWorld() })

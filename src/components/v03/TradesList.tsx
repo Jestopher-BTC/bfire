@@ -1,10 +1,17 @@
 import { Link } from 'react-router-dom'
 import type { TradeSummary } from '../../state/v03/desk'
 import { PriceAmount } from '../PriceAmount'
+import { CompletedTrades } from '../CompletedTrades'
 import { BackupPanel } from './BackupPanel'
 import { listingImage, listingTitle } from './offerTerms'
 import { useV03 } from './runtime'
 import { leftWords, viewerCopy, viewerStateOf } from './words'
+import {
+  V03_COMPLETED_OPEN_KEY,
+  isV03TradeCompleted,
+  newestFirst,
+  v03TradeActivityAt,
+} from '../../lib/tradesList'
 
 const DAY = 86_400
 
@@ -47,26 +54,28 @@ export function V03TradeRow({ summary, big = false }: { summary: TradeSummary; b
   )
 }
 
-const CLOSED = new Set(['settled', 'expired', 'ended'])
+function needsAction(summary: TradeSummary): boolean {
+  return viewerCopy(summary.record.role, viewerStateOf(summary)).stage.turn === 'you'
+}
 
 export function V03TradesList() {
   const runtime = useV03()
   if (!runtime.desk && runtime.trades.length === 0) return null
-  const open = runtime.trades.filter(({ trade }) => !CLOSED.has(trade.state))
-  const mine = open.filter((item) => viewerCopy(item.record.role, viewerStateOf(item)).stage.turn === 'you')
-  const theirs = open.filter((item) => !mine.includes(item))
-  const past = runtime.trades.filter(({ trade }) => CLOSED.has(trade.state))
-  const group = (title: string, rows: TradeSummary[], big = false) => rows.length ? (
-    <section className="trade-group">
-      <h2>{title}</h2>
-      {rows.map((summary) => <V03TradeRow key={summary.record.id} summary={summary} big={big} />)}
-    </section>
-  ) : null
+  const active = newestFirst(runtime.trades.filter((item) => !isV03TradeCompleted(item)), v03TradeActivityAt)
+  const completed = newestFirst(runtime.trades.filter((item) => isV03TradeCompleted(item)), v03TradeActivityAt)
   return (
     <div className="stack" data-v03-trades="true">
-      {group('Your turn', mine, true)}
-      {group('Waiting', theirs)}
-      {group('Finished', past)}
+      {active.length === 0 && completed.length > 0 ? <p className="muted" data-no-active-trades="true">No active trades</p> : null}
+      {active.length ? (
+        <section className="trade-group" data-active-trades="true">
+          {active.map((summary) => (
+            <V03TradeRow key={summary.record.id} summary={summary} big={needsAction(summary)} />
+          ))}
+        </section>
+      ) : null}
+      <CompletedTrades count={completed.length} storageKey={V03_COMPLETED_OPEN_KEY}>
+        {completed.map((summary) => <V03TradeRow key={summary.record.id} summary={summary} />)}
+      </CompletedTrades>
       <details className="v03-more" open={runtime.restoring || undefined}>
         <summary>Copies and restore</summary>
         <BackupPanel />

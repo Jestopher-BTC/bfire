@@ -79,5 +79,6 @@ describe('tester log upload settings', () => {
     await waitFor(() =>
       expect(JSON.parse(localStorage.getItem(TESTER_LOG_SETTINGS_KEY) ?? '{}')).toMatchObject({ enabled: true }),
     )
+    expect(screen.getByText(/Not sending: waiting for the first upload|Last sent /)).toBeTruthy()
   })
 })

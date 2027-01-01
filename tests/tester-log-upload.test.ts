@@ -13,6 +13,7 @@ import {
   TESTER_LOG_UPLOAD_QUEUE_CAP,
   flushTesterLogUpload,
   getTesterLogUploadSettings,
+  getTesterLogUploadStatus,
   installTesterLogUpload,
   resetTesterLogUploadForTests,
   setTesterLogUploadEnabled,
@@ -184,8 +185,47 @@ describe('tester log upload on Mutinynet', () => {
     }
     expect(testerLogUploadQueueSizeForTests()).toBeLessThanOrEqual(TESTER_LOG_UPLOAD_QUEUE_CAP)
     await expect(flushTesterLogUpload()).resolves.toBeUndefined()
-    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(1)
     await flushTesterLogUpload()
-    expect(fetchMock.mock.calls.length).toBeLessThanOrEqual(2)
+    expect(fetchMock.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(testerLogUploadQueueSizeForTests()).toBeGreaterThan(0)
+    expect(getTesterLogUploadStatus().lastError).toBeTruthy()
+  })
+
+  it('still uploads a catch-up sized payload that Chrome keepalive would reject', async () => {
+    setTesterLogUploadEnabled(true)
+    fetchMock.mockImplementation(async (_url: string, init?: { body?: string; keepalive?: boolean }) => {
+      const bytes = new TextEncoder().encode(String(init?.body ?? '')).length
+      if (init?.keepalive && bytes > 65_536) throw new TypeError('Failed to fetch')
+      return { ok: true, status: 200 }
+    })
+    for (let i = 0; i < 200; i += 1) {
+      diagLog('trade', 'v03-catch-up', {
+        inboxes: 1,
+        wraps: 21,
+        failed: 0,
+        types: Array.from({ length: 21 }, () => 'accept'),
+        i,
+      })
+    }
+    await flushTesterLogUpload()
+    expect(fetchMock).toHaveBeenCalled()
+    const body = String(fetchMock.mock.calls[0]?.[1]?.body ?? '')
+    expect(new TextEncoder().encode(body).length).toBeGreaterThan(65_536)
+    expect(fetchMock.mock.calls[0]?.[1]?.keepalive).toBe(false)
+    expect(getTesterLogUploadStatus().lastError).toBeNull()
+    expect(getTesterLogUploadStatus().lastSentAt).toBeGreaterThan(0)
+  })
+
+  it('drops only the secret entry and still uploads the rest', async () => {
+    setTesterLogUploadEnabled(true)
+    diagLog('trade', 'publish', { tradeId: 'trade-clean', note: 'ok' })
+    diagLog('trade', 'publish', { tradeId: 'trade-secret', leaked: FAKE_NSEC })
+    await flushTesterLogUpload()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const body = String(fetchMock.mock.calls[0]?.[1]?.body ?? '')
+    expect(body).toContain('trade-clean')
+    expect(body).not.toContain(FAKE_NSEC)
+    expect(testerLogPayloadContainsSecrets(body)).toBe(false)
   })
 })

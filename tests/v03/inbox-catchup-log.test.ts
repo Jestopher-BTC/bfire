@@ -71,7 +71,9 @@ describe('v0.3 inbox catch-up log', () => {
 
     const logged = exportDiagnosticLog().entries.filter((entry) => entry.event === 'v03-catch-up')
     expect(logged.length).toBeGreaterThan(0)
-    expect(logged[0]?.data).toMatchObject({ wraps: 1, inboxes: 1, types: ['accept'] })
+    expect(logged[0]?.data).toMatchObject({ wraps: 1, inboxes: 1, typeCounts: { accept: 1 } })
+    expect(logged[0]?.data).not.toHaveProperty('types')
+    expect(typeof logged[0]?.data?.tabId).toBe('string')
     expect(JSON.stringify(logged)).not.toContain(inbox)
     expect(exportDiagnosticLog().entries.some((entry) => entry.event === 'catch-up')).toBe(false)
   })

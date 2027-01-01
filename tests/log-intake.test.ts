@@ -94,6 +94,7 @@ describe('log intake service', () => {
       body: JSON.stringify({ deviceId: 'device-bbb-222', pad: 'x'.repeat(400) }),
     })
     expect(huge.status).toBe(413)
+    expect(await huge.json()).toMatchObject({ error: 'too large', reason: 'too-large' })
   })
 
   it('rejects bodies that still contain an nsec and rate-limits bursts', async () => {
@@ -107,8 +108,14 @@ describe('log intake service', () => {
       }),
     })
     expect(secret.status).toBe(400)
+    expect(await secret.json()).toMatchObject({ error: 'rejected', reason: 'secret' })
 
     const allowed = await fetch(`${base}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ deviceId: 'device-bbb-222', entries: [] }),
+    })
+    const second = await fetch(`${base}/v1/logs`, {
       method: 'POST',
       headers: { 'content-type': 'application/json', origin: ORIGIN },
       body: JSON.stringify({ deviceId: 'device-bbb-222', entries: [] }),
@@ -119,7 +126,29 @@ describe('log intake service', () => {
       body: JSON.stringify({ deviceId: 'device-bbb-222', entries: [] }),
     })
     expect(allowed.status).toBe(200)
+    expect(second.status).toBe(200)
     expect(limited.status).toBe(429)
+    expect(await limited.json()).toMatchObject({ error: 'rate limited', reason: 'device' })
+
+    const otherDevice = await fetch(`${base}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({ deviceId: 'device-ccc-444', entries: [] }),
+    })
+    expect(otherDevice.status).toBe(200)
+  })
+
+  it('accepts a redacted secret field name and still rejects an nsec value', async () => {
+    await start()
+    const redacted = await fetch(`${base}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: ORIGIN },
+      body: JSON.stringify({
+        deviceId: 'device-redact-1',
+        entries: [{ data: { arkSecretHex: '[redacted]' } }],
+      }),
+    })
+    expect(redacted.status).toBe(200)
   })
 
   it('deletes day folders older than the retention window', async () => {

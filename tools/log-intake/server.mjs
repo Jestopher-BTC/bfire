@@ -115,7 +115,8 @@ function collectTradeIds(payload) {
 }
 
 function payloadLooksSecret(text) {
-  return NSEC_RE.test(text) || /"?(nsec|secretHex|arkSecretHex|tradeSecretHex|mnemonic|seedPhrase)"?\s*:/i.test(text)
+  if (NSEC_RE.test(text)) return true
+  return /"?(nsec|secretHex|arkSecretHex|tradeSecretHex|buyerSecret|sellerSecret|mnemonic|seedPhrase)"?\s*:\s*"(?!\[redacted\])[^"]+"/i.test(text)
 }
 
 async function listDays(dataDir) {
@@ -169,6 +170,8 @@ export function createLogIntakeServer(options = {}) {
   const rateLimit = options.rateLimit ?? envInt('RATE_LIMIT', DEFAULT_RATE_LIMIT)
   const rateWindowMs = options.rateWindowMs ?? envInt('RATE_WINDOW_MS', DEFAULT_RATE_WINDOW_MS)
   const hits = new Map()
+  const deviceHits = new Map()
+  const ipRateLimit = options.ipRateLimit ?? envInt('IP_RATE_LIMIT', rateLimit * 4)
 
   const pruneTimer = setInterval(() => {
     void pruneRetention(dataDir, retentionDays)
@@ -180,48 +183,63 @@ export function createLogIntakeServer(options = {}) {
     for (const [ip, slot] of hits) {
       if (now - slot.start >= rateWindowMs) hits.delete(ip)
     }
+    for (const [device, slot] of deviceHits) {
+      if (now - slot.start >= rateWindowMs) deviceHits.delete(device)
+    }
   }, rateWindowMs)
   rateTimer.unref()
 
-  function allowRate(ip) {
+  function allowSlot(map, key, limit) {
     const now = Date.now()
-    const slot = hits.get(ip)
+    const slot = map.get(key)
     if (!slot || now - slot.start >= rateWindowMs) {
-      hits.set(ip, { start: now, count: 1 })
+      map.set(key, { start: now, count: 1 })
       return true
     }
     slot.count += 1
-    return slot.count <= rateLimit
+    return slot.count <= limit
+  }
+
+  function allowRate(ip) {
+    return allowSlot(hits, ip, ipRateLimit)
+  }
+
+  function allowDeviceRate(deviceId) {
+    return allowSlot(deviceHits, deviceId, rateLimit)
   }
 
   async function handlePostLogs(request, response) {
     if (!originAllowed(request, allowedOrigin)) {
-      return json(response, 403, { error: 'origin not allowed' })
+      return json(response, 403, { error: 'origin not allowed', reason: 'origin' })
     }
     const ip = clientIp(request)
-    if (!allowRate(ip)) return json(response, 429, { error: 'rate limited' })
+    if (!allowRate(ip)) return json(response, 429, { error: 'rate limited', reason: 'ip' })
     const contentType = String(request.headers['content-type'] ?? '')
     if (!contentType.toLowerCase().includes('application/json')) {
-      return json(response, 415, { error: 'expected application/json' })
+      return json(response, 415, { error: 'expected application/json', reason: 'content-type' })
     }
     let text
     try {
       text = await readBody(request, maxBody)
     } catch (error) {
-      return json(response, error.status === 413 ? 413 : 400, { error: 'invalid body' })
+      return json(response, error.status === 413 ? 413 : 400, {
+        error: error.status === 413 ? 'too large' : 'invalid body',
+        reason: error.status === 413 ? 'too-large' : 'invalid-body',
+      })
     }
-    if (payloadLooksSecret(text)) return json(response, 400, { error: 'rejected' })
+    if (payloadLooksSecret(text)) return json(response, 400, { error: 'rejected', reason: 'secret' })
     let payload
     try {
       payload = JSON.parse(text)
     } catch {
-      return json(response, 400, { error: 'invalid json' })
+      return json(response, 400, { error: 'invalid json', reason: 'invalid-json' })
     }
     if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
-      return json(response, 400, { error: 'invalid json' })
+      return json(response, 400, { error: 'invalid json', reason: 'invalid-json' })
     }
     const deviceId = safeDeviceId(payload.deviceId)
-    if (!deviceId) return json(response, 400, { error: 'deviceId required' })
+    if (!deviceId) return json(response, 400, { error: 'deviceId required', reason: 'device-id' })
+    if (!allowDeviceRate(deviceId)) return json(response, 429, { error: 'rate limited', reason: 'device' })
     const tradeIds = collectTradeIds(payload)
     const day = dayStamp()
     const dir = join(dataDir, day)

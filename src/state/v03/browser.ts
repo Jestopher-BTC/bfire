@@ -9,6 +9,7 @@ import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { BondService } from '../../ark/bondEscrow1/service'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
 import { diagLog } from '../../lib/diagLog'
+import { currentTabId } from '../../lib/tabId'
 import { v03ActionPhase } from '../../lib/relayAction'
 import { noteV03RelayAction } from '../../lib/v03RelayAction'
 import { onRelayReconnect, publishV03Event, queryEvents, subscribeEvents } from '../../nostr/relays'
@@ -123,12 +124,22 @@ export function browserDesk(input: { user: string; seedHex: string; wallet: Mana
   return new Desk(parts)
 }
 
+const CATCH_UP_LOG_MS = 5 * 60_000
+let activeDeskStop: (() => void) | null = null
+
+function catchUpLogKey(inboxes: number, wraps: number, failed: number, typeCounts: Record<string, number>): string {
+  return JSON.stringify({ inboxes, wraps, failed, typeCounts })
+}
+
 /** Runs the desk while the app is open. Call the result to stop it. */
 export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}): () => void {
+  activeDeskStop?.()
   const seen = new Set<string>()
   const open = new Map<string, () => void>()
   let stopped = false
   let busy = false
+  let lastCatchUpLogAt = 0
+  let lastCatchUpLogKey = ''
 
   const take = (wrap: NostrEvent) => {
     if (seen.has(wrap.id)) return
@@ -147,7 +158,7 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     let wraps = 0
     let queried = 0
     let failed = 0
-    const types: string[] = []
+    const typeCounts: Record<string, number> = {}
     for (const { key, relays } of inboxes) {
       if (stopped || relays.length === 0) continue
       queried += 1
@@ -156,7 +167,7 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
         wraps += found.length
         for (const wrap of found) {
           const type = await desk.wrapType?.(wrap)
-          if (type) types.push(type)
+          if (type) typeCounts[type] = (typeCounts[type] ?? 0) + 1
           take(wrap)
         }
       } catch (error) {
@@ -165,7 +176,13 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
       }
     }
     // The v0.2 `catch-up` line walks the trade key. This is the v0.3 inbox walk.
-    diagLog('trade', 'v03-catch-up', { inboxes: queried, wraps, failed, types }, failed ? 'warn' : 'info')
+    const key = catchUpLogKey(queried, wraps, failed, typeCounts)
+    const now = Date.now()
+    if (key !== lastCatchUpLogKey || now - lastCatchUpLogAt >= CATCH_UP_LOG_MS) {
+      lastCatchUpLogKey = key
+      lastCatchUpLogAt = now
+      diagLog('trade', 'v03-catch-up', { inboxes: queried, wraps, failed, typeCounts, tabId: currentTabId() }, failed ? 'warn' : 'info')
+    }
   }
   const listen = async () => {
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.
@@ -201,10 +218,13 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
   const stopReconnect = onRelayReconnect(() => {
     void turn()
   })
-  return () => {
+  const stop = () => {
     stopped = true
     clearInterval(timer)
     stopReconnect()
     open.forEach((close) => close())
+    if (activeDeskStop === stop) activeDeskStop = null
   }
+  activeDeskStop = stop
+  return stop
 }

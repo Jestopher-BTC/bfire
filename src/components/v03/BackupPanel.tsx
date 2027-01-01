@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useV03 } from './runtime'
+import { saveCopyFile } from './SaveCopyCard'
 
 /** A dismissed file picker can deliver a click to the button underneath. Ignore that click. */
 const PICKER_DISMISS_MS = 800
@@ -25,17 +26,10 @@ export function BackupPanel() {
   async function download() {
     setError('')
     try {
-      const text = await runtime.saveBackup()
-      const blob = new Blob([text], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'bfire-v03-backup.json'
-      link.click()
-      URL.revokeObjectURL(url)
-      setNote('Backup saved.')
+      await saveCopyFile(runtime.saveBackup)
+      setNote('Copy saved.')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The backup could not be saved')
+      setError(caught instanceof Error ? caught.message : 'The copy could not be saved')
     }
   }
 
@@ -57,31 +51,31 @@ export function BackupPanel() {
     setError('')
     try {
       await runtime.restoreBackup(await file.text())
-      setNote('Backup restored. Keep this app open while the copies are read.')
+      setNote('Copy opened. Keep BFire open while it finds the rest.')
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The backup could not be restored')
+      setError(caught instanceof Error ? caught.message : 'The copy could not be opened')
     }
   }
 
   function restoreFromSeed() {
     if (Date.now() - pickerClosedAt.current < PICKER_DISMISS_MS) return
     void runtime.restoreFromSeed()
-      .then(() => setNote('Reading copies from the relays.'))
+      .then(() => setNote('Finding your trades. Keep BFire open.'))
       .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Restore failed'))
   }
 
   return (
     <section className="panel stack" data-v03-backup="true">
-      <h2>v0.3 backup and restore</h2>
+      <h2>Copies and restore</h2>
       <p className="muted">
-        Make a new backup after each lock and each change of the terms. A restore from the seed alone reads copies on the same relays.
-        Finish any v0.2 funding that is in progress first. After a restore, a trade that is not locked must start again.
+        BFire keeps a locked online copy of your trades by itself. A file is a second copy, in case the online one is not complete.
+        Use BFire on one device at a time. After a restore, a trade that was not locked must start again.
       </p>
       <button type="button" className="primary tap" onClick={() => void download()} disabled={!runtime.desk}>
-        Save a backup
+        Save a copy
       </button>
       <label>
-        Restore from a backup file
+        Restore from a saved file
         <input
           ref={fileInput}
           type="file"
@@ -90,7 +84,7 @@ export function BackupPanel() {
         />
       </label>
       <button type="button" className="ghost tap" onClick={restoreFromSeed} disabled={!runtime.desk}>
-        Restore from this seed
+        Find my trades online
       </button>
       {runtime.restoring ? (
         <>

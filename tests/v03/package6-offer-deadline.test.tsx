@@ -132,9 +132,9 @@ describe('buyer offer deadline', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    await user.click(screen.getByRole('button', { name: 'Review the terms' }))
+    await user.click(screen.getByRole('button', { name: 'Review my offer' }))
     expect(await screen.findByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeTruthy()
-    expect(screen.queryByText('Check these terms before you offer')).toBeNull()
+    expect(screen.queryByText('You put in')).toBeNull()
   })
 
   it('lets the buyer review when the desk can renew old coins', async () => {
@@ -149,8 +149,8 @@ describe('buyer offer deadline', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    await user.click(screen.getByRole('button', { name: 'Review the terms' }))
-    expect(await screen.findByText('Check these terms before you offer')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Review my offer' }))
+    expect(await screen.findByText('You put in')).toBeTruthy()
     expect(screen.queryByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeNull()
   })
 })

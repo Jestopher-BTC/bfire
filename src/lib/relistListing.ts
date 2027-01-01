@@ -21,7 +21,7 @@ export async function relistListing(
   wallet?: { getVtxos(): Promise<TimedCoin[]> } | null,
 ): Promise<Listing> {
   if (listing.sample) {
-    throw new Error('Sample listings stay on this phone and cannot be listed again on relays.')
+    throw new Error('Sample listings stay on this device and cannot be listed again on relays.')
   }
   if (!session.pubkey || listing.pubkey !== session.pubkey) {
     throw new Error('Only the seller can list this item again.')

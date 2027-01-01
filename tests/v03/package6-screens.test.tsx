@@ -273,12 +273,18 @@ describe('package 6 screens', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(screen.queryByText('Check these terms before you offer')).toBeNull()
-    await user.click(screen.getByRole('button', { name: 'Review the terms' }))
-    expect(await screen.findByText('Check these terms before you offer')).toBeTruthy()
+    expect(screen.queryByText('You put in')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Review my offer' }))
+    expect(await screen.findByText('You put in')).toBeTruthy()
+    // Section 7: the release, the refund, the last day with its result, and the third party.
+    expect(screen.getByText('If it goes well')).toBeTruthy()
+    expect(screen.getByText('If you both cancel')).toBeTruthy()
+    expect(screen.getByText(/you both lose what you put in/)).toBeTruthy()
+    expect(screen.getByText(/Arkade, a Bitcoin payment network/)).toBeTruthy()
+    expect(screen.getByText(/without asking again/)).toBeTruthy()
     expect(desk.offer).not.toHaveBeenCalled()
     desk.offer.mockResolvedValue('aa'.repeat(32))
-    await user.click(screen.getByRole('button', { name: 'Send this offer' }))
+    await user.click(screen.getByRole('button', { name: 'Send offer' }))
     expect(desk.offer).toHaveBeenCalledOnce()
   })
 
@@ -286,9 +292,9 @@ describe('package 6 screens', () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(summary({ role: 'seller', state: 'offered' }))
     renderTrade()
-    expect(await screen.findByRole('heading', { name: 'Terms' })).toBeTruthy()
+    expect(await screen.findByText('You put in')).toBeTruthy()
     expect(desk.accept).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Accept' }))
+    await user.click(screen.getByRole('button', { name: 'Accept the offer' }))
     expect(desk.accept).toHaveBeenCalledOnce()
   })
 
@@ -296,28 +302,27 @@ describe('package 6 screens', () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'accepted', lockApproved: false }))
     renderTrade()
-    expect(await screen.findByText(/answered after the offer expired/)).toBeTruthy()
+    expect(await screen.findByText(/Your offer had ended/)).toBeTruthy()
     expect(desk.approveLock).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Review the terms again' }))
-    await user.click(screen.getByRole('button', { name: 'I still agree to lock' }))
+    expect(screen.getByText('You put in')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Yes, start the trade' }))
     expect(desk.approveLock).toHaveBeenCalledOnce()
   })
 
   it('shows record.fault in plain words', async () => {
     desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'accepted', fault: 'The operator did not answer' }))
     renderTrade()
-    expect(await screen.findByText(/This trade has a problem: The operator did not answer/)).toBeTruthy()
+    expect(await screen.findByText(/BFire tries again by itself/)).toBeTruthy()
   })
 
   it('does not approve a proposal until the amounts are shown', async () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'locked', place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }))
     renderTrade()
-    expect(await screen.findByText(/This settlement ends the trade/)).toBeTruthy()
+    expect(await screen.findByText(/this ends the trade. You cannot undo it/)).toBeTruthy()
     expect(desk.approve).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Review and approve' }))
-    expect(screen.getByText('Approve this proposal')).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Approve' }))
+    expect(screen.getByText('You get')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Agree and end the trade' }))
     expect(desk.approve).toHaveBeenCalledOnce()
   })
 
@@ -325,7 +330,7 @@ describe('package 6 screens', () => {
     runtime.backupNeeded = true
     desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'locked', place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }))
     renderTrade()
-    expect(await screen.findByText('v0.3 backup and restore')).toBeTruthy()
+    expect(await screen.findByText(/Save a copy of this trade/)).toBeTruthy()
     // The effect can run after the panel shows.
     await waitFor(() => expect(runtime.markBackupNeeded).toHaveBeenCalled())
   })
@@ -334,7 +339,7 @@ describe('package 6 screens', () => {
     const user = userEvent.setup()
     runtime.restoring = true
     render(<BackupPanel />)
-    await user.click(screen.getByRole('button', { name: 'Restore from this seed' }))
+    await user.click(screen.getByRole('button', { name: 'Find my trades online' }))
     expect(runtime.restoreFromSeed).toHaveBeenCalledOnce()
     await user.click(screen.getByRole('button', { name: 'Finish restore' }))
     expect(runtime.finishRestore).toHaveBeenCalledOnce()

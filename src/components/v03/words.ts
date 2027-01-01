@@ -1,10 +1,30 @@
-import { formatWhen } from '../../lib/format'
-import type { Allocation, Role } from '../../protocol/v03/types'
-import type { Proposal, Trade } from '../../protocol/v03/trade'
-import type { Place } from '../../state/v03/record'
+import type { Role } from '../../protocol/v03/types'
+import type { Trade } from '../../protocol/v03/trade'
+import type { TradeRecord } from '../../state/v03/record'
+import { deliveryOf, handOverOf, otherRole, stageOf, type Stage, type ViewerState } from './stage'
 
+export type { ViewerState } from './stage'
+
+/** A day and a time that a person can put in a calendar. */
 export function whenWords(unix: number): string {
-  return formatWhen(unix)
+  return new Date(unix * 1000).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+export function leftWords(until: number, now: number): string {
+  const left = until - now
+  if (left <= 0) return 'The time is up.'
+  const hours = Math.floor(left / 3600)
+  if (hours < 1) return 'Less than 1 hour left.'
+  if (hours < 48) return `${hours} ${hours === 1 ? 'hour' : 'hours'} left.`
+  return `${Math.floor(hours / 24)} days left.`
+}
+
+/** A failed step in plain words. The first line never says that money moved, because only the contract can show that. */
+export function errorWords(message: string): string {
+  if (/fetch|network|timeout|timed out|socket|did not answer|unavailable|relay/i.test(message)) {
+    return 'BFire could not finish that step. Check your connection, then try again.'
+  }
+  return message
 }
 
 export function lastSafeLockWords(lastLockTime: number, now: number): string {
@@ -19,28 +39,14 @@ export function deadlineWords(deadline: number, now: number): string {
   return `Settle before ${whenWords(deadline)}. After that, all locked funds go to the fallback and neither trader gets them.`
 }
 
+/** A fault of the automatic part. It tries again by itself, so the user needs the meaning and not the internal text. */
 export function faultWords(fault: string | undefined): string | null {
-  if (!fault) return null
-  return `This trade has a problem: ${fault}`
-}
-
-export function otherRole(role: Role): Role {
-  return role === 'buyer' ? 'seller' : 'buyer'
-}
-
-/** Snapshot the copy helper reads. Screens pass trade + record facts; they do not invent strings. */
-export interface ViewerState {
-  state: string
-  reason: string | null
-  lockApproved?: boolean
-  conflict?: boolean
-  placeKind?: Place['kind']
-  leaving?: { operatorGone: boolean }
-  operatorAway?: boolean
-  signedPayout?: boolean
-  proposals?: readonly Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>[]
-  refund?: Allocation | null
-  release?: Allocation | null
+  // The page shows an unsent step by itself (see unsentSince).
+  if (!fault || /message was not sent/i.test(fault)) return null
+  if (/fee wallet/i.test(fault)) return 'BFire needs a little Bitcoin for fees before it can finish this step.'
+  if (/more than one lock|cannot explain/i.test(fault)) return 'BFire found something that it cannot explain, so it stopped. Save a copy of this trade and ask for help.'
+  if (/copy/i.test(fault)) return 'The backup of this trade is not complete. Save a copy of it now.'
+  return 'The last step did not finish. BFire tries again by itself.'
 }
 
 export interface TermsLabels {
@@ -56,151 +62,41 @@ export interface TermsLabels {
 }
 
 export interface ViewerCopy {
+  stage: Stage
+  /** One line for the trade page and the trades list. */
   status: string
-  list: string
-  lockWait: string | null
-  lateLock: string | null
-  notification: { title: string; body: string }
   terms: TermsLabels
 }
 
 export function viewerStateOf(input: {
-  trade: Pick<Trade, 'state' | 'reason' | 'conflict' | 'proposals' | 'agreement' | 'profile'>
-  record: {
-    lockApproved: boolean
-    place: Place
-    leaving?: { operatorGone: boolean }
-    operatorAway?: number
-    signedPayout?: { output: string; buyer: number; seller: number }
-  }
+  trade: Pick<Trade, 'state' | 'reason' | 'conflict' | 'proposals' | 'agreement' | 'profile' | 'offer'>
+  record: TradeRecord
 }): ViewerState {
-  const agreement = input.trade.agreement
+  const { trade, record } = input
+  const agreement = trade.agreement
+  const delivery = deliveryOf(record, trade as Trade)
   return {
-    state: input.trade.state,
-    reason: input.trade.reason,
-    lockApproved: input.record.lockApproved,
-    conflict: input.trade.conflict,
-    placeKind: input.record.place.kind,
-    leaving: input.record.leaving,
-    operatorAway: input.record.operatorAway !== undefined,
-    signedPayout: Boolean(input.record.signedPayout),
-    proposals: input.trade.proposals,
-    refund: agreement ? input.trade.profile.refund(agreement) : null,
-    release: agreement ? input.trade.profile.release(agreement) : null,
+    state: trade.state,
+    reason: trade.reason,
+    lockApproved: record.lockApproved,
+    conflict: trade.conflict,
+    restored: record.restored,
+    placeKind: record.place.kind,
+    leaving: record.leaving,
+    signedPayout: Boolean(record.signedPayout),
+    paid: record.place.kind === 'settled' ? record.place.allocation : null,
+    proposals: trade.proposals,
+    refund: agreement ? trade.profile.refund(agreement) : null,
+    release: agreement ? trade.profile.release(agreement) : null,
+    handOver: handOverOf(trade),
+    hasPlace: delivery.details.length > 0,
+    sent: Boolean(delivery.handoff),
+    arrived: Boolean(delivery.arrived),
   }
-}
-
-function sameAllocation(a: Allocation | null | undefined, b: Allocation | null | undefined): boolean {
-  return Boolean(a && b && a.buyer === b.buyer && a.seller === b.seller)
-}
-
-function them(role: Role): string {
-  return otherRole(role)
-}
-
-function proposalStatus(role: Role, state: ViewerState): string | null {
-  const open = (state.proposals ?? []).filter((item) => !item.rejected)
-  if (open.length === 0) return null
-  const incoming = open.find((item) => item.from !== role && !item.approved)
-  if (incoming) {
-    if (incoming.action.kind === 'settle') {
-      const refund = sameAllocation(incoming.action.allocation, state.refund)
-      return refund
-        ? `The ${incoming.from} asked for a refund. Review and approve or reject.`
-        : `The ${incoming.from} proposed a payout. Review and approve or reject.`
-    }
-    return `The ${incoming.from} proposed a change. Review and approve or reject.`
-  }
-  const mine = open.find((item) => item.from === role && !item.approved)
-  if (mine) {
-    if (mine.action.kind === 'settle' && sameAllocation(mine.action.allocation, state.refund)) {
-      return `Waiting for the ${them(role)} to answer your refund request.`
-    }
-    return `Waiting for the ${them(role)} to answer your proposal.`
-  }
-  if (open.some((item) => item.approved)) return 'The proposal is approved. Waiting for the contract.'
-  return null
-}
-
-function lockWaitWords(role: Role, state: ViewerState): string | null {
-  if (state.state === 'offered') {
-    return role === 'seller'
-      ? 'The funds stay unlocked until you accept.'
-      : 'The funds stay unlocked until the seller accepts.'
-  }
-  if (state.state !== 'accepted') return null
-  if (state.conflict) {
-    return role === 'seller'
-      ? 'You sent two different agreements. Start a new trade.'
-      : 'The seller sent two different agreements. Start a new trade.'
-  }
-  if (state.lockApproved === false) {
-    return role === 'buyer'
-      ? 'Waiting for your approval before the lock.'
-      : 'Waiting for the buyer to confirm the terms before the lock.'
-  }
-  return 'The funds lock after both sides are ready. Keep this app open.'
-}
-
-function statusWords(role: Role, state: ViewerState): string {
-  if (state.state === 'offered') {
-    return role === 'seller'
-      ? 'The buyer sent an offer. Accept or reject it.'
-      : 'Waiting for the seller to answer your offer.'
-  }
-  if (state.state === 'accepted') {
-    if (state.lockApproved === false) {
-      return role === 'buyer'
-        ? 'Check the terms again before the funds lock.'
-        : 'You accepted. Waiting for the buyer to confirm the terms before the funds lock.'
-    }
-    return role === 'seller'
-      ? 'You accepted the terms. The funds are not locked yet.'
-      : 'The seller accepted the terms. The funds are not locked yet.'
-  }
-  if (state.state === 'locked') {
-    const proposal = proposalStatus(role, state)
-    if (proposal) return proposal
-    if (state.leaving?.operatorGone) return 'The operator is gone. This trade is publishing on Bitcoin.'
-    if (state.leaving) return 'This trade is publishing on Bitcoin.'
-    if (state.placeKind === 'published' || state.placeKind === 'swept') {
-      return state.signedPayout
-        ? 'You signed the payout. The funds are on Bitcoin.'
-        : 'The funds are on Bitcoin.'
-    }
-    if (state.operatorAway) return 'The operator is not answering. The funds are still locked.'
-    return 'The funds are locked.'
-  }
-  if (state.state === 'settled') return 'The funds are paid out. This trade is finished.'
-  if (state.state === 'expired') return 'The deadline passed. The fallback took the funds.'
-  if (state.state === 'ended' && state.reason === 'rejected') {
-    return role === 'seller'
-      ? 'This trade ended because you declined the offer, or the buyer withdrew it.'
-      : 'This trade ended because the seller declined the offer, or you withdrew it.'
-  }
-  if (state.state === 'ended' && state.reason === 'lapsed') return 'This trade ended because time ran out before the funds locked.'
-  if (state.state === 'ended') return 'This trade has ended.'
-  return 'This trade is open.'
-}
-
-function notificationWords(role: Role, state: ViewerState, status: string): { title: string; body: string } {
-  if (state.state === 'offered' && role === 'seller') {
-    return { title: 'New offer', body: 'A buyer sent an offer. Review and accept or reject.' }
-  }
-  if (state.state === 'offered' && role === 'buyer') {
-    return { title: 'Offer sent', body: 'Waiting for the seller to answer your offer.' }
-  }
-  if (state.state === 'locked') {
-    const incoming = (state.proposals ?? []).find((item) => !item.rejected && item.from !== role && !item.approved)
-    if (incoming) {
-      return { title: 'Trade update', body: status }
-    }
-  }
-  return { title: 'Trade update', body: status }
 }
 
 export function termsLabels(role: Role): TermsLabels {
-  const counterpart = them(role)
+  const counterpart = otherRole(role)
   return {
     youLock: 'You lock',
     price: 'Price',
@@ -214,71 +110,15 @@ export function termsLabels(role: Role): TermsLabels {
   }
 }
 
-/** Role-aware copy for every v0.3 trade surface: status, list, lock wait, terms, notifications. */
+/** Role-aware copy for every v0.3 trade surface. */
 export function viewerCopy(role: Role, state: ViewerState): ViewerCopy {
-  const status = statusWords(role, state)
-  return {
-    status,
-    list: status,
-    lockWait: lockWaitWords(role, state),
-    lateLock: role === 'buyer' && state.state === 'accepted' && state.lockApproved === false
-      ? 'The seller answered after the offer expired. Check the terms again before the funds lock.'
-      : null,
-    notification: notificationWords(role, state, status),
-    terms: termsLabels(role),
-  }
-}
-
-/** Status line for a viewer. Kept so list rows and the trade screen share one helper. */
-export function stateWords(role: Role, state: ViewerState): string {
-  return viewerCopy(role, state).status
-}
-
-export function allocationWords(role: Role, allocation: Allocation): string {
-  const mine = role === 'buyer' ? allocation.buyer : allocation.seller
-  const theirs = role === 'buyer' ? allocation.seller : allocation.buyer
-  return `You get ${mine} sats. The ${them(role)} gets ${theirs} sats.`
-}
-
-export function releasePreviewWords(role: Role, allocation: Allocation): string {
-  return `New release: ${allocationWords(role, allocation)}`
+  const stage = stageOf(role, state)
+  return { stage, status: stage.headline, terms: termsLabels(role) }
 }
 
 export function listingDepositDiffWords(role: Role, side: Role, offered: number, listed: number): string {
   const label = side === role ? 'Your deposit' : `The ${side} deposit`
   return `${label} is ${offered} sats. The listing asks ${listed} sats.`
-}
-
-export function arrivedWords(role: Role): string {
-  return role === 'buyer' ? 'You marked the item as received.' : 'The buyer marked the item as received.'
-}
-
-export function earlyPayoutHelpWords(role: Role, dust: number): string {
-  const deposit = role === 'seller' ? 'your deposit' : 'the seller deposit'
-  const paid = role === 'seller' ? 'already paid to you' : 'already paid to the seller'
-  return `The trade continues. An early payout must be at least ${dust} sats and less than ${deposit}. Enter the new total ${paid}.`
-}
-
-export function amendChangeWords(input: {
-  role: Role
-  priceFrom?: number
-  priceTo?: number
-  depositFrom?: number
-  depositTo?: number
-  paidNow: number
-  deadlineMoved: boolean
-}): string[] {
-  const depositLabel = input.role === 'buyer' ? 'Your deposit' : 'Buyer deposit'
-  return [
-    input.priceFrom !== undefined && input.priceTo !== undefined && input.priceFrom !== input.priceTo
-      ? `Price ${input.priceFrom} → ${input.priceTo} sats.`
-      : '',
-    input.depositFrom !== undefined && input.depositTo !== undefined && input.depositFrom !== input.depositTo
-      ? `${depositLabel} ${input.depositFrom} → ${input.depositTo} sats.`
-      : '',
-    input.paidNow ? `Early payout now: ${input.paidNow} sats. A later refund does not return that payout.` : '',
-    input.deadlineMoved ? 'Deadline moves later.' : '',
-  ].filter(Boolean)
 }
 
 /** True when a string talks about the viewer's own role as if they were someone else. */

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { Link } from 'react-router-dom'
 import { useAppState } from '../../state/AppState'
 import { browserDesk, runDesk } from '../../state/v03/browser'
 import type { Desk, TradeSummary } from '../../state/v03/desk'
@@ -14,6 +15,7 @@ import { markV03BackupSaved } from '../../lib/v03Backup'
 import { setV03OpenTradeCount, v03OpenTradesMarked, v03OpenWorkCount } from '../../lib/v03OpenTrades'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
+import { alertForTrades } from './alerts'
 
 export interface V03RuntimeValue {
   desk: Desk | null
@@ -140,17 +142,28 @@ export function V03Runtime() {
   return <V03Banners />
 }
 
+/** One failed request is not news after the next good minute. */
+const FAULT_SEC = 60
+let faultSince = { text: '', at: 0 }
+
+function freshFault(fault: string): string {
+  const now = Date.now() / 1000
+  if (fault !== faultSince.text) faultSince = { text: fault, at: now }
+  return fault && now - faultSince.at < FAULT_SEC ? fault : ''
+}
+
 async function sync(desk: Desk, user: string, seedHex: string, relays: string[]) {
   await desk.clearHalfStartedRestore?.()
   const trades = await desk.list()
   const restoring = await desk.restoring()
   setV03OpenTradeCount(user, v03OpenWorkCount(trades.filter(({ record }) => !record.closed).length, restoring))
   setReservedV03Coins(await desk.reserved())
+  alertForTrades(user, trades)
   publish({
     ...helpers(desk, user, seedHex),
     desk,
     trades,
-    fault: current.fault,
+    fault: freshFault(current.fault),
     restoring,
     backupNeeded: current.backupNeeded,
     user,
@@ -215,21 +228,18 @@ export function bindV03RuntimeForTests(next: V03RuntimeValue): void {
 
 function V03Banners() {
   const runtime = useV03()
-  if (!runtime.desk) return runtime.fault ? <p className="error">{runtime.fault}</p> : null
+  if (!runtime.fault && !runtime.restoring) return null
   return (
     <div className="v03-banners">
-      <p className="notice" data-v03-one-device="true">
-        Use this wallet on one device at a time. A second phone can lock the same coins.
-      </p>
-      {runtime.fault ? <p className="error" data-v03-runtime-fault="true">{runtime.fault}</p> : null}
-      {runtime.backupNeeded ? (
-        <p className="notice" data-v03-backup-prompt="true">
-          Make a new backup now. The seed alone does not bring back every signature after a lock or a change of the terms.
-        </p>
+      {runtime.fault ? (
+        <div className="notice" role="status" data-v03-runtime-fault="true">
+          <p>BFire had a problem with your trades. It tries again by itself.</p>
+          <details><summary>Details for support</summary><p className="break">{runtime.fault}</p></details>
+        </div>
       ) : null}
       {runtime.restoring ? (
-        <p className="notice" data-v03-restoring="true">
-          Restore is reading copies from the relays. Keep this app open. Then finish the restore.
+        <p className="notice" role="status" data-v03-restoring="true">
+          Finding your trades. Keep BFire open here, and close it on your other devices. <Link to="/trades">See progress</Link>
         </p>
       ) : null}
     </div>

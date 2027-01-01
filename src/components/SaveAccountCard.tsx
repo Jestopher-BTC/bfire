@@ -19,7 +19,7 @@ export function SaveAccountCard() {
   return (
     <article className="panel stack save-account" data-save-account="true">
       <h2>Save your account</h2>
-      <p>If you lose this phone, your recovery key is the only way back in. {RECOVERY_KEY_BACKUP_TIP}</p>
+      <p>If you lose this device, your recovery key is the only way back in. {RECOVERY_KEY_BACKUP_TIP}</p>
       <p>
         <strong>Never give it to anyone.</strong> BFire will never ask for it.
       </p>

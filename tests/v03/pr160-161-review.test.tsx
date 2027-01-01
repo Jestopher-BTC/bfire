@@ -127,9 +127,9 @@ describe('review of #160 and #161', () => {
     expect(crashed).toBeNull()
     expect(published).toBeLessThan(20)
     expect(errors.some((item) => String(item).includes('Maximum update depth'))).toBe(false)
-    expect(screen.getByText(/Make a new backup now/)).toBeTruthy()
+    expect(screen.getByText(/Save a copy of this trade/)).toBeTruthy()
     await act(async () => { await runtime.saveBackup(); await new Promise((resolve) => setTimeout(resolve, 100)) })
-    expect(screen.queryByText(/Make a new backup now/)).toBeNull()
+    expect(screen.queryByText(/Save a copy of this trade/)).toBeNull()
   }, 60_000)
 
   it('runs the Sell listing through offer, accept, lock, a delivery address, the locked screen and release', async () => {
@@ -185,8 +185,8 @@ describe('review of #160 and #161', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('The funds are locked.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release' })).toBeTruthy()
+    expect(await screen.findByText('The money is locked. Waiting for the seller to send it')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /pay the seller/ })).toBeNull()
     await t.buyer.desk.release(id)
     await t.run(t.both('settled'))
     expect(await t.buyer.state()).toBe('settled')

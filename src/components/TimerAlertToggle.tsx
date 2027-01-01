@@ -33,13 +33,13 @@ export function TimerAlertToggle({ compact = false }: { compact?: boolean }) {
     }
     setTimerAlertsEnabled(true)
     setEnabled(true)
-    setStatus('Low-timer alerts are on for this phone.')
+    setStatus('Low-timer alerts are on for this device.')
   }
 
   if (!supported) {
     return (
       <p className="muted">
-        This browser can’t show phone alerts. Add a calendar reminder on a locked trade so your phone still warns you
+        This browser can’t show alerts. Add a calendar reminder on a locked trade so your device still warns you
         before the deadline.
       </p>
     )
@@ -53,7 +53,7 @@ export function TimerAlertToggle({ compact = false }: { compact?: boolean }) {
       {status ? <p className="muted">{status}</p> : null}
       {!compact ? (
         <p className="muted">
-          BFire can warn you on this phone while the app is open. For a warning days later, add the deadline to your
+          BFire can warn you on this device while the app is open. For a warning days later, add the deadline to your
           calendar.
         </p>
       ) : null}

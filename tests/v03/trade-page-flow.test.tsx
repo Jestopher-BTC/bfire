@@ -1,0 +1,200 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { BtcPriceProvider } from '../../src/state/BtcPrice'
+import { V03TradeScreen } from '../../src/components/v03/TradeScreen'
+import { bindV03RuntimeForTests, type V03RuntimeValue } from '../../src/components/v03/runtime'
+import { bondParams } from '../../src/ark/bondEscrow1/terms'
+import { CHAT_EXT, DELIVERY_EXT } from '../../src/protocol/v03/ext'
+import { Table } from './desks'
+import { makeWorld, type World } from './world'
+
+vi.setConfig({ testTimeout: 120_000 })
+
+const pool = vi.hoisted(() => ({ open: true }))
+vi.mock('../../src/nostr/relays', async (original) => ({
+  ...(await original<typeof import('../../src/nostr/relays')>()),
+  currentRelayPool: () => ({ listConnectionStatus: () => new Map([['wss://a.example', pool.open]]) }),
+}))
+
+let w: World
+beforeAll(async () => { w = await makeWorld() })
+beforeEach(() => {
+  localStorage.clear()
+  pool.open = true
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+})
+
+type Side = 'buyer' | 'seller'
+
+/** Show the real screen for one person, on that person's real desk. */
+async function look(t: Table, side: Side, id: string) {
+  cleanup()
+  const desk = t[side].desk
+  bindV03RuntimeForTests({
+    desk, trades: await desk.list(), fault: '', restoring: false, backupNeeded: false, user: '11'.repeat(32), seedHex: '22'.repeat(32),
+    relays: ['wss://a.example'], refresh: async () => {}, markBackupNeeded: () => {}, clearBackupNeeded: () => {}, saveBackup: async () => '{}',
+    restoreBackup: async () => {}, restoreFromSeed: async () => {}, finishRestore: async () => {}, cancelRestore: async () => {},
+  } as V03RuntimeValue)
+  render(
+    <BtcPriceProvider>
+      <MemoryRouter initialEntries={[`/v03/${id}`]}>
+        <Routes><Route path="/v03/:id" element={<V03TradeScreen />} /></Routes>
+      </MemoryRouter>
+    </BtcPriceProvider>,
+  )
+  await screen.findByRole('heading', { level: 1 })
+}
+
+const headline = () => screen.getByRole('heading', { level: 1 }).textContent
+const click = (name: string | RegExp) => userEvent.click(screen.getByRole('button', { name }))
+
+async function offered(method: 'ship' | 'meetup' = 'ship') {
+  const t = new Table(w)
+  for (const device of [t.buyer, t.seller]) {
+    device.extra = { ...device.extra, extensions: new Set([CHAT_EXT, DELIVERY_EXT]) }
+    device.restart()
+  }
+  await t.seller.desk.addListing(t.listing)
+  const id = await t.buyer.desk.offer(t.listing, { ...t.terms(), ext: { [CHAT_EXT]: {}, [DELIVERY_EXT]: { method } } })
+  await t.run(async () => (await t.seller.state()) === 'offered')
+  return { t, id }
+}
+
+describe('v0.3 trade page, on real desks', () => {
+  it('takes a buyer and a seller from offer to paid, with one clear step at a time', async () => {
+    const { t, id } = await offered()
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('Your offer is with the seller')
+    expect(screen.getByText('Step 1 of 4: Waiting for the seller')).toBeTruthy()
+
+    await look(t, 'seller', id)
+    expect(headline()).toBe('Someone wants to buy this')
+    await click('Accept the offer')
+    await waitFor(() => expect(headline()).toBe('You said yes. Keep the item for now'))
+    await look(t, 'buyer', id)
+    await t.run(t.both('locked'))
+
+    await look(t, 'seller', id)
+    expect(headline()).toBe('The money is locked. Waiting for the address')
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('The money is locked. Where should it go?')
+    expect(screen.queryByRole('button', { name: /pay/i })).toBeNull()
+    await userEvent.type(screen.getByLabelText('Your address'), '14 Market Street')
+    await click('Send my address')
+    await waitFor(() => expect(headline()).toBe('The money is locked. Waiting for the seller to send it'))
+    await t.run(async () => (await t.seller.view()).record.received.some((m) => m.type === 'delivery/1/details'))
+
+    await look(t, 'seller', id)
+    expect(headline()).toBe('The money is locked. Send the item')
+    expect(screen.getByText('14 Market Street')).toBeTruthy()
+    await userEvent.type(screen.getByLabelText('Tracking number, if you have one'), '1Z999')
+    await click('I sent it')
+    await waitFor(() => expect(headline()).toBe('Sent. Now the buyer checks it'))
+    await t.run(async () => (await t.buyer.view()).record.received.some((m) => m.type === 'delivery/1/handoff'))
+
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('Your item is on its way')
+    expect(screen.getByText('1Z999')).toBeTruthy()
+    await click('It arrived')
+    await waitFor(() => expect(headline()).toBe('It is here. Check it before you pay'))
+    expect(screen.getByText('Step 4 of 4: Check and pay')).toBeTruthy()
+    await click('It is good, pay the seller')
+    expect(await t.buyer.state()).toBe('locked')
+    await click('Pay the seller')
+    await waitFor(() => expect(headline()).toBe('You paid. Waiting for the seller'))
+
+    await t.run(t.both('settled'))
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('It is yours. Enjoy it')
+    await look(t, 'seller', id)
+    expect(headline()).toBe('You are paid')
+  })
+
+  it('cancels a trade: the request shows both amounts, and each side ends with its own money', async () => {
+    const { t, id } = await offered('meetup')
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('The money is locked. Where will you meet?')
+    await userEvent.type(screen.getByLabelText('Place and time'), 'Library, 3 PM')
+    await click('Send the place')
+    await waitFor(() => expect(headline()).toBe('Meet the seller and check the item'))
+    await click('Something is wrong')
+    await click(/Cancel and refund/)
+    await userEvent.type(screen.getByLabelText('Tell them why'), 'The screen is cracked')
+    await click('Ask the seller')
+    await waitFor(() => expect(screen.getByText('You asked to end this trade')).toBeTruthy())
+    await t.run(async () => (await t.seller.view()).trade.proposals.length === 1)
+
+    await look(t, 'seller', id)
+    expect(headline()).toBe('The buyer asks to cancel')
+    expect(screen.getByText('The screen is cracked')).toBeTruthy()
+    await click('Agree and end the trade')
+    await t.run(t.both('settled'))
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('Canceled. Your money is back')
+  })
+
+  it('changes the price inside the locked money, and pays the extra to the seller now', async () => {
+    const { t, id } = await offered()
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    const before = (await t.seller.view()).trade.agreement!
+    await look(t, 'seller', id)
+    await click('I need something changed')
+    await click(/A different price/)
+    const box = screen.getByLabelText('Price in sats')
+    await userEvent.clear(box)
+    await userEvent.type(box, String(before.price + 1_000))
+    await click(/The extra/)
+    await click('Ask the buyer')
+    await t.run(async () => (await t.buyer.view()).trade.proposals.length === 1)
+    await look(t, 'buyer', id)
+    expect(headline()).toBe('The seller asks for a change')
+    expect(screen.getByText(/does not come back, even if you cancel later/)).toBeTruthy()
+    await click('Agree to the change')
+    await t.run(async () => (await t.buyer.view()).trade.agreement?.price === before.price + 1_000)
+    const after = (await t.buyer.view()).trade.agreement!
+    expect(bondParams(after).buyerDeposit).toBe(bondParams(before).buyerDeposit - 1_000)
+    expect(bondParams(after).advance).toBe(1_000)
+    expect(await t.buyer.state()).toBe('locked')
+  })
+
+  it('offline: says that the money is locked, and holds every button that moves the trade', async () => {
+    const { t, id } = await offered()
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+    await look(t, 'buyer', id)
+    expect(document.querySelector('[data-v03-strip="offline"]')?.textContent).toMatch(/Your money is still locked/)
+    await userEvent.type(screen.getByLabelText('Your address'), 'x')
+    expect((screen.getByRole('button', { name: 'Needs internet' }) as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('shows a message that no relay took as not sent', async () => {
+    const { t, id } = await offered()
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    await look(t, 'buyer', id)
+    await userEvent.click(document.querySelector('[data-v03-open-chat]') as HTMLElement)
+    expect(headline()).toBe('Chat with the seller')
+    vi.spyOn(t, 'publish').mockImplementation(() => { throw new Error('no relay took it') })
+    await userEvent.type(screen.getByLabelText('Message'), 'Hello')
+    await click('Send')
+    expect(await screen.findByText('Not sent yet. Trying again')).toBeTruthy()
+    // The address of a buyer must not look sent when it is not.
+    await click('Back to the trade')
+    await userEvent.type(screen.getByLabelText('Your address'), '14 Market Street')
+    await click('Send my address')
+    vi.spyOn(Date, 'now').mockReturnValue((t.now + 60) * 1000)
+    await waitFor(() => expect(document.querySelector('[data-v03-strip="unsent"]')).toBeTruthy(), { timeout: 8_000 })
+  })
+})

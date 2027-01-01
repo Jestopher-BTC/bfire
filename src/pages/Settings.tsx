@@ -366,7 +366,7 @@ export function SettingsPage() {
       {session?.secretHex && !isRecoverySaved(session.pubkey) ? (
         <a className="backup-callout" href="#recovery" onClick={() => openSettingRow('recovery')}>
           <strong>Keep a copy of your recovery key</strong>
-          <span>Without it, a lost phone is a lost account.</span>
+          <span>Without it, a lost device is a lost account.</span>
         </a>
       ) : null}
 

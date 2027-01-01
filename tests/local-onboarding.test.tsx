@@ -248,7 +248,7 @@ describe('settings recovery key', () => {
     )
 
     expect(screen.getByText('Recovery key')).toBeTruthy()
-    expect(screen.getByText(/a lost phone is a lost account/)).toBeTruthy()
+    expect(screen.getByText(/a lost device is a lost account/)).toBeTruthy()
     await user.click(screen.getByText('Recovery key'))
     expect(screen.getByText(/write it on paper/)).toBeTruthy()
     expect(screen.queryByText(nsec)).toBeNull()

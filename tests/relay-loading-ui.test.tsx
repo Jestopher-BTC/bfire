@@ -92,13 +92,13 @@ describe('relay loading UI', () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it('shows still waiting on the other phone after the buyer sends an offer', () => {
+  it('shows still waiting for the other person after the buyer sends an offer', () => {
     const stored = practiceOffer()
     render(
       <MemoryRouter>
         <TradeStepper trade={stored.trade} role="buyer" demo actions={{}} />
       </MemoryRouter>,
     )
-    expect(screen.getByText('Still waiting on the other phone')).toBeTruthy()
+    expect(screen.getByText('Still waiting for the other person')).toBeTruthy()
   })
 })

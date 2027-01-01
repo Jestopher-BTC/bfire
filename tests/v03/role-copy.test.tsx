@@ -298,10 +298,12 @@ describe('v0.3 role-aware copy', () => {
   it('gives the seller an action line and the buyer a waiting line for a pending offer', () => {
     const seller = viewerCopy('seller', { state: 'offered', reason: null })
     const buyer = viewerCopy('buyer', { state: 'offered', reason: null })
-    expect(seller.status).toBe('The buyer sent an offer. Accept or reject it.')
-    expect(buyer.status).toBe('Waiting for the seller to answer your offer.')
-    expect(seller.notification.body).toMatch(/accept or reject/)
-    expect(buyer.notification.body).toBe('Waiting for the seller to answer your offer.')
+    expect(seller.status).toBe('Someone wants to buy this')
+    expect(buyer.status).toBe('Your offer is with the seller')
+    expect(seller.stage.turn).toBe('you')
+    expect(buyer.stage.turn).toBe('them')
+    expect(seller.stage.alert?.title).toBe('You have an offer')
+    expect(buyer.stage.alert).toBeNull()
     expectNoOwnRoleThirdPerson('seller', seller.status)
     expectNoOwnRoleThirdPerson('buyer', buyer.status)
   })
@@ -341,31 +343,29 @@ describe('v0.3 role-aware copy', () => {
         expect(document.querySelector('[data-v03-status="true"]')?.textContent).toBe(copy.status)
         expectNoOwnRoleThirdPerson(role, visibleText())
         expectNoOwnRoleThirdPerson(role, copy.status)
-        expectNoOwnRoleThirdPerson(role, copy.list)
-        expectNoOwnRoleThirdPerson(role, copy.notification.body)
-        if (copy.lockWait) expectNoOwnRoleThirdPerson(role, copy.lockWait)
+        expectNoOwnRoleThirdPerson(role, [copy.stage.lead, copy.stage.alert?.title, copy.stage.alert?.body].join('\n'))
       })
     }
   }
 
-  it('puts seller accept and reject near the top of a pending offer', async () => {
+  it('shows the seller every term before the button that signs', async () => {
     desk.get.mockResolvedValue(summary('seller', 'offer'))
     renderTrade()
-    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
-    const accept = screen.getByRole('button', { name: 'Accept' })
-    const reject = screen.getByRole('button', { name: 'Reject' })
-    const terms = document.querySelector('[data-v03-terms="true"]')
+    expect(await screen.findByText('Someone wants to buy this')).toBeTruthy()
+    const accept = screen.getByRole('button', { name: 'Accept the offer' })
+    const reject = screen.getByRole('button', { name: 'Decline' })
+    const terms = document.querySelector('[data-v03-consent="true"]')
     expect(terms).toBeTruthy()
-    expect(accept.compareDocumentPosition(terms!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(reject.compareDocumentPosition(terms!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(accept.compareDocumentPosition(terms!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(reject.compareDocumentPosition(terms!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(screen.queryByText('Waiting for the seller to answer the offer.')).toBeNull()
   })
 
   it('tells the buyer the seller still has to answer', async () => {
     desk.get.mockResolvedValue(summary('buyer', 'offer'))
     renderTrade()
-    expect(await screen.findByText('Waiting for the seller to answer your offer.')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
+    expect(await screen.findByText('Your offer is with the seller')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept the offer' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Review the terms' })).toBeNull()
   })
 
@@ -379,7 +379,7 @@ describe('v0.3 role-aware copy', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
+    expect(await screen.findByText(/Someone wants to buy this/)).toBeTruthy()
     expectNoOwnRoleThirdPerson('seller', visibleText())
     cleanup()
     render(
@@ -389,7 +389,7 @@ describe('v0.3 role-aware copy', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('The buyer sent an offer. Accept or reject it.')).toBeTruthy()
+    expect(await screen.findByText(/Someone wants to buy this/)).toBeTruthy()
   })
 
   it('covers helper copy for every named state and both roles', () => {
@@ -407,12 +407,12 @@ describe('v0.3 role-aware copy', () => {
       { state: 'ended', reason: 'lapsed' },
       { state: 'locked', reason: null, placeKind: 'published' },
       { state: 'locked', reason: null, leaving: { operatorGone: false } },
-      { state: 'locked', reason: null, leaving: { operatorGone: true }, operatorAway: true },
+      { state: 'locked', reason: null, leaving: { operatorGone: true } },
     ]
     for (const role of ['buyer', 'seller'] as const) {
       for (const state of states) {
         const copy = viewerCopy(role, state)
-        const blob = [copy.status, copy.list, copy.lockWait, copy.lateLock, copy.notification.title, copy.notification.body, ...Object.values(copy.terms)].filter(Boolean).join('\n')
+        const blob = [copy.status, copy.stage.label, copy.stage.lead, copy.stage.alert?.title, copy.stage.alert?.body, ...Object.values(copy.terms)].filter(Boolean).join('\n')
         expectNoOwnRoleThirdPerson(role, blob)
       }
     }

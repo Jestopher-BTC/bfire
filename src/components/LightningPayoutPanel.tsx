@@ -249,7 +249,17 @@ export function LightningPayoutPanel({
         </p>
       ) : null}
       <p>
-        Available: <strong>{walletSyncing ? 'Syncing wallet balance…' : formatSats(reservedSats > 0 ? readySats : balanceSats)}</strong>
+        Available:{' '}
+        <strong>
+          {walletSyncing ? (
+            <>
+              <span className="skeleton-block skeleton-inline" aria-hidden="true" />
+              <span className="visually-hidden">Syncing wallet balance…</span>
+            </>
+          ) : (
+            formatSats(reservedSats > 0 ? readySats : balanceSats)
+          )}
+        </strong>
       </p>
       {reservedSats > 0 ? (
         <p className="muted" data-payout-reserved-note="true">

@@ -30,6 +30,7 @@ import { useV03 } from './runtime'
 import { SaveCopyCard } from './SaveCopyCard'
 import { deliveryOf, handOverOf, incomingProposal, otherRole, sameAllocation, type HandOver, type Stage } from './stage'
 import { markTradeSeen } from '../../lib/tradePending'
+import { TradeScreenSkeleton } from '../ListingSkeletons'
 import { v03TradeActivityAt } from '../../lib/tradesList'
 import { TermsCard } from './TermsCard'
 import { useConnection, type Connection } from './useConnection'
@@ -85,7 +86,7 @@ export function V03TradeScreen() {
       />
     )
   }
-  if (!runtime.desk || summary === undefined) return <p className="muted" role="status">Opening your trade…</p>
+  if (!runtime.desk || summary === undefined) return <TradeScreenSkeleton />
   return (
     <section className="stack">
       <h1>This trade is not on this device</h1>

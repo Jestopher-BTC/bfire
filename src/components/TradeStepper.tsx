@@ -661,7 +661,7 @@ export function TradeStepper({
                 <p>Pay the invoice above. Your deposit locks when the payment arrives.</p>
               ) : (
                 <button type="button" className="primary tap" disabled={busy} onClick={() => setConfirm('lock')}>
-                  {lockReady ? 'Lock' : 'Pay and lock'} {formatSatsWithUsd(myLock)}
+                  {busy ? 'Locking…' : `${lockReady ? 'Lock' : 'Pay and lock'} ${formatSatsWithUsd(myLock)}`}
                 </button>
               )}
               <CashAppHint />
@@ -857,7 +857,7 @@ export function TradeStepper({
                     disabled={busy}
                     onClick={() => setConfirm('release')}
                   >
-                    I have it, pay the seller
+                    {busy ? 'Paying the seller…' : 'I have it, pay the seller'}
                   </button>
                   <p className="payout-preview">
                     {formatAmount(trade.payoff.happy.seller)} to {theirName} · {formatAmount(trade.payoff.happy.buyer)} back to{' '}

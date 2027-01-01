@@ -96,7 +96,7 @@ export function TradeConfirmModal({
             onClick={onConfirm}
             disabled={busy || confirmDisabled}
           >
-            {confirmLabel}
+            {busy ? 'One moment…' : confirmLabel}
           </button>
         </div>
       </div>

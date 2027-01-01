@@ -98,6 +98,7 @@ import { myLockAmount } from '../lib/tradeLedger'
 import { canLockWithBalance } from '../ark/partialFill'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
 import { useActionFeedback } from '../state/ActionFeedback'
+import { TradeScreenSkeleton } from '../components/ListingSkeletons'
 
 function sellerActionForStatus(status: ListingStatus): { button: string; waiting: string; done: string } | null {
   if (status === 'pending') {
@@ -132,7 +133,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, republishUnackedTrade, relayAction } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, tradeSyncing, refreshTradeSync, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, republishUnackedTrade, relayAction } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -400,10 +401,16 @@ export function TradePage() {
   }, [tradeFinished, errorRaisedAfterEnd, stored?.id])
 
   if (!stored) {
+    if (tradeSyncing) {
+      return <TradeScreenSkeleton label="Looking for this trade…" />
+    }
     return (
-      <section className="stack">
+      <section className="stack empty-state">
         <h1>Trade not found</h1>
-        <Link className="primary tap" to="/trades">
+        <button type="button" className="primary tap" onClick={() => void refreshTradeSync()}>
+          Try again
+        </button>
+        <Link className="quiet-link tap" to="/trades">
           Back to Your Trades
         </Link>
       </section>
@@ -766,7 +773,7 @@ export function TradePage() {
         schedule={schedule}
         finishedCard={
           completeCopy ? (
-            <div className="trade-complete" data-trade-complete="true">
+            <div className="trade-complete hearth-glow" data-trade-complete="true">
               <img src="/tutorial/art-arrival-firepit.webp" alt="" />
               <h2 className="whose-turn">Trade complete</h2>
               <p>{completeCopy}</p>

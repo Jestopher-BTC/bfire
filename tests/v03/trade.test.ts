@@ -46,6 +46,12 @@ describe('states', () => {
     expect(read([offer, accept, no])).toMatchObject({ state: 'ended', reason: 'rejected' })
     expect(read([offer, accept, no], locked())?.state).toBe('locked')
   })
+  it('keeps one trade when the same lock message arrives twice', () => {
+    const lock = msg(w.buyer, 'lock', accept.id, { contract: { step: 'coins', attempt: 1 } })
+    const trade = read([offer, accept, lock, lock])!
+    expect(trade).toMatchObject({ state: 'accepted', conflict: false })
+    expect(trade.locks).toHaveLength(1)
+  })
   it('stop when the seller sends two different agreements', () => {
     const second = structuredClone(agreement)
     second.seller.contract = { key: w.stranger.contractKey, payout: w.stranger.payout }

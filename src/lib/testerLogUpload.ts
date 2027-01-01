@@ -3,6 +3,7 @@ import { appCommit, appVersion } from './appBuild'
 import { sanitizeDiagData, sanitizeDiagValue, exportDiagnosticLog, subscribeDiagLog, type DiagEntry } from './diagLog'
 import { loadJson, STORAGE_KEYS } from './storage'
 import { buildProtocolSyncLog, redactProtocolSyncLog } from './protocolSyncLog'
+import { v03ProtocolLogs } from './v03ProtocolLogs'
 import {
   testerLogUploadBuildEnabled,
   testerLogUploadRuntimeAllowed,
@@ -242,8 +243,9 @@ function customRelays(): string[] {
 
 function collectProtocolLogs(): { tradeIds: string[]; protocolLogs: unknown[] } {
   const trades = storedTrades().slice(-8)
-  const tradeIds = trades.map((item) => item.id)
-  const protocolLogs: unknown[] = []
+  const v03 = v03ProtocolLogs()
+  const tradeIds = [...trades.map((item) => item.id), ...v03.map((item) => item.tradeId)]
+  const protocolLogs: unknown[] = [...v03]
   const relays = customRelays()
   const pubkey = localTradePubkey()
   for (const stored of trades) {

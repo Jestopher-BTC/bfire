@@ -19,6 +19,10 @@ const PUBLISH_WAIT_MS = 16_000
 /** Listings and trade wraps should land on more than one relay before publish returns. */
 export const PUBLISH_MIN_OK = 3
 const PUBLISH_QUORUM_GRACE_MS = 1_500
+/** v0.3 peer and copy publishes only. Two relays are enough to continue the trade. */
+export const V03_PUBLISH_MIN_OK = 2
+/** After one v0.3 relay accepts, wait this long for a second before continuing. */
+export const V03_PUBLISH_GRACE_MS = 3_000
 const LISTING_LOOKUP_MS = 8_000
 const LISTING_FEED_TIMEOUT_MS = 5_000
 const QUERY_TIMEOUT_BUFFER_MS = 1_500
@@ -616,11 +620,60 @@ export function publishQuorum(relayCount: number): number {
   return Math.min(PUBLISH_MIN_OK, relayCount)
 }
 
+/** Optional log fields. They do not change when publish returns. */
+export interface PublishLogMeta {
+  type?: string
+}
+
+function relayHost(relay: string): string {
+  return relay.replace(/^wss:\/\//, '')
+}
+
+function publishRelayResults(
+  targets: string[],
+  ok: string[],
+  failed: string[],
+  reasons: Record<string, string>,
+): { relay: string; result: string }[] {
+  return targets.map((relay) => {
+    if (ok.includes(relay)) return { relay: relayHost(relay), result: 'ok' }
+    if (failed.includes(relay)) return { relay: relayHost(relay), result: reasons[relay] || 'rejected' }
+    return { relay: relayHost(relay), result: 'pending' }
+  })
+}
+
+function logPublish(
+  event: NostrEvent,
+  targets: string[],
+  result: PublishResult,
+  started: number,
+  meta?: PublishLogMeta,
+  path?: 'v03',
+) {
+  diagLog(
+    'nostr',
+    'publishEvent',
+    {
+      kind: event.kind,
+      ...(meta?.type ? { type: meta.type } : {}),
+      wrap: event.id.slice(0, 8),
+      ok: result.ok.length,
+      failed: result.failed.length,
+      reasons: result.reasons,
+      relays: publishRelayResults(targets, result.ok, result.failed, result.reasons),
+      durationMs: Date.now() - started,
+      ...(path ? { path } : {}),
+    },
+    result.ok.length === 0 ? 'warn' : 'info',
+  )
+}
+
 export async function publishEvent(
   event: NostrEvent,
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
   timeoutMs = PUBLISH_WAIT_MS,
+  meta?: PublishLogMeta,
 ): Promise<PublishResult> {
   const started = Date.now()
   if (event.kind === LISTING_KIND) assertListingFitsRelays(event)
@@ -707,19 +760,139 @@ export async function publishEvent(
   })
 
   const result = { ok, failed, reasons }
-  diagLog(
-    'nostr',
-    'publishEvent',
-    {
-      kind: event.kind,
-      ok: result.ok.length,
-      failed: result.failed.length,
-      reasons: result.reasons,
-      durationMs: Date.now() - started,
-    },
-    result.ok.length === 0 ? 'warn' : 'info',
-  )
+  logPublish(event, targets, result, started, meta)
   return result
+}
+
+/**
+ * v0.3 only. Returns once two relays accept, or once one has and the others
+ * have had a short grace period. Listings and v0.2 keep publishEvent.
+ * A relay that has not answered is retried in the background. That retry
+ * does not change trade state.
+ */
+export async function publishV03Event(
+  event: NostrEvent,
+  relays: string[] = DEFAULT_RELAYS,
+  client: RelayClient = pool,
+  timeoutMs = PUBLISH_WAIT_MS,
+  meta?: PublishLogMeta,
+): Promise<PublishResult> {
+  const started = Date.now()
+  const ok: string[] = []
+  const failed: string[] = []
+  const reasons: Record<string, string> = {}
+  const targets = relayTargets(relays)
+  const pending = new Set(targets)
+  const quorum = Math.min(V03_PUBLISH_MIN_OK, targets.length)
+  const boundedTimeoutMs = Math.min(timeoutMs, PUBLISH_HARD_CAP_MS)
+  const attempts = new Map<string, Promise<void>>()
+
+  await new Promise<void>((resolve) => {
+    let settled = false
+    let graceTimer: ReturnType<typeof setTimeout> | undefined
+    const finish = () => {
+      if (settled) return
+      settled = true
+      if (graceTimer) clearTimeout(graceTimer)
+      resolve()
+    }
+
+    const timer = setTimeout(() => {
+      for (const relay of pending) {
+        failed.push(relay)
+        reasons[relay] = reasons[relay] || 'publish timed out'
+      }
+      pending.clear()
+      finish()
+    }, boundedTimeoutMs)
+
+    const settleIfReady = () => {
+      if (settled) return
+      if (pending.size === 0 || ok.length >= quorum) {
+        clearTimeout(timer)
+        finish()
+        return
+      }
+      if (ok.length >= 1 && !graceTimer) {
+        graceTimer = setTimeout(() => {
+          clearTimeout(timer)
+          finish()
+        }, Math.min(V03_PUBLISH_GRACE_MS, timeoutMs))
+      }
+    }
+
+    for (const relay of targets) {
+      const attempt = publishToRelay(client, relay, event, boundedTimeoutMs)
+      attempts.set(relay, attempt)
+      void attempt.then(
+        () => {
+          if (!pending.has(relay)) return
+          pending.delete(relay)
+          ok.push(relay)
+          settleIfReady()
+        },
+        (error: unknown) => {
+          if (!pending.has(relay)) return
+          pending.delete(relay)
+          failed.push(relay)
+          reasons[relay] = reasonOf(error)
+          settleIfReady()
+        },
+      )
+    }
+
+    if (targets.length === 0) {
+      clearTimeout(timer)
+      finish()
+    }
+  })
+
+  const result = { ok: [...ok], failed: [...failed], reasons: { ...reasons } }
+  logPublish(event, targets, result, started, meta, 'v03')
+  retryV03Relays(event, targets, client, attempts, new Set(ok), meta)
+  return result
+}
+
+function retryV03Relays(
+  event: NostrEvent,
+  targets: string[],
+  client: RelayClient,
+  attempts: Map<string, Promise<void>>,
+  accepted: Set<string>,
+  meta?: PublishLogMeta,
+) {
+  for (const relay of targets) {
+    if (accepted.has(relay)) continue
+    const first = attempts.get(relay) ?? Promise.reject(new Error('publish timed out'))
+    void first.then(
+      () => undefined,
+      () => publishToRelay(client, relay, event, PUBLISH_WAIT_MS),
+    ).then(
+      () => {
+        diagLog('nostr', 'publishEvent-retry', {
+          kind: event.kind,
+          ...(meta?.type ? { type: meta.type } : {}),
+          wrap: event.id.slice(0, 8),
+          relay: relayHost(relay),
+          result: 'ok',
+        })
+      },
+      (error: unknown) => {
+        diagLog(
+          'nostr',
+          'publishEvent-retry',
+          {
+            kind: event.kind,
+            ...(meta?.type ? { type: meta.type } : {}),
+            wrap: event.id.slice(0, 8),
+            relay: relayHost(relay),
+            result: reasonOf(error),
+          },
+          'warn',
+        )
+      },
+    )
+  }
 }
 
 export function describeListingPublish(

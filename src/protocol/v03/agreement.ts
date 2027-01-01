@@ -100,11 +100,12 @@ export function parseAccept(input: {
 
 export function applyAmend(current: Agreement, amend: unknown, profile: ContractProfile): Checked<Agreement> {
   if (!isObject(amend)) return fail('Amendment is not valid')
-  const shape = closedSetError(amend, [], ['price', 'params']) ?? canonicalError(amend)
+  const shape = closedSetError(amend, [], ['price', 'params', 'topUp']) ?? canonicalError(amend)
   if (shape) return fail(shape)
-  const { price, params } = amend as Amend
+  const { price, params, topUp } = amend as Amend
   if (price !== undefined && (!isUint(price) || price === 0)) return fail('Price is not valid')
   if (params !== undefined && !isObject(params)) return fail('Contract params are not valid')
+  if (topUp !== undefined && (!isUint(topUp) || topUp === 0)) return fail('The top-up is not valid')
   const fixed = Object.keys(params ?? {}).find((key) => !profile.amendableParams.includes(key))
   if (fixed) return fail(`An amendment cannot change ${fixed}`)
   const next: Agreement = {
@@ -116,7 +117,7 @@ export function applyAmend(current: Agreement, amend: unknown, profile: Contract
   if (next.price === current.price && canonicalize(next.params) === canonicalize(current.params)) {
     return fail('The amendment changes nothing')
   }
-  const error = extTermsError(next.ext, next.listing.address) ?? profile.termsError(next) ?? profile.amendError(current, next)
+  const error = extTermsError(next.ext, next.listing.address) ?? profile.termsError(next) ?? profile.amendError(current, next, topUp)
   return error ? fail(error) : { ok: true, value: next }
 }
 

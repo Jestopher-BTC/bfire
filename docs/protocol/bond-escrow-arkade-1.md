@@ -1,6 +1,6 @@
 # Contract profile: bond-escrow-arkade/1
 
-**Status:** Draft 8, 2026-12-31. Beta software. Trade only amounts that you can afford to lose.
+**Status:** Draft 9, 2027-01-01. Beta software. Trade only amounts that you can afford to lose.
 **For:** [BFire Protocol v0.3](bfire-protocol-v0.3.md)
 
 Both traders lock a deposit. The buyer also locks the price. Both must sign to pay out the funds before the deadline. If they do not settle, all funds go to a fallback destination and neither trader gets them.
@@ -160,7 +160,7 @@ An app reads the status from the operator's indexer. After the contract output i
 | --- | --- |
 | Not locked | The operator does not show the lock transaction. |
 | Locked | Output 0 of the lock transaction, or of the last amendment, is unspent. Both apps know the transaction id, because they build the same transaction. |
-| Amended | That output is spent by a transaction whose output 0 pays the contract of an amended agreement. The app then reads the status of the new output. The trade stays Locked. |
+| Amended | That output is spent by a transaction whose output 0 pays the contract of an amended agreement, including a top-up. The app then reads the status of the new output. The trade stays Locked. |
 | Settled | That output is spent by a transaction that pays the `payout` addresses. The outputs give the allocation. A spend through `exit` that pays those addresses is also Settled. |
 | Expired | That output is spent by a fallback transaction, and pays `fallback`. |
 | Published | That output is on Bitcoin and is unspent. Settlements and amendments inside Arkade are not possible. The parties can agree on a payout through `exit` (section 7.1). |
@@ -252,7 +252,7 @@ The miner fees of the payout count toward the fee limit of the exit. The recomme
 
 An amendment follows section 6.5 of the core. It spends the `settle` leaf and moves the locked funds to a new contract, built from the amended agreement (section 4).
 
-**What can change:** `price`, `buyerDeposit`, `deadline` and `advance`. All other values stay the same.
+**What can change:** `price`, `buyerDeposit`, `deadline` and `advance`. All other values stay the same. An amendment MAY also carry `topUp`, the sats that the buyer adds. `topUp` is allowed only when the buyer adds coins.
 
 | Purpose | Change |
 | --- | --- |
@@ -260,16 +260,20 @@ An amendment follows section 6.5 of the core. It spends the `settle` leaf and mo
 | Lower the payout to the seller by `n` | `price` - `n`, `buyerDeposit` + `n` |
 | Pay `n` to the seller now | `advance` + `n` |
 | Add time | Later `deadline` |
+| Add funds | `topUp` = `n`. `price` and `buyerDeposit` rise by `n` together |
 
 One amendment can include several changes.
 
 **Limits:**
 
-1. `price + buyerDeposit` stays the same. An amendment moves funds that are already locked, and cannot add funds.
-2. `buyerDeposit` is at least `dust`. It is the most that an amendment can use to raise the price. A larger rise needs a refund and a new offer. The optional [`reoffer/1`](reoffer-1.md) handshake gets both parties' agreement before that refund is proposed.
-3. `advance` does not decrease. An increase is at least `dust`.
-4. `advance` is at most `price` and less than `sellerDeposit`. A seller who takes an early payout and does not ship then loses more than the seller gains.
-5. The deadline does not become earlier. A later deadline is at least 48 hours before the expiry of the contract output. The new output keeps that expiry, because an amendment does not renew the coins.
+1. Without `topUp`, `price + buyerDeposit` stays the same. An amendment then moves funds that are already locked, and cannot add funds.
+2. With `topUp`, `price + buyerDeposit` rises by exactly `topUp`. `topUp` is at least `dust`. The buyer is the only party that adds coins.
+3. `buyerDeposit` is at least `dust`. Without a top-up, it is the most that an amendment can use to raise the price. A larger rise needs a top-up, or a refund and a new offer. The optional [`reoffer/1`](reoffer-1.md) handshake gets both parties' agreement before that refund is proposed.
+4. `advance` does not decrease. An increase is at least `dust`.
+5. `advance` is at most `price` and less than `sellerDeposit`. A seller who takes an early payout and does not ship then loses more than the seller gains.
+6. The deadline does not become earlier. A later deadline is at least 48 hours before the expiry of the contract output. Without a top-up, the new output keeps that expiry, because an amendment does not renew the coins. Each top-up coin MUST expire at least 48 hours after the deadline, the same check as a lock coin. The new output keeps the earliest expiry of the coins that the top-up spends.
+
+An app MUST NOT offer a top-up unless both traders have advertised that they support it. The advertisement is an optional `caps` list that includes `"topUp"`. An older app ignores that field. If the other app has not advertised `topUp`, this app MUST show that the other side needs an update, and MUST NOT start a top-up.
 
 **Example.** The price is 100000, the buyer deposit is 50000 and the seller deposit is 100000. Shipping costs 5000 more than expected.
 
@@ -283,12 +287,38 @@ One amendment can include several changes.
 | Seller gets at release | 200000 | 205000 | 200000 |
 | Buyer gets at release | 50000 | 45000 | 45000 |
 
+**Top-up example.** The same trade. The buyer adds 20000 sats, and the price rises by 20000.
+
+```json
+{"amend": {"price": 120000, "topUp": 20000}}
+```
+
+| | Before | Top-up of 20000 |
+| --- | --- | --- |
+| `price` | 100000 | 120000 |
+| `buyerDeposit` | 50000 | 50000 |
+| `topUp` | — | 20000 |
+| Stays locked | 250000 | 270000 |
+| Seller gets at release | 200000 | 220000 |
+| Buyer gets at release | 50000 | 50000 |
+
+The buyer MAY split the top-up between `price` and `buyerDeposit`. `prior` is the hash of the current agreement.
+
 **Transaction:**
 
 - Input: the current contract output.
 - Output 0: the new `T` to the new contract.
 - Output 1: the increase in `advance` to the seller's `payout`. Omit it if the increase is 0.
 - The Arkade SDK then adds its standard anchor output.
+
+A top-up uses one cooperative Arkade transaction. Each input has its own checkpoint. The operator cosigns all of the inputs, or none of them.
+
+- Inputs: the current contract output through the `settle` leaf, then the buyer's top-up coins, in the order sent.
+- Output 0: the new `T` to the new contract. `T` of the new terms equals the old `T` plus `topUp`, less any increase in `advance`.
+- Next outputs: the increase in `advance` to the seller's `payout`, then the buyer change. Omit an output of 0. Change MUST be 0 or at least `dust`.
+- The Arkade SDK then adds its standard anchor output.
+
+The locked total obeys `next.total + paidNow === current.total + topUp`.
 
 **Messages:**
 
@@ -298,14 +328,23 @@ One amendment can include several changes.
 
 Neither trader can then complete an amendment that leaves the other trader without a fallback.
 
+A top-up uses the same fallback exchange. The buyer then signs last and submits, as in section 5 step 5, so the seller never holds a complete top-up. If the seller proposes the top-up, the buyer first sends its coins and change address, in the same form as the lock `coins` step. Both traders MUST tap. An app MUST NOT sign a top-up without a new approval.
+
+The buyer can cancel a signed top-up that is not submitted, by spending one of its own coins from that top-up to itself. A failed submit leaves the old contract output unspent.
+
+The new contract output needs new fallback signatures. The defense of replaced outputs in section 8.3 still applies. The last safe time of each output is unchanged.
+
 **Checks before a party signs:**
 
 1. The current contract output is unspent, and the current deadline is not reached.
 2. The amended agreement obeys the limits above.
-3. The operator's live key, exit delay and dust limit agree with the agreement, its checkpoint delay is at least `exitDelay`, and the operator shows the expiry of the current contract output. If they changed, the trade cannot be amended, and the parties must settle before the current deadline.
+3. The operator's live key, exit delay and dust limit agree with the agreement, its checkpoint delay is at least `exitDelay`, and the operator shows the expiry of the current contract output. If they changed, the trade cannot be amended, and the parties must settle before the current deadline. For a top-up, the operator also shows each buyer coin as unspent, with the stated value, and each of those coins expires at least 48 hours after the deadline.
 4. The transaction matches the structure above exactly.
 5. The other trader's fallback signatures for the new contract output are correct and saved.
 6. The amended agreement and the signed data are saved.
+7. For a top-up, both traders have advertised `topUp`, and the user approved this top-up.
+
+An older app accepts only `price` and `params` in `amend`, so it drops a `topUp` propose. If a top-up still completes, that app cannot explain the spend, reports unknown terms, and signs nothing. It also lacks the exit copy of the new contract. For that reason both traders MUST be on a version that supports `topUp` before either one offers it.
 
 The parties SHOULD complete an amendment at least 24 hours before the current deadline, because both devices must be online.
 

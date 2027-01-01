@@ -25,7 +25,7 @@ import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, buildTopUpWithdraw,
   combineSignatures, completeBuyerLock, completeBuyerTopUp, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend,
-  signFallback, signFor, signSellerLock, signSellerTopUp,
+  signFallback, signFor, signSellerLock, signSellerTopUp, TOP_UP_WINDOW_SEC,
   type AmendPlan, type FallbackPlan, type FallbackSignature, type Live, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
 } from '../../ark/bondEscrow1/transactions'
 import { advertisesTopUp, bothSupportTopUp, TOP_UP_CAP, TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
@@ -1646,12 +1646,15 @@ export class Desk {
       if (proposal.from === 'seller' && !proposal.approved) throw new Error('Approve this top-up first')
       const plan = await this.topUpPlan(record, proposal, contract, coin)
       const sellerFallback = this.sellerTopUpFallback(record, proposal)
-      const sellerSignature = this.sellerTopUpSignature(record, proposal)
-      if (!sellerFallback || !sellerSignature) throw new Error('The seller has not signed this top-up')
+      const signedMessage = this.sellerTopUpMessage(record, proposal)
+      const sellerSignature = signedMessage?.body.contract
+      if (!signedMessage || !sellerFallback || !sellerSignature) throw new Error('The seller has not signed this top-up')
       const theirs = assertPeerFallback(plan.fallback, sellerFallback, 'seller')
       await this.keepFallback(record, plan.fallback, theirs)
+      const now = this.clock()
       const signed = await completeBuyerTopUp({
         plan, wallet: this.parts.wallet.identity, contract: this.identity(record, contract), sellerFallback: theirs, sellerSignature,
+        sellerSignedAt: Math.min(signedMessage.createdAt, now), now, voided: proposal.rejected,
       })
       await this.save(record)
       await this.flushCopies(record)
@@ -1732,7 +1735,8 @@ export class Desk {
     const theirs = assertPeerFallback(plan.fallback, buyerFallback, 'buyer')
     const mine = await this.keepFallback(record, plan.fallback, theirs)
     const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
-    this.write(record, 'approve', proposal.id, { contract: { ...signature, fallback: mine, caps: this.caps() } })
+    const expires = Math.min(this.clock() + TOP_UP_WINDOW_SEC, bondParams(contract.agreement).deadline)
+    this.write(record, 'approve', proposal.id, { contract: { ...signature, fallback: mine, caps: this.caps(), expires } })
   }
 
   private async advertiseCaps(record: TradeRecord, _trade: Trade) {
@@ -1765,7 +1769,8 @@ export class Desk {
     const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
     const accept = this.messages(record).find((message) => message.type === 'accept' && message.re === record.id)
     if (!accept) return
-    this.write(record, 'lock', accept.id, { contract: { step: 'topup-sign', proposal: proposal.id, caps: this.caps(), fallback: mine, ...signature } })
+    const expires = Math.min(this.clock() + TOP_UP_WINDOW_SEC, bondParams(contract.agreement).deadline)
+    this.write(record, 'lock', accept.id, { contract: { step: 'topup-sign', proposal: proposal.id, caps: this.caps(), fallback: mine, expires, ...signature } })
   }
 
   private topUpShare(record: TradeRecord, proposal: Proposal): { coins: SerializedFundingCoin[]; change: string } | null {
@@ -1797,12 +1802,15 @@ export class Desk {
       ?? (proposal.from === 'seller' ? (proposal.message.body.contract as { fallback?: unknown } | undefined)?.fallback : undefined)
   }
 
-  private sellerTopUpSignature(record: TradeRecord, proposal: Proposal): unknown {
+  private sellerTopUpMessage(record: TradeRecord, proposal: Proposal) {
     const approve = this.messages(record).find((message) => message.type === 'approve' && message.re === proposal.id)
     const fromApprove = approve?.body.contract
-    if (isObject(fromApprove) && typeof fromApprove.tx === 'string') return fromApprove
-    const signed = this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
-    return signed?.body.contract
+    if (approve && isObject(fromApprove) && typeof fromApprove.tx === 'string') return approve
+    return this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
+  }
+
+  private sellerTopUpSignature(record: TradeRecord, proposal: Proposal): unknown {
+    return this.sellerTopUpMessage(record, proposal)?.body.contract
   }
 
   private async pickTopUpShare(record: TradeRecord, next: Agreement, topUp: number) {

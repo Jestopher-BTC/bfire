@@ -3,6 +3,7 @@ import { bondParams } from '../../ark/bondEscrow1/terms'
 import type { Agreement, Allocation, Role } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
 import { Amount } from './Amount'
+import { AMEND_DEPOSIT_PRICE_SHARE } from './amendPrice'
 import { Fact, MoneyRow } from './parts'
 import { termsView } from './offerTerms'
 import { otherRole } from './stage'
@@ -47,13 +48,23 @@ export function ProposalBody({ proposal, trade, role, last = false }: { proposal
     ? bondParams(proposal.action.next).advance - bondParams(trade.agreement).advance
     : 0
   const adds = topUpOf(proposal)
+  const nextDeposit = proposal.action.kind === 'amend' ? bondParams(proposal.action.next).buyerDeposit : 0
+  const lowDeposit = proposal.action.kind === 'amend' && nextDeposit < AMEND_DEPOSIT_PRICE_SHARE * proposal.action.next.price
   return (
     <div className="stack" data-v03-proposal={proposal.id}>
       {note ? <blockquote className="panel v03-note">{note}</blockquote> : null}
       {proposal.action.kind === 'settle'
         ? <PayoutRows role={role} allocation={proposal.action.allocation} />
         : trade.agreement ? <ChangeRows role={role} from={trade.agreement} to={proposal.action.next} topUp={adds} /> : null}
+      {proposal.action.kind === 'amend' ? (
+        <dl className="panel money-lines" data-v03-remaining-deposit="true">
+          <MoneyRow label={role === 'buyer' ? 'Your deposit after' : 'Buyer deposit after'} sats={nextDeposit} />
+        </dl>
+      ) : null}
       <div className="v03-facts">
+        {lowDeposit ? (
+          <Fact icon="clock" tone="warn">{role === 'buyer' ? 'Your deposit will be under 25% of the price.' : 'The buyer deposit will be under 25% of the price.'}</Fact>
+        ) : null}
         {proposal.action.kind === 'settle' ? (
           <Fact icon="clock" tone="warn">If you both agree, this ends the trade. You cannot undo it.</Fact>
         ) : adds ? (

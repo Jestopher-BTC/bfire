@@ -25,7 +25,8 @@ function dueOf({ trade }: TradeSummary, now: number): { text: string; tone: stri
 
 export function V03TradeRow({ summary, big = false }: { summary: TradeSummary; big?: boolean }) {
   const { record, trade } = summary
-  const { status } = viewerCopy(record.role, viewerStateOf(summary))
+  const runtime = useV03()
+  const { status } = viewerCopy(record.role, viewerStateOf({ ...summary, restoring: runtime.restoring }))
   const due = dueOf(summary, Math.floor(Date.now() / 1000))
   const image = listingImage(record.listing)
   const price = <Amount sats={trade.agreement?.price ?? trade.offer.price} />
@@ -55,8 +56,8 @@ export function V03TradeRow({ summary, big = false }: { summary: TradeSummary; b
   )
 }
 
-function needsAction(summary: TradeSummary): boolean {
-  return viewerCopy(summary.record.role, viewerStateOf(summary)).stage.turn === 'you'
+function needsAction(summary: TradeSummary, restoring: boolean): boolean {
+  return viewerCopy(summary.record.role, viewerStateOf({ ...summary, restoring })).stage.turn === 'you'
 }
 
 export function V03TradesList() {
@@ -70,7 +71,7 @@ export function V03TradesList() {
       {active.length ? (
         <section className="trade-group" data-active-trades="true">
           {active.map((summary) => (
-            <V03TradeRow key={summary.record.id} summary={summary} big={needsAction(summary)} />
+            <V03TradeRow key={summary.record.id} summary={summary} big={needsAction(summary, runtime.restoring)} />
           ))}
         </section>
       ) : null}

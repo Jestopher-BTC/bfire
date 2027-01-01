@@ -113,7 +113,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
   const money = termsView(terms)
   const handOver = handOverOf(trade)
   const delivery = deliveryOf(record, trade)
-  const { stage: base, status } = viewerCopy(role, viewerStateOf({ record, trade }))
+  const { stage: base, status } = viewerCopy(role, viewerStateOf({ record, trade, restoring: runtime.restoring }))
   const open = trade.state === 'locked'
   // A buyer can have the item before the seller marks it as sent.
   const checking = hasItem && role === 'buyer' && (base.key === 'send' || base.key === 'on-its-way' || base.key === 'place')

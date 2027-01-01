@@ -134,7 +134,11 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     if (seen.has(wrap.id)) return
     seen.add(wrap.id)
     // A message that was not saved must be able to come again.
-    desk.receive(wrap).then((id) => { if (id) void turn() }, (error: unknown) => { seen.delete(wrap.id); onFault(error) })
+    desk.receive(wrap).then((id) => {
+      // A wrap the desk did not store must be able to come again in this session.
+      if (id) void turn()
+      else seen.delete(wrap.id)
+    }, (error: unknown) => { seen.delete(wrap.id); onFault(error) })
   }
   const inboxFilter = (key: string, since: number | undefined) => ({ kinds: [1059], '#p': [key], ...(since === undefined ? {} : { since }) })
   /** One-shot catch-up. Gift wraps hide created_at by up to two days, so this must not use a last-seen cursor. */
@@ -166,9 +170,10 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
   const listen = async () => {
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.
     const restoring = await desk.restoring()
-    const since = restoring ? undefined : Math.floor(Date.now() / 1000) - HISTORY_SEC
+    const full = desk.takeFullCatchUp?.() === true
+    const since = restoring || full ? undefined : Math.floor(Date.now() / 1000) - HISTORY_SEC
     // The name must not contain the time, or each turn closes and opens all subscriptions again.
-    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')} ${restoring ? 'all' : 'recent'}`, { key, relays }]))
+    const wanted = new Map((await desk.inboxes()).map(({ key, relays }) => [`${key} ${relays.join(' ')} ${restoring || full ? 'all' : 'recent'}`, { key, relays }]))
     for (const [id, close] of open) if (!wanted.has(id)) { close(); open.delete(id) }
     for (const [id, { key, relays }] of wanted) {
       if (open.has(id) || stopped || relays.length === 0) continue

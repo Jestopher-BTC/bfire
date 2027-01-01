@@ -42,8 +42,11 @@ export type Place =
   | { kind: 'locked' | 'published' | 'swept'; agreementHash: string; txid: string }
   | { kind: 'settled'; agreementHash: string; txid: string; allocation: Allocation }
   | { kind: 'expired'; agreementHash: string; txid: string }
-  /** The funds moved in a way that this device cannot explain. It does not sign. */
-  | { kind: 'unknown'; agreementHash: string; txid: string }
+  /**
+   * The funds moved in a way that this device cannot explain. It does not sign.
+   * `pending: 'messages'` means a restore is still waiting for the messages that explain the payment.
+   */
+  | { kind: 'unknown'; agreementHash: string; txid: string; pending?: 'messages' }
 
 /** Everything that this device keeps for one trade. It is plain JSON and holds no secret key. */
 export interface TradeRecord {
@@ -60,6 +63,8 @@ export interface TradeRecord {
   listing: unknown
   sent: Sent[]
   received: TradeMessage[]
+  /** Rumors of messages received from the other trader, so a state copy can carry them. Missing on older records. */
+  receivedRumors?: Rumor[]
   /** The offer rumor. The seller keeps it so a state copy can restore the offer if the peer message is gone. */
   offerRumor?: Rumor
   /** The user saw the terms and agreed to lock. */

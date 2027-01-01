@@ -88,7 +88,7 @@ export function buyerAutoFullRefund(input: { trade: Trade; record: TradeRecord }
   return price !== null && reofferState(input, 0).agreed === price
 }
 
-export function viewerStateOf(input: { trade: Trade; record: TradeRecord }): ViewerState {
+export function viewerStateOf(input: { trade: Trade; record: TradeRecord; restoring?: boolean }): ViewerState {
   const { trade, record } = input
   const open = trade.state === 'locked' ? trade.proposals.filter((item) => !item.rejected) : []
   const refunded = open.find((item) => buyerAutoFullRefund(input, item))
@@ -101,6 +101,7 @@ export function viewerStateOf(input: { trade: Trade; record: TradeRecord }): Vie
     lockApproved: record.lockApproved,
     conflict: trade.conflict,
     restored: record.restored,
+    restoring: input.restoring,
     placeKind: record.place.kind,
     leaving: record.leaving,
     signedPayout: Boolean(record.signedPayout),

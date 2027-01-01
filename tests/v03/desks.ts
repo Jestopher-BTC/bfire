@@ -37,7 +37,17 @@ export class TestOperator {
     this.ledger = new LedgerOperator(w.operatorKey)
   }
   private remember() {
-    for (const [key, coin] of this.ledger.coins) this.seen.set(key, coin)
+    for (const [key, coin] of this.ledger.coins) {
+      this.seen.set(key, coin)
+      if (this.expiry.has(key)) continue
+      // An offchain spend keeps the batch. The new output expires with the earliest input.
+      const txid = key.slice(0, key.lastIndexOf(':'))
+      const inherited = [...this.ledger.spends]
+        .filter(([, spend]) => spend.txid === txid)
+        .map(([spent]) => this.expiry.get(spent))
+        .filter((value): value is number => value != null)
+      if (inherited.length) this.expiry.set(key, Math.min(...inherited))
+    }
   }
   service(): BondService {
     const up = () => { if (!this.online) throw new TypeError('fetch failed') }

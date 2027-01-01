@@ -2,6 +2,10 @@ import { useState, type ReactNode } from 'react'
 import { applyAmend } from '../../protocol/v03/agreement'
 import type { Agreement, Allocation, Amend } from '../../protocol/v03/types'
 import { bondEscrow1, bondParams, DUST_SATS, lockedTotal } from '../../ark/bondEscrow1/terms'
+import {
+  clampDeadline, deadlineWhenWords, expiryDeadlineMessage, extensionHeadroomWords, fromDatetimeLocal,
+  latestDeadlineSec, toDatetimeLocal,
+} from '../../ark/bondEscrow1/deadlineCap'
 import type { TradeSummary } from '../../state/v03/desk'
 import { LineIcon, type LineIconName } from '../LineIcon'
 import { Amount, AmountField } from './Amount'
@@ -36,6 +40,10 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
   const onBitcoin = record.place.kind !== 'locked'
   const [want, setWant] = useState<Want | null>(null)
   const [days, setDays] = useState(3)
+  const expiry = record.fundsExpireAt
+  const latest = expiry && Number.isSafeInteger(expiry) && expiry > 0 ? latestDeadlineSec(expiry) : null
+  const canExtend = latest == null || latest > params.deadline
+  const [until, setUntil] = useState(() => clampDeadline(params.deadline + 3 * DAY, params.deadline, latest))
   const [price, setPrice] = useState(agreement.price)
   const [extraNow, setExtraNow] = useState(false)
   const [newMoney, setNewMoney] = useState(false)
@@ -54,7 +62,13 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
       <div className="stack" data-v03-change="true">
         <h1>What do you need?</h1>
         <p>{role === 'seller' ? 'The buyer must agree, except to a full refund.' : 'The seller must agree.'} Until then, nothing changes.</p>
-        {onBitcoin ? null : goal('time', 'clock', 'More time', 'Move the last day later')}
+        {onBitcoin ? null : canExtend
+          ? goal('time', 'clock', 'More time', 'Move the last day later')
+          : (
+            <p className="notice" data-v03-extend-blocked="true">
+              {expiry ? expiryDeadlineMessage(expiry) : 'The operator does not show when these coins expire.'}
+            </p>
+          )}
         {onBitcoin ? null : goal('price', 'check', 'A different price', 'For example, to add shipping')}
         {goal('cancel', 'return', 'Cancel and refund', 'Each side gets its own money back')}
         {goal('split', 'person', 'End it and split the money', 'Choose what each side gets')}
@@ -86,7 +100,7 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
     if (!problem) action = { allocation }
   } else if (!stuck && (want === 'time' || increase !== 0)) {
     const amend: Amend = want === 'time'
-      ? { params: { deadline: params.deadline + days * DAY } }
+      ? { params: { deadline: clampDeadline(until, params.deadline, latest) } }
       : adds
         ? { price, topUp: increase }
         : { price, params: { buyerDeposit: matchedBuyerDeposit(agreement.price, params.buyerDeposit, price), ...(paidNow ? { advance: params.advance + paidNow } : {}) } }
@@ -105,10 +119,58 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
     <div className="stack" data-v03-change={want}>
       <h1>{want === 'time' ? 'Ask for more time' : want === 'price' ? 'Ask for a different price' : want === 'cancel' ? role === 'seller' ? 'Cancel and refund' : 'Ask to cancel' : 'Split the money'}</h1>
       {want === 'time' ? (
-        <fieldset className="v03-choices">
-          <legend>How much more?</legend>
-          {[1, 3, 7].map((count) => <span key={count}>{choice(count === 1 ? '1 day' : `${count} days`, days === count, () => setDays(count))}</span>)}
-        </fieldset>
+        <>
+          <fieldset className="v03-choices">
+            <legend>How much more?</legend>
+            {[1, 3, 7].map((count) => {
+              const next = params.deadline + count * DAY
+              const allowed = latest == null || next <= latest
+              return (
+                <span key={count}>
+                  <button
+                    type="button"
+                    className={days === count && allowed ? 'chip on' : 'chip'}
+                    aria-pressed={days === count && allowed}
+                    disabled={!allowed}
+                    onClick={() => {
+                      if (!allowed) return
+                      setDays(count)
+                      setUntil(next)
+                    }}
+                  >
+                    {count === 1 ? '1 day' : `${count} days`}
+                  </button>
+                </span>
+              )
+            })}
+          </fieldset>
+          <label>
+            New deadline
+            <input
+              type="datetime-local"
+              data-v03-deadline-picker="true"
+              value={toDatetimeLocal(clampDeadline(until, params.deadline, latest))}
+              min={toDatetimeLocal(params.deadline + 60)}
+              {...(latest != null ? { max: toDatetimeLocal(latest) } : {})}
+              onChange={(event) => {
+                const chosen = fromDatetimeLocal(event.target.value)
+                if (chosen == null) return
+                const next = clampDeadline(chosen, params.deadline, latest)
+                setUntil(next)
+                setDays(Math.max(1, Math.round((next - params.deadline) / DAY)))
+              }}
+            />
+          </label>
+          {latest != null && expiry ? (
+            <p className="muted" data-v03-deadline-cap="true">
+              Latest possible deadline: {deadlineWhenWords(latest)}, because the locked coins expire {deadlineWhenWords(expiry)} (we keep 2 days to get your money out safely).
+              {' '}{extensionHeadroomWords(latest, params.deadline)}
+            </p>
+          ) : (
+            <p className="muted">The operator does not show when these coins expire.</p>
+          )}
+          {!canExtend && expiry ? <p className="error" data-v03-extend-blocked="true">{expiryDeadlineMessage(expiry)}</p> : null}
+        </>
       ) : null}
       {want === 'price' ? (
         <>
@@ -173,7 +235,7 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
             {offline ? 'Needs internet' : 'Ask to start again'}
           </button>
         ) : (
-          <button type="button" className="primary tap" data-v03-ask="true" disabled={!action || busy || offline} onClick={() => action && onAsk(action, note.trim())}>
+          <button type="button" className="primary tap" data-v03-ask="true" disabled={!action || busy || offline || (want === 'time' && !canExtend)} onClick={() => action && onAsk(action, note.trim())}>
             {offline ? 'Ask the other person. Needs internet' : busy ? 'Asking…' : role === 'seller' && want === 'cancel' ? 'Refund the buyer' : `Ask the ${them}`}
           </button>
         )}

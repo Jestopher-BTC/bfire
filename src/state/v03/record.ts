@@ -92,6 +92,8 @@ export interface TradeRecord {
   operatorAway?: number
   /** The latest deadline that the user approved in advance. */
   deadlineLimit?: number
+  /** Batch expiry of the locked escrow output, Unix seconds, from the operator. Local only. */
+  fundsExpireAt?: number
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
   /** The newest state copy that this device wrote or restored. */

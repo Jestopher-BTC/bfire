@@ -8,7 +8,6 @@ import { MemoryRouter } from 'react-router-dom'
 import { BtcPriceProvider } from '../../src/state/BtcPrice'
 import { V03ItemOffer } from '../../src/components/v03/ItemOffer'
 import { setV03TradesEnabled } from '../../src/lib/v03Trades'
-import { OFFER_COINS_EXPIRE_TOO_SOON } from '../../src/ark/bondEscrow1/coinLifetime'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1 } from '../../src/ark/bondEscrow1/terms'
 import type { Listing } from '../../src/types'
@@ -133,7 +132,8 @@ describe('buyer offer deadline', () => {
       </BtcPriceProvider>,
     )
     await user.click(screen.getByRole('button', { name: 'Review my offer' }))
-    expect(await screen.findByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeTruthy()
+    expect(await screen.findByText(/Latest possible deadline:/)).toBeTruthy()
+    expect(screen.getByText(/we keep 2 days to get your money out safely/)).toBeTruthy()
     expect(screen.queryByText('You put in')).toBeNull()
   })
 
@@ -151,6 +151,6 @@ describe('buyer offer deadline', () => {
     )
     await user.click(screen.getByRole('button', { name: 'Review my offer' }))
     expect(await screen.findByText('You put in')).toBeTruthy()
-    expect(screen.queryByText(OFFER_COINS_EXPIRE_TOO_SOON)).toBeNull()
+    expect(screen.queryByText(/Latest possible deadline:/)).toBeNull()
   })
 })

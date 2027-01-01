@@ -20,7 +20,7 @@ import { classifySpend } from '../../ark/bondEscrow1/status'
 import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee, raiseStep } from '../../ark/bondEscrow1/feeRaise'
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
-import { earliestExpiry, offerDeadlineError, OFFER_COINS_EXPIRE_TOO_SOON } from '../../ark/bondEscrow1/coinLifetime'
+import { earliestExpiry, offerDeadlineError } from '../../ark/bondEscrow1/coinLifetime'
 import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork } from '../../ark/bondEscrow1/terms'
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, buildTopUpWithdraw,
@@ -1243,7 +1243,11 @@ export class Desk {
       record.operatorAway ??= this.clock()
       record.fault = text(error)
     }
-    return this.decide(record, operator)
+    const status = await this.decide(record, operator)
+    if ((status.kind === 'locked' || status.kind === 'published') && Number.isSafeInteger(status.coin.expiresAt) && status.coin.expiresAt > 0) {
+      record.fundsExpireAt = status.coin.expiresAt
+    }
+    return status
   }
 
   /** The agreement of the place this device follows. After a change of the terms, that is not the first agreement. */
@@ -2008,7 +2012,15 @@ export class Desk {
     const refusePick = async (error: unknown) => {
       const all = await this.parts.wallet.coins(0).catch(() => [])
       const total = all.reduce((sum, coin) => sum + coin.value, 0)
-      if (total >= amount) throw new Error(OFFER_COINS_EXPIRE_TOO_SOON)
+      if (total >= amount) {
+        try {
+          const live = await this.limit(this.parts.service(operator).liveCoins(all))
+          throw new Error(offerDeadlineError(deadline, earliestExpiry(live)) ?? 'The operator does not show when these coins expire')
+        } catch (caught) {
+          if (caught instanceof Error && /Latest possible deadline|does not show when these coins expire/.test(caught.message)) throw caught
+          throw new Error(offerDeadlineError(deadline, null) ?? 'The operator does not show when these coins expire')
+        }
+      }
       throw error
     }
     let error: string | null

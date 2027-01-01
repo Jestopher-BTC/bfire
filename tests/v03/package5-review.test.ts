@@ -109,9 +109,8 @@ describe('package 5 review fixes', () => {
     const deadline = tNow + 14 * 24 * 60 * 60
     const coinsLiveUntil = tNow + SEVEN_DAY_LIFE
     expect(v03WindowSec(SEVEN_DAY_LIFE)).toBe(SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC - OFFER_SLACK_SEC)
-    expect(offerDeadlineError(deadline, coinsLiveUntil)).toBe(
-      'These coins expire too soon for this deadline. Refresh the coins, or use a shorter deadline.',
-    )
+    expect(offerDeadlineError(deadline, coinsLiveUntil)).toMatch(/Latest possible deadline:/)
+    expect(offerDeadlineError(deadline, coinsLiveUntil)).toMatch(/we keep 2 days to get your money out safely/)
   })
 
   it('runs the Sell listing through offer, accept, lock, a delivery address and release', async () => {
@@ -170,13 +169,13 @@ describe('package 5 review fixes', () => {
     }
 
     const renewed = await open(true)
-    expect(offerDeadlineError(renewed.deadline, renewed.t.now + 3_600)).toMatch(/expire too soon/)
+    expect(offerDeadlineError(renewed.deadline, renewed.t.now + 3_600)).toMatch(/Latest possible deadline/)
     await renewed.t.seller.desk.accept(renewed.id)
     await renewed.t.run(renewed.t.both('locked'))
     expect(await renewed.t.buyer.state()).toBe('locked')
 
     const refused = await open(false)
-    await expect(refused.t.seller.desk.accept(refused.id)).rejects.toThrow(/expire too soon/)
+    await expect(refused.t.seller.desk.accept(refused.id)).rejects.toThrow(/Latest possible deadline/)
     expect(await refused.t.seller.state()).toBe('offered')
     expect([...refused.t.operator.ledger.spends.keys()]).toEqual([])
   }, 60_000)

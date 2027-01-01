@@ -186,11 +186,13 @@ describe('v0.3 trade page, on real desks', () => {
     const before = (await t.seller.view()).trade.agreement!
     price.usd = 100_000
     await look(t, 'seller', id)
+    expect(screen.getAllByText('~$100 (100,000 sats)').length).toBeGreaterThan(0)
     await click('I need something changed')
     await click(/A different price/)
     const box = screen.getByLabelText('Price in dollars')
     await userEvent.clear(box)
     await userEvent.type(box, '106')
+    expect(screen.getByText('106,000 sats')).toBeTruthy()
     await click('Ask the buyer')
     await t.run(async () => (await t.buyer.view()).trade.proposals.length === 1)
     const { action } = (await t.buyer.view()).trade.proposals[0]!
@@ -296,11 +298,11 @@ describe('v0.3 trade page, on real desks', () => {
     expect(document.querySelector('[data-v03-start-again-asked]')).toBeTruthy()
     await t.run(async () => {
       await look(t, 'buyer', id)
-      return headline() === 'The seller wants to start again at a new price'
+      return headline() === 'The seller asks for a higher price'
     })
     expect(await t.buyer.state()).toBe('locked')
-    await click('Agree and get my money back')
-    await waitFor(() => expect(headline()).toBe('You agreed to the new price. Your refund comes first'))
+    await click('End and get my money back')
+    await waitFor(() => expect(headline()).toBe('You ended this trade. Your money is on its way back'))
     await t.run(t.both('settled'))
     await look(t, 'buyer', id)
     expect(headline()).toBe('Canceled. Your money is back')
@@ -312,9 +314,9 @@ describe('v0.3 trade page, on real desks', () => {
     await t.seller.desk.askReoffer(id, 180_000)
     await t.run(async () => {
       await look(t, 'buyer', id)
-      return headline() === 'The seller wants to start again at a new price'
+      return headline() === 'The seller asks for a higher price'
     })
-    await click('No, keep this trade')
+    await click('No, keep existing terms')
     await waitFor(() => expect(headline()).toBe('The money is locked. Where will you meet?'))
     await t.run(async () => {
       await look(t, 'seller', id)

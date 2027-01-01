@@ -43,7 +43,7 @@ Tap **I need something changed**, then **A different price**. There are three wa
 
 - **From the deposit.** The price rises and the buyer's deposit falls by the same amount. The app allows at most half of the first deposit, and 25% of the new price must stay as a deposit.
 - **New money from the buyer.** This needs an app on both devices that can add funds. Above the deposit limit, the page chooses this way by itself. The other person agrees, then the buyer taps **Add**, and only then does the money move. The buyer can stop with **Do not add money** until that tap. The seller never holds a complete top-up.
-- **Start again.** Without that support, the seller taps **Ask to start again**. The buyer gets a full refund only after the buyer taps **Agree and get my money back**. After the refund, the buyer's trade page has a button for the new offer at the agreed price. The seller sees **This is the new price that you both agreed on** only for that buyer, listing and price.
+- **Start again.** Without that support, the seller taps **Ask to start again**. The buyer gets a full refund only after the buyer taps **End and get my money back**. After the refund, the buyer's trade page has a button for a new offer at the price that the seller asks. The seller sees **This is the new price that you asked for** only for that buyer, listing and price.
 
 ## Mutinynet two-device top-up
 

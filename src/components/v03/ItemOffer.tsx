@@ -5,9 +5,8 @@ import { readDeliveryListing } from '../../protocol/v03/delivery'
 import { v03TradesEnabled } from '../../lib/v03Trades'
 import type { Listing } from '../../types'
 import { useAppState } from '../../state/AppState'
+import { Amount, AmountField } from './Amount'
 import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms'
-import { PriceAmount } from '../PriceAmount'
-import { PriceField } from '../PriceField'
 import { ConsentCard } from './ConsentCard'
 import { MoneyRow } from './parts'
 import { termsView } from './offerTerms'
@@ -150,10 +149,10 @@ function OfferFlow({ listing }: { listing: Listing }) {
         <h2>Add money to make this offer</h2>
         <p>You need the money in BFire before you send the offer. It stays yours until the seller says yes.</p>
         <dl className="panel money-lines">
-          <MoneyRow label="You need" sats={needed} total both />
-          <MoneyRow label="In your wallet now" sats={balance} both />
+          <MoneyRow label="You need" sats={needed} total />
+          <MoneyRow label="In your wallet now" sats={balance} />
         </dl>
-        <Link className="primary tap" to="/wallet"><span>Add <PriceAmount sats={needed - balance} /></span></Link>
+        <Link className="primary tap" to="/wallet"><span>Add <Amount sats={needed - balance} /></span></Link>
         <p className="muted">Then come back to this item and send your offer.</p>
         <button type="button" className="quiet-link tap" onClick={() => { setReview(false); setTerms(null) }}>Change the offer</button>
       </div>
@@ -164,9 +163,9 @@ function OfferFlow({ listing }: { listing: Listing }) {
     <div className="stack" data-v03-offer="true">
       {!review ? (
         <>
-          {agreed ? <p className="notice" data-v03-reoffer-prefill="true">You and the seller agreed on <PriceAmount sats={agreed} both />. Nothing is locked until this new offer locks.</p> : null}
-          <PriceField sats={price} onChange={setPrice} />
-          {!agreed && asked && price !== asked ? <p className="notice">The seller asks <PriceAmount sats={asked} />.</p> : null}
+          {agreed ? <p className="notice" data-v03-reoffer-prefill="true">The seller now asks <Amount sats={agreed} />. Nothing is held until this new offer locks.</p> : null}
+          <AmountField sats={price} onChange={setPrice} />
+          {!agreed && asked && price !== asked ? <p className="notice">The seller asks <Amount sats={asked} />.</p> : null}
           {ship ? (
             <label>
               Where does it go?
@@ -180,7 +179,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
         </>
       ) : terms ? (
         <>
-          <h2>Offer <PriceAmount sats={terms.price} />?</h2>
+          <h2>Offer <Amount sats={terms.price} />?</h2>
           <ConsentCard terms={terms} role="buyer" now={now} />
           <button type="button" className="primary tap" data-v03-offer-confirm="true" disabled={busy} onClick={() => void send()}>
             {busy ? 'Sending…' : 'Send offer'}

@@ -3726,6 +3726,9 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .v03-fact.good .line-icon { color: var(--good); }
 .v03-fact.warn .line-icon { color: var(--warn); }
 .v03-fact .price-amount { white-space: nowrap; }
+.v03-from { display: block; font-weight: 400; }
+.v03-amount-field { display: grid; gap: 6px; }
+.v03-amount-field p { margin: 0; }
 .v03-consent { gap: 16px; }
 .v03-trade .money-lines dd .price-amount, [data-v03-offer] .money-lines dd .price-amount { white-space: nowrap; }
 .v03-more > summary, .v03-trade details > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 500; cursor: pointer; }

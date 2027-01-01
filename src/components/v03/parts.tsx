@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { LineIcon, type LineIconName } from '../LineIcon'
-import { PriceAmount } from '../PriceAmount'
+import { Amount } from './Amount'
 import type { Stage } from './stage'
 
 export function TradeProgress({ stage }: { stage: Stage }) {
@@ -46,11 +46,11 @@ export function Fact({ icon, tone, children }: { icon: LineIconName; tone?: 'goo
   )
 }
 
-export function MoneyRow({ label, note, sats, total = false, both = false }: { label: string; note?: ReactNode; sats: number; total?: boolean; both?: boolean }) {
+export function MoneyRow({ label, note, sats, total = false }: { label: string; note?: ReactNode; sats: number; total?: boolean }) {
   return (
     <div className={total ? 'total' : undefined}>
       <dt>{label}{note ? <span className="muted">{note}</span> : null}</dt>
-      <dd><PriceAmount sats={sats} both={both} /></dd>
+      <dd><Amount sats={sats} /></dd>
     </div>
   )
 }

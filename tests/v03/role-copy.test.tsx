@@ -54,6 +54,7 @@ const runtime = {
   restoreBackup: vi.fn(async () => {}),
   restoreFromSeed: vi.fn(async () => {}),
   finishRestore: vi.fn(async () => {}),
+  cancelRestore: vi.fn(async () => {}),
 }
 
 vi.mock('../../src/components/v03/runtime', () => ({

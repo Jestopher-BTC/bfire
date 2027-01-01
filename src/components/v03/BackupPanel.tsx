@@ -1,10 +1,26 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useV03 } from './runtime'
+
+/** A dismissed file picker can deliver a click to the button underneath. Ignore that click. */
+const PICKER_DISMISS_MS = 800
 
 export function BackupPanel() {
   const runtime = useV03()
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const pickerClosedAt = useRef(0)
+  const fileInput = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const input = fileInput.current
+    if (!input) return
+    const onCancel = () => {
+      pickerClosedAt.current = Date.now()
+      input.value = ''
+    }
+    input.addEventListener('cancel', onCancel)
+    return () => input.removeEventListener('cancel', onCancel)
+  }, [])
 
   async function download() {
     setError('')
@@ -23,8 +39,21 @@ export function BackupPanel() {
     }
   }
 
+  function resetPicker() {
+    if (fileInput.current) fileInput.current.value = ''
+  }
+
+  function pickerDismissed() {
+    pickerClosedAt.current = Date.now()
+    resetPicker()
+  }
+
   async function onFile(file: File | undefined) {
-    if (!file) return
+    resetPicker()
+    if (!file || file.size === 0) {
+      pickerDismissed()
+      return
+    }
     setError('')
     try {
       await runtime.restoreBackup(await file.text())
@@ -32,6 +61,13 @@ export function BackupPanel() {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The backup could not be restored')
     }
+  }
+
+  function restoreFromSeed() {
+    if (Date.now() - pickerClosedAt.current < PICKER_DISMISS_MS) return
+    void runtime.restoreFromSeed()
+      .then(() => setNote('Reading copies from the relays.'))
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Restore failed'))
   }
 
   return (
@@ -46,15 +82,25 @@ export function BackupPanel() {
       </button>
       <label>
         Restore from a backup file
-        <input type="file" accept="application/json" onChange={(event) => void onFile(event.target.files?.[0])} />
+        <input
+          ref={fileInput}
+          type="file"
+          accept="application/json"
+          onChange={(event) => void onFile(event.target.files?.[0])}
+        />
       </label>
-      <button type="button" className="ghost tap" onClick={() => void runtime.restoreFromSeed().then(() => setNote('Reading copies from the relays.')).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Restore failed'))} disabled={!runtime.desk}>
+      <button type="button" className="ghost tap" onClick={restoreFromSeed} disabled={!runtime.desk}>
         Restore from this seed
       </button>
       {runtime.restoring ? (
-        <button type="button" className="primary tap" data-v03-end-restore="true" onClick={() => void runtime.finishRestore().then(() => setNote('Restore finished.'))}>
-          Finish restore
-        </button>
+        <>
+          <button type="button" className="primary tap" data-v03-end-restore="true" onClick={() => void runtime.finishRestore().then(() => setNote('Restore finished.'))}>
+            Finish restore
+          </button>
+          <button type="button" className="ghost tap" data-v03-cancel-restore="true" onClick={() => void runtime.cancelRestore().then(() => setNote('Restore canceled.')).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Restore could not be canceled'))}>
+            Cancel restore
+          </button>
+        </>
       ) : null}
       {note ? <p className="muted">{note}</p> : null}
       {error ? <p className="error">{error}</p> : null}

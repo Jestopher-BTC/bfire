@@ -1950,6 +1950,8 @@ export class Desk {
     // The coins move, and copies are read, before the first restored record exists.
     await store.setFlag('refresh', true)
     await store.setFlag('restoring', true)
+    // Marks a restore that actually started, so a half-started flag from an older build can be cleared.
+    await store.setFlag('restorePayload', true)
     for (const listing of listings) await store.saveListing(listing)
     for (const record of records) {
       await store.exclusive(`trade:${record.id}`, async () => {
@@ -1969,6 +1971,34 @@ export class Desk {
   async endRestore(): Promise<void> {
     this.heldWraps.length = 0
     await this.parts.store.setFlag('restoring', false)
+    await this.parts.store.setFlag('restorePayload', false)
+  }
+
+  /**
+   * Leave restore mode. If no restored trade was added, also drop the coin refresh
+   * that restore sets, so a restore that never started does not move the wallet.
+   */
+  async cancelRestore(): Promise<void> {
+    const { store } = this.parts
+    await this.endRestore()
+    const trades = await store.trades()
+    if (!trades.some((record) => record.restored)) await store.setFlag('refresh', false)
+  }
+
+  /**
+   * An older build could leave `restoring` set without a restore that actually started.
+   * Clear that when no restored trade is here. A restore that already imported a trade stays.
+   */
+  async clearHalfStartedRestore(): Promise<void> {
+    const { store } = this.parts
+    if (!(await store.flag('restoring'))) return
+    if (await store.flag('restorePayload')) return
+    const trades = await store.trades()
+    if (trades.some((record) => record.restored)) {
+      await store.setFlag('restorePayload', true)
+      return
+    }
+    await this.cancelRestore()
   }
 
   private async refreshCoins(): Promise<void> {

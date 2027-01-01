@@ -31,6 +31,7 @@ export interface V03RuntimeValue {
   restoreBackup: (text: string) => Promise<void>
   restoreFromSeed: () => Promise<void>
   finishRestore: () => Promise<void>
+  cancelRestore: () => Promise<void>
 }
 
 const empty: V03RuntimeValue = {
@@ -49,6 +50,7 @@ const empty: V03RuntimeValue = {
   restoreBackup: async () => { throw new Error('The v0.3 desk is not running') },
   restoreFromSeed: async () => { throw new Error('The v0.3 desk is not running') },
   finishRestore: async () => { throw new Error('The v0.3 desk is not running') },
+  cancelRestore: async () => { throw new Error('The v0.3 desk is not running') },
 }
 
 let current: V03RuntimeValue = empty
@@ -139,6 +141,7 @@ export function V03Runtime() {
 }
 
 async function sync(desk: Desk, user: string, seedHex: string, relays: string[]) {
+  await desk.clearHalfStartedRestore?.()
   const trades = await desk.list()
   const restoring = await desk.restoring()
   setV03OpenTradeCount(user, v03OpenWorkCount(trades.filter(({ record }) => !record.closed).length, restoring))
@@ -196,6 +199,10 @@ function helpers(desk: Desk, user: string, seedHex: string): V03RuntimeValue {
     },
     async finishRestore() {
       await desk.endRestore()
+      publish({ ...current, restoring: false })
+    },
+    async cancelRestore() {
+      await desk.cancelRestore()
       publish({ ...current, restoring: false })
     },
   }

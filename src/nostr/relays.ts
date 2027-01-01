@@ -12,6 +12,7 @@ import {
 import { activeRelays } from './relayList'
 import { shouldResetDisconnectedPool } from './relayStatus'
 import { noteRelaySync } from './relaySync'
+import { noteSend } from '../lib/connectionLight'
 import type { ListingFetchObserver } from '../lib/listingFeed'
 import type { PublishRelayObserver } from '../lib/relayAction'
 import type { Listing } from '../types'
@@ -689,6 +690,7 @@ function logPublish(
   meta?: PublishLogMeta,
   path?: 'v03',
 ) {
+  noteSend(result.ok.length, targets.length)
   diagLog(
     'nostr',
     'publishEvent',
@@ -917,6 +919,7 @@ function retryV03Relays(
       () => publishToRelay(client, relay, event, PUBLISH_WAIT_MS),
     ).then(
       () => {
+        noteSend(1, targets.length)
         diagLog('nostr', 'publishEvent-retry', {
           kind: event.kind,
           ...(meta?.type ? { type: meta.type } : {}),

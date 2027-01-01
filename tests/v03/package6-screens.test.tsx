@@ -142,7 +142,7 @@ function listing(): Listing {
   } as Listing
 }
 
-function summary(partial: Partial<TradeSummary['record']> & { state?: TradeSummary['trade']['state']; lockApproved?: boolean; role?: 'buyer' | 'seller' }): TradeSummary {
+function summary(partial: Partial<TradeSummary['record']> & { state?: TradeSummary['trade']['state']; lockApproved?: boolean; role?: 'buyer' | 'seller'; allocation?: { buyer: number; seller: number }; approved?: boolean }): TradeSummary {
   const role = partial.role ?? 'buyer'
   return {
     record: {
@@ -212,8 +212,8 @@ function summary(partial: Partial<TradeSummary['record']> & { state?: TradeSumma
       proposals: partial.state === 'locked' ? [{
         id: 'bb'.repeat(32),
         from: 'seller',
-        action: { kind: 'settle', allocation: { buyer: 6000, seller: 1000 } },
-        approved: false,
+        action: { kind: 'settle', allocation: partial.allocation ?? { buyer: 6000, seller: 1000 } },
+        approved: partial.approved ?? false,
         rejected: false,
         message: { id: 'bb'.repeat(32), author: '66'.repeat(32), recipient: '77'.repeat(32), createdAt: now, type: 'propose', trade: 'aa'.repeat(32), re: 'aa'.repeat(32), body: {} },
       }] : [],
@@ -311,7 +311,12 @@ describe('package 6 screens', () => {
 
   it('does not approve a proposal until the amounts are shown', async () => {
     const user = userEvent.setup()
-    desk.get.mockResolvedValue(summary({ role: 'buyer', state: 'locked', place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }))
+    desk.get.mockResolvedValue(summary({
+      role: 'buyer',
+      state: 'locked',
+      place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) },
+      allocation: { buyer: 4000, seller: 3000 },
+    }))
     renderTrade()
     expect(await screen.findByText(/This settlement ends the trade/)).toBeTruthy()
     expect(desk.approve).not.toHaveBeenCalled()

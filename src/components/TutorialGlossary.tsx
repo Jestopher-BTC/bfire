@@ -39,6 +39,11 @@ export function TutorialGlossaryTerm({
   const [open, setOpen] = useState(false)
   const [pinned, setPinned] = useState(false)
 
+  function tellOpen(next: boolean) {
+    setOpen(next)
+    onOpenChange?.(next)
+  }
+
   useEffect(() => {
     onOpenChange?.(open)
   }, [open, onOpenChange])
@@ -53,20 +58,20 @@ export function TutorialGlossaryTerm({
 
   function close() {
     clearCloseTimer()
-    setOpen(false)
     setPinned(false)
+    tellOpen(false)
   }
 
   function openUnpinned() {
     clearCloseTimer()
-    setOpen(true)
+    tellOpen(true)
   }
 
   function scheduleClose() {
     if (pinned) return
     clearCloseTimer()
     closeTimer.current = window.setTimeout(() => {
-      setOpen(false)
+      tellOpen(false)
     }, 120)
   }
 
@@ -143,7 +148,7 @@ export function TutorialGlossaryTerm({
             return
           }
           setPinned(true)
-          setOpen(true)
+          tellOpen(true)
         }}
         onPointerEnter={(event) => {
           if (event.pointerType === 'mouse') openUnpinned()

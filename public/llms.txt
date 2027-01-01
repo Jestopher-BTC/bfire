@@ -10,7 +10,7 @@ This file is the agent-readable index for ₿Fire documentation. Prefer the in-a
 - [Live Mainnet Trades: What to Expect](https://bfire.org/docs/live): 3× MAD bond, realistic timing, withdraw-now, Lightning Address payout compatibility, `beta-solver` limits, forfeit `ark1…flame`, and recovery
 - [Lightning Addresses & Payouts](https://bfire.org/docs/lightning): `lud16`, BOLT11, Cash App `$cashtag` → `cashtag@cash.app`, payout compatibility, withdraw-now, `payoutSweep`. Timeout forfeit defaults to `bfire@ambosspay.com`
 - [Creating Listings & Media](https://bfire.org/docs/listings): sats + live USD, Blossom photos, shipping destinations, meetup locations, what3words, native Open in Maps, default forfeit `bfire@ambosspay.com`
-- [Buying, Negotiating & Settling](https://bfire.org/docs/trading): 2-of-2 lockbox, two-way partial refund, mutual cancel, proofs, forfeit addresses. Default mainnet forfeit is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`; OpenSats and custom neutral third-party addresses remain available
+- [Buying, Negotiating & Settling](https://bfire.org/docs/trading): 2-of-2 lockbox, two-way partial refund, mutual cancel, proofs, forfeit addresses. Default mainnet forfeit is the ₿Fire Protocol Maintainers Lightning Address `bfire@ambosspay.com`; OpenSats and custom neutral third-party addresses remain available. With **v0.3 trades** on, the same page also covers Review my offer, Accept the offer, lock, It is good pay the seller, I need something changed, full refund No action needed, price-from-deposit cap, The buyer adds money, Ask to start again, Save a copy, and the connection light
 - [Proofs & Verification](https://bfire.org/docs/proofs): shipping/tracking, meetup/what3words, Open in Maps (`geo:` / Apple Maps / Google Maps), Blossom and private delivery photos, `verifyLive`, NIP-17/NIP-44 envelopes
 - [Nostr Keys, Trade Keys & NIPs](https://bfire.org/docs/nostr): NIP-07, NIP-46, local keys, ephemeral trade keys, NIPs applied in this repo
 - [Arkade Escrow, Settlement & Limitations](https://bfire.org/docs/arkade): 3-leaf MAD VTXO (`settle` / `forfeit` / `unilateral`), atomic `trade.fund_psbt` funding, Lightning wrapping, `solverLimits`, `coinLife`, `recoveryStore`, `verifyLive`, `health`
@@ -20,7 +20,8 @@ This file is the agent-readable index for ₿Fire documentation. Prefer the in-a
 ## Repository docs
 
 - [README](https://github.com/Jestopher-BTC/bfire/blob/main/README.md): Local development, Practice vs Live, protocol defaults
-- [Live mainnet trades](https://github.com/Jestopher-BTC/bfire/blob/main/docs/live-mainnet.md): User-facing Live trade timing, withdraw-now, Lightning Address payouts, solver limits, and recovery
+- [Live mainnet trades](https://github.com/Jestopher-BTC/bfire/blob/main/docs/live-mainnet.md): User-facing Live trade timing, withdraw-now, Lightning Address payouts, solver limits, recovery, and the v0.3 trade screens when that switch is on
+- [v0.3 trades test note](https://github.com/Jestopher-BTC/bfire/blob/main/docs/v03-trades-test.md): Switch, full trade, higher price, top-up, full refund, and restore
 - [Arkade escrow primitives](https://github.com/Jestopher-BTC/bfire/blob/main/docs/arkade-primitives.md): Modules in `src/ark`, MadEscrowVtxo leaves, live vs constructed spends
 - [Phase 3 C1 escrow spike](https://github.com/Jestopher-BTC/bfire/blob/main/docs/phase3-c1-escrow-spike.md): Earlier escrow spike notes
 

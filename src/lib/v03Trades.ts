@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from 'react'
 import { parseArkadeNetwork } from '../protocol/constants'
 import { loadJson, saveJson, STORAGE_KEYS } from './storage'
 
@@ -34,6 +35,11 @@ export function setV03TradesEnabled(on: boolean): void {
 export function subscribeV03Trades(listener: () => void): () => void {
   listeners.add(listener)
   return () => void listeners.delete(listener)
+}
+
+/** Same switch as Settings → For experts → v0.3 trades. Off by default. */
+export function useV03Trades(): boolean {
+  return useSyncExternalStore(subscribeV03Trades, v03TradesEnabled, () => false)
 }
 
 readV03TradesQueryOnce()

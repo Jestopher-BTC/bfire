@@ -31,7 +31,7 @@ If one side closes the browser mid-swap, reopen ₿Fire. Pending swaps recover a
 
 Settled funds land in your temporary embedded Arkade wallet first. That way a failed Lightning payout never loses your sats.
 
-Withdraw those sats to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and short holds around a trade.
+Withdraw those sats to your Lightning Address as soon as the trade finishes. Arkade is a programmable extension of Bitcoin, not a Layer 2, sidechain, or rollup. Every Arkade output is a Bitcoin output. Virtual outputs expire with their batch, about 30 days, unless the wallet renews them, so ₿Fire is built for active trades and short holds around a trade. See [docs.arkadeos.com](https://docs.arkadeos.com).
 
 Open **Wallet**, confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open, and it stays paused until the live escrow lock finalizes. Keep the page open until your Lightning wallet shows the payment.
 
@@ -84,3 +84,16 @@ Before you fund live sats:
 3. Keep both on a device you control. ₿Fire cannot reset them for you.
 
 Power users can expand **Protocol & Sync Log** on a trade to inspect relay, txid, and swap status when troubleshooting.
+
+## v0.3 trades
+
+The **v0.3 trades** switch is off by default. Open **You → Advanced → For experts**, read the beta warning, then check **Turn on v0.3 trades**. On mainnet, only that setting can turn v0.3 on. In-app guides at `/docs` show these sections only while the switch is on.
+
+1. Buyer taps **Review my offer**, then **Send offer**. Seller taps **Accept the offer** or **Decline**.
+2. Both apps stay open for the lock: **Both sides lock at the same moment. If one side cannot, nothing is taken.** After that, each person can leave and come back.
+3. Tap **Save a copy**. Open **Trades → Copies and restore** to **Find my trades online**, then **Finish restore**.
+4. Buyer taps **It is good, pay the seller**, then **Pay the seller**. Withdraw to your Lightning Address right away.
+
+**I need something changed** covers **A different price**, **Cancel and refund**, and **End it and split the money**. A full refund from the seller is approved by the buyer’s app with **No action needed**. A split still asks. Price from the deposit is capped at half the first deposit, and 25% of the new price must stay as deposit. **The buyer adds money** only when both apps support it. A refund-and-re-offer happens only after the buyer agrees.
+
+The **connection light**, confirmation dots, **✓ sent to relays** / **✓✓ seen by the other side**, skeleton cards, and **Still waiting for the other person** show relay progress. **Trade notifications** is the one notifications switch.

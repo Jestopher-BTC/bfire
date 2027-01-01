@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { highlightSnippet, searchDocs } from './search'
+import { useV03Trades } from '../lib/v03Trades'
 
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
@@ -14,7 +15,8 @@ export function DocsSearch() {
   const [query, setQuery] = useState('')
   const [open, setOpen] = useState(false)
   const [active, setActive] = useState(0)
-  const hits = useMemo(() => searchDocs(query), [query])
+  const v03 = useV03Trades()
+  const hits = useMemo(() => searchDocs(query, 12, v03), [query, v03])
   const showResults = open && query.trim().length > 0
 
   useEffect(() => {

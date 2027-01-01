@@ -110,6 +110,22 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
         ],
       },
+      {
+        id: 'v03-start',
+        heading: 'v0.3 trades',
+        v03: true,
+        glossary: ['v0.3 trades', 'bond'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Turn on **v0.3 trades** in [You](/settings) → Advanced → For experts. The switch is off by default. With it on, a goods listing uses the v0.3 screens: **Review my offer**, **Send offer**, **Accept the offer**, then both people keep BFire open while the money locks. After the lock, the buyer checks the item and taps **It is good, pay the seller**. Settled funds land in the embedded wallet. Withdraw them to your Lightning Address right away.',
+          },
+          {
+            type: 'p',
+            text: 'Buyer and seller can act at different times for every step except the lock. The lock needs both apps open at the same moment. See [Buying, Negotiating & Settling](/docs/trading).',
+          },
+        ],
+      },
     ],
   },
   {
@@ -166,7 +182,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: 'Arkade VTXOs have a **~30-day refresh/expiry window**, so ₿Fire is built for active trades and the short hold around a trade. Open [Wallet](/wallet), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open, and it stays paused until the live escrow lock finalizes. Keep the page open until your Lightning wallet shows the payment.',
+            text: 'Arkade virtual outputs expire with their batch, about **30 days**, unless the wallet renews them. ₿Fire is built for active trades and the short hold around a trade. Open [Wallet](/wallet), confirm the Lightning Address, and tap withdraw. Auto-withdraw can run while the app stays open, and it stays paused until the live escrow lock finalizes. Keep the page open until your Lightning wallet shows the payment.',
           },
         ],
       },
@@ -234,6 +250,52 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
         ],
       },
+      {
+        id: 'v03-live',
+        heading: 'v0.3 live trade',
+        v03: true,
+        glossary: ['v0.3 trades', 'Lightning Address'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'With **Turn on v0.3 trades** checked, a live goods trade uses the v0.3 page. The buyer taps **Review my offer**, checks **You put in**, **Price**, and **Your deposit**, then **Send offer**. The seller taps **Accept the offer** or **Decline**. Both apps stay open for the lock: **Both sides lock at the same moment. If one side cannot, nothing is taken.** After that, each person can close BFire and come back. The other steps do not need both phones at once.',
+          },
+          {
+            type: 'p',
+            text: 'If the seller answers after the offer ended, the buyer sees **The seller said yes, but late. Do you still want it?** and must tap **Yes, start the trade**. After a finished trade, open [Wallet](/wallet) and withdraw to your Lightning Address right away.',
+          },
+        ],
+      },
+      {
+        id: 'v03-copies',
+        heading: 'Copies and restore',
+        v03: true,
+        glossary: ['Copies and restore'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'After the money locks, and after a change of the terms, tap **Save a copy**. Open **Trades** → **Copies and restore** to **Save a copy**, **Restore from a saved file**, or **Find my trades online**. Keep BFire open while copies are read, then tap **Finish restore**. A restored trade never starts a lock. If the funds are not locked, start a new trade. Use BFire on one device at a time.',
+          },
+        ],
+      },
+      {
+        id: 'v03-relays',
+        heading: 'Connection light and waiting',
+        v03: true,
+        glossary: ['connection light'],
+        blocks: [
+          {
+            type: 'ul',
+            items: [
+              'The **connection light** in the header is a dot inside a ring of message servers. Tap it to see which relays are connected. One relay is enough; several make it more likely the other person gets the message.',
+              'While a send is in flight, confirmation dots fill as relays take the message. A tick means **✓ sent to relays**. Two ticks mean **✓✓ seen by the other side**.',
+              'Market and Trades show skeleton cards while listings and trades load.',
+              'If the other person has not answered yet, the trade can say **Still waiting for the other person**. Keep BFire open, or come back later. The money stays locked.',
+              '**Trade notifications** is one switch for offers, answers, and last days. It works while BFire is open, also in the background. When BFire is closed, it cannot notify you.',
+            ],
+          },
+        ],
+      },
     ],
   },
   {
@@ -293,7 +355,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
           {
             type: 'p',
-            text: `If a trade never locks, a ${flakeWindowPhrase()} flake window (\`FLAKE_SEC\`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Wallet. ₿Fire is built for active trades, because Arkade funds have a ~30-day refresh window.`,
+            text: `If a trade never locks, a ${flakeWindowPhrase()} flake window (\`FLAKE_SEC\`) ends the trade. Funds that never entered escrow stay in the embedded BFire wallet. Withdraw any unlocked wallet balance immediately to the saved Lightning Address from Wallet. ₿Fire is built for active trades, because Arkade virtual outputs expire with their batch unless the wallet renews them.`,
           },
         ],
       },
@@ -521,6 +583,98 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           },
         ],
       },
+      {
+        id: 'v03-switch',
+        heading: 'Turn on v0.3 trades',
+        v03: true,
+        glossary: ['v0.3 trades'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Open [You](/settings) → Advanced → For experts → **v0.3 trades**. Read the beta warning, then check **Turn on v0.3 trades**. On mainnet, only this setting can turn v0.3 on. A link with `?v03Trades=1` does not turn it on for mainnet. You can turn the switch off later. An open v0.3 trade keeps running. New v0.3 offers wait until the switch is on again.',
+          },
+        ],
+      },
+      {
+        id: 'v03-flow',
+        heading: 'v0.3: review, offer, accept, lock, pay',
+        v03: true,
+        glossary: ['bond', 'MAD escrow'],
+        blocks: [
+          {
+            type: 'ol',
+            items: [
+              'Open a v0.3 listing. Set the price, then tap **Review my offer**. Check **You put in**, **Price**, **Your deposit**, the last safe time, and the last day. Then tap **Send offer**. Nothing leaves your wallet until the seller says yes.',
+              'The seller opens Trades. The terms come first. Tap **Accept the offer** or **Decline**.',
+              'Keep both apps open. The money locks only when both sides are ready. If one side cannot lock, nothing is taken.',
+              'After the lock, tap **Save a copy**. Chat works from the offer on. For shipping, the buyer sends the address after the lock. The seller taps **I sent it**. The buyer taps **It arrived**.',
+              'The buyer checks the item and taps **It is good, pay the seller**, then **Pay the seller**. This ends the trade.',
+            ],
+          },
+          {
+            type: 'p',
+            text: 'Arkade holds the money. Arkade is a programmable extension of Bitcoin, not a Layer 2, sidechain, or rollup. Every Arkade output is a Bitcoin output. The operator cosigns a spend only when the spending conditions are met. If the operator is unavailable, the exit path still lets the owners spend after a delay. See [docs.arkadeos.com](https://docs.arkadeos.com) and [Arkade Escrow, Settlement & Limitations](/docs/arkade).',
+          },
+        ],
+      },
+      {
+        id: 'v03-refund',
+        heading: 'v0.3 refunds and splits',
+        v03: true,
+        glossary: ['No action needed', 'partial refund'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'After the lock, tap **I need something changed** or **Something is wrong**. **Cancel and refund** returns each side’s own money. The seller taps **Refund the buyer**. A full refund from the seller is approved automatically by the buyer’s app. The buyer sees **The seller refunded you in full. No action needed.**, then **Full refund on its way. No action needed.** The buyer does not tap Agree.',
+          },
+          {
+            type: 'p',
+            text: 'Tap **End it and split the money**. The next screen is titled **Split the money**. A split still asks the other person. Read **You get** and what the other person gets, then **Agree and end the trade** or **Say no**. A split ends the trade. Until the other person agrees, nothing changes.',
+          },
+        ],
+      },
+      {
+        id: 'v03-price',
+        heading: 'v0.3: a different price, early payout, and more time',
+        v03: true,
+        blocks: [
+          {
+            type: 'p',
+            text: 'Tap **I need something changed**, then **A different price**, then **Ask for a different price**. To add shipping, raise the price. The buyer’s deposit falls by the same amount. The app allows at most half of the first deposit, and 25% of the new price must stay as deposit. The trade continues. Nobody adds money on this path.',
+          },
+          {
+            type: 'p',
+            text: 'If the price rises and the extra stays inside that cap, the buyer can choose **Paid to the seller now** (the seller sees **Paid to you now**). That early payout does not come back, even if you cancel later. **More time** moves the last day later by 1, 3, or 7 days. The other person must agree.',
+          },
+        ],
+      },
+      {
+        id: 'v03-add-money',
+        heading: 'v0.3: the buyer adds money',
+        v03: true,
+        glossary: ['add money'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'When the raise is more than the deposit can cover, and both apps support adding money, choose **The buyer adds money** (or **I add money** on the buyer’s phone). Inside the cap, the other choice is **The buyer’s deposit** (or **My deposit** on the buyer’s phone). The other person agrees. Then the buyer taps **Add**. Only then does the money move. Until that tap, the buyer can choose **Do not add money**. The seller never completes the top-up. Save a new copy after the top-up.',
+          },
+          {
+            type: 'p',
+            text: 'If the other app cannot add money, the page says so. The seller can then **Ask to start again**.',
+          },
+        ],
+      },
+      {
+        id: 'v03-reoffer',
+        heading: 'v0.3: start again at a new price',
+        v03: true,
+        blocks: [
+          {
+            type: 'p',
+            text: 'A refund-and-re-offer happens only after the buyer agrees. The seller taps **Ask to start again**. The buyer reads the warning: this trade ends, the buyer gets all their money back, nothing is held until a new offer locks, and either person can stop. The buyer taps **End and get my money back**, or **No, keep existing terms**. The refund is not sent until the buyer agrees. After it settles, the buyer can send a new offer at that price. The seller sees **This is the new price that you asked for** only for that buyer, listing, and price.',
+          },
+        ],
+      },
     ],
   },
   {
@@ -682,7 +836,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
     lede: [
       {
         type: 'p',
-        text: 'Live mode builds a 2-of-2 MAD escrow VTXO, funds it atomically, and settles it through the Arkade operator. Users still pay and get paid with Lightning. Every detail on this page is taken from `src/ark`, `src/protocol`, `contracts/BFireMadEscrow.ark`, and the repo notes in `docs/`.',
+        text: 'Live mode builds a 2-of-2 MAD escrow virtual output, funds it atomically, and settles it through the Arkade operator. Users still pay and get paid with Lightning. Arkade is a programmable extension of Bitcoin: every Arkade transaction is a Bitcoin transaction, and Arkade is not a Layer 2, sidechain, or rollup. The operator cosigns a spend only when the output’s spending conditions are met. Every output keeps an exit path if the operator is unavailable. See [docs.arkadeos.com](https://docs.arkadeos.com). Every detail on this page is taken from `src/ark`, `src/protocol`, `contracts/BFireMadEscrow.ark`, and the repo notes in `docs/`.',
       },
     ],
     sections: [
@@ -795,7 +949,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
               '`solverLimits.ts`: mainnet `beta-solver` chunks are 335–400,000 sats at 35 bps. `solverFeeSats` rounds the fee up. Leftover change must be 0 or at least 330 sats.',
               '`partialFill.ts`: if the wallet cannot cover the lockup with dust-safe leftover, ₿Fire plans more than one Lightning invoice. Chunk presets are the remaining amount, half, quarter, and the solver minimum.',
               '`partialPayout.ts` / `payoutSweep.ts`: withdrawals split into dust-safe chunks inside the solver min/max. A liquidity failure can split a chunk in half. A budget failure steps the receive amount down.',
-              '`coinLife.ts`: an escrow inherits the earliest expiry of its funding coins. Coins must last until `timeoutAt + 48 hours`. Missing or block-height expiries are treated as unsafe. The wallet refreshes coins that expire too soon.',
+              '`coinLife.ts`: an escrow inherits the earliest expiry of its funding coins. Coins must last until `timeoutAt + 48 hours`. Missing or block-height expiries are treated as unsafe. The wallet renews coins that expire too soon.',
               '`liveTerms.ts`: live deadline must leave between 24 hours minus 10 minutes of clock skew and 14 days plus 10 minutes.',
               '`verifyLive.ts` and `health.ts`: Live lock and settlement stay pending until the operator confirms them. Health checks operator `getInfo()` and, on mainnet, the pinned `beta-solver` card plus relay `wss://nostr.arkade.sh`.',
               'Live listings need an Arkade forfeit address. A Lightning Address cannot be pinned as the covenant forfeit script. OpenSats and Brink stay verified Lightning beneficiaries until they publish pinned `ark1` addresses.',
@@ -806,6 +960,18 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'p',
             text: 'User-level and cryptographic proof checks are expanded in [Proofs & Verification](/docs/proofs). Module names are also listed in `docs/arkade-primitives.md`.',
+          },
+        ],
+      },
+      {
+        id: 'v03-arkade',
+        heading: 'v0.3 lock on Arkade',
+        v03: true,
+        glossary: ['VTXO', 'MAD escrow'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'A v0.3 goods trade still locks a refundable deposit on both sides. Arkade holds that money as Bitcoin outputs with spending conditions. The operator is the Arkade operator at `https://arkade.computer` on mainnet. It is not a company wallet and not an arbiter. Offchain execution can settle a spend as soon as the operator cosigns; the virtual outputs settle on Bitcoin later, in batches. Virtual outputs expire with their batch, and the wallet renews them. Withdraw settled funds to your Lightning Address right away.',
           },
         ],
       },
@@ -1024,7 +1190,7 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
         blocks: [
           {
             type: 'p',
-            text: 'Right away. Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address as soon as the trade finishes. Arkade VTXOs have a ~30-day refresh/expiry window, so ₿Fire is built for active trades. Auto-withdraw pauses until the escrow lock finalizes. See [Live mainnet trades](/docs/live).',
+            text: 'Right away. Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address as soon as the trade finishes. Arkade virtual outputs expire with their batch, about 30 days, unless the wallet renews them, so ₿Fire is built for active trades. Auto-withdraw pauses until the escrow lock finalizes. See [Live mainnet trades](/docs/live).',
           },
         ],
       },
@@ -1048,6 +1214,19 @@ export const DOC_PAGES_CONTENT: DocPageContent[] = [
           {
             type: 'p',
             text: `Funding takes about 10–30 seconds after you pay the BOLT11 invoice. Locking the 2-of-2 escrow takes about 3–10 seconds. Cooperative Release takes about 3–10 seconds while both parties are online, or once both reopen. Lightning withdrawal takes about 5–15 seconds. Both sides still need to lock within the ${flakeWindowPhrase()} window after the seller accepts.`,
+          },
+        ],
+      },
+      {
+        id: 'v03-faq',
+        heading: 'How does a v0.3 trade work?',
+        faq: true,
+        v03: true,
+        glossary: ['v0.3 trades', 'No action needed', 'add money'],
+        blocks: [
+          {
+            type: 'p',
+            text: 'Turn on **v0.3 trades** in You → Advanced → For experts. Review the offer, send it, and wait for **Accept the offer**. Both apps stay open for the lock. After that, you can leave and come back. Pay with **It is good, pay the seller**. A full refund from the seller needs **No action needed** from the buyer. A split still asks. Raise the price from the deposit within the cap, or have the buyer add money when both apps support it. Start again at a new price only after the buyer agrees. Save a copy after each lock and change. Withdraw to your Lightning Address when the trade finishes.',
           },
         ],
       },

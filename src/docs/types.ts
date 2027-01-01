@@ -13,6 +13,8 @@ export interface DocSection {
   nips?: string[]
   glossary?: string[]
   faq?: boolean
+  /** Shown only when the v0.3 trades switch is on. */
+  v03?: boolean
 }
 
 export interface DocPageContent {
@@ -29,4 +31,6 @@ export interface GlossaryTerm {
   definition: string
   path: string
   sectionId: string
+  /** Shown only when the v0.3 trades switch is on. */
+  v03?: boolean
 }

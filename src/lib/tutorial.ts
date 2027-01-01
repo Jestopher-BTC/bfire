@@ -198,3 +198,23 @@ export const SWAP_HAGGLE_REVIEW_LINE =
   'Hmm… alright, you drive a hard bargain. Let me check the split—I don’t sign off unless my bond rides home whole.'
 export const SWAP_COSIGN_LINE =
   'Fair enough—I’ll sign my half. Both signatures are in; confirm you received the goods to release the lockbox.'
+
+/** v0.3 chapter lines. Same campfire voice. Shown only when the v0.3 trades switch is on. */
+export const V03_REVIEW_LINE =
+  'Before any sat moves, look the terms over by the fire. Tap Review my offer. You’ll see what you put in, the price, and your deposit. Sending an offer costs nothing.'
+export const V03_OFFER_SENT_LINE =
+  'Your offer is with me now. I’ll tap Accept the offer or Decline. Nothing is owed yet, and neither of us has to sit staring at the other phone—except when we lock.'
+export const V03_LOCK_LINE =
+  'This is the one step that needs both of us at the fire together. Both sides lock at the same moment. If one side cannot, nothing is taken. Keep BFire open till the lockbox clicks.'
+export const V03_RELAY_LINE =
+  'Watch the connection light—the ring of message servers. Dots fill as the relays confirm, then a tick says it went out. If I’m slow to answer, the trail can say Still waiting for the other person. Your money stays put.'
+export const V03_SAVE_COPY_LINE =
+  'Lock’s in. Tap Save a copy, traveler. If this device wanders off, Copies and restore can Find my trades online. Keep BFire open, then tap Finish restore.'
+export const V03_ADD_FUNDS_LINE =
+  'Shipping can raise the price. From the deposit, I can move at most half the first deposit, and a quarter of the new price must stay as deposit. Past that, tap I need something changed, Ask for a different price, then The buyer adds money—only if both our apps can do it. You tap Add after we both agree.'
+export const V03_PAY_LINE =
+  'You’ve got the goods in hand. Look them over. When they sit right, tap It is good, pay the seller. Your bond rides home, and I get paid.'
+export const V03_RELEASE_LINE =
+  'Clink! I get paid, your bond rides straight back, and somehow nobody got dysentery. Withdraw those sats to your Lightning Address before you leave the fire.'
+export const V03_TRAIL_LINE =
+  'That’s the whole trail code. No accounts, no middleman, no sheriff—just two honest travelers by the fire. Play straight, save a copy, turn on Trade notifications if you want a nudge, and every sat of your bond rides home.'

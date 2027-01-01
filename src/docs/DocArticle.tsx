@@ -1,12 +1,14 @@
 import { Link } from 'react-router-dom'
-import { DOC_ENTRIES } from './catalog'
 import { renderInline } from './markup'
+import { visibleDocEntries } from './visibility'
+import { useV03Trades } from '../lib/v03Trades'
 import type { DocBlock, DocPageContent } from './types'
 
 function GuideLinks() {
+  const v03 = useV03Trades()
   return (
     <ul className="docs-guide-list">
-      {DOC_ENTRIES.filter((entry) => entry.slug).map((entry) => (
+      {visibleDocEntries(v03).filter((entry) => entry.slug).map((entry) => (
         <li key={entry.slug}>
           <Link to={entry.path}>
             <strong>{entry.title}</strong>

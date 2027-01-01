@@ -23,6 +23,8 @@ import {
   buyerAutoFullRefund,
   earlyPayoutHelpWords,
   faultWords,
+  PENDING_TOP_UP,
+  pendingTopUp,
   releasePreviewWords,
   TOP_UP_UPDATE_REQUIRED,
   topUpPreviewWords,
@@ -141,10 +143,19 @@ function TradeBody({
   const listing = listingEvent?.tags ? readV03Listing(listingEvent, 0) : null
   const listingBond = listing?.contracts.find((item) => item.id === BOND_ESCROW_1)
   const bond = listingBond ? readListingBond(listingBond.params) : null
-  const differences = bond
-    ? listingDifferences(bond, { price: trade.offer.price, params: trade.offer.params }, listingPriceSats(listingEvent), record.role)
+  const agreedTerms = trade.agreement ?? { price: trade.offer.price, params: trade.offer.params }
+  const listingDiffOpen = trade.state === 'offered' || trade.state === 'accepted'
+  const differences = bond && listingDiffOpen
+    ? listingDifferences(bond, agreedTerms, listingPriceSats(listingEvent), record.role)
     : []
   const copy = viewerCopy(record.role, viewerStateOf({ record, trade }))
+  const topUpProposal = pendingTopUp(trade)
+  const buyerCanCompleteTopUp = Boolean(
+    topUpProposal
+    && record.role === 'buyer'
+    && sellerSignedTopUp(summary, topUpProposal)
+    && (topUpProposal.approved || topUpProposal.from === 'buyer'),
+  )
   const blocker = trade.state === 'accepted' ? lockBlocker(trade, now) : null
   const lockWait = trade.state === 'accepted' && blocker && !trade.conflict ? blocker : copy.lockWait
   const relayAction = useSyncExternalStore(subscribeV03RelayAction, v03RelayAction, v03RelayAction)
@@ -155,6 +166,26 @@ function TradeBody({
       <h1>{listingTitle(record.listing)}</h1>
       <p data-v03-status="true">{copy.status}</p>
       <WaitingOnPhone show={copy.status.startsWith('Waiting for the ')} />
+      {buyerCanCompleteTopUp && topUpProposal ? (
+        <div className="stack" data-v03-topup-action="true">
+          <button
+            type="button"
+            className="primary tap"
+            data-v03-complete-topup="true"
+            onClick={() => setConfirm({
+              title: 'Complete the top-up',
+              body: proposalWords(topUpProposal, summary),
+              confirmLabel: 'Complete the top-up',
+              run: () => run(() => runtime.desk!.completeTopUp(record.id, topUpProposal.id)),
+            })}
+          >
+            Complete the top-up
+          </button>
+          {topUpCoinsListed(summary, topUpProposal) ? (
+            <button type="button" className="ghost tap" data-v03-withdraw-topup="true" onClick={() => void run(() => runtime.desk!.withdrawTopUp(record.id, topUpProposal.id))}>Cancel this top-up</button>
+          ) : null}
+        </div>
+      ) : null}
       {relayAction?.recipient === record.peer ? (
         <TradeActionProgress
           action={relayAction}
@@ -476,6 +507,7 @@ function LockedActions({
   }
 
   const canAddFunds = summary.topUpSupported === true
+  const topUpPending = Boolean(pendingTopUp(trade))
   const maxMove = maxPriceIncreaseSats({
     originalBuyerDeposit: originalBuyerDepositOf(summary),
     buyerDeposit: params.buyerDeposit,
@@ -583,13 +615,16 @@ function LockedActions({
         {showPreview ? <p data-v03-amend-preview="true">{amendPreviewWords(record.role, previewPrice, previewDeposit)}</p> : null}
         <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
         {amendError ? <p className="error">{amendError}</p> : null}
-        {overCap && canAddFunds ? (
+        {overCap && canAddFunds && !topUpPending ? (
           <button type="button" className="primary tap" data-v03-add-funds="true" onClick={() => void proposeTopUp()}>Add funds</button>
         ) : null}
+        {overCap && topUpPending ? <p className="notice" data-v03-topup-pending="true">{PENDING_TOP_UP}</p> : null}
       </article>
       <article className="panel stack" data-v03-topup="true">
         <h2>Add funds</h2>
-        {canAddFunds ? (
+        {topUpPending ? (
+          <p className="notice" data-v03-topup-pending="true">{PENDING_TOP_UP}</p>
+        ) : canAddFunds ? (
           <>
             <p className="muted">{addFundsHelpWords(record.role)}</p>
             <label>Amount to add in sats<input inputMode="numeric" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} /></label>
@@ -605,6 +640,10 @@ function LockedActions({
 
   async function proposeTopUp() {
     setTopUpError('')
+    if (topUpPending) {
+      setTopUpError(PENDING_TOP_UP)
+      return
+    }
     const topUp = Number(topUpAmount)
     try {
       const preview = await runtime.desk!.previewTopUp(record.id, topUp)

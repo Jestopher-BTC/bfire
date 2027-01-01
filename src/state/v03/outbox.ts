@@ -52,6 +52,10 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
     }
     case 'reoffer/1/ask':
       return trade.state === 'locked' && !answered(['reoffer/1/agree', 'reoffer/1/decline'])
+    case 'reoffer/1/agree':
+    case 'reoffer/1/decline':
+      // Stop once the refund is done. A settled trade must not keep publishing the handshake.
+      return trade.state === 'locked'
     default:
       return sent.tries < WITHOUT_ANSWER
   }
@@ -74,7 +78,7 @@ export function sentNow(sent: Sent, now: number) {
 
 /** True when no `reject` or extension message must go out again. */
 export const finalWords = (record: TradeRecord): boolean =>
-  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve', 'reoffer/1/ask'].includes(messageOf(sent).type))
+  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve', 'reoffer/1/ask', 'reoffer/1/agree', 'reoffer/1/decline'].includes(messageOf(sent).type))
 
 /** The other person repeated a message, so the answer of this device did not arrive. */
 export function repeatAnswer(record: TradeRecord, message: TradeMessage, now: number) {

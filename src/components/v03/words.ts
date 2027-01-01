@@ -56,6 +56,8 @@ export interface ViewerState {
   deadlineLimit?: number
   /** Agreed re-offer price from this device's handshake, if any. */
   reofferAgreedPrice?: number | null
+  /** Seller signature for an approved top-up is on this device. */
+  topUpSellerSigned?: boolean
 }
 
 export interface TermsLabels {
@@ -111,8 +113,33 @@ export function viewerStateOf(input: {
     trade: input.trade,
     deadlineLimit: input.record.deadlineLimit,
     reofferAgreedPrice: agreedReofferPrice(input),
+    topUpSellerSigned: topUpSellerSigned(input),
   }
 }
+
+function tradeMessages(record: { sent?: Sent[]; received?: TradeMessage[] }): TradeMessage[] {
+  return [...(record.received ?? []), ...(record.sent ?? []).map(messageOf)]
+}
+
+function topUpSellerSigned(input: {
+  trade: Trade
+  record: { sent?: Sent[]; received?: TradeMessage[] }
+}): boolean {
+  const proposal = input.trade.proposals.find((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)
+  if (!proposal) return false
+  return tradeMessages(input.record).some((message) => {
+    const contract = message.body.contract as { tx?: unknown; step?: unknown; proposal?: unknown } | undefined
+    if (!contract || typeof contract.tx !== 'string') return false
+    if (message.type === 'approve' && message.re === proposal.id) return true
+    return message.type === 'lock' && contract.step === 'topup-sign' && contract.proposal === proposal.id
+  })
+}
+
+export function pendingTopUp(trade: Pick<Trade, 'proposals'>): Proposal | undefined {
+  return trade.proposals.find((item) => !item.rejected && item.action.kind === 'amend' && Boolean(item.action.topUp))
+}
+
+export const PENDING_TOP_UP = 'Finish or cancel the pending top-up first'
 
 function agreedReofferPrice(input: {
   trade: Trade
@@ -195,6 +222,15 @@ function proposalStatus(role: Role, state: ViewerState): string | null {
   }
   if (open.some((item) => item.approved && buyerAutoFullRefund(role, state, item))) {
     return 'Full refund on its way. No action needed.'
+  }
+  const approvedTopUp = open.find((item) => item.approved && item.action.kind === 'amend' && item.action.topUp)
+  if (approvedTopUp && approvedTopUp.action.kind === 'amend' && approvedTopUp.action.topUp) {
+    if (role === 'buyer') {
+      return state.topUpSellerSigned
+        ? `Tap Complete the top-up to add ${approvedTopUp.action.topUp} sats`
+        : 'Waiting for the seller to sign the top-up.'
+    }
+    return 'Waiting for the buyer to complete the top-up'
   }
   if (open.some((item) => item.approved)) return 'The proposal is approved. Waiting for the contract.'
   return null

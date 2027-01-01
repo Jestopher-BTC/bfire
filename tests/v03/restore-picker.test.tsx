@@ -61,8 +61,23 @@ describe('v0.3 restore picker', () => {
     const file = new File(['{"nope":true}'], 'bad.json', { type: 'application/json' })
     await user.upload(input, file)
     expect(runtime.restoreBackup).toHaveBeenCalledOnce()
-    expect(await screen.findByText('This file is not a BFire backup')).toBeTruthy()
+    expect(await screen.findByText('Could not open bad.json. This file is not a BFire backup')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Cancel restore' })).toBeNull()
+    expect(screen.queryByText(/Last opened:/)).toBeNull()
+  })
+
+  it('names the opened file and keeps the picker ready to choose again', async () => {
+    const user = userEvent.setup()
+    render(<BackupPanel />)
+    const input = document.querySelector('[data-v03-backup] input[type=file]') as HTMLInputElement
+    const file = new File(['{"type":"bfire-v03-backup/1"}'], 'bfire-trades-copy.json', { type: 'application/json' })
+    await user.upload(input, file)
+    expect(runtime.restoreBackup).toHaveBeenCalledOnce()
+    expect(await screen.findByText('Opened bfire-trades-copy.json. Keep BFire open while it finds the rest.')).toBeTruthy()
+    expect(screen.getByText('Last opened: bfire-trades-copy.json')).toBeTruthy()
+    expect(input.value).toBe('')
+    await user.upload(input, file)
+    expect(runtime.restoreBackup).toHaveBeenCalledTimes(2)
   })
 
   it('ignores a seed-restore click that arrives right after the picker is dismissed', async () => {

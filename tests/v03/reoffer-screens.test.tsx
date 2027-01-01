@@ -30,6 +30,8 @@ const desk = {
   askReoffer: vi.fn(),
   agreeReoffer: vi.fn(),
   declineReoffer: vi.fn(),
+  withdrawReoffer: vi.fn(),
+  sendReofferRefund: vi.fn(),
   open: vi.fn(async () => {}),
 }
 
@@ -230,7 +232,8 @@ describe('re-offer screens', () => {
     settled.trade.state = 'settled'
     const ask = {
       id: 'b1'.repeat(32), author: '44'.repeat(32), recipient: '77'.repeat(32), createdAt: now,
-      type: REOFFER_ASK, trade: settled.record.id, re: settled.record.id, body: { price: 8000 },
+      type: REOFFER_ASK, trade: settled.record.id, re: settled.record.id,
+      body: { price: 8000, expires: now + 86_400, agreement: 'cc'.repeat(32) },
     }
     const agree = {
       id: 'b2'.repeat(32), author: '77'.repeat(32), recipient: '44'.repeat(32), createdAt: now + 1,
@@ -281,7 +284,8 @@ describe('re-offer screens', () => {
     const next = lockedSummary('buyer')
     const ask = {
       id: 'b1'.repeat(32), author: '44'.repeat(32), recipient: '77'.repeat(32), createdAt: now,
-      type: REOFFER_ASK, trade: next.record.id, re: next.record.id, body: { price: 8000 },
+      type: REOFFER_ASK, trade: next.record.id, re: next.record.id,
+      body: { price: 8000, expires: now + 86_400, agreement: 'cc'.repeat(32) },
     }
     const agree = {
       id: 'b2'.repeat(32), author: '77'.repeat(32), recipient: '44'.repeat(32), createdAt: now + 1,

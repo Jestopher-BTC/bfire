@@ -83,9 +83,10 @@ export function buyerAutoFullRefund(input: { trade: Trade; record: TradeRecord }
   const { deadlineLimit } = record
   if (!maySignWithoutAsking({ trade, proposal, role: 'buyer', live: ANY_TIME, ...(deadlineLimit !== undefined ? { deadlineLimit } : {}) })) return false
   if (!isReofferRefund(proposal)) return true
-  // A refund for a re-offer waits for the answer that this buyer gave on this device.
+  // A refund for a re-offer waits for a bound agreement that this buyer gave on this device.
   const price = reofferTagPrice(proposal.message.body)
-  return price !== null && reofferState(input, 0).agreed === price
+  const state = reofferState(input, 0)
+  return price !== null && state.agreed === price && state.bound
 }
 
 export function viewerStateOf(input: { trade: Trade; record: TradeRecord }): ViewerState {

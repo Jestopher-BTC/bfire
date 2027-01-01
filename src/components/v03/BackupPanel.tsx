@@ -9,6 +9,7 @@ export function BackupPanel() {
   const runtime = useV03()
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
+  const [lastOpened, setLastOpened] = useState('')
   const pickerClosedAt = useRef(0)
   const fileInput = useRef<HTMLInputElement>(null)
 
@@ -51,9 +52,11 @@ export function BackupPanel() {
     setError('')
     try {
       await runtime.restoreBackup(await file.text())
-      setNote('Copy opened. Keep BFire open while it finds the rest.')
+      setLastOpened(file.name)
+      setNote(`Opened ${file.name}. Keep BFire open while it finds the rest.`)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The copy could not be opened')
+      const reason = caught instanceof Error ? caught.message : 'The copy could not be opened'
+      setError(`Could not open ${file.name}. ${reason}`)
     }
   }
 
@@ -83,6 +86,7 @@ export function BackupPanel() {
           onChange={(event) => void onFile(event.target.files?.[0])}
         />
       </label>
+      {lastOpened ? <p className="muted">Last opened: {lastOpened}</p> : null}
       <button type="button" className="ghost tap" onClick={restoreFromSeed} disabled={!runtime.desk}>
         Find my trades online
       </button>

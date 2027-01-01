@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { TradeSummary } from '../../state/v03/desk'
 import { Amount } from './Amount'
+import { NotifySwitch } from '../NotifySwitch'
 import { BackupPanel } from './BackupPanel'
 import { listingImage, listingTitle } from './offerTerms'
 import { useV03 } from './runtime'
@@ -71,6 +72,7 @@ export function V03TradesList() {
         <summary>Copies and restore</summary>
         <BackupPanel />
       </details>
+      <NotifySwitch />
     </div>
   )
 }

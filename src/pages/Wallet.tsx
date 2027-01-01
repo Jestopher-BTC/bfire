@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { isLightningAddress } from '../lib/lightning'
-import { TimerAlertToggle } from '../components/TimerAlertToggle'
+import { NotifySwitch } from '../components/NotifySwitch'
 import { ArkadeWalletPanel } from '../components/ArkadeWalletPanel'
 import { InlineConfirm } from '../components/InlineConfirm'
 import { PriceAmount } from '../components/PriceAmount'
@@ -181,8 +181,8 @@ export function WalletPage() {
         </div>
         {session?.lud16 ? <p className="muted">Currently saving payouts to {session.lud16}.</p> : null}
         </SettingRow>
-        <SettingRow title="Deadline alerts">
-          <TimerAlertToggle />
+        <SettingRow title="Notifications">
+          <NotifySwitch />
         </SettingRow>
       </SettingGroup>
     </section>

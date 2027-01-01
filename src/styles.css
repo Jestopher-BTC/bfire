@@ -1003,9 +1003,13 @@ pre {
 .timer-card.compact { gap: 6px; }
 .timer-card.compact p { margin: 0; }
 .timer-card .timer-pill { width: fit-content; font-size: 18px; padding: 6px 10px; }
-.timer-alert-toggle { display: grid; gap: 8px; }
-.timer-alert-toggle .ghost,
-.timer-alert-toggle .chip { width: fit-content; max-width: 100%; }
+.notify-switch { display: grid; gap: 6px; }
+.notify-switch p { margin: 0; font-size: 14px; }
+.notify-switch button { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ink); font: inherit; text-align: left; }
+.notify-switch button strong { flex: 1; }
+.notify-switch .line-icon { width: 22px; height: 22px; color: var(--muted); }
+.notify-state { padding: 4px 12px; border-radius: 99px; background: var(--line); color: var(--ink); font-size: 14px; font-weight: 600; }
+.notify-state.on { background: var(--success-bg); color: var(--good); }
 
 .low-timer-banner { display: grid; gap: 8px; }
 .low-timer-banner .primary { width: fit-content; max-width: 100%; }

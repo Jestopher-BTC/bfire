@@ -1542,6 +1542,9 @@ export class Desk {
     if (!record || !trade?.agreement) throw new Error('This trade is not on this device')
     this.requireTopUp(record, trade)
     if (!Number.isSafeInteger(topUp) || topUp < DUST_SATS) throw new Error(`A top-up must be at least ${DUST_SATS} sats`)
+    if (trade.proposals.some((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)) {
+      throw new Error('Finish or cancel the pending top-up first')
+    }
     const next = applyAmend(trade.agreement, { price: trade.agreement.price + topUp, topUp }, trade.profile)
     if (!next.ok) throw new Error(next.error)
     let change: number | null = null
@@ -1586,15 +1589,15 @@ export class Desk {
       if (!proposal || proposal.action.kind !== 'amend' || !proposal.action.topUp) throw new Error('This proposal is not open')
       const share = this.topUpShare(record, proposal)
       if (!share) throw new Error('This top-up has no buyer coins')
-      const plan = await this.topUpPlan(record, proposal, contract, coin)
-      const live = await this.live(contract.agreement)
-      for (const listed of share.coins.map(deserializeFundingCoin)) {
-        if (await this.limit(this.service(contract.agreement).spender(listed))) continue
-        const tx = buildTopUpWithdraw(plan, listed, await this.parts.wallet.address(), live)
-        await this.limit(this.service(contract.agreement).submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
-        return
+      const coins = share.coins.map(deserializeFundingCoin)
+      // The contract output is still there, and a top-up needs all of its coins. So one spent coin is sufficient:
+      // an earlier cancel already worked, and this call has nothing more to do.
+      for (const listed of coins) {
+        if (await this.limit(this.service(contract.agreement).spender(listed))) return
       }
-      throw new Error('The top-up coins are already spent')
+      const plan = await this.topUpPlan(record, proposal, contract, coin)
+      const tx = buildTopUpWithdraw(plan, coins[0]!, await this.parts.wallet.address(), await this.live(contract.agreement))
+      await this.limit(this.service(contract.agreement).submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
     })
   }
 
@@ -1602,6 +1605,9 @@ export class Desk {
     record: TradeRecord, trade: Trade, status: ContractStatus, amend: Amend, body: Record<string, unknown>,
   ) {
     this.requireTopUp(record, trade)
+    if (trade.proposals.some((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)) {
+      throw new Error('Finish or cancel the pending top-up first')
+    }
     if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
     const { contract, coin } = this.locked(record, trade, status)
     const next = applyAmend(contract.agreement, amend, trade.profile)
@@ -1731,8 +1737,18 @@ export class Desk {
     const until = bondParams(next).deadline + EXPIRY_MARGIN_SEC
     const taken = reservedCoins([...(await this.parts.store.trades()).filter(({ id }) => id !== record.id), record])
     const pick = async () => {
-      const free = (await this.limit(this.parts.wallet.coins(until), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
-      return selectCoveringCoins(free, topUp, DUST_SATS)
+      const coins = await this.limit(this.parts.wallet.coins(until), 4 * CALL_LIMIT_MS)
+      const free = coins.filter((coin) => !taken.has(coinKey(coin)))
+      try {
+        return selectCoveringCoins(free, topUp, DUST_SATS)
+      } catch (error) {
+        const reserved = coins.filter((coin) => taken.has(coinKey(coin))).reduce((sum, coin) => sum + coin.value, 0)
+        const found = free.reduce((sum, coin) => sum + coin.value, 0)
+        if (reserved > 0 && found < topUp) {
+          throw new Error(`Need ${topUp} sats to fund escrow, found ${found}. ${reserved} sats are reserved for a pending top-up or lock.`)
+        }
+        throw error
+      }
     }
     await this.readyCoins(bondParams(next).deadline, topUp)
     let coins = await pick()

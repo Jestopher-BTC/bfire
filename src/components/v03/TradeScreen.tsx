@@ -13,6 +13,7 @@ import { messageOf } from '../../state/v03/outbox'
 import type { Place } from '../../state/v03/record'
 import type { TradeSummary } from '../../state/v03/desk'
 import { NotifyPrompt } from '../NotifyPrompt'
+import { NotifySwitch } from '../NotifySwitch'
 import { TradeConfirmModal } from '../TradeConfirmModal'
 import { Amount } from './Amount'
 import { BitcoinPayoutHook } from './BitcoinPayoutHook'
@@ -411,6 +412,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         </div>
       ) : null}
       {backup ? <SaveCopyCard /> : null}
+      {(open && stage.key !== 'unknown') || stage.key === 'offer-answer' || stage.key === 'check-again' ? <NotifySwitch /> : null}
       {open ? (
         <details className="v03-more">
           <summary>All the terms</summary>

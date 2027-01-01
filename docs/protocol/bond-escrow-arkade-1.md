@@ -268,7 +268,7 @@ One amendment can include several changes.
 
 1. Without `topUp`, `price + buyerDeposit` stays the same. An amendment then moves funds that are already locked, and cannot add funds.
 2. With `topUp`, `price + buyerDeposit` rises by exactly `topUp`. `topUp` is at least `dust`. The buyer is the only party that adds coins.
-3. `buyerDeposit` is at least `dust`. Without a top-up, it is the most that an amendment can use to raise the price.
+3. `buyerDeposit` is at least `dust`. Without a top-up, it is the most that an amendment can use to raise the price. A larger rise needs a top-up, or a refund and a new offer. The optional [`reoffer/1`](reoffer-1.md) handshake gets both parties' agreement before that refund is proposed.
 4. `advance` does not decrease. An increase is at least `dust`.
 5. `advance` is at most `price` and less than `sellerDeposit`. A seller who takes an early payout and does not ship then loses more than the seller gains.
 6. The deadline does not become earlier. A later deadline is at least 48 hours before the expiry of the contract output. Without a top-up, the new output keeps that expiry, because an amendment does not renew the coins. Each top-up coin MUST expire at least 48 hours after the deadline, the same check as a lock coin. The new output keeps the earliest expiry of the coins that the top-up spends.

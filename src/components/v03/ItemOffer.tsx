@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { readDeliveryListing } from '../../protocol/v03/delivery'
@@ -8,6 +8,7 @@ import { useAppState } from '../../state/AppState'
 import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms'
 import { TermsCard } from './TermsCard'
 import { useV03 } from './runtime'
+import { buyerReofferPrefill } from './reofferView'
 import { BOND_ESCROW_1, EXPIRY_MARGIN_SEC } from '../../ark/bondEscrow1/terms'
 import { earliestExpiry, longestCoinLifetimeSec, offerDeadlineError, type TimedCoin } from '../../ark/bondEscrow1/coinLifetime'
 import { activeRelays } from '../../nostr/relayList'
@@ -59,7 +60,8 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [price, setPrice] = useState(String(listing.priceSats))
+  const prefill = buyerReofferPrefill(runtime.trades, listing)
+  const [price, setPrice] = useState(String(prefill?.price ?? listing.priceSats))
   const [zone, setZone] = useState('')
   const [terms, setTerms] = useState<Awaited<ReturnType<typeof buildOfferTerms>> | null>(null)
   const now = Math.floor(Date.now() / 1000)
@@ -68,6 +70,9 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const listingBond = bond ? readListingBond(bond.params) : null
   const asked = listingPriceSats(listing.event)
   const ship = readDeliveryListing(listing.event).method === 'ship'
+  useEffect(() => {
+    if (prefill) setPrice(String(prefill.price))
+  }, [prefill?.price])
 
   async function prepare() {
     if (!arkWallet || !session?.pubkey) {
@@ -114,7 +119,11 @@ function OfferFlow({ listing }: { listing: Listing }) {
         setError(expiry)
         return
       }
-      const id = await runtime.desk.offer(listing.event, terms)
+      const id = await runtime.desk.offer(
+        listing.event,
+        terms,
+        prefill && Number(price) === prefill.price ? prefill.fromTrade : undefined,
+      )
       navigate(`/v03/${id}`)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'The offer could not be sent')
@@ -131,6 +140,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
     <div className="stack" data-v03-offer="true">
       {!review ? (
         <>
+          {prefill ? <p className="notice" data-v03-reoffer-prefill="true">This listing has an agreed re-offer at {prefill.price} sats. Deposits follow the usual listing rules. Nothing is held until this offer locks.</p> : null}
           <label>
             Offer price in sats
             <input inputMode="numeric" value={price} onChange={(event) => setPrice(event.target.value)} />

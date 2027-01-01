@@ -155,6 +155,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
   const incoming = open ? incomingProposal(role, live, money.release) : undefined
   const mine = open && stage.key !== 'finishing' && stage.key !== 'refunded' ? live.find((item) => item.from === role && !item.approved) : undefined
   const topUp = open ? live.find((item) => topUpOf(item) > 0 && item.approved) : undefined
+  const agreedChange = open && live.some((item) => item.approved && item.action.kind === 'amend' && !topUpOf(item))
   const reoffer = reofferState(summary, now)
   const fault = faultWords(record.fault)
   const title = <p className="kicker v03-item">{listingTitle(record.listing)}</p>
@@ -392,6 +393,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         </div>
       ) : null}
       {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => (topUpOf(mine) ? cancelTopUp(mine) : void run(() => desk!.reject(record.id, mine.id)))} /> : null}
+      {agreedChange ? <p className="notice" role="status" data-v03-agreed-change="true">You both agreed to the change. Keep BFire open while it updates this trade.</p> : null}
       {topUp && stage.key !== 'top-up' ? <TopUpWaiting role={role} sats={topUpOf(topUp)} busy={busy || offline} onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : undefined} /> : null}
       {open && role === 'seller' ? <StartAgainAsked state={reoffer} /> : null}
 

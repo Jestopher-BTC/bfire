@@ -152,8 +152,13 @@ function AppRoutes({ path }: { path: string }) {
   )
 }
 
+async function expandCompleted(user: ReturnType<typeof userEvent.setup>) {
+  const details = document.querySelector('[data-completed-trades]') as HTMLDetailsElement | null
+  if (details && !details.open) await user.click(details.querySelector('summary') as HTMLElement)
+}
+
 function finishedSection(): HTMLElement {
-  return screen.getByRole('heading', { name: 'Finished' }).closest('section') as HTMLElement
+  return document.querySelector('[data-completed-trades]') as HTMLElement
 }
 
 beforeEach(() => {
@@ -191,7 +196,10 @@ describe('hiding finished trades on /trades', () => {
 
     // Open trades never get a Hide control.
     expect(screen.queryByRole('button', { name: 'Hide Open radio' })).toBeNull()
+    expect(screen.getByText(/Open radio/)).toBeTruthy()
+    expect(screen.queryByText('Failed lamp')).toBeNull()
 
+    await expandCompleted(user)
     await user.click(screen.getByRole('button', { name: 'Hide Failed lamp' }))
     expect(screen.queryByText('Failed lamp')).toBeNull()
     expect(screen.getByText('Settled camera')).toBeTruthy()
@@ -204,6 +212,7 @@ describe('hiding finished trades on /trades', () => {
     view.unmount()
     render(<AppRoutes path="/trades" />)
     expect(screen.queryByText('Failed lamp')).toBeNull()
+    await expandCompleted(user)
     expect(screen.getByText('Settled camera')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Show hidden (1)' })).toBeTruthy()
   })
@@ -227,6 +236,7 @@ describe('hiding finished trades on /trades', () => {
       tradeAt('trade_swept', 'Ended clock', 'flake_swept'),
     ])
     render(<AppRoutes path="/trades" />)
+    await expandCompleted(user)
     await user.click(screen.getByRole('button', { name: 'Clear failed' }))
 
     const finished = finishedSection()
@@ -240,9 +250,11 @@ describe('hiding finished trades on /trades', () => {
     expect(screen.getByRole('button', { name: 'Show hidden (4)' })).toBeTruthy()
   })
 
-  it('does not offer Clear failed when every visible finished trade completed', () => {
+  it('does not offer Clear failed when every visible finished trade completed', async () => {
+    const user = userEvent.setup()
     seed([tradeAt('trade_done', 'Settled camera', 'closed')])
     render(<AppRoutes path="/trades" />)
+    await expandCompleted(user)
     expect(screen.queryByRole('button', { name: 'Clear failed' })).toBeNull()
   })
 
@@ -251,8 +263,9 @@ describe('hiding finished trades on /trades', () => {
     seed([tradeAt('trade_done', 'Settled camera', 'closed'), tradeAt('trade_failed', 'Failed lamp', 'canceled')])
     localStorage.setItem('bfire:hiddenTrades', JSON.stringify(['trade_failed', 'trade_done']))
     render(<AppRoutes path="/trades" />)
-    expect(screen.queryByRole('heading', { name: 'Finished' })).toBeNull()
+    expect(document.querySelector('[data-completed-trades]')).toBeNull()
     await user.click(screen.getByRole('button', { name: 'Show hidden (2)' }))
+    await expandCompleted(user)
     expect(screen.getByText('Failed lamp')).toBeTruthy()
     expect(screen.getByText('Settled camera')).toBeTruthy()
     expect(screen.queryByRole('button', { name: /Show hidden/ })).toBeNull()

@@ -3735,7 +3735,8 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .v03-amount-field p { margin: 0; }
 .v03-consent { gap: 16px; }
 .v03-trade .money-lines dd .price-amount, [data-v03-offer] .money-lines dd .price-amount { white-space: nowrap; }
-.v03-more > summary, .v03-trade details > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 500; cursor: pointer; }
+.v03-more > summary, .v03-trade details > summary, .completed-trades > summary { min-height: 44px; display: flex; align-items: center; color: var(--muted); font-weight: 500; cursor: pointer; }
+.completed-trades[open] > summary { margin-bottom: 8px; }
 .v03-trade .notice p { margin: 0; }
 .v03-trade .v03-request { display: block; }
 .v03-trade .v03-request > summary { display: grid; gap: 2px; color: var(--ink); }

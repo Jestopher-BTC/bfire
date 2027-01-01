@@ -1,8 +1,11 @@
 import { formatWhen } from '../../lib/format'
+import { AMEND_LOCKED_FUNDS } from '../../ark/bondEscrow1/terms'
 import { maySignWithoutAsking } from '../../protocol/v03/consent'
 import type { Allocation, Role } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
 import type { Place } from '../../state/v03/record'
+
+export { AMEND_LOCKED_FUNDS }
 
 /** Settlement signing does not read live limits. The consent predicate still requires them. */
 const UI_LIVE = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
@@ -302,6 +305,26 @@ export function earlyPayoutHelpWords(role: Role, dust: number): string {
   const deposit = role === 'seller' ? 'your deposit' : 'the seller deposit'
   const paid = role === 'seller' ? 'already paid to you' : 'already paid to the seller'
   return `The trade continues. An early payout must be at least ${dust} sats and less than ${deposit}. Enter the new total ${paid}.`
+}
+
+export function amendPriceHelpWords(role: Role): string {
+  return role === 'buyer'
+    ? 'To add shipping, raise the price. Your deposit falls by the same amount. To lower the price, your deposit rises.'
+    : 'To add shipping, raise the price. The buyer deposit falls by the same amount. To lower the price, the buyer deposit rises.'
+}
+
+export function amendPreviewWords(role: Role, price: number, buyerDeposit: number): string {
+  return role === 'buyer'
+    ? `Price ${price} · your remaining deposit ${buyerDeposit}`
+    : `Price ${price} · buyer deposit ${buyerDeposit}`
+}
+
+export function amendOverCapWords(maxMove: number): string {
+  return `That's more than the deposit can cover. The buyer will need to add funds to the trade, which isn't available yet. The most you can move from the buyer deposit is ${maxMove} sats.`
+}
+
+export function amendLockedFundsWords(): string {
+  return AMEND_LOCKED_FUNDS
 }
 
 export function amendChangeWords(input: {

@@ -34,7 +34,7 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 2. Seller opens Trades → the v0.3 row. Accept and Reject are at the top, above the terms. If the offer differs from the listing, those differences are shown.
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.
-5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. A partial split still asks the other person to review and approve or reject. A settlement ends the trade. An amendment continues it. For a full refund from the seller, see Test B.
+5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. To add shipping, raise the price; the buyer deposit falls by the same amount. Check that the preview shows the new price and the remaining deposit, that the other side must tap approve, and that a raise past the deposit cap shows the over-cap error. A partial split still asks the other person to review and approve or reject. Read the proposal before you approve. A settlement ends the trade. An amendment continues it. For a full refund from the seller, see Test B.
 6. After each lock and each change of the terms, save a new backup.
 
 At the deadline, all locked funds go to the fallback.

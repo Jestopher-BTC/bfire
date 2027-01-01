@@ -8,6 +8,9 @@ import { OPERATOR_PINS } from './pins'
 
 export const BOND_ESCROW_1 = 'bond-escrow-arkade/1'
 export const DUST_SATS = 330
+/** Shown when an amendment would change `price + buyerDeposit`. The rule is unchanged. */
+export const AMEND_LOCKED_FUNDS =
+  "The locked funds can't grow or shrink after the lock. To add shipping, raise the price and lower the buyer deposit by the same amount; to lower the price, raise the buyer deposit."
 export const DAY_SEC = 24 * 60 * 60
 export const EXPIRY_MARGIN_SEC = 2 * DAY_SEC
 const MAX_SATS = 21_000_000 * 100_000_000
@@ -123,7 +126,7 @@ export const bondEscrow1: ContractProfile = {
   amendError(current, next) {
     const before = bondParams(current)
     const after = bondParams(next)
-    if (current.price + before.buyerDeposit !== next.price + after.buyerDeposit) return 'An amendment cannot add or remove funds'
+    if (current.price + before.buyerDeposit !== next.price + after.buyerDeposit) return AMEND_LOCKED_FUNDS
     if (after.deadline < before.deadline) return 'An amendment cannot move the deadline earlier'
     const paidNow = after.advance - before.advance
     return paidNow === 0 || paidNow >= DUST_SATS ? null : `An early payout must be at least ${DUST_SATS} sats`

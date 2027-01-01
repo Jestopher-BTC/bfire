@@ -35,7 +35,8 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.
 5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.
-6. After each lock and each change of the terms, save a new backup.
+6. For a price rise larger than the buyer deposit can cover: on a locked trade the seller taps **Refund and re-offer at a new price**, enters the new price, and reads the warning (the lock will be released, the buyer gets everything back, nothing is held until the new offer locks, either side can walk away, do not ship yet). The buyer sees the same warning and the new price, and must tap **Agree**. The buyer can decline; the trade stays locked. The refund is not sent until the buyer agrees. After settlement the buyer's listing page pre-fills the agreed price. The seller sees **Accept the agreed re-offer** only for that buyer trade key, listing and price. A normal **Ask for a refund** still auto-approves on the buyer device.
+7. After each lock and each change of the terms, save a new backup.
 
 At the deadline, all locked funds go to the fallback.
 

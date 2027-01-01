@@ -266,7 +266,7 @@ One amendment can include several changes.
 **Limits:**
 
 1. `price + buyerDeposit` stays the same. An amendment moves funds that are already locked, and cannot add funds.
-2. `buyerDeposit` is at least `dust`. It is the most that an amendment can use to raise the price.
+2. `buyerDeposit` is at least `dust`. It is the most that an amendment can use to raise the price. A larger rise needs a refund and a new offer. The optional [`reoffer/1`](reoffer-1.md) handshake gets both parties' agreement before that refund is proposed.
 3. `advance` does not decrease. An increase is at least `dust`.
 4. `advance` is at most `price` and less than `sellerDeposit`. A seller who takes an early payout and does not ship then loses more than the seller gains.
 5. The deadline does not become earlier. A later deadline is at least 48 hours before the expiry of the contract output. The new output keeps that expiry, because an amendment does not renew the coins.

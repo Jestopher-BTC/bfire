@@ -1,19 +1,20 @@
 import { useState, useSyncExternalStore } from 'react'
 import {
   TESTER_LOG_UPLOAD_LABEL,
-  getTesterLogUploadSettings,
+  getTesterLogUploadView,
   setTesterLogUploadEnabled,
   subscribeTesterLogUpload,
   testerLogUploadAvailable,
 } from '../lib/testerLogUpload'
 import { SettingGroup, SettingRow } from './SettingRow'
 
-function useTesterLogUploadSettings() {
-  return useSyncExternalStore(subscribeTesterLogUpload, getTesterLogUploadSettings, getTesterLogUploadSettings)
+function useTesterLogUploadView() {
+  return useSyncExternalStore(subscribeTesterLogUpload, getTesterLogUploadView, getTesterLogUploadView)
 }
 
 export function TesterLogUploadSetting({ compact = false }: { compact?: boolean }) {
-  const settings = useTesterLogUploadSettings()
+  const view = useTesterLogUploadView()
+  const settings = view.settings
   const [available] = useState(() => testerLogUploadAvailable())
   if (!available) return null
 
@@ -38,6 +39,11 @@ export function TesterLogUploadSetting({ compact = false }: { compact?: boolean 
         Device ID <span className="mono">{settings.deviceId}</span>
         {settings.enabled ? ' · sharing on' : ' · sharing off'}
       </p>
+      {settings.enabled ? (
+        <p className="muted" data-tester-log-upload-status="true">
+          {view.label}
+        </p>
+      ) : null}
     </>
   )
 

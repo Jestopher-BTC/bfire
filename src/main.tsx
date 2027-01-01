@@ -4,6 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
 import * as arkPrimitives from './ark'
+import { InstanceBlocked } from './components/InstanceBlocked'
+import { getAppInstanceLock } from './lib/instanceLock'
 import { listenForPwaInstall } from './lib/pwaInstall'
 import './styles.css'
 
@@ -15,13 +17,6 @@ import './styles.css'
 
 registerSW({ immediate: true })
 listenForPwaInstall()
-
-// Mutinynet-only tester upload. Vite drops this import from mainnet builds.
-if (import.meta.env.VITE_ARKADE_NETWORK === 'mutinynet') {
-  void import('./lib/testerLogUpload').then((mod) => {
-    mod.installTesterLogUpload()
-  })
-}
 
 window.addEventListener('unhandledrejection', (event) => {
   const message = String(event.reason ?? '')
@@ -37,8 +32,52 @@ window.addEventListener('unhandledrejection', (event) => {
   }
 })
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-)
+const root = createRoot(document.getElementById('root')!)
+const instanceLock = getAppInstanceLock()
+let takingOver = false
+
+function stopUploads(): void {
+  if (import.meta.env.VITE_ARKADE_NETWORK !== 'mutinynet') return
+  void import('./lib/testerLogUpload').then((mod) => {
+    mod.stopTesterLogUpload()
+  })
+}
+
+function startUploads(): void {
+  // Mutinynet-only tester upload. Vite drops this import from mainnet builds.
+  if (import.meta.env.VITE_ARKADE_NETWORK !== 'mutinynet') return
+  void import('./lib/testerLogUpload').then((mod) => {
+    mod.installTesterLogUpload()
+  })
+}
+
+function paint(): void {
+  if (instanceLock.role() === 'leader') {
+    startUploads()
+    root.render(
+      <StrictMode>
+        <App />
+      </StrictMode>,
+    )
+    return
+  }
+  stopUploads()
+  root.render(
+    <StrictMode>
+      <InstanceBlocked
+        busy={takingOver}
+        onUseHere={() => {
+          takingOver = true
+          paint()
+          void instanceLock.takeOver().finally(() => {
+            takingOver = false
+            paint()
+          })
+        }}
+      />
+    </StrictMode>,
+  )
+}
+
+instanceLock.subscribe(paint)
+void instanceLock.start().then(paint)

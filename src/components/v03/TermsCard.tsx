@@ -35,11 +35,11 @@ export function TermsCard({
         </div>
         <div>
           <dt>{labels.buyerDeposit}</dt>
-          <dd><PriceAmount sats={view.params.buyerDeposit} /></dd>
+          <dd><PriceAmount sats={view.params.buyerDeposit} both /></dd>
         </div>
         <div>
           <dt>{labels.sellerDeposit}</dt>
-          <dd><PriceAmount sats={view.params.sellerDeposit} /></dd>
+          <dd><PriceAmount sats={view.params.sellerDeposit} both /></dd>
         </div>
         <div>
           <dt>{labels.completeYou}</dt>

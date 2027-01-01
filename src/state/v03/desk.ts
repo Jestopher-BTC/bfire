@@ -1542,6 +1542,9 @@ export class Desk {
     if (!record || !trade?.agreement) throw new Error('This trade is not on this device')
     this.requireTopUp(record, trade)
     if (!Number.isSafeInteger(topUp) || topUp < DUST_SATS) throw new Error(`A top-up must be at least ${DUST_SATS} sats`)
+    if (trade.proposals.some((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)) {
+      throw new Error('Finish or cancel the pending top-up first')
+    }
     const next = applyAmend(trade.agreement, { price: trade.agreement.price + topUp, topUp }, trade.profile)
     if (!next.ok) throw new Error(next.error)
     let change: number | null = null
@@ -1602,6 +1605,9 @@ export class Desk {
     record: TradeRecord, trade: Trade, status: ContractStatus, amend: Amend, body: Record<string, unknown>,
   ) {
     this.requireTopUp(record, trade)
+    if (trade.proposals.some((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)) {
+      throw new Error('Finish or cancel the pending top-up first')
+    }
     if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
     const { contract, coin } = this.locked(record, trade, status)
     const next = applyAmend(contract.agreement, amend, trade.profile)
@@ -1731,8 +1737,18 @@ export class Desk {
     const until = bondParams(next).deadline + EXPIRY_MARGIN_SEC
     const taken = reservedCoins([...(await this.parts.store.trades()).filter(({ id }) => id !== record.id), record])
     const pick = async () => {
-      const free = (await this.limit(this.parts.wallet.coins(until), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
-      return selectCoveringCoins(free, topUp, DUST_SATS)
+      const coins = await this.limit(this.parts.wallet.coins(until), 4 * CALL_LIMIT_MS)
+      const free = coins.filter((coin) => !taken.has(coinKey(coin)))
+      try {
+        return selectCoveringCoins(free, topUp, DUST_SATS)
+      } catch (error) {
+        const reserved = coins.filter((coin) => taken.has(coinKey(coin))).reduce((sum, coin) => sum + coin.value, 0)
+        const found = free.reduce((sum, coin) => sum + coin.value, 0)
+        if (reserved > 0 && found < topUp) {
+          throw new Error(`Need ${topUp} sats to fund escrow, found ${found}. ${reserved} sats are reserved for a pending top-up or lock.`)
+        }
+        throw error
+      }
     }
     await this.readyCoins(bondParams(next).deadline, topUp)
     let coins = await pick()

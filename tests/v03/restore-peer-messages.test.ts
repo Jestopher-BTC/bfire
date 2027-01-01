@@ -108,29 +108,53 @@ describe('copies carry the other trader\'s core messages', () => {
 
   it('carries a re-offer ask with expires and agreement, and a later withdraw', async () => {
     const t = new Table(w)
+    t.mint(w.buyer, 40_000, 'b2')
     const id = await t.lock()
+    await t.run(async () => (await supported(t.buyer)) && (await supported(t.seller)))
     await t.seller.desk.askReoffer(id, 120_000)
     await t.run(async () => (await t.buyer.store.trade(id))!.received.some((message) => message.type === 'reoffer/1/ask'))
-    const ask = (await t.buyer.view()).record.received.find((message) => message.type === 'reoffer/1/ask')!
-    expect(ask.body.expires).toEqual(expect.any(Number))
-    expect(ask.body.agreement).toBe((await t.buyer.view()).trade.hash)
+    const first = (await t.buyer.view()).record.received.find((message) => message.type === 'reoffer/1/ask')!
+    expect(first.body.expires).toEqual(expect.any(Number))
+    expect(first.body.agreement).toBe((await t.buyer.view()).trade.hash)
     await t.seller.desk.withdrawReoffer(id)
     await t.run(async () => (await t.buyer.store.trade(id))!.received.some((message) => message.type === 'reoffer/1/withdraw'))
-    const copies = openedCopies(t.buyer, t.published)
-    const states = copies.map((copy) => copy.state).filter((item): item is CopyState => Boolean(item?.peerMessages?.length))
-    const state = states.reduce((best, item) => (item.n >= best.n ? item : best))
-    const copiedAsk = state.peerMessages!.map((rumor) => JSON.parse(rumor.content) as { type: string; body: Record<string, unknown> }).find((item) => item.type === 'reoffer/1/ask')
-    expect(copiedAsk?.body.expires).toBe(ask.body.expires)
-    expect(copiedAsk?.body.agreement).toBe(ask.body.agreement)
-    expect(state.peerMessages!.some((rumor) => (JSON.parse(rumor.content) as { type: string }).type === 'reoffer/1/withdraw')).toBe(true)
+    await t.seller.desk.askReoffer(id, 130_000)
+    await t.run(async () => (await t.buyer.view()).record.received.filter((message) => message.type === 'reoffer/1/ask').length === 2)
+    const second = (await t.buyer.view()).record.received.filter((message) => message.type === 'reoffer/1/ask').at(-1)!
+    expect(second.body.expires).toEqual(expect.any(Number))
+    expect(second.body.agreement).toBe((await t.buyer.view()).trade.hash)
+    await t.buyer.desk.agreeReoffer(id)
+    await t.run(async () => (await t.seller.store.trade(id))!.received.some((message) => message.type === 'reoffer/1/agree'))
+    // Peer messages ride on the next state copy. A top-up changes the copied state, so that copy is written.
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).some((item) => item.action.kind === 'amend' && item.action.topUp === 20_000))
+    const proposal = (await proposals(t.seller)).find((item) => item.action.kind === 'amend' && item.action.topUp)!
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    await t.buyer.desk.completeTopUp(id, proposal.id)
+    await t.run(async () => (await price(t.buyer)) === 120_000 && (await price(t.seller)) === 120_000)
+    const buyerCopies = openedCopies(t.buyer, t.published)
+    const buyerStates = buyerCopies.map((copy) => copy.state).filter((item): item is CopyState => Boolean(item?.peerMessages?.length))
+    const buyerState = buyerStates.reduce((best, item) => (item.n >= best.n ? item : best))
+    const buyerCopied = buyerState.peerMessages!.map((rumor) => JSON.parse(rumor.content) as { type: string; body: Record<string, unknown> })
+    const copiedAsks = buyerCopied.filter((item) => item.type === 'reoffer/1/ask')
+    expect(copiedAsks.map((item) => item.body.expires)).toEqual([first.body.expires, second.body.expires])
+    expect(copiedAsks.map((item) => item.body.agreement)).toEqual([first.body.agreement, second.body.agreement])
+    expect(buyerCopied.some((item) => item.type === 'reoffer/1/withdraw')).toBe(true)
+    const sellerCopies = openedCopies(t.seller, t.published)
+    const sellerStates = sellerCopies.map((copy) => copy.state).filter((item): item is CopyState => Boolean(item?.peerMessages?.length))
+    const sellerState = sellerStates.reduce((best, item) => (item.n >= best.n ? item : best))
+    expect(sellerState.peerMessages!.some((rumor) => (JSON.parse(rumor.content) as { type: string }).type === 'reoffer/1/agree')).toBe(true)
     const copyWraps = t.published.filter((wrap) => wrap.tags[0]![1] === copyKey(t.buyer))
     await restoreFromWraps(t.buyer, copyWraps)
     const restored = (await t.buyer.desk.get(id))!
+    expect(restored.record.received.some((message) => message.type === 'reoffer/1/withdraw')).toBe(true)
+    expect(restored.record.received.filter((message) => message.type === 'reoffer/1/ask').map((message) => message.body.expires)).toEqual([first.body.expires, second.body.expires])
+    expect(restored.record.received.filter((message) => message.type === 'reoffer/1/ask').map((message) => message.body.agreement)).toEqual([first.body.agreement, second.body.agreement])
     const messages = [...restored.record.sent.map(messageOf), ...restored.record.received]
     expect(pendingReofferAsk(messages, id, restored.trade.offer.buyer.key, restored.record.peer, {
       now: t.now, agreementHash: restored.trade.hash, live: restored.trade.state === 'locked',
     })).toBeNull()
-    expect(restored.record.received.some((message) => message.type === 'reoffer/1/withdraw')).toBe(true)
   }, 120_000)
 
   it('refuses a peer rumor from the wrong author, and still restores the rest of the copy', async () => {

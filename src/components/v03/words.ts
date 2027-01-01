@@ -1,9 +1,11 @@
 import { formatWhen } from '../../lib/format'
 import { AMEND_LOCKED_FUNDS } from '../../ark/bondEscrow1/terms'
 import { maySignWithoutAsking } from '../../protocol/v03/consent'
-import type { Allocation, Role } from '../../protocol/v03/types'
+import { acceptedReofferPrice, isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
+import type { Allocation, Role, TradeMessage } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
-import type { Place } from '../../state/v03/record'
+import { messageOf } from '../../state/v03/outbox'
+import type { Place, Sent } from '../../state/v03/record'
 
 export { AMEND_LOCKED_FUNDS }
 
@@ -51,6 +53,8 @@ export interface ViewerState {
   /** Full trade, so copy can reuse `maySignWithoutAsking` on the same proposal objects. */
   trade?: Trade
   deadlineLimit?: number
+  /** Agreed re-offer price from this device's handshake, if any. */
+  reofferAgreedPrice?: number | null
 }
 
 export interface TermsLabels {
@@ -77,12 +81,17 @@ export interface ViewerCopy {
 export function viewerStateOf(input: {
   trade: Trade
   record: {
+    id?: string
+    role?: Role
+    peer?: string
     lockApproved: boolean
     place: Place
     leaving?: { operatorGone: boolean }
     operatorAway?: number
     signedPayout?: { output: string; buyer: number; seller: number }
     deadlineLimit?: number
+    sent?: Sent[]
+    received?: TradeMessage[]
   }
 }): ViewerState {
   const agreement = input.trade.agreement
@@ -100,7 +109,20 @@ export function viewerStateOf(input: {
     release: agreement ? input.trade.profile.release(agreement) : null,
     trade: input.trade,
     deadlineLimit: input.record.deadlineLimit,
+    reofferAgreedPrice: agreedReofferPrice(input),
   }
+}
+
+function agreedReofferPrice(input: {
+  trade: Trade
+  record: { id?: string; role?: Role; peer?: string; sent?: Sent[]; received?: TradeMessage[] }
+}): number | null {
+  const { record, trade } = input
+  if (!record.id || !record.peer || !record.sent || !record.received) return null
+  const buyer = trade.offer.buyer.key
+  const seller = record.role === 'buyer' ? record.peer : (trade.agreement?.seller.key ?? '')
+  if (!seller) return null
+  return acceptedReofferPrice([...record.sent.map(messageOf), ...record.received], record.id, buyer, seller)
 }
 
 function proposalOnTrade(state: ViewerState, proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>): Proposal | null {
@@ -123,13 +145,20 @@ export function buyerAutoFullRefund(
   const trade = state.trade
   const full = proposalOnTrade(state, proposal)
   if (!trade || !full) return false
-  return maySignWithoutAsking({
+  if (!maySignWithoutAsking({
     trade,
     proposal: full,
     role,
     live: UI_LIVE,
     ...(state.deadlineLimit !== undefined ? { deadlineLimit: state.deadlineLimit } : {}),
-  })
+  })) return false
+  // A refund tagged as a re-offer is a full refund, so the consent predicate is true.
+  // The desk still waits for this buyer's recorded agreement before it co-signs.
+  if (isReofferRefund(full)) {
+    const price = reofferTagPrice(full.message.body)
+    return price !== null && state.reofferAgreedPrice === price
+  }
+  return true
 }
 
 function sameAllocation(a: Allocation | null | undefined, b: Allocation | null | undefined): boolean {

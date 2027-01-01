@@ -646,7 +646,13 @@ export function TutorialPage() {
       {beat === 1 ? (
         <aside className="tutorial-callout">
           <p className="kicker">Sats, dollars, and getting paid</p>
-          <p>{TUTORIAL_BITCOIN_WHY}</p>
+          <p>
+            <TutorialGlossaryText
+              text={TUTORIAL_BITCOIN_WHY}
+              ids={['lightning-address']}
+              onOpenChange={setGlossaryOpen}
+            />
+          </p>
           <p>Don’t have Bitcoin yet? You can just use Cash App—it already pays Bitcoin Lightning invoices straight out of the box.</p>
         </aside>
       ) : null}

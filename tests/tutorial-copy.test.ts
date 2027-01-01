@@ -21,7 +21,8 @@ import {
 
 describe('tutorial bond copy', () => {
   it('explains why the extra bond exists and that it comes back in full', () => {
-    expect(TUTORIAL_BOND_WHY).toMatch(/no sheriff, no bank, and no middleman/)
+    expect(TUTORIAL_BOND_WHY).toMatch(/On the open trail there’s no sheriff, no bank, and no middleman/)
+    expect(TUTORIAL_BOND_WHY).not.toMatch(/and on Bitcoin/)
     expect(TUTORIAL_BOND_WHY).toMatch(/crooked buyer could take the goods and walk off/)
     expect(TUTORIAL_BOND_WHY).toMatch(/crooked seller could send junk and stall forever/)
     expect(TUTORIAL_BOND_WHY).toMatch(/Price \+ Bond/)
@@ -46,11 +47,13 @@ describe('tutorial bond copy', () => {
 describe('tutorial Oregon Trail voice', () => {
   it('introduces Gavin and keeps chapter lines in campfire voice', () => {
     expect(TUTORIAL_BEATS[0]?.line).toBe(
-      'Long road, traveler. I’m Gavin—camp leader here. Warm your hands. Out on the open trail, and out on Bitcoin, there’s no sheriff, no bank, and no middleman to reverse a trade—just strangers with goods, and the need to deal fair.',
+      'Long road, traveler. I’m Gavin—camp leader here. Warm your hands. Out on the open trail there’s no sheriff, no bank, and no middleman to undo a bad deal—just strangers with goods, and the need to deal fair.',
     )
     expect(TUTORIAL_BEATS[1]?.line).toBe(
-      'Paper IOUs bounce, and cards get clawed back three towns later. Bitcoin is gold you can hand across the firepit—nobody can freeze it, charge it back, or skim a 15% toll. Lightning lands it at your Lightning Address.',
+      'So we keep a trail code. Both sides put a little skin in the game, so playing fair always pays better than cheating—and you get every bit of it back. Easier to show you than tell you.',
     )
+    expect(TUTORIAL_BEATS[0]?.line).not.toMatch(/Bitcoin/)
+    expect(TUTORIAL_BEATS[1]?.line).not.toMatch(/Bitcoin|Paper IOUs/)
     expect(TUTORIAL_BEATS[2]?.line).toBe(
       'Best way to learn is to run a trade together. I’ll play the Seller, you’re the Buyer—pick what you want off the wagon.',
     )
@@ -68,6 +71,9 @@ describe('tutorial Oregon Trail voice', () => {
     expect(TUTORIAL_BITCOIN_WHY).toMatch(/you@wallet\.com/)
     expect(TUTORIAL_BITCOIN_WHY).toMatch(/cashtag@cash\.app/)
     expect(TUTORIAL_BITCOIN_WHY).toMatch(/everyday dollars/)
+    expect(TUTORIAL_BITCOIN_WHY).toMatch(/Paper IOUs bounce, and cards get clawed back three towns later/)
+    expect(TUTORIAL_BITCOIN_WHY).toMatch(/Bitcoin is gold you can hand across the firepit/)
+    expect(TUTORIAL_BITCOIN_WHY).toMatch(/nobody can freeze it, charge it back, or skim a 15% toll/)
     expect(TUTORIAL_ESCROW_WHY).toMatch(/2-of-2/)
     expect(TUTORIAL_ESCROW_WHY).toMatch(/neither side can take the funds alone|cannot be opened by Buyer or Seller alone/)
     expect(TUTORIAL_SHOOTOUT_WHY).toMatch(/trail fund/)

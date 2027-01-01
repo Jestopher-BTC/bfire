@@ -343,7 +343,7 @@ describe('closed trades and listing takedown', () => {
     })
     render(<AppRoutes path="/trades" />)
     expect(await screen.findByText('No active trades')).toBeTruthy()
-    expect((document.querySelector('[data-completed-trades] > summary') as HTMLElement).textContent).toBe('Completed trades (1)')
+    expect((document.querySelector('[data-completed-trades] .disclosure-count') as HTMLElement).textContent).toBe('1')
     expect(screen.queryByText(LISTING_TITLE)).toBeNull()
     await userEvent.setup().click(document.querySelector('[data-completed-trades] > summary') as HTMLElement)
     expect(screen.getByText(LISTING_TITLE)).toBeTruthy()

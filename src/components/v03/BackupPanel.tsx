@@ -5,7 +5,7 @@ import { saveCopyFile } from './SaveCopyCard'
 /** A dismissed file picker can deliver a click to the button underneath. Ignore that click. */
 const PICKER_DISMISS_MS = 800
 
-export function BackupPanel() {
+export function BackupPanel({ hideTitle = false }: { hideTitle?: boolean }) {
   const runtime = useV03()
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
@@ -69,7 +69,7 @@ export function BackupPanel() {
 
   return (
     <section className="panel stack" data-v03-backup="true">
-      <h2>Copies and restore</h2>
+      {hideTitle ? null : <h2 className="section-heading">Copies and restore</h2>}
       <p className="muted">
         BFire keeps a locked online copy of your trades by itself. A file is a second copy, in case the online one is not complete.
         Use BFire on one device at a time. After a restore, a trade that was not locked must start again.

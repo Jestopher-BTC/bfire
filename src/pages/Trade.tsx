@@ -865,7 +865,7 @@ export function TradePage() {
         onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
       />
 
-      <details className="panel advanced-box trade-more" data-disclosure="trade-details">
+      <details className="panel advanced-box trade-more disclosure" data-disclosure="trade-details">
         <summary>Money, safety and history</summary>
         <TradeLedgerStrip trade={trade} role={role} withdrawSettled={finished ? canWithdrawSettled : undefined} />
         <TradeTimeline trade={trade} />

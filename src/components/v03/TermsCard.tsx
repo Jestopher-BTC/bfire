@@ -23,7 +23,7 @@ export function TermsCard({
   const cancelTheirs = role === 'buyer' ? view.refund.seller : view.refund.buyer
   return (
     <article className="panel v03-terms" data-v03-terms="true">
-      <h2>{title}</h2>
+      <h2 className="section-heading">{title}</h2>
       <dl className="money-lines">
         <div className="total">
           <dt>{labels.youLock}</dt>

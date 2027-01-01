@@ -16,6 +16,7 @@ import { setV03OpenTradeCount, v03OpenTradesMarked, v03OpenWorkCount } from '../
 import { setV03TradeSnapshot } from '../../lib/v03TradeSnapshot'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
+import { Disclosure } from '../Section'
 import { alertForTrades } from './alerts'
 
 export interface V03RuntimeValue {
@@ -241,7 +242,7 @@ function V03Banners() {
       {runtime.fault ? (
         <div className="notice" role="status" data-v03-runtime-fault="true">
           <p>BFire had a problem with your trades. It tries again by itself.</p>
-          <details><summary>Details for support</summary><p className="break">{runtime.fault}</p></details>
+          <Disclosure title="Details for support"><p className="break">{runtime.fault}</p></Disclosure>
         </div>
       ) : null}
       {runtime.restoring ? (

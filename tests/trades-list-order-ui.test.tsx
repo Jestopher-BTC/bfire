@@ -185,7 +185,8 @@ describe('v0.2 trades list order', () => {
     renderTrades()
     expect(activeText()).toContain('Open radio')
     const completedSummary = document.querySelector('[data-completed-trades] > summary') as HTMLElement
-    expect(completedSummary.textContent).toBe('Completed trades (2)')
+    expect(completedSummary.textContent).toMatch(/Completed trades/)
+    expect(completedSummary.querySelector('.disclosure-count')?.textContent).toBe('2')
     expect(screen.queryByText('Newer settled guitar')).toBeNull()
     await user.click(completedSummary)
     const completed = document.querySelector('[data-completed-trades]') as HTMLElement
@@ -197,7 +198,7 @@ describe('v0.2 trades list order', () => {
     seed([tradeAt('trade_done', 'Settled camera', 'closed', 9)])
     renderTrades()
     expect(screen.getByText('No active trades')).toBeTruthy()
-    expect((document.querySelector('[data-completed-trades] > summary') as HTMLElement).textContent).toBe('Completed trades (1)')
+    expect((document.querySelector('[data-completed-trades] .disclosure-count') as HTMLElement).textContent).toBe('1')
     expect(screen.queryByText('Settled camera')).toBeNull()
     expect(screen.queryByText('No trades yet')).toBeNull()
   })

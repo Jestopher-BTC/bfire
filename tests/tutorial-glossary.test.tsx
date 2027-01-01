@@ -9,7 +9,7 @@ import { BtcPriceProvider } from '../src/state/BtcPrice'
 import { resetBtcPriceCacheForTests } from '../src/lib/btcPrice'
 import { TutorialPage } from '../src/pages/Tutorial'
 import { TUTORIAL_GLOSSARY, glossaryIdsForSpokenLine, splitTutorialGlossary } from '../src/lib/tutorialGlossary'
-import { TUTORIAL_BEATS, escrowBeatLine } from '../src/lib/tutorial'
+import { TUTORIAL_BEATS, TUTORIAL_BITCOIN_WHY, escrowBeatLine } from '../src/lib/tutorial'
 
 beforeEach(() => {
   localStorage.clear()
@@ -59,7 +59,8 @@ async function goToEscrowChapter(user: ReturnType<typeof userEvent.setup>) {
 
 describe('tutorial glossary copy helpers', () => {
   it('underlines glossary terms only on the chapter where they first appear', () => {
-    expect(glossaryIdsForSpokenLine(1, TUTORIAL_BEATS[1]?.line ?? '')).toEqual(['lightning-address'])
+    expect(glossaryIdsForSpokenLine(1, TUTORIAL_BEATS[1]?.line ?? '')).toEqual([])
+    expect(TUTORIAL_BITCOIN_WHY).toMatch(/Lightning Address/)
     expect(glossaryIdsForSpokenLine(3, escrowBeatLine('Wagon Wheel'))).toEqual([
       'refundable-bond',
       'shared-firepit-lockbox',

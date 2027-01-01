@@ -209,7 +209,9 @@ describe('v0.3 trades list order', () => {
     renderList()
     expect(document.body.textContent).toContain('Live bike')
     const completedSummary = document.querySelector('[data-completed-trades] > summary') as HTMLElement
-    expect(completedSummary.textContent).toBe('Completed trades (2)')
+    expect(completedSummary.textContent).toMatch(/Completed trades/)
+    expect(completedSummary.querySelector('.disclosure-count')?.textContent).toBe('2')
+    expect(completedSummary.getAttribute('aria-expanded')).toBe('false')
     expect(screen.queryByText('Paid out guitar')).toBeNull()
     expect(screen.queryByText('Paid out clock')).toBeNull()
     expect((completedSummary.closest('details') as HTMLDetailsElement).open).toBe(false)
@@ -244,7 +246,7 @@ describe('v0.3 trades list order', () => {
     expect(document.body.textContent).toContain('On Bitcoin watch')
     expect(document.body.textContent).toContain('Unknown place lamp')
     expect(screen.queryByText('Settled camera')).toBeNull()
-    expect((document.querySelector('[data-completed-trades] > summary') as HTMLElement).textContent).toBe('Completed trades (1)')
+    expect((document.querySelector('[data-completed-trades] .disclosure-count') as HTMLElement).textContent).toBe('1')
   })
 
   it('shows No active trades above Completed when every trade is finished', () => {
@@ -254,7 +256,8 @@ describe('v0.3 trades list order', () => {
     renderList()
     expect(screen.getByText('No active trades')).toBeTruthy()
     const completed = document.querySelector('[data-completed-trades] > summary') as HTMLElement
-    expect(completed.textContent).toBe('Completed trades (1)')
+    expect(completed.textContent).toMatch(/Completed trades/)
+    expect(completed.querySelector('.disclosure-count')?.textContent).toBe('1')
     expect(screen.queryByText('Settled camera')).toBeNull()
     const empty = screen.getByText('No active trades')
     expect(empty.compareDocumentPosition(completed) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()

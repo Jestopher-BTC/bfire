@@ -14,7 +14,7 @@ const WITHOUT_ANSWER = 6
 const REPEAT_ANSWER = 30
 
 export const messageOf = ({ rumor }: Sent): TradeMessage => parseRumor(rumor)!
-const lockStep = (message: TradeMessage) => (message.type === 'lock' ? (message.body.contract as { step?: string; attempt?: number } | undefined) : undefined)
+const lockStep = (message: TradeMessage) => (message.type === 'lock' ? (message.body.contract as { step?: string; attempt?: number; proposal?: string } | undefined) : undefined)
 
 /** Does this message still wait for the other person? */
 function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
@@ -28,7 +28,14 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
       // A restored seller sends its accept again, because the old message and its id are lost.
       return (trade.state === 'accepted' && !answered(['lock'])) || (Boolean(record.restored) && trade.state === 'locked' && sent.tries < WITHOUT_ANSWER)
     case 'lock': {
-      const { step, attempt } = lockStep(message) ?? {}
+      const data = lockStep(message) ?? {}
+      const { step, attempt } = data
+      // Caps and a top-up signature go out after the lock, while the trade is still locked.
+      if (step === 'caps') return trade.state === 'locked'
+      if (step === 'topup-sign') {
+        const proposal = trade.proposals.find((item) => item.id === data.proposal)
+        return trade.state === 'locked' && Boolean(proposal && !proposal.rejected)
+      }
       const current = record.attempts.at(-1)
       if (!open || !current || current.n !== attempt || current.dead) return false
       // The next step of the other person shows that this one arrived.

@@ -1,5 +1,6 @@
 import { formatWhen } from '../../lib/format'
 import { AMEND_LOCKED_FUNDS } from '../../ark/bondEscrow1/terms'
+import { TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
 import { maySignWithoutAsking } from '../../protocol/v03/consent'
 import { acceptedReofferPrice, isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
 import type { Allocation, Role, TradeMessage } from '../../protocol/v03/types'
@@ -348,12 +349,38 @@ export function amendPreviewWords(role: Role, price: number, buyerDeposit: numbe
     : `Price ${price} · buyer deposit ${buyerDeposit}`
 }
 
-export function amendOverCapWords(maxMove: number): string {
-  return `That's more than the deposit can cover. The buyer will need to add funds to the trade, which isn't available yet. The most you can move from the buyer deposit is ${maxMove} sats.`
+export { TOP_UP_UPDATE_REQUIRED }
+
+/** Over-cap copy. When both apps support a top-up, the screen offers Add funds. */
+export function amendOverCapWords(input: { role: Role; maxMove: number; canAddFunds: boolean }): string {
+  if (!input.canAddFunds) return TOP_UP_UPDATE_REQUIRED
+  const deposit = input.role === 'buyer' ? 'your deposit' : 'the buyer deposit'
+  return `That's more than the deposit can cover. Add funds to raise the price. The most you can move from ${deposit} without adding funds is ${input.maxMove} sats.`
 }
 
 export function amendLockedFundsWords(): string {
   return AMEND_LOCKED_FUNDS
+}
+
+export function addFundsHelpWords(role: Role): string {
+  return role === 'buyer'
+    ? 'You add sats to this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
+    : 'Ask for more funds on this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
+}
+
+export function topUpPreviewWords(input: {
+  role: Role
+  topUp: number
+  newPrice: number
+  newTotal: number
+  fee: number
+  change: number | null
+}): string {
+  const change = input.change === null
+    ? 'Change is known after the coins are listed.'
+    : `Change: ${input.change} sats.`
+  const who = input.role === 'buyer' ? 'You add' : 'The buyer adds'
+  return `${who} ${input.topUp} sats. New price: ${input.newPrice} sats. New total locked: ${input.newTotal} sats. Fee: ${input.fee} sats. ${change}`
 }
 
 export function amendChangeWords(input: {

@@ -69,5 +69,5 @@ export function priceIncreaseCapError(input: {
   if (increase <= 0) return null
   const maxIncrease = maxPriceIncreaseSats(input)
   if (increase <= maxIncrease) return null
-  return amendOverCapWords(maxIncrease)
+  return amendOverCapWords({ role: 'seller', maxMove: maxIncrease, canAddFunds: true })
 }

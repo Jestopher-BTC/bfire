@@ -10,7 +10,7 @@ import { V03TradeScreen } from '../../src/components/v03/TradeScreen'
 import { setV03TradesEnabled } from '../../src/lib/v03Trades'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
-import { amendOverCapWords, amendPreviewWords } from '../../src/components/v03/words'
+import { amendOverCapWords, amendPreviewWords, TOP_UP_UPDATE_REQUIRED } from '../../src/components/v03/words'
 import type { TradeSummary } from '../../src/state/v03/desk'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import type { Agreement } from '../../src/protocol/v03/types'
@@ -249,7 +249,20 @@ describe('locked price amendment form', () => {
     expect(await screen.findByLabelText('New price in sats')).toBeTruthy()
     await user.type(screen.getByLabelText('New price in sats'), '61042')
     await user.click(screen.getByRole('button', { name: 'Review this change' }))
-    expect(screen.getByText(amendOverCapWords(20_347))).toBeTruthy()
+    expect(screen.getAllByText(TOP_UP_UPDATE_REQUIRED).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Add funds' })).toBeNull()
+    expect(desk.propose).not.toHaveBeenCalled()
+  })
+
+  it('offers Add funds from the over-cap line when both apps support a top-up', async () => {
+    const user = userEvent.setup()
+    desk.get.mockResolvedValue({ ...summary('buyer'), topUpSupported: true })
+    renderTrade()
+    expect(await screen.findByLabelText('New price in sats')).toBeTruthy()
+    await user.type(screen.getByLabelText('New price in sats'), '61042')
+    await user.click(screen.getByRole('button', { name: 'Review this change' }))
+    expect(screen.getByText(amendOverCapWords({ role: 'buyer', maxMove: 20_347, canAddFunds: true }))).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Add funds' })).toBeTruthy()
     expect(desk.propose).not.toHaveBeenCalled()
   })
 
@@ -262,6 +275,7 @@ describe('locked price amendment form', () => {
     expect(screen.getByText(amendPreviewWords('buyer', 61_041, 20_347))).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Review this change' }))
     expect(screen.getByText('Propose this change')).toBeTruthy()
-    expect(screen.queryByText(amendOverCapWords(20_347))).toBeNull()
+    expect(screen.queryByText(amendOverCapWords({ role: 'buyer', maxMove: 20_347, canAddFunds: true }))).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Add funds' })).toBeNull()
   })
 })

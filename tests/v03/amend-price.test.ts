@@ -65,8 +65,8 @@ describe('price increase cap', () => {
     const over = priceIncreaseCapError({
       originalBuyerDeposit: deposit, buyerDeposit: deposit, price, newPrice: 61_042,
     })
-    expect(over).toBe(amendOverCapWords(20_347))
-    expect(over).toMatch(/The most you can move from the buyer deposit is 20347 sats/)
+    expect(over).toBe(amendOverCapWords({ role: 'seller', maxMove: 20_347, canAddFunds: true }))
+    expect(over).toMatch(/The most you can move from the buyer deposit without adding funds is 20347 sats/)
     expect(bondEscrow1.amendError(stub(price, deposit), stub(61_042, 20_346))).toBeNull()
   })
 

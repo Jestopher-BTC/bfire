@@ -4,7 +4,7 @@ import { applyAmend } from '../../protocol/v03/agreement'
 import { lockBlocker } from '../../protocol/v03/consent'
 import { REOFFER_WARNING } from '../../protocol/v03/reoffer'
 import { bondEscrow1, bondParams, DUST_SATS } from '../../ark/bondEscrow1/terms'
-import { matchedBuyerDeposit, originalBuyerDepositOf, priceIncreaseCapError } from './amendPrice'
+import { matchedBuyerDeposit, maxPriceIncreaseSats, originalBuyerDepositOf, priceIncreaseCapError } from './amendPrice'
 import { TradeConfirmModal } from '../TradeConfirmModal'
 import { TermsCard } from './TermsCard'
 import { ChatPanel } from './ChatPanel'
@@ -14,14 +14,18 @@ import { BackupPanel } from './BackupPanel'
 import { useV03 } from './runtime'
 import { listingDifferences, listingPriceSats, listingTitle, readListingBond, termsView } from './offerTerms'
 import {
+  addFundsHelpWords,
   allocationWords,
   amendChangeWords,
+  amendOverCapWords,
   amendPreviewWords,
   amendPriceHelpWords,
   buyerAutoFullRefund,
   earlyPayoutHelpWords,
   faultWords,
   releasePreviewWords,
+  TOP_UP_UPDATE_REQUIRED,
+  topUpPreviewWords,
   viewerCopy,
   viewerStateOf,
 } from './words'
@@ -100,6 +104,9 @@ function TradeBody({
   const [advanceTotal, setAdvanceTotal] = useState('')
   const [deadlineHours, setDeadlineHours] = useState('')
   const [amendError, setAmendError] = useState('')
+  const [topUpAmount, setTopUpAmount] = useState('')
+  const [topUpError, setTopUpError] = useState('')
+  const [overCap, setOverCap] = useState(false)
   const fault = faultWords(record.fault)
 
   const desk = runtime.desk
@@ -200,11 +207,17 @@ function TradeBody({
           advanceTotal={advanceTotal}
           deadlineHours={deadlineHours}
           amendError={amendError}
+          topUpAmount={topUpAmount}
+          topUpError={topUpError}
+          overCap={overCap}
           setAmendPrice={setAmendPrice}
           setAmendDeposit={setAmendDeposit}
           setAdvanceTotal={setAdvanceTotal}
           setDeadlineHours={setDeadlineHours}
           setAmendError={setAmendError}
+          setTopUpAmount={setTopUpAmount}
+          setTopUpError={setTopUpError}
+          setOverCap={setOverCap}
           onConfirm={setConfirm}
           onRun={run}
         />
@@ -216,10 +229,18 @@ function TradeBody({
           proposal={proposal}
           summary={summary}
           onApprove={() => setConfirm({
-            title: 'Approve this proposal',
+            title: proposal.action.kind === 'amend' && proposal.action.topUp ? 'Approve this top-up' : 'Approve this proposal',
             body: proposalWords(proposal, summary),
+            confirmLabel: proposal.action.kind === 'amend' && proposal.action.topUp ? 'Approve this top-up' : 'Approve',
             run: () => run(() => runtime.desk!.approve(record.id, proposal.id)),
           })}
+          onComplete={() => setConfirm({
+            title: 'Complete the top-up',
+            body: proposalWords(proposal, summary),
+            confirmLabel: 'Complete the top-up',
+            run: () => run(() => runtime.desk!.completeTopUp(record.id, proposal.id)),
+          })}
+          onWithdraw={() => run(() => runtime.desk!.withdrawTopUp(record.id, proposal.id))}
           onReject={() => run(() => runtime.desk!.reject(record.id, proposal.id))}
         />
       ))}
@@ -394,11 +415,17 @@ function LockedActions({
   advanceTotal,
   deadlineHours,
   amendError,
+  topUpAmount,
+  topUpError,
+  overCap,
   setAmendPrice,
   setAmendDeposit,
   setAdvanceTotal,
   setDeadlineHours,
   setAmendError,
+  setTopUpAmount,
+  setTopUpError,
+  setOverCap,
   onConfirm,
   onRun,
 }: {
@@ -408,11 +435,17 @@ function LockedActions({
   advanceTotal: string
   deadlineHours: string
   amendError: string
+  topUpAmount: string
+  topUpError: string
+  overCap: boolean
   setAmendPrice: (value: string) => void
   setAmendDeposit: (value: string) => void
   setAdvanceTotal: (value: string) => void
   setDeadlineHours: (value: string) => void
   setAmendError: (value: string) => void
+  setTopUpAmount: (value: string) => void
+  setTopUpError: (value: string) => void
+  setOverCap: (value: boolean) => void
   onConfirm: (value: { title: string; body: string; confirmLabel?: string; run: () => Promise<void> }) => void
   onRun: (task: () => Promise<void>) => Promise<void>
 }) {
@@ -442,8 +475,22 @@ function LockedActions({
     }
   }
 
+  const canAddFunds = summary.topUpSupported === true
+  const maxMove = maxPriceIncreaseSats({
+    originalBuyerDeposit: originalBuyerDepositOf(summary),
+    buyerDeposit: params.buyerDeposit,
+    price: agreement.price,
+  })
+
+  function showOverCap(topUpHint: number) {
+    setOverCap(true)
+    setAmendError(amendOverCapWords({ role: record.role, maxMove, canAddFunds }))
+    if (canAddFunds && topUpHint >= DUST_SATS) setTopUpAmount(String(topUpHint))
+  }
+
   function proposeAmend() {
     setAmendError('')
+    setOverCap(false)
     const nextPrice = amendPrice ? Number(amendPrice) : agreement.price
     const nextDeposit = amendDeposit
       ? Number(amendDeposit)
@@ -457,7 +504,7 @@ function LockedActions({
       newPrice: nextPrice,
     })
     if (capError) {
-      setAmendError(capError)
+      showOverCap(Math.max(0, nextPrice - agreement.price))
       return
     }
     const amend: Amend = { params: {} }
@@ -467,6 +514,12 @@ function LockedActions({
     if (deadlineHours) amend.params = { ...amend.params, deadline: params.deadline + Number(deadlineHours) * 3600 }
     const next = applyAmend(agreement, amend, trade.profile)
     if (!next.ok) {
+      const nextPrice = amend.price ?? agreement.price
+      const nextDeposit = (amend.params as { buyerDeposit?: number } | undefined)?.buyerDeposit ?? params.buyerDeposit
+      if (nextPrice + nextDeposit > agreement.price + params.buyerDeposit) {
+        showOverCap(nextPrice + nextDeposit - agreement.price - params.buyerDeposit)
+        return
+      }
       setAmendError(next.error)
       return
     }
@@ -530,9 +583,41 @@ function LockedActions({
         {showPreview ? <p data-v03-amend-preview="true">{amendPreviewWords(record.role, previewPrice, previewDeposit)}</p> : null}
         <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
         {amendError ? <p className="error">{amendError}</p> : null}
+        {overCap && canAddFunds ? (
+          <button type="button" className="primary tap" data-v03-add-funds="true" onClick={() => void proposeTopUp()}>Add funds</button>
+        ) : null}
+      </article>
+      <article className="panel stack" data-v03-topup="true">
+        <h2>Add funds</h2>
+        {canAddFunds ? (
+          <>
+            <p className="muted">{addFundsHelpWords(record.role)}</p>
+            <label>Amount to add in sats<input inputMode="numeric" value={topUpAmount} onChange={(event) => setTopUpAmount(event.target.value)} /></label>
+            <button type="button" className="ghost tap" onClick={() => void proposeTopUp()}>Review add funds</button>
+            {topUpError ? <p className="error">{topUpError}</p> : null}
+          </>
+        ) : (
+          <p className="notice" data-v03-topup-update="true">{TOP_UP_UPDATE_REQUIRED}</p>
+        )}
       </article>
     </div>
   )
+
+  async function proposeTopUp() {
+    setTopUpError('')
+    const topUp = Number(topUpAmount)
+    try {
+      const preview = await runtime.desk!.previewTopUp(record.id, topUp)
+      onConfirm({
+        title: 'Add funds to this trade',
+        body: topUpPreviewWords({ role: record.role, ...preview }),
+        confirmLabel: 'Add funds',
+        run: () => onRun(() => runtime.desk!.propose(record.id, { amend: { price: preview.newPrice, topUp } })),
+      })
+    } catch (caught) {
+      setTopUpError(caught instanceof Error ? caught.message : 'That step failed')
+    }
+  }
 }
 
 function ProposalCard({
@@ -540,13 +625,20 @@ function ProposalCard({
   summary,
   onApprove,
   onReject,
+  onComplete,
+  onWithdraw,
 }: {
   proposal: Proposal
   summary: TradeSummary
   onApprove: () => void
   onReject: () => void
+  onComplete: () => void
+  onWithdraw: () => void
 }) {
   const mine = proposal.from === summary.record.role
+  const topUp = proposal.action.kind === 'amend' ? proposal.action.topUp : undefined
+  const buyer = summary.record.role === 'buyer'
+  const sellerSigned = topUp ? sellerSignedTopUp(summary, proposal) : false
   const autoRefund = buyerAutoFullRefund(summary.record.role, viewerStateOf(summary), proposal)
   return (
     <article className="panel stack" data-v03-proposal={proposal.id}>
@@ -559,11 +651,45 @@ function ProposalCard({
         </>
       ) : null}
       {autoRefund && !proposal.approved ? <p className="muted">The seller refunded you in full. No action needed.</p> : null}
-      {proposal.approved ? (
+      {topUp && buyer && sellerSigned && (proposal.approved || proposal.from === 'buyer') ? (
+        <button type="button" className="primary tap" data-v03-complete-topup="true" onClick={onComplete}>Complete the top-up</button>
+      ) : null}
+      {topUp && buyer && topUpCoinsListed(summary, proposal) ? (
+        <button type="button" className="ghost tap" data-v03-withdraw-topup="true" onClick={onWithdraw}>Cancel this top-up</button>
+      ) : null}
+      {proposal.approved && !topUp ? (
         <p className="muted">{autoRefund ? 'Full refund on its way. No action needed.' : 'Approved. Waiting for the contract.'}</p>
       ) : null}
+      {proposal.approved && topUp && !sellerSigned ? <p className="muted">Approved. Waiting for the top-up signatures.</p> : null}
     </article>
   )
+}
+
+function messageBodies(summary: TradeSummary) {
+  return [
+    ...summary.record.received,
+    ...summary.record.sent.map(({ rumor }) => {
+      try {
+        return JSON.parse(rumor.content) as { type?: string; re?: string; body?: { contract?: Record<string, unknown> } }
+      } catch {
+        return {}
+      }
+    }),
+  ]
+}
+
+function sellerSignedTopUp(summary: TradeSummary, proposal: Proposal): boolean {
+  return messageBodies(summary).some((message) => {
+    const contract = message.body?.contract as { tx?: unknown; step?: unknown; proposal?: unknown } | undefined
+    if (!contract || typeof contract.tx !== 'string') return false
+    if (message.type === 'approve' && message.re === proposal.id) return true
+    return message.type === 'lock' && contract.step === 'topup-sign' && contract.proposal === proposal.id
+  })
+}
+
+function topUpCoinsListed(summary: TradeSummary, proposal: Proposal): boolean {
+  const bodies = [proposal.message.body.contract, ...messageBodies(summary).filter((message) => message.re === proposal.id).map((message) => message.body?.contract)]
+  return bodies.some((data) => data && typeof data === 'object' && Array.isArray((data as { coins?: unknown }).coins))
 }
 
 function txidOf(place: Place): string {
@@ -579,6 +705,18 @@ function proposalWords(proposal: Proposal, summary: TradeSummary): string {
   const view = termsView(next)
   const before = summary.trade.agreement ? bondParams(summary.trade.agreement).advance : 0
   const paidNow = bondParams(next).advance - before
+  const topUp = proposal.action.topUp
+  if (topUp) {
+    const beforeTotal = summary.trade.agreement ? termsView(summary.trade.agreement).locked : view.locked - topUp
+    return `This top-up continues the trade. ${topUpPreviewWords({
+      role: summary.record.role,
+      topUp,
+      newPrice: next.price,
+      newTotal: view.locked,
+      fee: 0,
+      change: null,
+    })} Current total locked: ${beforeTotal} sats. ${releasePreviewWords(summary.record.role, view.release)}`
+  }
   const preview = amendPreviewWords(summary.record.role, next.price, bondParams(next).buyerDeposit)
   return `This change continues the trade. ${preview}. ${releasePreviewWords(summary.record.role, view.release)}${paidNow ? ` Early payout now: ${paidNow} sats. A later refund does not return that payout.` : ''}`
 }

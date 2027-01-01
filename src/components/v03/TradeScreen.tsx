@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { applyAmend } from '../../protocol/v03/agreement'
 import { lockBlocker } from '../../protocol/v03/consent'
@@ -21,6 +21,8 @@ import {
   viewerStateOf,
 } from './words'
 import { WaitingOnPhone } from '../WaitingOnPhone'
+import { TradeActionProgress } from '../TradeActionProgress'
+import { subscribeV03RelayAction, v03RelayAction } from '../../lib/v03RelayAction'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import type { Place } from '../../state/v03/record'
@@ -132,6 +134,7 @@ function TradeBody({
   const copy = viewerCopy(record.role, viewerStateOf({ record, trade }))
   const blocker = trade.state === 'accepted' ? lockBlocker(trade, now) : null
   const lockWait = trade.state === 'accepted' && blocker && !trade.conflict ? blocker : copy.lockWait
+  const relayAction = useSyncExternalStore(subscribeV03RelayAction, v03RelayAction, v03RelayAction)
 
   return (
     <section className="stack v03-trade" data-v03-trade={record.id}>
@@ -139,6 +142,12 @@ function TradeBody({
       <h1>{listingTitle(record.listing)}</h1>
       <p data-v03-status="true">{copy.status}</p>
       <WaitingOnPhone show={copy.status.startsWith('Waiting for the ')} />
+      {relayAction?.recipient === record.peer ? (
+        <TradeActionProgress
+          action={relayAction}
+          onRetry={() => void run(() => runtime.desk!.work(record.id))}
+        />
+      ) : null}
       {record.role === 'seller' && trade.state === 'offered' ? (
         <SellerAccept onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
       ) : null}

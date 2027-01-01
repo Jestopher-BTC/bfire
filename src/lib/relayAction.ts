@@ -29,6 +29,19 @@ const ACTION_NOUNS: Record<string, string> = {
   'trade.cancel_request': 'term change',
   'trade.cancel_approve': 'term change',
   'trade.cancel_decline': 'term change',
+  offer: 'offer',
+  accept: 'accept',
+  reject: 'reject',
+  propose: 'proposal',
+  approve: 'approval',
+  lock: 'lock',
+  'chat/1/text': 'message',
+}
+
+/** v0.3 publish returns after two relays accept, or after one accept and the grace period. */
+export function v03ActionPhase(ok: number, returned: boolean): RelayActionPhase {
+  if (!returned) return 'sending'
+  return ok > 0 ? 'sent' : 'failed'
 }
 
 export function relayActionNoun(type: string): string {

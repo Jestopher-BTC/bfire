@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
 import { sampleListings } from '../src/sandbox/samples'
 import {
@@ -7,6 +7,7 @@ import {
   fetchListingByShareId,
   fetchListings,
   publishEvent,
+  publishV03Event,
   queryEvents,
   type RelayClient,
   type RelaySubscribeParams,
@@ -142,6 +143,34 @@ describe('publishEvent', () => {
     expect(result.ok).toEqual(['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol'])
   })
 
+  it('still waits for the listing and v0.2 quorum when one of three relays hangs', async () => {
+    const pool = mockPool({
+      publish: (relays) =>
+        relays.map((relay) =>
+          relay.includes('nos.lol') ? new Promise<string>(() => {}) : delayed('ok', 20),
+        ),
+    })
+
+    const started = Date.now()
+    const pending = publishEvent(
+      event,
+      ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol'],
+      pool,
+      400,
+    )
+    await new Promise((resolve) => setTimeout(resolve, 120))
+    let settled = false
+    void pending.then(() => {
+      settled = true
+    })
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(settled).toBe(false)
+    const result = await pending
+    expect(Date.now() - started).toBeGreaterThanOrEqual(350)
+    expect(result.ok).toEqual(['wss://relay.primal.net', 'wss://relay.example'])
+    expect(result.failed).toContain('wss://nos.lol')
+  })
+
   it('returns after the quorum grace when extra relays hang', async () => {
     const pool = mockPool({
       publish: (relays) =>
@@ -230,6 +259,57 @@ describe('publishEvent', () => {
     })
     await expect(publishEvent(huge, ['wss://relay.example'], pool)).rejects.toThrow(/bytes/)
     expect(published).toBe(false)
+  })
+})
+
+describe('publishV03Event', () => {
+  const relays = ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol']
+
+  it('returns once two relays accept, without waiting for a slow third relay', async () => {
+    const pool = mockPool({
+      publish: (targets) =>
+        targets.map((relay) =>
+          relay.includes('nos.lol') ? new Promise<string>(() => {}) : delayed('ok', 20),
+        ),
+    })
+    const started = Date.now()
+    const result = await publishV03Event(event, relays, pool, 2_000, { type: 'accept' })
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(result.ok).toHaveLength(2)
+    expect(result.ok).not.toContain('wss://nos.lol')
+  })
+
+  it('returns after one accept and a short grace when the other relays stay quiet', async () => {
+    const pool = mockPool({
+      publish: (targets) =>
+        targets.map((relay) =>
+          relay.includes('primal') ? delayed('ok', 20) : new Promise<string>(() => {}),
+        ),
+    })
+    const started = Date.now()
+    const result = await publishV03Event(event, relays, pool, 8_000, { type: 'lock' })
+    const elapsed = Date.now() - started
+    expect(elapsed).toBeGreaterThanOrEqual(2_900)
+    expect(elapsed).toBeLessThan(5_000)
+    expect(result.ok).toEqual(['wss://relay.primal.net'])
+  })
+
+  it('retries a slow relay in the background after the v0.3 send returns', async () => {
+    let nosAttempts = 0
+    const pool = mockPool({
+      publish: (targets) =>
+        targets.map((relay) => {
+          if (!relay.includes('nos.lol')) return delayed('ok', 15)
+          nosAttempts += 1
+          if (nosAttempts === 1) return Promise.reject('connection failure: connection failed')
+          return delayed('ok', 15)
+        }),
+    })
+    const result = await publishV03Event(event, relays, pool, 2_000, { type: 'offer' })
+    expect(result.ok).toHaveLength(2)
+    await vi.waitFor(() => {
+      expect(nosAttempts).toBeGreaterThanOrEqual(2)
+    })
   })
 })
 
@@ -510,6 +590,26 @@ describe('listing fetch observer', () => {
     expect(withObserver.failed).toEqual(withoutObserver.failed)
     expect(seen).toHaveLength(3)
     expect(seen.every((item) => item.ok)).toBe(true)
+  })
+
+  it('keeps v0.3 publish timing when a relay observer reads each result', async () => {
+    const relays = ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol']
+    const seen: string[] = []
+    const pool = mockPool({
+      publish: (targets) =>
+        targets.map((relay) =>
+          relay.includes('nos.lol') ? new Promise<string>(() => {}) : delayed('ok', 20),
+        ),
+    })
+    const started = Date.now()
+    const result = await publishV03Event(event, relays, pool, 2_000, { type: 'accept' }, {
+      onRelay: (relay, ok) => {
+        if (ok) seen.push(relay)
+      },
+    })
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(result.ok).toHaveLength(2)
+    expect(seen.sort()).toEqual(result.ok.sort())
   })
 })
 

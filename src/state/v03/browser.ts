@@ -9,7 +9,9 @@ import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { BondService } from '../../ark/bondEscrow1/service'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
 import { diagLog } from '../../lib/diagLog'
-import { onRelayReconnect, publishEvent, queryEvents, subscribeEvents } from '../../nostr/relays'
+import { v03ActionPhase } from '../../lib/relayAction'
+import { noteV03RelayAction } from '../../lib/v03RelayAction'
+import { onRelayReconnect, publishV03Event, queryEvents, subscribeEvents } from '../../nostr/relays'
 import { Desk, type DeskParts, type DeskWallet } from './desk'
 import { lazyFeeWallet } from './feeWallet'
 import { KeyRing } from './keys'
@@ -74,9 +76,46 @@ export function browserDesk(input: { user: string; seedHex: string; wallet: Mana
     ...(input.extensions ? { extensions: input.extensions } : {}),
     wallet: walletFor(input.wallet),
     service: (operator) => BondService.connect(operator),
-    async publish(wrap, relays) {
-      const { ok } = await publishEvent(wrap, relays)
-      if (ok.length === 0) throw new Error('No relay took the message')
+    async publish(wrap, relays, type) {
+      const recipient = wrap.tags.find((tag) => tag[0] === 'p')?.[1] ?? ''
+      const track = Boolean(type && type !== 'copy')
+      const confirmed = new Set<string>()
+      const show = (ok: number, returned: boolean) => {
+        if (!track || !type) return
+        noteV03RelayAction({
+          tradeId: recipient,
+          recipient,
+          type,
+          rumorId: wrap.id,
+          ok,
+          total: relays.length,
+          phase: v03ActionPhase(ok, returned),
+        })
+      }
+      show(0, false)
+      try {
+        const { ok } = await publishV03Event(
+          wrap,
+          relays,
+          undefined,
+          undefined,
+          type ? { type } : undefined,
+          track
+            ? {
+                onRelay: (relay, accepted) => {
+                  if (!accepted) return
+                  confirmed.add(relay)
+                  show(confirmed.size, false)
+                },
+              }
+            : undefined,
+        )
+        if (ok.length === 0) throw new Error('No relay took the message')
+        show(ok.length, true)
+      } catch (error) {
+        show(confirmed.size, true)
+        throw error
+      }
     },
     exit: { indexer: new RestIndexerProvider(OPERATOR_PINS[network][0]!.operator), bitcoin, fees: lazyFeeWallet(keys, network, bitcoin) },
     ...(watcher === undefined ? {} : { watch: (output, contract) => askWatcher(watcher, output, contract) }),
@@ -104,20 +143,25 @@ export function runDesk(desk: Desk, onFault: (error: unknown) => void = () => {}
     let wraps = 0
     let queried = 0
     let failed = 0
+    const types: string[] = []
     for (const { key, relays } of inboxes) {
       if (stopped || relays.length === 0) continue
       queried += 1
       try {
         const found = await queryEvents(inboxFilter(key, since), 4_000, relays)
         wraps += found.length
-        for (const wrap of found) take(wrap)
+        for (const wrap of found) {
+          const type = await desk.wrapType?.(wrap)
+          if (type) types.push(type)
+          take(wrap)
+        }
       } catch (error) {
         failed += 1
         onFault(error)
       }
     }
     // The v0.2 `catch-up` line walks the trade key. This is the v0.3 inbox walk.
-    diagLog('trade', 'v03-catch-up', { inboxes: queried, wraps, failed }, failed ? 'warn' : 'info')
+    diagLog('trade', 'v03-catch-up', { inboxes: queried, wraps, failed, types }, failed ? 'warn' : 'info')
   }
   const listen = async () => {
     // A trade can last longer than the usual history. While restoring, ask for every wrap that is still there.

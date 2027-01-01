@@ -7,7 +7,7 @@ import { BackupPanel } from './BackupPanel'
 
 export function V03TradesList() {
   const runtime = useV03()
-  if (!runtime.desk) return null
+  if (!runtime.desk && runtime.trades.length === 0) return null
   return (
     <section className="trade-group" data-v03-trades="true">
       <h2>v0.3 trades</h2>

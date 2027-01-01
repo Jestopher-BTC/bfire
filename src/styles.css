@@ -3432,10 +3432,12 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .hide-trade { flex: none; min-height: 44px; padding: 8px 6px; font-size: 14px; }
 .show-hidden-trades { justify-self: start; font-size: 14px; }
 
-/* Buyer trades cards on the listing page: keep the panel's breathing room that .trade-row strips away. */
-.listing-trades .trade-row.panel { padding: 18px; align-items: center; }
-.listing-trades .trade-row-main { display: grid; gap: 4px; min-width: 0; }
-.listing-trades .trade-row-main p, .listing-trades .trade-row-main h3 { margin: 0; line-height: 1.35; }
+/* A trade row that is also a panel is a card. It keeps the shared panel padding.
+   A plain .trade-row stays a borderless list row with no side padding. */
+.trade-row.panel { padding: 18px; align-items: center; }
+.trade-row.panel .trade-row-main { display: grid; gap: 4px; min-width: 0; }
+.trade-row.panel .trade-row-main p,
+.trade-row.panel .trade-row-main h3 { margin: 0; line-height: 1.35; }
 
 .swap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .swap-refund-ready {

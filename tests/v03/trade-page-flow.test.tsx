@@ -16,6 +16,13 @@ import { makeWorld, type World } from './world'
 vi.setConfig({ testTimeout: 120_000 })
 
 const pool = vi.hoisted(() => ({ open: true }))
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+const price = vi.hoisted(() => ({ usd: null as number | null }))
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: price.usd }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
 vi.mock('../../src/nostr/relays', async (original) => ({
   ...(await original<typeof import('../../src/nostr/relays')>()),
   currentRelayPool: () => ({ listConnectionStatus: () => new Map([['wss://a.example', pool.open]]) }),
@@ -26,6 +33,7 @@ beforeAll(async () => { w = await makeWorld() })
 beforeEach(() => {
   localStorage.clear()
   pool.open = true
+  price.usd = null
 })
 afterEach(() => {
   cleanup()
@@ -166,6 +174,25 @@ describe('v0.3 trade page, on real desks', () => {
     expect(bondParams(after).buyerDeposit).toBe(bondParams(before).buyerDeposit - 1_000)
     expect(bondParams(after).advance).toBe(1_000)
     expect(await t.buyer.state()).toBe('locked')
+  })
+
+  it('takes a new price in dollars, and still moves exact sats inside the locked money', async () => {
+    const { t, id } = await offered()
+    await t.seller.desk.accept(id)
+    await t.run(t.both('locked'))
+    const before = (await t.seller.view()).trade.agreement!
+    price.usd = 100_000
+    await look(t, 'seller', id)
+    await click('I need something changed')
+    await click(/A different price/)
+    const box = screen.getByLabelText('Price in dollars')
+    await userEvent.clear(box)
+    await userEvent.type(box, '106')
+    await click('Ask the buyer')
+    await t.run(async () => (await t.buyer.view()).trade.proposals.length === 1)
+    const { action } = (await t.buyer.view()).trade.proposals[0]!
+    expect(action.kind === 'amend' && action.next.price).toBe(106_000)
+    expect(action.kind === 'amend' && bondParams(action.next).buyerDeposit).toBe(bondParams(before).buyerDeposit - 6_000)
   })
 
   it('offline: says that the money is locked, and holds every button that moves the trade', async () => {

@@ -116,7 +116,8 @@ export function V03Runtime() {
       stop()
       window.clearInterval(timer)
       setV03DeskLoaded(false)
-      publish(empty)
+      // Keep the last trades on screen while the desk starts again. Clearing them made a live trade vanish.
+      publish({ ...current, desk: null })
       setDesk(null)
     }
   }, [sandbox, session?.vaultUnlocked, user, seedHex, arkWallet, relayKey, switchOn])

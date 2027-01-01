@@ -36,6 +36,7 @@ import type { ProfileRegistry } from '../../protocol/v03/profile'
 import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
 import { createTradeRumor, openTradeRumor, parseRumor, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
 import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
+import { diagLog } from '../../lib/diagLog'
 import { COPY_KEY_NAME, contractKeyNameForOffer, listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
 import { joinCopyFragments, openCopyWrap, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
 import { due, finalWords, messageOf, repeatAnswer, sentNow } from './outbox'
@@ -68,7 +69,7 @@ export interface DeskParts {
   wallet: DeskWallet
   /** For the operator that the agreement names. The pins allow only known operators. */
   service(operator: string): DeskService
-  publish(wrap: NostrEvent, relays: string[]): Promise<void>
+  publish(wrap: NostrEvent, relays: string[], type?: string): Promise<void>
   /** For the exit copy. Without it, the trade works, but this device cannot leave Arkade alone. */
   exit?: { indexer: Pick<RestIndexerProvider, 'getVtxoChain' | 'getVirtualTxs'>; bitcoin: Bitcoin & Pick<OnchainProvider, 'getRawTransaction'>; fees?: DeskFeeWallet }
   /** The most sats for miner fees in 24 hours, for all trades together. */
@@ -366,12 +367,12 @@ export class Desk {
       // Each own message is copied one time, alone. The state copy has no messages.
       for (const { rumor } of pending) {
         for (const wrap of wrapCopy({ payload: { v: 1, trade: record.id, rumor }, secret, self, keepUntil, now })) {
-          await this.limit(this.parts.publish(wrap, relays), COPY_LIMIT_MS)
+          await this.limit(this.parts.publish(wrap, relays, 'copy'), COPY_LIMIT_MS)
         }
       }
       if (record.copiedState !== hash) {
         for (const wrap of wrapCopy({ payload: { v: 1, trade: record.id, state }, secret, self, keepUntil, now })) {
-          await this.limit(this.parts.publish(wrap, relays), COPY_LIMIT_MS)
+          await this.limit(this.parts.publish(wrap, relays, 'copy'), COPY_LIMIT_MS)
         }
       }
       record.copied = [...(record.copied ?? []), ...pending.map((item) => item.rumor.id)]
@@ -387,6 +388,10 @@ export class Desk {
   }
 
   private async flush(record: TradeRecord) {
+    // The copy stays ahead of the peer message. A phone lost after the peer send
+    // and before the copy restored without that message and proposed a second time.
+    // The copy no longer waits on a slow relay: v0.3 publish returns after two
+    // relays, or after one relay and a short grace.
     const copied = record.copied?.length ?? 0
     const copiedState = record.copiedState
     const copyDirty = record.copyDirty
@@ -406,7 +411,7 @@ export class Desk {
         keepUntil: agreement ? trade.profile.deadline(agreement) : trade.offer.expires,
       })
       try {
-        await this.limit(this.parts.publish(wrap, record.relays))
+        await this.limit(this.parts.publish(wrap, record.relays, messageOf(sent).type))
         sentNow(sent, now)
       } catch (error) {
         // No relay took it. Try again soon, and do not count it.
@@ -630,7 +635,27 @@ export class Desk {
 
   /** Returns the trade id of a new or repeated valid message, or null. */
   async receive(wrap: NostrEvent): Promise<string | null> {
+    const seen = await this.inspectWrap(wrap)
     const result = await this.receiveNow(wrap)
+    const tradeId = typeof result === 'string' ? result : null
+    const record = tradeId ? await this.parts.store.trade(tradeId) : seen.trade ? await this.parts.store.trade(seen.trade) : null
+    const state = record ? this.read(record)?.state ?? null : null
+    const applied = tradeId !== null
+    const reason = applied
+      ? (seen.repeat ? 'repeat' : 'applied')
+      : result && typeof result !== 'string'
+        ? 'held'
+        : seen.reason === 'applied' || seen.reason === 'repeat'
+          ? 'dropped'
+          : seen.reason
+    diagLog('trade', 'v03-receive', {
+      wrap: wrap.id.slice(0, 8),
+      ...(seen.type ? { type: seen.type } : {}),
+      applied,
+      reason,
+      ...(tradeId || seen.trade ? { tradeId: (tradeId ?? seen.trade)!.slice(0, 8) } : {}),
+      ...(state ? { state } : {}),
+    }, applied ? 'info' : 'warn')
     if (typeof result === 'string') {
       if (await this.parts.store.flag('restoring')) await this.applyHeld(result)
       return result
@@ -638,6 +663,36 @@ export class Desk {
     // A relay gives each wrap one time. While restoring, a valid peer message waits until the copies make the trade.
     if (result && await this.parts.store.flag('restoring')) this.hold(result.trade, wrap)
     return null
+  }
+
+  /** The v0.3 type of a wrap this device can open. Catch-up logs these types. No message body is returned. */
+  async wrapType(wrap: NostrEvent): Promise<string | null> {
+    return (await this.inspectWrap(wrap)).type
+  }
+
+  private async inspectWrap(wrap: NostrEvent): Promise<{ type: string | null; reason: string; trade?: string; repeat?: boolean }> {
+    const key = wrap.tags.find((tag) => tag[0] === 'p')?.[1]
+    if (!key) return { type: null, reason: 'no recipient' }
+    if (key === this.publicKey(COPY_KEY_NAME)) {
+      return { type: 'copy', reason: (await this.parts.store.flag('restoring')) ? 'copy' : 'copy while not restoring' }
+    }
+    const { store, keys } = this.parts
+    const listing = (await store.listings()).find(({ tradeKey }) => tradeKey === key)
+    const names = listing ? [listing.tradeKeyName] : (await store.trades()).filter(({ role }) => role === 'buyer').map(({ tradeKeyName }) => tradeKeyName)
+    const name = names.find((item) => this.publicKey(item) === key)
+    if (!name) return { type: null, reason: 'no matching trade key' }
+    const rumor = openTradeRumor(wrap, keys.secret(name), key)
+    if (!rumor) return { type: null, reason: 'could not open wrap' }
+    const opened = parseRumor(rumor)
+    const message = parseRumor(rumor, this.parts.network)
+    if (!opened) return { type: null, reason: 'not a v0.3 message' }
+    if (!message) return { type: opened.type, reason: 'network', trade: opened.trade }
+    const known = await store.trade(message.trade)
+    if (known?.received.some(({ id }) => id === message.id)) return { type: message.type, reason: 'repeat', trade: message.trade, repeat: true }
+    if (!known) return { type: message.type, reason: 'trade not stored yet', trade: message.trade }
+    if (known.tradeKeyName !== name || known.peer !== message.author) return { type: message.type, reason: 'wrong peer', trade: message.trade }
+    if (!this.hasOffer(known) && message.type !== 'offer') return { type: message.type, reason: 'offer not stored yet', trade: message.trade }
+    return { type: message.type, reason: 'applied', trade: message.trade }
   }
 
   private hold(trade: string, wrap: NostrEvent) {

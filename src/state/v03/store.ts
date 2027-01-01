@@ -1,3 +1,4 @@
+import { rememberV03Trades } from '../../lib/v03ProtocolLogs'
 import type { ListingRecord, TradeRecord } from './record'
 
 /** One miner-fee payment of this device, for the day limit of all trades together. */
@@ -92,10 +93,20 @@ export class BrowserStore implements TradeStore {
     })
   }
 
-  trades = () => this.read<TradeRecord[]>('trades', (store) => store.getAll())
+  trades = async () => {
+    const records = await this.read<TradeRecord[]>('trades', (store) => store.getAll())
+    rememberV03Trades(records)
+    return records
+  }
   trade = async (id: string) => (await this.read<TradeRecord | undefined>('trades', (store) => store.get(id))) ?? null
-  saveTrade = (record: TradeRecord) => this.write('trades', (store) => store.put(record, record.id))
-  deleteTrade = (id: string) => this.write('trades', (store) => store.delete(id))
+  saveTrade = async (record: TradeRecord) => {
+    await this.write('trades', (store) => store.put(record, record.id))
+    rememberV03Trades(await this.trades())
+  }
+  deleteTrade = async (id: string) => {
+    await this.write('trades', (store) => store.delete(id))
+    rememberV03Trades(await this.trades())
+  }
   listings = () => this.read<ListingRecord[]>('listings', (store) => store.getAll())
   saveListing = (listing: ListingRecord) => this.write('listings', (store) => store.put(listing, listing.d))
   flag = async (name: string) => Boolean(await this.read('flags', (store) => store.get(name)))

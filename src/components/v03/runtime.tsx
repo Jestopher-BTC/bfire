@@ -160,7 +160,11 @@ async function sync(desk: Desk, user: string, seedHex: string, relays: string[])
   const restoring = await desk.restoring()
   setV03OpenTradeCount(user, v03OpenWorkCount(trades.filter(({ record }) => !record.closed).length, restoring))
   setReservedV03Coins(await desk.reserved())
-  alertForTrades(user, trades)
+  try {
+    alertForTrades(user, trades)
+  } catch {
+    // An alert must never stop the trades from updating.
+  }
   setV03TradeSnapshot(trades)
   publish({
     ...helpers(desk, user, seedHex),

@@ -4,12 +4,12 @@ import type { Agreement, Allocation, Amend } from '../../protocol/v03/types'
 import { bondEscrow1, bondParams, DUST_SATS, lockedTotal } from '../../ark/bondEscrow1/terms'
 import type { TradeSummary } from '../../state/v03/desk'
 import { LineIcon, type LineIconName } from '../LineIcon'
-import { PriceAmount } from '../PriceAmount'
-import { PriceField } from '../PriceField'
+import { Amount, AmountField } from './Amount'
 import { matchedBuyerDeposit, maxPriceIncreaseSats, originalBuyerDepositOf } from './amendPrice'
 import { ChangeRows, PayoutRows, StartAgainFacts } from './ProposalCard'
 import { Fact } from './parts'
 import { otherRole } from './stage'
+import { topUpOf } from './topUpView'
 import { whenWords } from './words'
 
 const DAY = 86_400
@@ -69,7 +69,8 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
   const increase = want === 'price' ? price - agreement.price : 0
   const mostFromDeposit = maxPriceIncreaseSats({ originalBuyerDeposit: originalBuyerDepositOf(summary), buyerDeposit: params.buyerDeposit, price: agreement.price })
   const overLimit = increase > mostFromDeposit
-  const canAdd = summary.topUpSupported === true && increase >= DUST_SATS
+  const waitingTopUp = trade.proposals.some((item) => !item.rejected && topUpOf(item) > 0)
+  const canAdd = summary.topUpSupported === true && increase >= DUST_SATS && !waitingTopUp
   const adds = canAdd && (overLimit || newMoney)
   const stuck = overLimit && !adds
   // These follow from the price each time, so an old choice cannot stay after the price goes back.
@@ -111,7 +112,7 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
       ) : null}
       {want === 'price' ? (
         <>
-          <PriceField sats={price} onChange={setPrice} />
+          <AmountField sats={price} onChange={setPrice} />
           {canAdd && !overLimit ? (
             <fieldset className="v03-choices">
               <legend>Where does the extra come from?</legend>
@@ -123,27 +124,27 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
             <fieldset className="v03-choices">
               <legend>{role === 'seller' ? 'Paid to you now' : 'Paid to the seller now'}</legend>
               {choice('Nothing now', !extraNow, () => setExtraNow(false))}
-              {choice(<>The extra <PriceAmount sats={increase} /></>, extraNow, () => setExtraNow(true))}
+              {choice(<>The extra <Amount sats={increase} /></>, extraNow, () => setExtraNow(true))}
             </fieldset>
           ) : null}
         </>
       ) : null}
       {want === 'split' ? (
         <>
-          <p>There is <PriceAmount sats={lockedTotal(agreement)} both /> in this trade. {role === 'buyer' ? 'How much do you get?' : 'How much does the buyer get?'} The rest goes to {role === 'buyer' ? 'the seller' : 'you'}.</p>
-          <PriceField sats={buyerGets} onChange={setBuyerGets} />
+          <p>There is <Amount sats={lockedTotal(agreement)} /> in this trade. {role === 'buyer' ? 'How much do you get?' : 'How much does the buyer get?'} The rest goes to {role === 'buyer' ? 'the seller' : 'you'}.</p>
+          <AmountField sats={buyerGets} onChange={setBuyerGets} />
         </>
       ) : null}
 
       {stuck ? (
         <div className="notice stack" data-v03-over-limit="true">
-          <p>The money in this trade can raise the price by <PriceAmount sats={mostFromDeposit} both /> at most.</p>
-          {role === 'seller' ? (
+          <p>The money in this trade can raise the price by <Amount sats={mostFromDeposit} /> at most.</p>
+          {waitingTopUp ? <p>There is already a question about adding money. Answer it or take it back first.</p> : role === 'seller' ? (
             <p>For a higher price, you can start again:</p>
           ) : <p>To add more money, the seller needs a newer version of BFire. The seller can also start again at a new price.</p>}
         </div>
       ) : null}
-      {stuck && role === 'seller' ? <StartAgainFacts role={role} /> : null}
+      {stuck && role === 'seller' && !waitingTopUp ? <StartAgainFacts role={role} /> : null}
       {action && 'allocation' in action ? <PayoutRows role={role} allocation={action.allocation} /> : null}
       {next ? <ChangeRows role={role} from={agreement} to={next} topUp={adds ? increase : 0} /> : null}
       {problem ? <p className="error" data-v03-change-problem="true">{problem}</p> : null}
@@ -164,12 +165,12 @@ export function ChangeSheet({ summary, sent = false, busy, offline, onAsk, onSta
         )
         : stuck ? null
           : adds
-            ? <Fact icon="lock">{role === 'buyer' ? 'You add' : 'The buyer adds'} <PriceAmount sats={increase} /> after you both agree. {role === 'buyer' ? 'We ask you one more time before your money moves.' : ''}</Fact>
+            ? <Fact icon="lock">{role === 'buyer' ? 'You add' : 'The buyer adds'} <Amount sats={increase} /> after you both agree. {role === 'buyer' ? 'We ask you one more time before your money moves.' : ''}</Fact>
             : <Fact icon="check" tone="good">The trade continues. Nobody adds money.</Fact>}
       <div className="v03-actions">
-        {stuck && role === 'seller' && onStartAgain ? (
+        {stuck && role === 'seller' && !waitingTopUp && onStartAgain ? (
           <button type="button" className="primary tap" data-v03-start-again="true" disabled={busy || offline} onClick={() => onStartAgain(price)}>
-            {offline ? 'Needs internet' : <>Ask to start again at <PriceAmount sats={price} /></>}
+            {offline ? 'Needs internet' : 'Ask to start again'}
           </button>
         ) : (
           <button type="button" className="primary tap" data-v03-ask="true" disabled={!action || busy || offline} onClick={() => action && onAsk(action, note.trim())}>

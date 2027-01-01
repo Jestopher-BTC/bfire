@@ -12,7 +12,7 @@ import {
 import { activeRelays } from './relayList'
 import { shouldResetDisconnectedPool } from './relayStatus'
 import { noteRelaySync } from './relaySync'
-import { noteSend } from '../lib/connectionLight'
+import { noteLateRelay, noteSend, startSend } from '../lib/connectionLight'
 import type { ListingFetchObserver } from '../lib/listingFeed'
 import type { PublishRelayObserver } from '../lib/relayAction'
 import type { Listing } from '../types'
@@ -687,10 +687,11 @@ function logPublish(
   targets: string[],
   result: PublishResult,
   started: number,
+  ticket: number,
   meta?: PublishLogMeta,
   path?: 'v03',
 ) {
-  noteSend(result.ok.length, targets.length)
+  noteSend(result.ok.length, targets.length, ticket)
   diagLog(
     'nostr',
     'publishEvent',
@@ -720,6 +721,7 @@ export async function publishEvent(
   const relayObserver = observer ?? (isPublishObserver(meta) ? meta : undefined)
   const logMeta = isPublishObserver(meta) ? undefined : meta
   const started = Date.now()
+  const ticket = startSend()
   if (event.kind === LISTING_KIND) assertListingFitsRelays(event)
   const ok: string[] = []
   const failed: string[] = []
@@ -807,7 +809,7 @@ export async function publishEvent(
   })
 
   const result = { ok, failed, reasons }
-  logPublish(event, targets, result, started, logMeta)
+  logPublish(event, targets, result, started, ticket, logMeta)
   return result
 }
 
@@ -826,6 +828,7 @@ export async function publishV03Event(
   observer?: PublishRelayObserver,
 ): Promise<PublishResult> {
   const started = Date.now()
+  const ticket = startSend()
   const ok: string[] = []
   const failed: string[] = []
   const reasons: Record<string, string> = {}
@@ -898,8 +901,8 @@ export async function publishV03Event(
   })
 
   const result = { ok: [...ok], failed: [...failed], reasons: { ...reasons } }
-  logPublish(event, targets, result, started, meta, 'v03')
-  retryV03Relays(event, targets, client, attempts, new Set(ok), meta)
+  logPublish(event, targets, result, started, ticket, meta, 'v03')
+  retryV03Relays(event, targets, client, attempts, new Set(ok), ticket, meta)
   return result
 }
 
@@ -909,6 +912,7 @@ function retryV03Relays(
   client: RelayClient,
   attempts: Map<string, Promise<void>>,
   accepted: Set<string>,
+  ticket: number,
   meta?: PublishLogMeta,
 ) {
   for (const relay of targets) {
@@ -919,7 +923,7 @@ function retryV03Relays(
       () => publishToRelay(client, relay, event, PUBLISH_WAIT_MS),
     ).then(
       () => {
-        noteSend(1, targets.length)
+        noteLateRelay(ticket)
         diagLog('nostr', 'publishEvent-retry', {
           kind: event.kind,
           ...(meta?.type ? { type: meta.type } : {}),

@@ -1,5 +1,5 @@
-import { PriceAmount } from '../PriceAmount'
 import type { Agreement, Role } from '../../protocol/v03/types'
+import { Amount } from './Amount'
 import { Fact, MoneyRow } from './parts'
 import { termsView } from './offerTerms'
 import { otherRole } from './stage'
@@ -17,7 +17,7 @@ export function ConsentCard({ terms, role, now, asksAgain = false }: { terms: Pi
   return (
     <div className="stack v03-consent" data-v03-consent="true">
       <dl className="panel money-lines">
-        <MoneyRow label="You put in" sats={mine} total both />
+        <MoneyRow label="You put in" sats={mine} total />
         {role === 'buyer' ? (
           <>
             <MoneyRow label="Price" note="Goes to the seller when you have it" sats={view.price} />
@@ -25,17 +25,17 @@ export function ConsentCard({ terms, role, now, asksAgain = false }: { terms: Pi
           </>
         ) : (
           <>
-            <MoneyRow label="Price" note="Yours when they have it" sats={view.price} both />
-            <MoneyRow label="You get when they have it" note="The price, and your deposit back" sats={view.release.seller} both />
+            <MoneyRow label="Price" note="Yours when they have it" sats={view.price} />
+            <MoneyRow label="You get when they have it" note="The price, and your deposit back" sats={view.release.seller} />
           </>
         )}
       </dl>
       <div className="panel v03-facts">
         <Fact icon="check" tone="good">
-          <strong>If it goes well</strong>, you get <PriceAmount sats={view.release[role]} />. The {otherRole(role)} gets <PriceAmount sats={view.release[otherRole(role)]} />.
+          <strong>If it goes well</strong>, you get <Amount sats={view.release[role]} />. The {otherRole(role)} gets <Amount sats={view.release[otherRole(role)]} />.
         </Fact>
         <Fact icon="return">
-          <strong>If you both cancel</strong>, you get <PriceAmount sats={view.refund[role]} />. The {otherRole(role)} gets <PriceAmount sats={view.refund[otherRole(role)]} />.
+          <strong>If you both cancel</strong>, you get <Amount sats={view.refund[role]} />. The {otherRole(role)} gets <Amount sats={view.refund[otherRole(role)]} />.
         </Fact>
         <Fact icon="clock" tone="warn">
           <strong>If it is still open on {whenWords(view.deadline)}</strong>, you both lose what you put in. It goes to the BFire maintainers.
@@ -44,10 +44,10 @@ export function ConsentCard({ terms, role, now, asksAgain = false }: { terms: Pi
       <div className="v03-facts">
         <Fact icon="lock">
           {asksAgain
-            ? <>If you say yes, BFire puts in your <PriceAmount sats={mine} /> without asking again.</>
+            ? <>If you say yes, BFire puts in your <Amount sats={mine} /> without asking again.</>
             : role === 'buyer'
-              ? <>If the seller says yes, BFire puts in your <PriceAmount sats={mine} /> without asking again.</>
-              : <>When you accept, BFire puts in your <PriceAmount sats={mine} /> without asking again.</>}
+              ? <>If the seller says yes, BFire puts in your <Amount sats={mine} /> without asking again.</>
+              : <>When you accept, BFire puts in your <Amount sats={mine} /> without asking again.</>}
         </Fact>
         <Fact icon="shield">Arkade, a Bitcoin payment network, holds the money. No one can move it alone.</Fact>
       </div>

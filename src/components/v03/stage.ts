@@ -119,7 +119,7 @@ function lockedStage(role: Role, state: ViewerState): Stage {
       key: 'refunded', step: 4, label: 'Refund', turn: 'none',
       headline: state.autoRefund === 'approved' ? 'Full refund on its way. No action needed.' : 'The seller refunded you in full. No action needed.',
       lead: 'Keep BFire open. The money comes back to your wallet by itself.',
-      alert: ends('You get a full refund', 'Open BFire to get your money back.'),
+      alert: null,
     }
   }
   if (role === 'buyer' && state.topUpReady) {
@@ -179,15 +179,15 @@ function lockedStage(role: Role, state: ViewerState): Stage {
   if (state.reoffer?.agreed) {
     return {
       key: 'refunded', step: 4, label: 'Refund', turn: 'none',
-      headline: role === 'buyer' ? 'You agreed to the new price. Your refund comes first' : 'The buyer agreed to the new price. The refund comes first',
+      headline: role === 'buyer' ? 'You ended this trade. Your money is on its way back' : 'The buyer ended this trade. The refund is on its way',
       lead: 'Keep BFire open. It moves the money back by itself.',
-      alert: ends('Open BFire to continue', 'You both agreed on a new price.'),
+      alert: role === 'buyer' ? null : ends('Open BFire to finish', 'Your trade is ending. BFire must be open to move the money.'),
     }
   }
   if (role === 'buyer' && state.reoffer?.asked) {
     return {
       key: 'reoffer', step: 3, label: 'Your answer is needed', turn: 'you',
-      headline: 'The seller wants to start again at a new price', lead: 'Until you agree, nothing changes.',
+      headline: 'The seller asks for a higher price', lead: 'You can end this trade, or keep it as it is.',
       alert: ends('Your trade needs an answer', 'The other person asked for a new price.'),
     }
   }

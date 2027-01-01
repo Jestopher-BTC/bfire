@@ -13,8 +13,9 @@ import { messageOf } from '../../state/v03/outbox'
 import type { Place } from '../../state/v03/record'
 import type { TradeSummary } from '../../state/v03/desk'
 import { NotifyPrompt } from '../NotifyPrompt'
-import { PriceAmount } from '../PriceAmount'
+import { NotifySwitch } from '../NotifySwitch'
 import { TradeConfirmModal } from '../TradeConfirmModal'
+import { Amount } from './Amount'
 import { BitcoinPayoutHook } from './BitcoinPayoutHook'
 import { ChangeSheet, type ChangeAction } from './ChangeSheet'
 import { chatLines, ChatPanel, hasChat } from './ChatPanel'
@@ -160,6 +161,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
   const incoming = open ? incomingProposal(role, live, money.release) : undefined
   const mine = open && stage.key !== 'finishing' && stage.key !== 'refunded' ? live.find((item) => item.from === role && !item.approved) : undefined
   const topUp = open ? live.find((item) => topUpOf(item) > 0 && item.approved) : undefined
+  const agreedChange = open && live.some((item) => item.approved && item.action.kind === 'amend' && !topUpOf(item))
   const reoffer = reofferState(summary, now)
   const fault = faultWords(record.fault)
   const title = <p className="kicker v03-item">{listingTitle(record.listing)}</p>
@@ -233,7 +235,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       body = (
         <>
           <p className="due warn">Answer by {whenWords(trade.offer.expires)}</p>
-          {sellerAgreedReoffer(runtime.trades, summary) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you both agreed on.</p> : null}
+          {sellerAgreedReoffer(runtime.trades, summary) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you asked for.</p> : null}
           {differences(summary).map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
           <ConsentCard terms={terms} role={role} now={now} />
         </>
@@ -324,13 +326,13 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       body = (
         <>
           <dl className="panel money-lines" data-v03-reoffer="true">
-            <MoneyRow label="Price now" sats={terms.price} both />
-            <MoneyRow label="New price" sats={reoffer.pending!.price} total both />
+            <MoneyRow label="Price now" sats={terms.price} />
+            <MoneyRow label="New price" sats={reoffer.pending!.price} total />
           </dl>
           <StartAgainFacts role="buyer" />
         </>
       )
-      actions = <>{act('Agree and get my money back', () => void run(() => desk!.agreeReoffer(record.id)))}{act('No, keep this trade', () => void run(() => desk!.declineReoffer(record.id)), false)}</>
+      actions = <>{act('End and get my money back', () => void run(() => desk!.agreeReoffer(record.id)))}{act('No, keep existing terms', () => void run(() => desk!.declineReoffer(record.id)), false)}</>
       break
     case 'top-up': {
       const ready = live.find((item) => topUpOf(item) > 0 && item.approved && sellerSignedTopUp(summary, item))
@@ -339,7 +341,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       actions = (
         <>
           <button type="button" className="primary tap" data-v03-complete-topup="true" disabled={busy || offline} onClick={() => void run(() => desk!.completeTopUp(record.id, ready.id))}>
-            {offline ? 'Needs internet' : busy ? 'One moment…' : <>Add <PriceAmount sats={topUpOf(ready)} /></>}
+            {offline ? 'Needs internet' : busy ? 'One moment…' : <>Add <Amount sats={topUpOf(ready)} /></>}
           </button>
           {act('Do not add money', () => cancelTopUp(ready), false)}
         </>
@@ -355,8 +357,8 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
     case 'split':
       body = record.place.kind === 'settled' ? <PayoutRows role={role} allocation={record.place.allocation} done /> : null
       if (stage.key === 'canceled' && role === 'buyer' && reoffer.agreed && itemPath(summary)) {
-        body = <>{body}<p>You and the seller agreed on a new price. Nothing is locked until your new offer locks.</p></>
-        actions = <><Link className="primary tap" data-v03-reoffer-next="true" to={itemPath(summary)!}><span>Offer <PriceAmount sats={reoffer.agreed} /></span></Link><Link className="quiet-link tap" to="/listings">Back to Market</Link></>
+        body = <>{body}<p>Do you still want it? The seller now asks <Amount sats={reoffer.agreed} />. Nothing is held until a new offer locks.</p></>
+        actions = <><Link className="primary tap" data-v03-reoffer-next="true" to={itemPath(summary)!}><span>Offer <Amount sats={reoffer.agreed} /></span></Link><Link className="quiet-link tap" to="/listings">Back to Market</Link></>
         break
       }
       actions = <Link className="primary tap" to={role === 'seller' ? '/wallet' : '/listings'}>{role === 'seller' ? 'Open my wallet' : 'Back to Market'}</Link>
@@ -366,7 +368,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         <dl className="panel money-lines">
           <MoneyRow label="You put in" sats={role === 'buyer' ? money.buyerLocks : money.sellerLocks} />
           <MoneyRow label={`The ${them} put in`} sats={role === 'buyer' ? money.sellerLocks : money.buyerLocks} />
-          <MoneyRow label="Went to the BFire maintainers" sats={lockedTotal(terms)} total both />
+          <MoneyRow label="Went to the BFire maintainers" sats={lockedTotal(terms)} total />
         </dl>
       )
       actions = <Link className="primary tap" to="/trades">Back to trades</Link>
@@ -397,6 +399,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         </div>
       ) : null}
       {mine ? <MyRequest proposal={mine} summary={summary} busy={busy || offline} onTakeBack={() => (topUpOf(mine) ? cancelTopUp(mine) : void run(() => desk!.reject(record.id, mine.id)))} /> : null}
+      {agreedChange ? <p className="notice" role="status" data-v03-agreed-change="true">You both agreed to the change. Keep BFire open while it updates this trade.</p> : null}
       {topUp && stage.key !== 'top-up' ? <TopUpWaiting role={role} sats={topUpOf(topUp)} busy={busy || offline} onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : undefined} /> : null}
       {open && role === 'seller' ? <StartAgainAsked state={reoffer} /> : null}
 
@@ -412,11 +415,12 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       ) : null}
       {open && stage.key !== 'unknown' ? (
         <div className="v03-facts">
-          <Fact icon="lock">You have <PriceAmount sats={role === 'buyer' ? money.buyerLocks : money.sellerLocks} /> in this trade. No one can move it alone.</Fact>
+          <Fact icon="lock">You have <Amount sats={role === 'buyer' ? money.buyerLocks : money.sellerLocks} /> in this trade. No one can move it alone.</Fact>
           {money.deadline - now <= 2 * DAY ? null : <Fact icon="clock"><strong>Finish by {whenWords(money.deadline)}.</strong> {leftWords(money.deadline, now)} After that, you both lose what you put in.</Fact>}
         </div>
       ) : null}
       {backup ? <SaveCopyCard /> : null}
+      {(open && stage.key !== 'unknown') || stage.key === 'offer-answer' || stage.key === 'check-again' ? <NotifySwitch /> : null}
       {open ? (
         <details className="v03-more">
           <summary>All the terms</summary>
@@ -511,7 +515,7 @@ function TopUpWaiting({ role, sats, busy, onCancel }: { role: Role; sats: number
   return (
     <div className="panel stack" data-v03-topup-waiting="true">
       <p>
-        <strong>{role === 'buyer' ? 'You agreed to add' : 'The buyer adds'} <PriceAmount sats={sats} />.</strong>{' '}
+        <strong>{role === 'buyer' ? 'You agreed to add' : 'The buyer adds'} <Amount sats={sats} />.</strong>{' '}
         {role === 'buyer' ? 'The seller must open BFire once more. Then you add the money.' : 'We tell you when the money is in.'} Until then, nothing changes.
       </p>
       {onCancel ? <button type="button" className="ghost tap" disabled={busy} onClick={onCancel}>Do not add money</button> : null}
@@ -525,7 +529,7 @@ function StartAgainAsked({ state }: { state: ReturnType<typeof reofferState> }) 
   if (state.pending) {
     return (
       <div className="panel" data-v03-start-again-asked="true">
-        <strong>You asked to start again at <PriceAmount sats={state.pending.price} /></strong>
+        <strong>You asked to end this trade and start again at <Amount sats={state.pending.price} /></strong>
         <p className="muted">
           Waiting for the buyer to answer. Until then, nothing changes.
           {state.timedOut ? ' If they do not see your question, they need a newer version of BFire. You can write to them in chat.' : ''}
@@ -533,7 +537,7 @@ function StartAgainAsked({ state }: { state: ReturnType<typeof reofferState> }) 
       </div>
     )
   }
-  return state.declined ? <p className="notice" data-v03-start-again-declined="true">The buyer does not want to start again. This trade continues as it was.</p> : null
+  return state.declined ? <p className="notice" data-v03-start-again-declined="true">The buyer keeps the existing terms. This trade continues as it was.</p> : null
 }
 
 function itemPath({ record }: TradeSummary): string | null {

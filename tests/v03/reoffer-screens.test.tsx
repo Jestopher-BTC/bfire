@@ -190,10 +190,10 @@ describe('re-offer screens', () => {
     await user.click(await screen.findByRole('button', { name: /A different price/ }))
     await user.clear(screen.getByLabelText('Price in sats'))
     await user.type(screen.getByLabelText('Price in sats'), '8000')
-    expect(screen.getByText(/the buyer gets all their money back/)).toBeTruthy()
-    expect(screen.getByText(/Either of you can stop then. Keep the item until the new offer locks/)).toBeTruthy()
+    expect(screen.getByText(/The buyer gets all their money back/)).toBeTruthy()
+    expect(screen.getByText(/Either of you can stop, so keep the item/)).toBeTruthy()
     expect(desk.askReoffer).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: /Ask to start again at/ }))
+    await user.click(screen.getByRole('button', { name: 'Ask to start again' }))
     expect(desk.askReoffer).toHaveBeenCalledWith('aa'.repeat(32), 8000)
   })
 
@@ -216,12 +216,12 @@ describe('re-offer screens', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('The seller wants to start again at a new price')).toBeTruthy()
+    expect(await screen.findByText('The seller asks for a higher price')).toBeTruthy()
     expect(document.querySelector('[data-v03-reoffer]')!.textContent).toMatch(/8,000/)
     expect(screen.getByText(/you get all your money back/)).toBeTruthy()
-    expect(screen.getByText(/Either of you can stop then. The seller sends nothing until the new offer locks/)).toBeTruthy()
+    expect(screen.getByText(/Until a new offer locks, nothing is held, and the seller sends nothing. Either of you can stop/)).toBeTruthy()
     expect(desk.agreeReoffer).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Agree and get my money back' }))
+    await user.click(screen.getByRole('button', { name: 'End and get my money back' }))
     expect(desk.agreeReoffer).toHaveBeenCalledOnce()
   })
 
@@ -247,7 +247,7 @@ describe('re-offer screens', () => {
       </BtcPriceProvider>,
     )
     expect(await screen.findByDisplayValue('8000')).toBeTruthy()
-    expect(screen.getByText(/You and the seller agreed on/)).toBeTruthy()
+    expect(screen.getByText(/The seller now asks/)).toBeTruthy()
   })
 
   it('does not treat a tagged re-offer refund as auto-approved without recorded agreement', async () => {

@@ -28,7 +28,7 @@ import { settingsDraftDirty } from '../lib/settingsDraft'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { AdvancedSettings, SettingGroup, SettingRow, openSettingRow } from '../components/SettingRow'
 import { ThemeSwitcher } from '../components/ThemeSwitcher'
-import { TimerAlertToggle } from '../components/TimerAlertToggle'
+import { NotifySwitch } from '../components/NotifySwitch'
 import { setPriceUnit, usePriceUnit } from '../lib/priceUnit'
 import { setV03TradesEnabled, subscribeV03Trades, v03TradesEnabled } from '../lib/v03Trades'
 import { isRecoverySaved } from '../lib/accountSaved'
@@ -413,7 +413,7 @@ export function SettingsPage() {
           <ThemeSwitcher />
         </SettingRow>
         <SettingRow id="alerts" title="Notifications">
-          <TimerAlertToggle />
+          <NotifySwitch />
         </SettingRow>
       </SettingGroup>
 

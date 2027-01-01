@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import type { TradeSummary } from '../../state/v03/desk'
-import { PriceAmount } from '../PriceAmount'
+import { Amount } from './Amount'
+import { NotifySwitch } from '../NotifySwitch'
 import { CompletedTrades } from '../CompletedTrades'
 import { BackupPanel } from './BackupPanel'
 import { listingImage, listingTitle } from './offerTerms'
@@ -27,7 +28,7 @@ export function V03TradeRow({ summary, big = false }: { summary: TradeSummary; b
   const { status } = viewerCopy(record.role, viewerStateOf(summary))
   const due = dueOf(summary, Math.floor(Date.now() / 1000))
   const image = listingImage(record.listing)
-  const price = <PriceAmount sats={trade.agreement?.price ?? trade.offer.price} />
+  const price = <Amount sats={trade.agreement?.price ?? trade.offer.price} />
   const side = record.role === 'buyer' ? 'Buying' : 'Selling'
   if (big) {
     return (
@@ -80,6 +81,7 @@ export function V03TradesList() {
         <summary>Copies and restore</summary>
         <BackupPanel />
       </details>
+      <NotifySwitch />
     </div>
   )
 }

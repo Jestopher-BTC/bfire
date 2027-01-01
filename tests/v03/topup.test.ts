@@ -60,6 +60,7 @@ async function signedTopUp(plan: AmendPlan) {
   return completeBuyerTopUp({
     plan, wallet: w.buyer.identity, contract: id('buyer', plan.current),
     sellerFallback: await fallbackFrom(plan, 'seller'), sellerSignature: seller,
+    sellerSignedAt: NOW, now: NOW,
   })
 }
 
@@ -143,7 +144,7 @@ describe('top-up transaction', () => {
     const seller = await signSellerTopUp(plan, id('seller', contract), await fallbackFrom(plan, 'buyer'))
     await expect(completeBuyerTopUp({
       plan, wallet: w.buyer.identity, contract: id('buyer', contract),
-      sellerFallback: old, sellerSignature: seller,
+      sellerFallback: old, sellerSignature: seller, sellerSignedAt: NOW, now: NOW,
     })).rejects.toThrow('fallback signature')
     const held = await signedTopUp(plan)
     expect(held.arkTx.id).toBe(plan.tx.arkTx.id)

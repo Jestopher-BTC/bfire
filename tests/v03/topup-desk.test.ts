@@ -1,6 +1,7 @@
 /** Desk wiring for a buyer top-up: capability, signing order, and the old escrow if a top-up stops. */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { TOP_UP_UPDATE_REQUIRED } from '../../src/protocol/v03/caps'
+import { TOP_UP_WINDOW_SEC } from '../../src/ark/bondEscrow1/transactions'
 import { Table, type Phone } from './desks'
 import { makeWorld, type World } from './world'
 
@@ -94,5 +95,51 @@ describe('buyer top-up on the desk', () => {
     await t.seller.desk.approve(id, (await proposals(t.seller)).find((item) => item.action.kind === 'settle')!.id)
     await t.run(t.both('settled'))
     expect(t.balances()).toEqual([160_000, 100_000])
+  }, 60_000)
+
+  it('refuses to complete a top-up after the seller rejects it', async () => {
+    const t = new Table(w)
+    const id = await lockedWithFunds(t)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).length > 0)
+    const proposal = (await proposals(t.seller))[0]!
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    await t.seller.desk.reject(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.rejected === true)
+    await expect(t.buyer.desk.completeTopUp(id, proposal.id)).rejects.toThrow('This proposal is not open')
+    expect(await price(t.buyer)).toBe(100_000)
+    expect(await t.buyer.state()).toBe('locked')
+  }, 60_000)
+
+  it('refuses to complete a top-up after the lock window', async () => {
+    const t = new Table(w)
+    const id = await lockedWithFunds(t)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).length > 0)
+    const proposal = (await proposals(t.seller))[0]!
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    t.now += TOP_UP_WINDOW_SEC
+    await expect(t.buyer.desk.completeTopUp(id, proposal.id)).rejects.toThrow('The time to add money is over')
+    expect(await price(t.buyer)).toBe(100_000)
+  }, 60_000)
+
+  it('lets a buyer finish a top-up signed by a peer that omits the expiry field', async () => {
+    const t = new Table(w)
+    const id = await lockedWithFunds(t)
+    await t.buyer.desk.propose(id, { amend: { price: 120_000, topUp: 20_000 } })
+    await t.run(async () => (await proposals(t.seller)).length > 0)
+    const proposal = (await proposals(t.seller))[0]!
+    await t.seller.desk.approve(id, proposal.id)
+    await t.run(async () => (await proposals(t.buyer))[0]?.approved === true)
+    const view = await t.buyer.view()
+    for (const message of view.record.received) {
+      const contract = message.body.contract as { expires?: number } | undefined
+      if (contract && 'expires' in contract) delete contract.expires
+    }
+    await t.buyer.store.saveTrade(view.record)
+    await t.buyer.desk.completeTopUp(id, proposal.id)
+    await t.run(async () => (await price(t.buyer)) === 120_000 && (await price(t.seller)) === 120_000)
   }, 60_000)
 })

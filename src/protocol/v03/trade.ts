@@ -6,7 +6,7 @@ export type TradeState = 'offered' | 'accepted' | 'locked' | 'settled' | 'expire
 
 export type ProposalAction =
   | { kind: 'settle'; allocation: Allocation }
-  | { kind: 'amend'; next: Agreement; nextHash: string }
+  | { kind: 'amend'; next: Agreement; nextHash: string; topUp?: number }
 
 export interface Proposal {
   id: string
@@ -83,7 +83,7 @@ export function readTrade(input: {
 
   // Every set of terms that an amendment could reach. The contract shows which one is live.
   const terms = new Map(accepted)
-  const amendments = new Map<string, { next: Agreement; nextHash: string }>()
+  const amendments = new Map<string, { next: Agreement; nextHash: string; topUp?: number }>()
   const queue = [...accepted.keys()]
   for (let hash = queue.shift(); hash !== undefined; hash = queue.shift()) {
     const base = terms.get(hash)!
@@ -93,7 +93,12 @@ export function readTrade(input: {
       const amended = applyAmend(base.agreement, message.body.amend, profile)
       if (!amended.ok) continue
       const nextHash = agreementHash(amended.value)
-      amendments.set(message.id, { next: amended.value, nextHash })
+      const topUp = (message.body.amend as { topUp?: unknown } | undefined)?.topUp
+      amendments.set(message.id, {
+        next: amended.value,
+        nextHash,
+        ...(typeof topUp === 'number' ? { topUp } : {}),
+      })
       const known = terms.get(nextHash)
       if (known) {
         if (!known.ids.includes(message.id)) known.ids.push(message.id)

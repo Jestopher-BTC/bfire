@@ -7,9 +7,9 @@ import type { Agreement, ContractView, Role, TradeMessage } from '../../src/prot
 import { buildBondContract, contractIdentity, type BondContract } from '../../src/ark/bondEscrow1/contract'
 import { classifySpend } from '../../src/ark/bondEscrow1/status'
 import {
-  assertPeerFallback, assertPeerSignature, buildAmend, buildLock, buildSettleTx, buildWithdraw, combineSignatures, completeBuyerLock,
+  assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSettleTx, buildWithdraw, combineSignatures, completeBuyerLock,
   mustWithdrawLock, signAmend, signFallback, signFor, signSellerLock,
-  type AmendPlan, type FallbackPlan, type Live, type LiveOutpoint, type LockPlan, type LockShare, type SignatureData,
+  type FallbackPlan, type Live, type LiveOutpoint, type LockPlan, type LockShare, type SignatureData,
 } from '../../src/ark/bondEscrow1/transactions'
 import { deserializeFundingCoin, serializeFundingCoin, type SerializedFundingCoin } from '../../src/ark/liveEscrow'
 import type { SignedOffchainTx } from '../../src/ark/offchain'
@@ -125,10 +125,9 @@ export class Device {
       const candidates = trade.proposals.flatMap((p) => (p.action.kind === 'amend' ? [buildBondContract(p.action.next)] : []))
       const result = classifySpend(contract, spend, candidates)
       if (result.kind === 'amended') {
-        const plan: AmendPlan = buildAmend(contract, result.next, { ...coin, expiresAt: COIN_EXPIRY }, this.w.live())
         contract = result.next
-        coin = plan.coin
-        fallback = plan.fallback
+        coin = { txid: spend.txid, vout: 0 }
+        fallback = buildFallback(contract, coin, this.w.info)
         continue
       }
       const agreementHash = result.kind === 'unknown' ? 'unknown' : contract.hash

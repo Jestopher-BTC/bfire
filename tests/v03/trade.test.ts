@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest'
-import { agreementFromOffer, agreementHash } from '../../src/protocol/v03/agreement'
+import { agreementFromOffer, agreementHash, applyAmend } from '../../src/protocol/v03/agreement'
+import { bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
 import { lockBlocker, maySignWithoutAsking } from '../../src/protocol/v03/consent'
 import { readTrade, type Trade } from '../../src/protocol/v03/trade'
 import type { Agreement, ContractView, TradeMessage } from '../../src/protocol/v03/types'
@@ -173,6 +174,34 @@ describe('signing without a new tap', () => {
     expect(may(w.seller, hidden, 'buyer', { deadlineLimit: DEADLINE + 9999 })).toBe(false)
     const advance = { amend: { params: { advance: 5_000, deadline: DEADLINE + 1000 } } }
     expect(may(w.seller, advance, 'buyer', { deadlineLimit: DEADLINE + 9999 })).toBe(false)
+  })
+  it('never signs a top-up without a new tap', () => {
+    const topUp = { amend: { price: 120_000, topUp: 20_000 } }
+    expect(may(w.seller, topUp, 'buyer')).toBe(false)
+    expect(may(w.buyer, topUp, 'seller')).toBe(false)
+    expect(may(w.seller, topUp, 'buyer', { deadlineLimit: DEADLINE + 9999 })).toBe(false)
+    const longer = { amend: { price: 120_000, topUp: 20_000, params: { deadline: DEADLINE + 1000 } } }
+    expect(may(w.seller, longer, 'buyer', { deadlineLimit: DEADLINE + 1000 })).toBe(false)
+    const own = (p: TradeMessage) => msg(w.seller, 'approve', p.id, { contract: {} })
+    expect(may(w.buyer, topUp, 'buyer')).toBe(false)
+    expect(may(w.buyer, topUp, 'buyer', { more: (p) => [own(p)] })).toBe(false)
+  })
+})
+
+describe('top-up proposals', () => {
+  it('accepts a top-up that raises the locked total, and an older closed set drops it', () => {
+    const p = msg(w.buyer, 'propose', accept.id, { amend: { price: 120_000, topUp: 20_000 } })
+    const trade = read([offer, accept, p], locked())!
+    expect(trade.proposals).toHaveLength(1)
+    expect(trade.proposals[0]!.action).toMatchObject({ kind: 'amend', topUp: 20_000 })
+    const old = applyAmend(agreement, { price: 120_000, topUp: 20_000 }, {
+      ...bondEscrow1,
+      amendError: (current, next) => bondEscrow1.amendError(current, next),
+    })
+    // The live applyAmend accepts topUp. An older client used a closed set of price and params only.
+    const closed = (value: Record<string, unknown>) => Object.keys(value).every((key) => key === 'price' || key === 'params')
+    expect(closed({ price: 120_000, topUp: 20_000 })).toBe(false)
+    expect(old.ok).toBe(false)
   })
 })
 

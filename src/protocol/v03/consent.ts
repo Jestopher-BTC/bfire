@@ -26,6 +26,8 @@ export function maySignWithoutAsking(input: {
   ) {
     return false
   }
+  // A top-up moves new coins. Both traders must tap. Deadline consent never covers it.
+  if (proposal.action.kind === 'amend' && proposal.action.topUp) return false
   // The user's own proposal needs the other person's answer before this device completes it.
   if (proposal.from === role) return proposal.approved
 

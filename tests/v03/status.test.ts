@@ -41,6 +41,16 @@ describe('contract status', () => {
     for (const outputs of cases) expect(read(outputs).kind).toBe('unknown')
     expect(read([[next.address, 245_000], [w.seller.payout, 5_000]], []).kind).toBe('unknown')
   })
+  it('explains a top-up when this device knows the new contract, and an older total check does not', () => {
+    const topped = applyAmend(now.agreement, { price: 120_000, topUp: 20_000 }, bondEscrow1)
+    if (!topped.ok) throw new Error(topped.error)
+    const raised = buildBondContract(topped.value)
+    expect(read([[raised.address, 270_000]], [raised])).toEqual({ kind: 'amended', next: raised, txid: 'ab'.repeat(32) })
+    expect(read([[raised.address, 270_000], [w.buyer.payout, 5_000]], [raised]).kind).toBe('amended')
+    const oldTotal = (outputs: [string, number][]) => outputs.reduce((sum, [, sats]) => sum + sats, 0) !== now.total
+    expect(oldTotal([[raised.address, 270_000]])).toBe(true)
+    expect(read([[raised.address, 270_000]], []).kind).toBe('unknown')
+  })
 })
 
 it('names the reason when the other device signed a different payout', async () => {

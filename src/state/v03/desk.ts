@@ -563,6 +563,7 @@ export class Desk {
       const body: Record<string, unknown> = { ...action, ...(note ? { note: note.slice(0, 500) } : {}) }
       if ('amend' in action) {
         if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
+        if (action.amend.topUp !== undefined) throw new Error('Adding funds is not available yet')
         const next = applyAmend(contract.agreement, action.amend, trade.profile)
         if (!next.ok) throw new Error(next.error)
         const plan = buildAmend(contract, buildBondContract(next.value), coin, await this.live(contract.agreement))
@@ -584,6 +585,7 @@ export class Desk {
       if (proposal.approved) return
       const data = proposal.message.body.contract
       // A settlement that has the other signature needs only this one.
+      if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
       if (proposal.action.kind === 'settle' && data) await this.complete(record, proposal, contract, coin, data)
       else await this.answer(record, proposal, contract, coin, data)
     })
@@ -1369,6 +1371,7 @@ export class Desk {
   }
 
   private async answer(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
     if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
       const signature = await this.signBitcoinPayout(record, contract, coin, proposal.action.allocation)
       this.write(record, 'approve', proposal.id, { contract: { tx: signature } })
@@ -1388,6 +1391,7 @@ export class Desk {
 
   /** Check the other signature, add this one, save, and submit. */
   private async complete(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
+    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
     if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
       await this.completeBitcoinPayout(record, proposal, contract, coin, data)
       return

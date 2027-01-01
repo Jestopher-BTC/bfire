@@ -1,5 +1,6 @@
 import { lazy, Suspense, useSyncExternalStore, type ReactNode } from 'react'
 import { useAppState } from '../../state/AppState'
+import { subscribeV03FeeWallet, v03FeeWalletMarked } from '../../lib/v03FeeWallet'
 import { subscribeV03OpenTrades, v03OpenTradesMarked } from '../../lib/v03OpenTrades'
 import { subscribeV03Trades, v03TradesEnabled } from '../../lib/v03Trades'
 import type { Listing } from '../../types'
@@ -17,7 +18,8 @@ function useV03Visible(): boolean {
   const user = session?.pubkey ?? ''
   const on = useV03On()
   const open = useSyncExternalStore(subscribeV03OpenTrades, () => v03OpenTradesMarked(user), () => false)
-  return on || open
+  const fees = useSyncExternalStore(subscribeV03FeeWallet, () => v03FeeWalletMarked(user), () => false)
+  return on || open || fees
 }
 
 export function LazyV03ItemOffer({ listing, fallback }: { listing: Listing; fallback: ReactNode }) {

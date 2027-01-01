@@ -7,6 +7,15 @@ export function whenWords(unix: number): string {
   return formatWhen(unix)
 }
 
+/** Last-safe-time note on a payout signature. The allocation itself uses `allocationWords`. */
+export function bitcoinPayoutNote(payout: { kind: string; at: number | null; fallbackOpen: boolean; text: string } | null): string {
+  if (!payout) return ' This signature is final. The last safe time is not known yet.'
+  if (payout.kind === 'unread') return ` This signature is final. ${payout.text} You can still decide.`
+  const last = payout.kind === 'ready' && payout.at !== null ? ` Last safe time: ${whenWords(payout.at)}.` : payout.text ? ` ${payout.text}` : ''
+  const fallback = payout.fallbackOpen ? ' The fallback is already valid.' : ''
+  return ` This signature is final.${last}${fallback}`
+}
+
 export function lastSafeLockWords(lastLockTime: number, now: number): string {
   if (now >= lastLockTime) return 'It is too late to lock this trade safely.'
   return `The last safe time to lock is ${whenWords(lastLockTime)}. After that, this trade ends if the funds are not locked.`

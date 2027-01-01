@@ -32,6 +32,13 @@ const desk = {
   open: vi.fn(async () => {}),
   restore: vi.fn(),
   endRestore: vi.fn(),
+  feeWallet: vi.fn(async () => null),
+  payoutDeadline: vi.fn(async () => null),
+  feeStatus: vi.fn(async () => null),
+  canDefend: vi.fn(async () => false),
+  leaveArkade: vi.fn(),
+  raiseFeeCap: vi.fn(),
+  sendFeeCoins: vi.fn(),
 }
 
 const runtime = {
@@ -243,6 +250,12 @@ beforeEach(() => {
   desk.approveLock.mockReset()
   desk.approve.mockReset()
   desk.offer.mockReset()
+  desk.feeWallet.mockReset()
+  desk.payoutDeadline.mockReset()
+  desk.feeStatus.mockReset()
+  desk.feeWallet.mockResolvedValue(null)
+  desk.payoutDeadline.mockResolvedValue(null)
+  desk.feeStatus.mockResolvedValue(null)
 })
 
 afterEach(() => {
@@ -339,9 +352,18 @@ describe('package 6 screens', () => {
     expect(runtime.finishRestore).toHaveBeenCalledOnce()
   })
 
-  it('leaves a hook for the Bitcoin payout and does not build that screen', () => {
-    render(<BitcoinPayoutHook record={summary({ place: { kind: 'published', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }).record} />)
-    expect(screen.getByText(/not in this version yet/)).toBeTruthy()
-    expect(screen.queryByRole('button', { name: /payout/i })).toBeNull()
+  it('shows the Bitcoin payout screen when the output is on Bitcoin', async () => {
+    const published = summary({
+      state: 'locked',
+      place: { kind: 'published', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) },
+    })
+    published.record.terms = published.trade.agreement
+    render(
+      <BtcPriceProvider>
+        <BitcoinPayoutHook record={published.record} />
+      </BtcPriceProvider>,
+    )
+    expect(await screen.findByText(/A payout signature is final/)).toBeTruthy()
+    expect(screen.queryByText(/not in this version yet/)).toBeNull()
   })
 })

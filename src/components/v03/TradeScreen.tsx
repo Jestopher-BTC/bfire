@@ -14,6 +14,7 @@ import { listingDifferences, listingPriceSats, listingTitle, readListingBond, te
 import {
   allocationWords,
   amendChangeWords,
+  bitcoinPayoutNote,
   earlyPayoutHelpWords,
   faultWords,
   releasePreviewWords,
@@ -27,7 +28,8 @@ import { BOND_ESCROW_1 } from '../../ark/bondEscrow1/terms'
 import { readV03Listing } from '../../protocol/v03/listing'
 import type { Amend } from '../../protocol/v03/types'
 import type { Proposal } from '../../protocol/v03/trade'
-import type { TradeSummary } from '../../state/v03/desk'
+import type { PayoutDeadline, TradeSummary } from '../../state/v03/desk'
+import { FEE_WALLET_REFRESH_MS } from './FeeWalletPanel'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 
 export function V03TradeScreen() {
@@ -92,6 +94,8 @@ function TradeBody({
   const [deadlineHours, setDeadlineHours] = useState('')
   const [amendError, setAmendError] = useState('')
   const fault = faultWords(record.fault)
+  const [payout, setPayout] = useState<PayoutDeadline | null>(null)
+  const payoutPending = record.place.kind === 'published' && payout === null
 
   const desk = runtime.desk
   const refresh = runtime.refresh
@@ -109,6 +113,30 @@ function TradeBody({
       markBackupNeeded()
     }
   }, [record.place.kind, placeTxid, markBackupNeeded])
+
+  useEffect(() => {
+    if (!desk || record.place.kind !== 'published') {
+      setPayout(null)
+      return
+    }
+    let cancelled = false
+    async function load() {
+      try {
+        const next = await desk!.payoutDeadline(record.id)
+        if (cancelled) return
+        setPayout(next ?? { kind: 'unread', at: null, fallbackOpen: false, text: 'Bitcoin could not be read. Try again.' })
+      } catch {
+        if (cancelled) return
+        setPayout({ kind: 'unread', at: null, fallbackOpen: false, text: 'Bitcoin could not be read. Try again.' })
+      }
+    }
+    void load()
+    const timer = window.setInterval(() => void load(), FEE_WALLET_REFRESH_MS)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [desk, record.id, record.place.kind])
 
   async function run(task: () => Promise<void>) {
     setError('')
@@ -180,6 +208,8 @@ function TradeBody({
           setAmendError={setAmendError}
           onConfirm={setConfirm}
           onRun={run}
+          payout={payout}
+          payoutPending={payoutPending}
         />
       ) : null}
 
@@ -188,9 +218,11 @@ function TradeBody({
           key={proposal.id}
           proposal={proposal}
           summary={summary}
+          payout={payout}
+          payoutPending={payoutPending}
           onApprove={() => setConfirm({
             title: 'Approve this proposal',
-            body: proposalWords(proposal, summary),
+            body: proposalWords(proposal, summary, payout),
             run: () => run(() => runtime.desk!.approve(record.id, proposal.id)),
           })}
           onReject={() => run(() => runtime.desk!.reject(record.id, proposal.id))}
@@ -209,6 +241,7 @@ function TradeBody({
           title={confirm.title}
           confirmLabel={confirm.confirmLabel ?? 'Approve'}
           onCancel={() => setConfirm(null)}
+          confirmDisabled={record.place.kind === 'published' && payoutPending}
           onConfirm={() => {
             const task = confirm.run
             setConfirm(null)
@@ -216,6 +249,8 @@ function TradeBody({
           }}
         >
           <p>{confirm.body}</p>
+          {record.place.kind === 'published' && payoutPending ? <p>The last safe time is not known yet.</p> : null}
+          {record.place.kind === 'published' && payout?.kind === 'unread' ? <p>Bitcoin could not be read. You can still decide.</p> : null}
         </TradeConfirmModal>
       ) : null}
     </section>
@@ -273,6 +308,8 @@ function LockedActions({
   setAmendError,
   onConfirm,
   onRun,
+  payout,
+  payoutPending,
 }: {
   summary: TradeSummary
   amendPrice: string
@@ -287,12 +324,18 @@ function LockedActions({
   setAmendError: (value: string) => void
   onConfirm: (value: { title: string; body: string; confirmLabel?: string; run: () => Promise<void> }) => void
   onRun: (task: () => Promise<void>) => Promise<void>
+  payout: PayoutDeadline | null
+  payoutPending: boolean
 }) {
   const runtime = useV03()
   const { record, trade } = summary
   const agreement = trade.agreement!
   const refund = bondEscrow1.refund(agreement)
   const release = bondEscrow1.release(agreement)
+  const onBitcoin = record.place.kind === 'published'
+  const payoutNote = onBitcoin ? bitcoinPayoutNote(payout) : ''
+  const refundNote = onBitcoin ? bitcoinPayoutNote(payout) : ''
+  const waitForTime = onBitcoin && payoutPending
 
   function proposeAmend() {
     setAmendError('')
@@ -332,9 +375,10 @@ function LockedActions({
         <button
           type="button"
           className="primary tap"
+          disabled={waitForTime}
           onClick={() => onConfirm({
             title: 'Release the funds',
-            body: `This ends the trade. ${allocationWords(record.role, release)}`,
+            body: `This ends the trade. ${allocationWords(record.role, release)}${payoutNote}`,
             confirmLabel: 'Release the funds',
             run: () => onRun(() => runtime.desk!.release(record.id)),
           })}
@@ -345,24 +389,29 @@ function LockedActions({
       <button
         type="button"
         className="ghost tap"
+        disabled={waitForTime}
         onClick={() => onConfirm({
           title: 'Ask for a refund',
-          body: `This ends the trade if the other person agrees. ${allocationWords(record.role, refund)}`,
+          body: `This ends the trade if the other person agrees. ${allocationWords(record.role, refund)}${refundNote}`,
           run: () => onRun(() => runtime.desk!.propose(record.id, { allocation: refund })),
         })}
       >
         Ask for a refund
       </button>
-      <article className="panel stack">
-        <h2>Change the terms</h2>
-        <p className="muted">{earlyPayoutHelpWords(record.role, DUST_SATS)}</p>
-        <label>New price in sats<input inputMode="numeric" value={amendPrice} onChange={(event) => setAmendPrice(event.target.value)} /></label>
-        <label>{record.role === 'buyer' ? 'New deposit in sats' : 'New buyer deposit in sats'}<input inputMode="numeric" value={amendDeposit} onChange={(event) => setAmendDeposit(event.target.value)} /></label>
-        <label>New early payout total in sats<input inputMode="numeric" value={advanceTotal} onChange={(event) => setAdvanceTotal(event.target.value)} /></label>
-        <label>Add hours to the deadline<input inputMode="numeric" value={deadlineHours} onChange={(event) => setDeadlineHours(event.target.value)} /></label>
-        <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
-        {amendError ? <p className="error">{amendError}</p> : null}
-      </article>
+      {onBitcoin ? (
+        <p className="notice" data-v03-no-amend="true">The funds are on Bitcoin. The terms cannot change. Release and refund still work, and they are final.</p>
+      ) : (
+        <article className="panel stack">
+          <h2>Change the terms</h2>
+          <p className="muted">{earlyPayoutHelpWords(record.role, DUST_SATS)}</p>
+          <label>New price in sats<input inputMode="numeric" value={amendPrice} onChange={(event) => setAmendPrice(event.target.value)} /></label>
+          <label>{record.role === 'buyer' ? 'New deposit in sats' : 'New buyer deposit in sats'}<input inputMode="numeric" value={amendDeposit} onChange={(event) => setAmendDeposit(event.target.value)} /></label>
+          <label>New early payout total in sats<input inputMode="numeric" value={advanceTotal} onChange={(event) => setAdvanceTotal(event.target.value)} /></label>
+          <label>Add hours to the deadline<input inputMode="numeric" value={deadlineHours} onChange={(event) => setDeadlineHours(event.target.value)} /></label>
+          <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
+          {amendError ? <p className="error">{amendError}</p> : null}
+        </article>
+      )}
     </div>
   )
 }
@@ -370,22 +419,27 @@ function LockedActions({
 function ProposalCard({
   proposal,
   summary,
+  payout,
+  payoutPending,
   onApprove,
   onReject,
 }: {
   proposal: Proposal
   summary: TradeSummary
+  payout: PayoutDeadline | null
+  payoutPending: boolean
   onApprove: () => void
   onReject: () => void
 }) {
   const mine = proposal.from === summary.record.role
+  const waitForTime = summary.record.place.kind === 'published' && payoutPending
   return (
     <article className="panel stack" data-v03-proposal={proposal.id}>
       <h2>{mine ? 'Your proposal' : 'A proposal for you'}</h2>
-      <p>{proposalWords(proposal, summary)}</p>
+      <p>{proposalWords(proposal, summary, payout)}</p>
       {!mine && !proposal.approved ? (
         <>
-          <button type="button" className="primary tap" data-v03-approve-proposal="true" onClick={onApprove}>Review and approve</button>
+          <button type="button" className="primary tap" data-v03-approve-proposal="true" disabled={waitForTime} onClick={onApprove}>Review and approve</button>
           <button type="button" className="ghost tap" onClick={onReject}>Reject</button>
         </>
       ) : null}
@@ -398,10 +452,11 @@ function txidOf(place: Place): string {
   return 'txid' in place ? place.txid : ''
 }
 
-function proposalWords(proposal: Proposal, summary: TradeSummary): string {
+function proposalWords(proposal: Proposal, summary: TradeSummary, payout: PayoutDeadline | null = null): string {
   if (proposal.action.kind === 'settle') {
     const { allocation } = proposal.action
-    return `This settlement ends the trade. ${allocationWords(summary.record.role, allocation)}`
+    const bitcoin = summary.record.place.kind === 'published' ? bitcoinPayoutNote(payout) : ''
+    return `This settlement ends the trade. ${allocationWords(summary.record.role, allocation)}${bitcoin}`
   }
   const next = proposal.action.next
   const view = termsView(next)

@@ -23,8 +23,7 @@ describe('round 2', () => {
     bitcoin.broadcastTransaction = async (...txs: string[]) => { sent.push(...txs); return lock }
     t.buyer.extra = { ...t.buyer.extra, exit: { indexer: {} as never, bitcoin: bitcoin as never, fees: { ...bitcoin.fees, coins: async () => ({ address: 'x', balance: funded ? 50_000 : 0, confirmed: funded ? 50_000 : 0 }) } as never } }
     t.buyer.restart()
-    await edit(t.buyer, id, { exit: { v: 1, tip: { txid: lock, vout: 0 }, txs: [{ txid: lock, hex: hexOf(t, lock) }] } })
-    await t.buyer.desk.leaveArkade(id, true)
+    await edit(t.buyer, id, { exit: { v: 1, tip: { txid: lock, vout: 0 }, txs: [{ txid: lock, hex: hexOf(t, lock) }] }, leaving: { operatorGone: true } })
     process.stderr.write(`>> after leave: ${JSON.stringify((await t.buyer.view()).record.leaving)} ${(await t.buyer.view()).record.fault} sent=${sent.length}\n`)
     await t.buyer.desk.release(id)
     await t.run(t.both('settled'))

@@ -11,6 +11,7 @@ import { selectCoveringCoins, type FundingCoin } from '../../ark/funding'
 import { deserializeFundingCoin, serializeFundingCoin, type SerializedFundingCoin } from '../../ark/liveEscrow'
 import { signedOffchainFromPsbts, type SignedOffchainTx } from '../../ark/offchain'
 import { bytesToHex } from '../../lib/bytes'
+import { formatWhen } from '../../lib/format'
 import { buildBondContract, contractIdentity, type BondContract } from '../../ark/bondEscrow1/contract'
 import { DEFENSE_FEE_SHARE, FALLBACK_FEE_SHARE, FeeTooLow, exitIsOver, exitToFallback, planFromCopy, publishExit, saveExit, type Bitcoin, type ExitPlan, type ExitStep } from '../../ark/bondEscrow1/exit'
 import {
@@ -21,7 +22,7 @@ import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee, raiseStep } from '.
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { earliestExpiry, offerDeadlineError, OFFER_COINS_EXPIRE_TOO_SOON } from '../../ark/bondEscrow1/coinLifetime'
-import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, type BondNetwork } from '../../ark/bondEscrow1/terms'
+import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork } from '../../ark/bondEscrow1/terms'
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, combineSignatures,
   completeBuyerLock, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend, signFallback, signFor, signSellerLock,
@@ -90,6 +91,10 @@ export interface TradeSummary {
   trade: Trade
 }
 
+export type PayoutDeadline =
+  | { kind: 'unread' | 'unconfirmed'; at: null; fallbackOpen: false; text: string }
+  | { kind: 'ready'; at: number | null; fallbackOpen: boolean; text: string }
+
 const CALL_LIMIT_MS = 30_000
 /** A lock has 10 minutes, so a copy must not wait as long as a slow operator. */
 const COPY_LIMIT_MS = 8_000
@@ -99,7 +104,7 @@ const COPY_RETRY_SEC = 30
 const MAX_HELD_WRAPS = 200
 const SOON = 15
 /** A publish on Bitcoin cannot be undone. A restart or an update of the operator must not start it. */
-const OPERATOR_AWAY = 60 * 60
+export const OPERATOR_AWAY = 60 * 60
 const QUIET = 300
 const SLOW = 600
 /** Look on Bitcoin this often. The spec needs two checks in the shorter delay, and the delays are 7 days on the main network. */
@@ -190,29 +195,88 @@ export class Desk {
   async sendFeeCoins(address: string): Promise<string> {
     const send = this.parts.exit?.fees?.sendAll
     if (!send) throw new Error('This device has no fee wallet')
+    if (await this.parts.store.flag('restoring')) {
+      throw new Error('A restore is in progress. Emptying the fee wallet would remove the defense.')
+    }
+    const open = (await this.parts.store.trades()).some((record) => !record.closed && (
+      record.place.kind === 'locked' || record.place.kind === 'published'
+      || record.attempts.some(({ signedAt, dead }) => signedAt && !dead)
+    ))
+    if (open) throw new Error('A trade is still locked or published. Emptying the fee wallet would remove the defense.')
     return send(address)
+  }
+
+  /** The current miner-fee limit of one trade, for the screen. The screen does not calculate it. */
+  async feeStatus(id: string): Promise<{ limit: number; cap: number | null; total: number; needed: number | null; step: 'fallback' | 'payout' | 'defense' | 'publish' | null } | null> {
+    const record = await this.parts.store.trade(id)
+    const terms = record && this.agreementFor(record)
+    if (!record || !terms) return null
+    const total = lockedTotal(terms)
+    return {
+      limit: await this.feeLimit(record, total, this.feeShare(record)),
+      cap: record.feeCap ?? null,
+      total,
+      needed: record.feeAsk?.sats ?? null,
+      step: record.feeAsk?.step ?? null,
+    }
+  }
+
+  /**
+   * One approval, for one trade, of a higher miner-fee cap. The user sees `maxSats` first.
+   * The day limit of all trades together still applies.
+   */
+  raiseFeeCap(id: string, maxSats: number): Promise<void> {
+    return this.change(id, async (record) => {
+      if (!Number.isInteger(maxSats) || maxSats < 1) throw new Error('The new cap must be a whole number of sats')
+      const terms = this.agreementFor(record)
+      if (!terms) throw new Error('This trade has no terms')
+      const total = lockedTotal(terms)
+      const share = this.feeShare(record)
+      const current = await this.feeLimit(record, total, share)
+      if (maxSats <= current) throw new Error('The new cap must be higher than the current limit')
+      const previous = record.feeCap
+      record.feeCap = maxSats
+      const after = await this.feeLimit(record, total, share)
+      if (after <= current) {
+        if (previous == null) delete record.feeCap
+        else record.feeCap = previous
+        const when = await this.dayLimitAllowsAt()
+        throw new Error(when
+          ? `The day limit blocks this raise. It allows more after ${formatWhen(when)}.`
+          : 'The day limit blocks this raise.')
+      }
+      delete record.feeAsk
+      await this.save(record)
+    })
   }
 
   /**
    * The last safe time of a published output: when the `onchain` fallback becomes valid.
    * After that time, the other trader can complete the fallback.
+   * `kind` is `unread` when Bitcoin cannot be read, and `unconfirmed` when the output has no block yet.
    */
-  async payoutDeadline(id: string): Promise<{ at: number | null; fallbackOpen: boolean; text: string } | null> {
+  async payoutDeadline(id: string): Promise<PayoutDeadline | null> {
     const record = await this.parts.store.trade(id)
     const bitcoin = this.parts.exit?.bitcoin
     const terms = record && this.agreementFor(record)
     if (!terms || !bitcoin || record.place.kind !== 'published') return null
-    const seen = await this.chainStatus(bitcoin, record.place.txid)
-    if (!seen?.confirmed) return null
-    const { deadline, exitDelay } = bondParams(terms)
-    const time = await lastSafeTime({ deadline, exitDelay }, seen, bitcoin)
-    return {
-      ...time,
-      text: time.fallbackOpen
-        ? 'The other trader can complete the fallback now'
-        : time.at === null
-          ? 'Sign the payout before the fallback becomes valid'
-          : `Sign the payout before ${time.at}`,
+    try {
+      const seen = await this.chainStatus(bitcoin, record.place.txid)
+      if (!seen) return { kind: 'unread', at: null, fallbackOpen: false, text: 'Bitcoin could not be read. Try again.' }
+      if (!seen.confirmed) return { kind: 'unconfirmed', at: null, fallbackOpen: false, text: 'The contract output is not confirmed on Bitcoin yet.' }
+      const { deadline, exitDelay } = bondParams(terms)
+      const time = await lastSafeTime({ deadline, exitDelay }, seen, bitcoin)
+      return {
+        kind: 'ready',
+        ...time,
+        text: time.fallbackOpen
+          ? 'The other trader can complete the fallback now'
+          : time.at === null
+            ? 'Sign the payout before the fallback becomes valid'
+            : `Sign the payout before ${formatWhen(time.at)}`,
+      }
+    } catch {
+      return { kind: 'unread', at: null, fallbackOpen: false, text: 'Bitcoin could not be read. Try again.' }
     }
   }
 
@@ -227,6 +291,7 @@ export class Desk {
       if (!operatorGone && now <= deadline) {
         throw new Error('Publish on Bitcoin only after the deadline, or after the user confirms that the operator is gone')
       }
+      if (!(await this.canDefend())) throw new Error('The fee wallet has no confirmed coins')
       record.leaving = { operatorGone: operatorGone || now > deadline }
       await this.save(record)
       await this.continueLeave(record)
@@ -331,6 +396,8 @@ export class Desk {
       ...(record.leaving ? { leaving: record.leaving } : {}),
       ...(record.terms ? { terms: record.terms } : {}),
       ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}),
+      ...(record.feeCap ? { feeCap: record.feeCap } : {}),
+      ...(record.feeAsk ? { feeAsk: record.feeAsk } : {}),
       ...(record.opened ? { opened: true } : {}),
       ...(this.offerRumorOf(record) ? { offer: this.offerRumorOf(record) } : {}),
     }
@@ -799,6 +866,8 @@ export class Desk {
             sent: [], received: [], lockApproved: state.lockApproved, attempts: [], fallbacks: {}, place: { kind: 'none' },
             fees: {}, lookAt: 0, slowAt: 0, restored: true, copySeq: state.n,
             ...(state.deadlineLimit ? { deadlineLimit: state.deadlineLimit } : {}),
+            ...(state.feeCap ? { feeCap: state.feeCap } : {}),
+            ...(state.feeAsk ? { feeAsk: state.feeAsk } : {}),
             ...(state.opened ? { opened: true } : {}),
           }, false)
         })
@@ -864,6 +933,16 @@ export class Desk {
       if (record.deadlineLimit !== state.deadlineLimit) {
         if (state.deadlineLimit) record.deadlineLimit = state.deadlineLimit
         else delete record.deadlineLimit
+        changed = true
+      }
+      if (record.feeCap !== state.feeCap) {
+        if (state.feeCap) record.feeCap = state.feeCap
+        else delete record.feeCap
+        changed = true
+      }
+      if (JSON.stringify(record.feeAsk) !== JSON.stringify(state.feeAsk)) {
+        if (state.feeAsk) record.feeAsk = state.feeAsk
+        else delete record.feeAsk
         changed = true
       }
       if (Boolean(record.opened) !== Boolean(state.opened)) {
@@ -955,6 +1034,7 @@ export class Desk {
     await this.change(id, async (record) => {
       if (record.closed) return
       delete record.fault
+      delete record.feeAsk
       try {
         await this.step(record)
       } catch (error) {
@@ -1631,6 +1711,7 @@ export class Desk {
         record.fault = step.kind === 'costly'
           ? `The defense costs ${step.sats} sats, more than the limit allows`
           : `An older transaction of this trade is on Bitcoin (${step.kind})`
+        if (step.kind === 'costly') record.feeAsk = { step: 'defense', sats: step.sats }
         return false
       }
       // With a fee wallet, this device defends the trade itself, until nothing can come back.
@@ -1739,7 +1820,10 @@ export class Desk {
       fees: this.raiseWallet(record, contract.total, PAYOUT_FEE_SHARE),
       state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
     })
-    if (step.kind === 'costly') record.fault = 'The payout is not sent: the fee is above your cap. Raise the cap.'
+    if (step.kind === 'costly') {
+      record.fault = 'The payout is not sent: the fee is above your cap. Raise the cap.'
+      record.feeAsk = { step: 'payout', sats: step.sats }
+    }
   }
 
   /** After publish: send a signed payout, or the fallback if no payout can go out. */
@@ -1817,6 +1901,7 @@ export class Desk {
       })
       if (step.kind === 'costly') {
         record.fault = `Publishing on Bitcoin costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+        record.feeAsk = { step: 'publish', sats: step.sats }
         return
       }
       if (step.kind === 'done') delete record.leaving
@@ -1841,7 +1926,10 @@ export class Desk {
       fees: this.raiseWallet(record, plan.value, FALLBACK_FEE_SHARE),
       state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
     })
-    if (step.kind === 'costly') record.fault = `The fallback costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+    if (step.kind === 'costly') {
+      record.fault = `The fallback costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+      record.feeAsk = { step: 'fallback', sats: step.sats }
+    }
   }
 
   /** Save first, and count the day limit first, so a stop never pays more than the record shows. */
@@ -1854,8 +1942,7 @@ export class Desk {
           const fresh = (await this.parts.store.trade(record.id)) ?? record
           const sats = total(fees) - total(fresh.fees)
           if (sats > 0) {
-            const today = (await this.parts.store.feeSpends()).filter(({ at }) => at > this.clock() - FEE_DAY).reduce((sum, { sats: paid }) => sum + paid, 0)
-            const max = defenseMaxFee(value, total(fresh.fees), this.parts.dayFees ?? 50_000, today, share)
+            const max = await this.feeLimit(fresh, value, share)
             if (total(fresh.fees) + sats > max) throw new Error('The fee is more than the limit allows')
             await this.addDaySpend(sats)
           } else if (sats < 0) await this.addDaySpend(sats)
@@ -1866,10 +1953,31 @@ export class Desk {
     }
   }
 
+  /** The share of the step that asked, or the fallback share when no step has asked yet. */
+  private feeShare(record: TradeRecord): number {
+    const step = record.feeAsk?.step
+    if (step === 'fallback') return FALLBACK_FEE_SHARE
+    if (step === 'publish') return record.leaving?.operatorGone ? DEFENSE_FEE_SHARE : FALLBACK_FEE_SHARE
+    if (step === 'payout') return PAYOUT_FEE_SHARE
+    if (step === 'defense') return DEFENSE_FEE_SHARE
+    return FALLBACK_FEE_SHARE
+  }
+
+  /** When the oldest spend in the day window leaves that window. Null when waiting does not raise the day room. */
+  private async dayLimitAllowsAt(): Promise<number | null> {
+    const spends = (await this.parts.store.feeSpends()).filter(({ at, sats }) => sats > 0 && at > this.clock() - FEE_DAY)
+    if (spends.length === 0) return null
+    return Math.min(...spends.map(({ at }) => at)) + FEE_DAY
+  }
+
   private async feeLimit(record: TradeRecord, value: number, share: number) {
     const spent = Object.values(record.fees).reduce((sum, sats) => sum + sats, 0)
     const today = (await this.parts.store.feeSpends()).filter(({ at }) => at > this.clock() - FEE_DAY).reduce((sum, { sats }) => sum + sats, 0)
-    return defenseMaxFee(value, spent, this.parts.dayFees ?? 50_000, today, share)
+    const dayFees = this.parts.dayFees ?? 50_000
+    const shareMax = defenseMaxFee(value, spent, dayFees, today, share)
+    if (record.feeCap == null) return shareMax
+    const dayRoom = spent + Math.max(0, dayFees - today)
+    return Math.min(Math.max(shareMax, record.feeCap), dayRoom)
   }
 
   /** A refused fee comes back in the same second, so both sums belong to one entry. */

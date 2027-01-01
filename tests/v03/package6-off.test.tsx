@@ -191,6 +191,7 @@ describe('package 6 switch off', () => {
       restoring: async () => false,
       listingKey: () => '',
       addListing: async () => {},
+      feeWallet: async () => null,
     })
     render(
       <AppStateProvider>

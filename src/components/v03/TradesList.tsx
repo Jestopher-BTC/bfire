@@ -18,7 +18,8 @@ function dueOf({ trade }: TradeSummary, now: number): { text: string; tone: stri
 
 export function V03TradeRow({ summary, big = false }: { summary: TradeSummary; big?: boolean }) {
   const { record, trade } = summary
-  const { status } = viewerCopy(record.role, viewerStateOf(summary))
+  const runtime = useV03()
+  const { status } = viewerCopy(record.role, viewerStateOf({ ...summary, restoring: runtime.restoring }))
   const due = dueOf(summary, Math.floor(Date.now() / 1000))
   const image = listingImage(record.listing)
   const price = <Amount sats={trade.agreement?.price ?? trade.offer.price} />
@@ -54,7 +55,7 @@ export function V03TradesList() {
   const runtime = useV03()
   if (!runtime.desk && runtime.trades.length === 0) return null
   const open = runtime.trades.filter(({ trade }) => !CLOSED.has(trade.state))
-  const mine = open.filter((item) => viewerCopy(item.record.role, viewerStateOf(item)).stage.turn === 'you')
+  const mine = open.filter((item) => viewerCopy(item.record.role, viewerStateOf({ ...item, restoring: runtime.restoring })).stage.turn === 'you')
   const theirs = open.filter((item) => !mine.includes(item))
   const past = runtime.trades.filter(({ trade }) => CLOSED.has(trade.state))
   const group = (title: string, rows: TradeSummary[], big = false) => rows.length ? (

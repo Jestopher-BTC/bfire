@@ -16,6 +16,8 @@ export interface ViewerState {
   lockApproved?: boolean
   conflict?: boolean
   restored?: boolean
+  /** Restore mode is on. An unmatched spend is then still being explained. */
+  restoring?: boolean
   placeKind?: Place['kind']
   leaving?: { operatorGone: boolean }
   signedPayout?: boolean
@@ -106,6 +108,14 @@ const ends = (title: string, body: string) => ({ title, body })
 function lockedStage(role: Role, state: ViewerState): Stage {
   const them = otherRole(role)
   if (state.placeKind === 'unknown') {
+    if (state.restored || state.restoring) {
+      return {
+        key: 'unknown', step: 3, label: 'Looking', turn: 'none',
+        headline: 'Finding the rest of this trade…',
+        lead: 'This device is still reading the messages of this trade. It does not sign anything until it can explain the payment.',
+        alert: null,
+      }
+    }
     return {
       key: 'unknown', step: 3, label: 'Stopped', turn: 'none',
       headline: 'BFire cannot explain where the money went',

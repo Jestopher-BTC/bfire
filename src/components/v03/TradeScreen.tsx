@@ -236,7 +236,7 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       body = (
         <>
           <p className="due warn">Answer by {whenWords(trade.offer.expires)}</p>
-          {sellerAgreedReoffer(runtime.trades, summary) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you asked for.</p> : null}
+          {sellerAgreedReoffer(runtime.trades, summary, now) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you asked for.</p> : null}
           {differences(summary).map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
           <ConsentCard terms={terms} role={role} now={now} />
         </>
@@ -322,6 +322,12 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         : <>{role !== 'buyer' ? null : checked || delivery.arrived
           ? act('It is good, pay the seller', () => setPaying(true))
           : <button type="button" className="primary tap" onClick={() => setHasItem(true)}>I have it</button>}{needChange('I need something changed')}</>
+      break
+    case 'start-again':
+      body = <StartAgainFacts role={role} />
+      actions = role === 'seller'
+        ? act('Refund and start again', () => void run(() => desk!.sendReofferRefund(record.id)))
+        : <Link className="primary tap" to="/trades">Back to trades</Link>
       break
     case 'reoffer':
       body = (
@@ -410,7 +416,16 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
           onCancel={role === 'buyer' ? () => cancelTopUp(topUp) : role === 'seller' ? () => void run(() => desk!.reject(record.id, topUp.id)) : undefined}
         />
       ) : null}
-      {open && role === 'seller' ? <StartAgainAsked state={reoffer} /> : null}
+      {open && role === 'seller' ? (
+        <StartAgainAsked
+          state={reoffer}
+          busy={busy || offline}
+          onWithdraw={() => void run(() => desk!.withdrawReoffer(record.id))}
+        />
+      ) : null}
+      {open && role === 'buyer' && reoffer.agreed ? (
+        <p className="notice" data-v03-start-again-agreed="true">You agreed to start again. Waiting for the seller to refund.</p>
+      ) : null}
 
       {body}
       {errorLine}
@@ -534,16 +549,28 @@ function TopUpWaiting({ role, sats, busy, until, onCancel }: { role: Role; sats:
 }
 
 /** The seller asked to start again at a new price. */
-function StartAgainAsked({ state }: { state: ReturnType<typeof reofferState> }) {
-  if (state.agreed) return null
+function StartAgainAsked({ state, busy, onWithdraw }: {
+  state: ReturnType<typeof reofferState>
+  busy: boolean
+  onWithdraw: () => void
+}) {
+  if (state.agreed) {
+    return (
+      <div className="panel" data-v03-start-again-agreed="true">
+        <strong>The buyer agreed to start again at <Amount sats={state.agreed} /></strong>
+        <p className="muted">Nothing moves until you refund.</p>
+      </div>
+    )
+  }
   if (state.pending) {
     return (
-      <div className="panel" data-v03-start-again-asked="true">
+      <div className="panel stack" data-v03-start-again-asked="true">
         <strong>You asked to end this trade and start again at <Amount sats={state.pending.price} /></strong>
         <p className="muted">
           Waiting for the buyer to answer. Until then, nothing changes.
           {state.timedOut ? ' If they do not see your question, they need a newer version of BFire. You can write to them in chat.' : ''}
         </p>
+        <button type="button" className="quiet-link tap" disabled={busy} onClick={onWithdraw}>Take back the request</button>
       </div>
     )
   }

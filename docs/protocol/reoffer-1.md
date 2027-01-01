@@ -22,41 +22,49 @@ For this reason:
 
 ## 2. Messages
 
-The types are `reoffer/1/ask`, `reoffer/1/agree` and `reoffer/1/decline`. The rumor uses the same transport as a core message.
+The types are `reoffer/1/ask`, `reoffer/1/agree`, `reoffer/1/decline` and `reoffer/1/withdraw`. The rumor uses the same transport as a core message.
 
-`re` of `ask` MUST be the trade id. `re` of `agree` and `decline` MUST be the id of the `ask`.
+`re` of `ask` MUST be the trade id. `re` of `agree`, `decline` and `withdraw` MUST be the id of the `ask`.
 
 ```json
-{"bf": "0.3", "type": "reoffer/1/ask", "trade": "<offer id>", "re": "<offer id>", "body": {"price": 120000}}
+{"bf": "0.3", "type": "reoffer/1/ask", "trade": "<offer id>", "re": "<offer id>", "body": {"price": 120000, "expires": 1799086400, "agreement": "<live agreement hash>"}}
 ```
 
 | Message | From | Body |
 | --- | --- | --- |
-| `ask` | Seller | `price`: the new price, a positive integer |
+| `ask` | Seller | `price`: the new price, a positive integer. `expires`: Unix seconds, OPTIONAL. `agreement`: the live agreement hash, OPTIONAL. |
 | `agree` | Buyer | `price`: the same new price |
 | `decline` | Buyer | empty object |
+| `withdraw` | Seller | empty object |
+
+An ask lasts **24 hours**. If `expires` is present, the ask ends at the earlier of `expires` and 24 hours after the ask. If `expires` is absent, the ask ends 24 hours after the ask.
 
 Rules:
 
 - The trade MUST be Locked.
-- The body MUST contain only the fields above.
+- A new app MUST send `expires` and `agreement` on `ask`. A receiver MUST accept an older `ask` that has only `price`.
 - The receiver MUST ignore a message from a key that is not a party, or that names the wrong recipient.
 - These messages MUST NOT change the result of `readTrade`.
 - The buyer MUST see the new price and this warning before agreeing: the lock will be released, the buyer gets everything back, and nothing is held until the buyer re-offers and it locks again. Either side can walk away in between, so nothing should ship yet.
 - The seller MUST show the same warning before sending `ask`.
-- If the buyer declines, the trade stays Locked.
+- If the buyer declines, the trade stays Locked. Any `decline` for an ask is final. A later or back-dated `agree` for that ask MUST be ignored.
+- Only the latest `ask` can be answered. An older ask is void.
+- The seller MAY send `withdraw` for an open ask. After `withdraw`, that ask is void.
+- An `agree` after the ask expires, or after the live agreement hash has changed, MUST be ignored.
+- An older `ask` without `expires` or `agreement` MUST be treated conservatively: the seller MUST tap once more to send the refund.
 
 ## 3. Refund after agreement
 
-After the seller receives `agree` for the open `ask`, the seller's app sends a normal refund `propose` ([profile section 7](bond-escrow-arkade-1.md)). The body MAY include `"reoffer": {"price": <agreed price>}`.
+After the seller receives `agree` for the open `ask`, the seller MUST tap once more. Only then MAY the seller's app send a normal refund `propose` ([profile section 7](bond-escrow-arkade-1.md)). The body MAY include `"reoffer": {"price": <agreed price>}`. The seller app MUST NOT propose that refund by itself.
 
-- A new buyer app MUST NOT co-sign a refund `propose` tagged as a re-offer unless this device already sent `agree` for that trade and that price.
-- After that recorded agreement, the buyer app MAY co-sign, including without a new tap, because the buyer already approved the refund in the handshake.
+- A new buyer app MUST NOT co-sign a refund `propose` tagged as a re-offer unless this device already sent `agree` for that trade and that price, and the ask is bound to the live agreement hash and has not expired.
+- After that recorded, bound agreement, the buyer app MAY co-sign, including without a new tap, because the buyer already approved the refund in the handshake.
 - A refund `propose` with no `reoffer` tag keeps the present rule: a full refund to the buyer MAY be signed without a new tap.
+- An older ask without `agreement` MUST NOT trigger the buyer's automatic co-sign.
 
-The seller MUST NOT send the tagged or untagged refund for this flow before `agree`.
+The seller MUST NOT send the tagged or untagged refund for this flow before `agree` and the later seller tap.
 
-If no answer arrives, the seller UI SHOULD say that the buyer's app needs an update. A late `agree` still counts. The funds stay locked until a refund completes.
+If no answer arrives, the seller UI SHOULD say that the buyer's app needs an update. After 24 hours the ask expires. The funds stay locked until a refund completes.
 
 ## 4. The new offer
 
@@ -64,7 +72,7 @@ After the refund settles:
 
 - The buyer's app SHOULD pre-fill a new offer on the same listing at the agreed price, with deposits from the usual listing rules, and send it only after the buyer taps.
 - That new offer SHOULD reuse the buyer's trade key from the refunded trade, so the seller can match it. The contract key is new.
-- The seller's app SHOULD treat an offer as the agreed re-offer only when the listing, the buyer trade key and the price all match. It MAY then show a one-tap accept. Any other offer keeps the normal accept.
+- The seller's app SHOULD treat an offer as the agreed re-offer only when the listing, the buyer trade key, the price, the deposits and the deadline all match the refunded trade. It MAY then show a one-tap accept. Any other offer keeps the normal accept.
 
 The listing must still be available. Either party can walk away after the refund.
 

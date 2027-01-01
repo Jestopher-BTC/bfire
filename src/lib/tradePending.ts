@@ -154,7 +154,7 @@ export function v03TradeNeedsAction(summary: TradeSummary, now = wallNow(), live
   if (v03ProposalNeedsUser(summary, now, live)) return true
   const reoffer = pendingReoffer(summary, now)
   if (reoffer.ask && summary.record.role === 'buyer') return true
-  if (reoffer.agreed && summary.trade.state === 'locked' && summary.record.role === 'buyer') return true
+  if (reoffer.agreed && summary.trade.state === 'locked' && summary.record.role === 'seller') return true
   if (summary.trade.state === 'offered' && summary.record.role === 'seller') return true
   if (summary.trade.state === 'accepted' && summary.record.lockApproved === false && summary.record.role === 'buyer') return true
   if (v03LockOrStepNeedsUser(summary)) return true

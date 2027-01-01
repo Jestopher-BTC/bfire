@@ -48,7 +48,7 @@ export interface CopyState {
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */
   offer?: Rumor
   /**
-   * Core messages received from the other trader (`accept`, `lock`, `propose`, `approve`, `reject`, re-offer).
+   * Core messages received from the other trader (`accept`, `lock`, `propose`, `approve`, `reject`, re-offer ask/agree/decline/withdraw).
    * Optional: a copy from an older build has no such field, and restore then works as it did before.
    * Named apart from `peer`, which is the other trader's key.
    */

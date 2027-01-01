@@ -42,7 +42,7 @@ export type StageKey =
   | 'offer-sent' | 'offer-answer'
   | 'check-again' | 'locking' | 'stopped'
   | 'place' | 'send' | 'on-its-way' | 'check'
-  | 'answer' | 'reoffer' | 'top-up' | 'refunded' | 'finishing' | 'on-bitcoin' | 'unknown'
+  | 'answer' | 'reoffer' | 'start-again' | 'top-up' | 'refunded' | 'finishing' | 'on-bitcoin' | 'unknown'
   | 'paid' | 'canceled' | 'split' | 'expired' | 'ended'
 
 export interface Stage {
@@ -186,12 +186,12 @@ function lockedStage(role: Role, state: ViewerState): Stage {
       alert: ends('Your trade moved to Bitcoin', 'Open BFire to see what to do.'),
     }
   }
-  if (state.reoffer?.agreed) {
+  if (state.reoffer?.agreed && state.state === 'locked') {
     return {
-      key: 'refunded', step: 4, label: 'Refund', turn: 'none',
-      headline: role === 'buyer' ? 'You ended this trade. Your money is on its way back' : 'The buyer ended this trade. The refund is on its way',
-      lead: 'Keep BFire open. It moves the money back by itself.',
-      alert: role === 'buyer' ? null : ends('Open BFire to finish', 'Your trade is ending. BFire must be open to move the money.'),
+      key: 'start-again', step: 3, label: 'Start again', turn: role === 'seller' ? 'you' : 'them',
+      headline: role === 'seller' ? 'The buyer agreed to start again' : 'You agreed to start again',
+      lead: role === 'seller' ? 'Tap to refund. Nothing moves until you do.' : 'Waiting for the seller to refund. Nothing has moved yet.',
+      alert: role === 'seller' ? ends('The buyer agreed', 'Tap to refund and start again.') : null,
     }
   }
   if (role === 'buyer' && state.reoffer?.asked) {

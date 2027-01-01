@@ -104,6 +104,10 @@ describe('refund and re-offer handshake', () => {
     await t.seller.desk.askReoffer(id, 120_000)
     await t.run(async () => (await types(t.buyer)).includes(REOFFER_ASK))
     await t.buyer.desk.agreeReoffer(id)
+    await t.run(async () => (await types(t.seller)).includes('reoffer/1/agree'))
+    expect(await types(t.seller)).not.toContain('propose')
+    expect((await t.seller.view()).trade.state).toBe('locked')
+    await t.seller.desk.sendReofferRefund(id)
     await t.run(t.both('settled'))
     expect(t.balances()).toEqual([160_000, 100_000])
     const buyerTrades = await t.buyer.desk.list()
@@ -115,11 +119,11 @@ describe('refund and re-offer handshake', () => {
     await t.run(async () => (await t.seller.desk.get(next))?.trade.state === 'offered')
     const sellerTrades = await t.seller.desk.list()
     const incoming = (await t.seller.desk.get(next))!
-    expect(sellerAgreedReoffer(sellerTrades, incoming)).toBe(120_000)
+    expect(sellerAgreedReoffer(sellerTrades, incoming, t.now)).toBe(120_000)
 
     const other = await t.buyer.desk.offer(t.listing, { ...t.terms(), price: 120_000 })
     await t.run(async () => (await t.seller.desk.get(other))?.trade.state === 'offered')
-    expect(sellerAgreedReoffer(await t.seller.desk.list(), (await t.seller.desk.get(other))!)).toBeNull()
+    expect(sellerAgreedReoffer(await t.seller.desk.list(), (await t.seller.desk.get(other))!, t.now)).toBeNull()
   })
 
   it('still auto co-signs a normal full refund', async () => {

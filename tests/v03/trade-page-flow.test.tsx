@@ -302,7 +302,13 @@ describe('v0.3 trade page, on real desks', () => {
     })
     expect(await t.buyer.state()).toBe('locked')
     await click('End and get my money back')
-    await waitFor(() => expect(headline()).toBe('You ended this trade. Your money is on its way back'))
+    await waitFor(() => expect(headline()).toBe('You agreed to start again'))
+    await t.run(async () => {
+      await look(t, 'seller', id)
+      return headline() === 'The buyer agreed to start again'
+    })
+    expect(await t.both('locked')()).toBe(true)
+    await click('Refund and start again')
     await t.run(t.both('settled'))
     await look(t, 'buyer', id)
     expect(headline()).toBe('Canceled. Your money is back')

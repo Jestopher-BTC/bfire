@@ -63,6 +63,8 @@ describe('re-offer retries after settle', () => {
     await t.seller.desk.askReoffer(id, 120_000)
     await t.run(async () => (await t.buyer.store.trade(id))!.received.some((message) => message.type === 'reoffer/1/ask'))
     await t.buyer.desk.agreeReoffer(id)
+    await t.run(async () => (await t.seller.store.trade(id))!.received.some((message) => message.type === 'reoffer/1/agree'))
+    await t.seller.desk.sendReofferRefund(id)
     await t.run(t.both('settled'))
     const record = (await t.buyer.store.trade(id))!
     const agree = record.sent.find((sent) => messageOf(sent).type === 'reoffer/1/agree')

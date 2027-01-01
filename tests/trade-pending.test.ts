@@ -331,7 +331,7 @@ describe('trades that need the user', () => {
     expect(v03TradeNeedsYou(trade, seen, now)).toBe(false)
   })
 
-  it('counts a re-offer ask for the buyer and an agree that still needs the buyer', () => {
+  it('counts a re-offer ask for the buyer and an agree that still needs the seller', () => {
     const place = message({
       id: 'aa'.repeat(32),
       type: 'delivery/1/details',
@@ -375,7 +375,29 @@ describe('trades that need the user', () => {
       ],
     })
     agreed.trade.agreement!.ext = { 'delivery/1': { method: 'ship' } }
-    expect(v03TradeNeedsAction(agreed, now)).toBe(true)
+    expect(v03TradeNeedsAction(agreed, now)).toBe(false)
+
+    const sellerAgreed = summary({
+      role: 'seller',
+      state: 'locked',
+      received: [
+        { ...place, author: BUYER, recipient: SELLER },
+        { ...ask, author: SELLER, recipient: BUYER },
+        message({
+          id: 'a2'.repeat(32),
+          type: 'reoffer/1/agree',
+          trade: TRADE,
+          re: ask.id,
+          author: BUYER,
+          recipient: SELLER,
+          createdAt: now - 10,
+          body: { price: 4000 },
+        }),
+      ],
+    })
+    sellerAgreed.record.peer = BUYER
+    sellerAgreed.trade.agreement!.ext = { 'delivery/1': { method: 'ship' } }
+    expect(v03TradeNeedsAction(sellerAgreed, now)).toBe(true)
   })
 
   it('counts a top-up waiting on the buyer tap', () => {

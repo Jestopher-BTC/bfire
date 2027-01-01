@@ -6,7 +6,7 @@ import { classifySpend } from '../../src/ark/bondEscrow1/status'
 import { bondEscrow1, bondParams } from '../../src/ark/bondEscrow1/terms'
 import {
   assertPeerFallback, buildAmend, buildLock, buildSettleTx, buildTopUpWithdraw, combineSignatures, completeBuyerLock, completeBuyerTopUp,
-  signFallback, signFor, signSellerLock, signSellerTopUp, TOP_UP_WINDOW_SEC,
+  LOCK_WINDOW_SEC, signFallback, signFor, signSellerLock, signSellerTopUp, TOP_UP_WINDOW_SEC,
   type AmendPlan, type LiveOutpoint, type LockPlan, type LockShare,
 } from '../../src/ark/bondEscrow1/transactions'
 import { COIN_EXPIRY, DEADLINE, LedgerOperator, NOW, makeWorld, type World } from './world'
@@ -106,7 +106,12 @@ describe('review 2027-01-01: adversarial top-up', () => {
     ledger.submit(await both(buildSettleTx(next, { ...plan.coin, expiresAt: COIN_EXPIRY }, bondEscrow1.release(next.agreement), w.info), next))
   })
 
-  it('F2: a seller top-up signature expires with the lock window and the old deadline', async () => {
+  it('keeps the first lock on a 10-minute window and gives a top-up 24 hours', () => {
+    expect(LOCK_WINDOW_SEC).toBe(10 * 60)
+    expect(TOP_UP_WINDOW_SEC).toBe(24 * 60 * 60)
+  })
+
+  it('F2: a seller top-up signature expires 24 hours after approval, or at the old deadline if that is sooner', async () => {
     const locked = await lock()
     const extra = w.coin(w.buyer, 20_000, 'e3')
     ledger.mint(extra, w.buyer.payout)
@@ -119,6 +124,7 @@ describe('review 2027-01-01: adversarial top-up', () => {
       sellerFallback, sellerSignature: sellerSig,
       sellerSignedAt: NOW, now, voided,
     })
+    await expect(complete(NOW + 10 * 60)).resolves.toBeTruthy()
     await expect(complete(NOW + TOP_UP_WINDOW_SEC)).rejects.toThrow('The time to add money is over')
     await expect(complete(DEADLINE + 10)).rejects.toThrow('The deadline has passed')
     await expect(complete(NOW, true)).rejects.toThrow('This top-up was cancelled')

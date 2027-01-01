@@ -12,6 +12,7 @@ import { useActionFeedback } from '../state/ActionFeedback'
 import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 import { reservedForTradesNote, summarizeWalletBalances } from '../lib/walletBalance'
 import { WalletBalanceSkeleton } from '../components/ListingSkeletons'
+import { WalletHistory } from '../components/WalletHistory'
 
 export function WalletPage() {
   const {
@@ -138,6 +139,8 @@ export function WalletPage() {
           ))}
         </SettingGroup>
       ) : null}
+
+      <WalletHistory />
 
       <ArkadeWalletPanel />
 

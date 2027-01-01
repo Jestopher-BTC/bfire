@@ -1,6 +1,6 @@
 import { RestOperatorProvider, SingleKey, Wallet } from '@arkade-os/sdk'
 import { exitDelayFromOperator } from './madVtxo'
-import type { IncomingFunds, WalletBalance } from '@arkade-os/sdk'
+import type { ArkTransaction, IncomingFunds, WalletBalance } from '@arkade-os/sdk'
 import {
   ARKADE_NETWORK,
   addressPrefixFor,
@@ -43,6 +43,8 @@ export interface ManagedArkWallet {
   getAddress(): Promise<string>
   getBoardingAddress(): Promise<string>
   getBalance(): Promise<WalletBalance>
+  /** SDK wallet history: boarding, Arkade sends/receives, batch renewals, exits. */
+  getTransactionHistory(): Promise<ArkTransaction[]>
   send(input: ArkSendInput): Promise<string>
   settleBoarding(): Promise<string>
   renewExpiringVtxos(): Promise<string>
@@ -164,6 +166,7 @@ export async function openArkWallet(
       getAddress: () => wallet.getAddress(),
       getBoardingAddress: () => wallet.getBoardingAddress(),
       getBalance: () => wallet.getBalance(),
+      getTransactionHistory: () => wallet.getTransactionHistory(),
       async send(input) {
         try {
           validateArkadeSend(input, network)

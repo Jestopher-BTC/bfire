@@ -37,6 +37,35 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.
 6. After each lock and each change of the terms, save a new backup.
 
+## Add funds
+
+Use this only when both phones run an app that can add funds. If the other app has not advertised that, the trade screen says **The other side's app needs an update to add funds**. Do not start a top-up then. For a peer that has not upgraded, a refund and a new offer remain the way to change a price that the buyer deposit cannot cover.
+
+A top-up is available only while the v0.3 switch is on. Trades that never add funds keep the same lock, amendment, release and refund steps as before.
+
+1. Lock a trade as above. On both phones, open the locked trade. Each phone should show **Add funds**, not the update notice.
+2. Buyer enters an amount of at least 330 sats and taps **Review add funds**. Check the amount added, the new price, the new total locked, the fee (0) and the change. Confirm.
+3. Seller reads the same amounts and taps **Review and approve**, then **Approve this top-up**.
+4. Buyer taps **Complete the top-up**. The seller never holds a complete top-up. The locked total rises by the amount added. Save a new backup.
+5. Buyer taps **Release**. The seller receives the new price.
+
+The seller can also propose a top-up. The buyer then lists coins by approving, the seller signs, and the buyer still taps **Complete the top-up**.
+
+If the buyer has signed and the submit has not finished, **Cancel this top-up** spends one of the buyer's coins. The old escrow stays locked.
+
+Raising the price by more than the buyer deposit can cover shows the over-cap line. When both apps support a top-up, that line offers **Add funds**.
+
+## Mutinynet two-device top-up
+
+Two phones, Mutinynet, `v03Trades` on, two wallets, never the same wallet on both at once. Do not use mainnet funds.
+
+1. **Lock, top up, release.** Lock a trade. Buyer adds funds. Seller approves. Buyer completes. Check the new locked total. Buyer releases. Both balances match the new price.
+2. **Top up, then refund.** After a completed top-up, ask for a refund and approve it. Each person gets the refund of the new terms.
+3. **Top up, then deadline fallback.** After a completed top-up, leave the trade until the deadline. The fallback of the new output pays. Neither trader should need the old output.
+4. **Top up, then amend.** After a completed top-up, change the price by moving funds already locked, with no second top-up. The amendment uses the new total.
+5. **Restore after top-up.** After a completed top-up, restore one phone from its backup on the same relays. The restored trade shows the new terms and can still release or refund. A restored trade never starts a lock.
+6. **Old peer.** Open the same locked trade against an app that does not advertise add funds. The screen shows **The other side's app needs an update to add funds**. No top-up starts. Refund and re-offer remains available for that case.
+
 At the deadline, all locked funds go to the fallback.
 
 ## Restore

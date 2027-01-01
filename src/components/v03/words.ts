@@ -1,4 +1,5 @@
 import { formatWhen } from '../../lib/format'
+import { TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
 import type { Allocation, Role } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
 import type { Place } from '../../state/v03/record'
@@ -257,6 +258,38 @@ export function earlyPayoutHelpWords(role: Role, dust: number): string {
   const deposit = role === 'seller' ? 'your deposit' : 'the seller deposit'
   const paid = role === 'seller' ? 'already paid to you' : 'already paid to the seller'
   return `The trade continues. An early payout must be at least ${dust} sats and less than ${deposit}. Enter the new total ${paid}.`
+}
+
+export { TOP_UP_UPDATE_REQUIRED }
+
+/** Over-cap copy. When both apps support a top-up, the screen offers Add funds. */
+export function amendOverCapWords(input: { role: Role; maxMove: number; canAddFunds: boolean }): string {
+  const deposit = input.role === 'buyer' ? 'your deposit' : 'the buyer deposit'
+  if (input.canAddFunds) {
+    return `That's more than the deposit can cover. Add funds to raise the price. The most you can move from ${deposit} without adding funds is ${input.maxMove} sats.`
+  }
+  return TOP_UP_UPDATE_REQUIRED
+}
+
+export function addFundsHelpWords(role: Role): string {
+  return role === 'buyer'
+    ? 'You add sats to this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
+    : 'Ask for more funds on this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
+}
+
+export function topUpPreviewWords(input: {
+  role: Role
+  topUp: number
+  newPrice: number
+  newTotal: number
+  fee: number
+  change: number | null
+}): string {
+  const change = input.change === null
+    ? 'Change is known after the coins are listed.'
+    : `Change: ${input.change} sats.`
+  const who = input.role === 'buyer' ? 'You add' : 'The buyer adds'
+  return `${who} ${input.topUp} sats. New price: ${input.newPrice} sats. New total locked: ${input.newTotal} sats. Fee: ${input.fee} sats. ${change}`
 }
 
 export function amendChangeWords(input: {

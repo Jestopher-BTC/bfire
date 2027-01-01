@@ -140,11 +140,41 @@ export const MAX_HELD_OFFERS = 20
 
 export const coinKey = ({ txid, vout }: { txid: string; vout: number }) => `${txid}:${vout}`
 
+/** Coins that this buyer listed for a top-up. The wallet must not spend them while the trade is open. */
+function listedTopUpCoins(record: TradeRecord): SerializedFundingCoin[] {
+  if (record.role !== 'buyer' || record.closed) return []
+  const found: SerializedFundingCoin[] = []
+  const take = (body: unknown) => {
+    if (!body || typeof body !== 'object') return
+    const contract = (body as { contract?: unknown }).contract
+    if (!contract || typeof contract !== 'object') return
+    const coins = (contract as { coins?: unknown }).coins
+    if (!Array.isArray(coins)) return
+    for (const coin of coins) {
+      if (coin && typeof coin === 'object' && typeof (coin as SerializedFundingCoin).txid === 'string' && typeof (coin as SerializedFundingCoin).vout === 'number') {
+        found.push(coin as SerializedFundingCoin)
+      }
+    }
+  }
+  for (const { rumor } of record.sent) {
+    try {
+      const parsed = JSON.parse(rumor.content) as { type?: string; body?: unknown }
+      // Lock coins stay reserved through the attempt. A dead attempt must free them.
+      if (parsed.type === 'propose' || parsed.type === 'approve') take(parsed.body)
+    } catch {
+      // A broken rumor cannot reserve coins.
+    }
+  }
+  return found
+}
+
 /** The wallet must not spend these coins. A lock that this device takes part in still needs them. */
 export function reservedCoins(records: Iterable<TradeRecord>): Set<string> {
   const keys = new Set<string>()
-  for (const { attempts, closed } of records) {
-    if (!closed) for (const { dead, coins } of attempts) if (!dead) coins.forEach((coin) => keys.add(coinKey(coin)))
+  for (const record of records) {
+    if (record.closed) continue
+    for (const { dead, coins } of record.attempts) if (!dead) coins.forEach((coin) => keys.add(coinKey(coin)))
+    for (const coin of listedTopUpCoins(record)) keys.add(coinKey(coin))
   }
   return keys
 }

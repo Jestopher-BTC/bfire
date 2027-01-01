@@ -21,12 +21,14 @@ import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee, raiseStep } from '.
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
 import { earliestExpiry, offerDeadlineError, OFFER_COINS_EXPIRE_TOO_SOON } from '../../ark/bondEscrow1/coinLifetime'
-import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, type BondNetwork } from '../../ark/bondEscrow1/terms'
+import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork } from '../../ark/bondEscrow1/terms'
 import {
-  assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, combineSignatures,
-  completeBuyerLock, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend, signFallback, signFor, signSellerLock,
-  type FallbackPlan, type FallbackSignature, type Live, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
+  assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, buildTopUpWithdraw,
+  combineSignatures, completeBuyerLock, completeBuyerTopUp, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend,
+  signFallback, signFor, signSellerLock, signSellerTopUp,
+  type AmendPlan, type FallbackPlan, type FallbackSignature, type Live, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
 } from '../../ark/bondEscrow1/transactions'
+import { advertisesTopUp, bothSupportTopUp, TOP_UP_CAP, TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
 import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../protocol/v03/agreement'
 import { isObject, type JsonObject } from '../../protocol/v03/canonical'
 import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
@@ -89,6 +91,8 @@ export interface DeskFeeWallet {
 export interface TradeSummary {
   record: TradeRecord
   trade: Trade
+  /** True when both traders advertised `topUp`. Missing on older summaries means not ready. */
+  topUpSupported?: boolean
 }
 
 const CALL_LIMIT_MS = 30_000
@@ -161,14 +165,14 @@ export class Desk {
     return (await this.parts.store.trades()).flatMap((record) => {
       if (!this.hasOffer(record)) return []
       const trade = this.read(record)
-      return trade ? [{ record, trade }] : []
+      return trade ? [{ record, trade, topUpSupported: this.topUpSupported(record, trade) }] : []
     })
   }
 
   async get(id: string): Promise<TradeSummary | null> {
     const record = await this.parts.store.trade(id)
     const trade = record && this.read(record)
-    return trade ? { record, trade } : null
+    return trade ? { record, trade, topUpSupported: this.topUpSupported(record, trade) } : null
   }
 
   /** Coins that the wallet must not spend. */
@@ -267,6 +271,22 @@ export class Desk {
   }
 
   private messages = (record: TradeRecord): TradeMessage[] => [...record.sent.map(messageOf), ...record.received]
+  private partyKeys(record: TradeRecord, trade: Trade) {
+    return {
+      buyer: trade.offer.buyer.key,
+      seller: record.role === 'seller' ? this.publicKey(record.tradeKeyName) : record.peer,
+    }
+  }
+  private topUpSupported(record: TradeRecord, trade: Trade): boolean {
+    const { buyer, seller } = this.partyKeys(record, trade)
+    return bothSupportTopUp(this.messages(record), buyer, seller)
+  }
+  private requireTopUp(record: TradeRecord, trade: Trade) {
+    if (!this.topUpSupported(record, trade)) throw new Error(TOP_UP_UPDATE_REQUIRED)
+  }
+  private caps() {
+    return [TOP_UP_CAP]
+  }
   /** A record without its offer cannot be read. The desk skips it until the offer is there. */
   private hasOffer = (record: TradeRecord) => this.messages(record).some(({ id }) => id === record.id)
   private offerOf = (record: TradeRecord) => this.messages(record).find(({ id }) => id === record.id)!.body as unknown as OfferBody
@@ -563,11 +583,14 @@ export class Desk {
       const body: Record<string, unknown> = { ...action, ...(note ? { note: note.slice(0, 500) } : {}) }
       if ('amend' in action) {
         if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
-        if (action.amend.topUp !== undefined) throw new Error('Adding funds is not available yet')
-        const next = applyAmend(contract.agreement, action.amend, trade.profile)
-        if (!next.ok) throw new Error(next.error)
-        const plan = buildAmend(contract, buildBondContract(next.value), coin, await this.live(contract.agreement))
-        body.contract = { fallback: await signFallback(plan.fallback, this.identity(record, plan.next)) }
+        if (action.amend.topUp !== undefined) {
+          await this.proposeTopUp(record, trade, status, action.amend, body)
+        } else {
+          const next = applyAmend(contract.agreement, action.amend, trade.profile)
+          if (!next.ok) throw new Error(next.error)
+          const plan = buildAmend(contract, buildBondContract(next.value), coin, await this.live(contract.agreement))
+          body.contract = { fallback: await signFallback(plan.fallback, this.identity(record, plan.next)), caps: this.caps() }
+        }
       } else {
         const error = trade.profile.allocationError(contract.agreement, action.allocation)
         if (error) throw new Error(error)
@@ -585,7 +608,10 @@ export class Desk {
       if (proposal.approved) return
       const data = proposal.message.body.contract
       // A settlement that has the other signature needs only this one.
-      if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
+      if (proposal.action.kind === 'amend' && proposal.action.topUp) {
+        await this.approveTopUp(record, trade, proposal, contract, coin)
+        return
+      }
       if (proposal.action.kind === 'settle' && data) await this.complete(record, proposal, contract, coin, data)
       else await this.answer(record, proposal, contract, coin, data)
     })
@@ -1306,6 +1332,10 @@ export class Desk {
 
     // One of the attempts holds the funds, so the others cannot complete.
     if (record.leaving) await this.continueLeave(record)
+    if (trade.state === 'locked') {
+      await this.advertiseCaps(record, trade)
+      if (status.kind === 'locked') await this.continueTopUp(record, trade, status)
+    }
     if (status.kind === 'locked') {
       // A payout that both traders signed goes first, also after the deadline. The fallback pays neither of them.
       if (await this.completeOne(record, trade, status)) return
@@ -1371,7 +1401,7 @@ export class Desk {
   }
 
   private async answer(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
-    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
+    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('A top-up needs a new approval')
     if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
       const signature = await this.signBitcoinPayout(record, contract, coin, proposal.action.allocation)
       this.write(record, 'approve', proposal.id, { contract: { tx: signature } })
@@ -1391,7 +1421,7 @@ export class Desk {
 
   /** Check the other signature, add this one, save, and submit. */
   private async complete(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {
-    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('Adding funds is not available yet')
+    if (proposal.action.kind === 'amend' && proposal.action.topUp) throw new Error('A top-up needs a new approval')
     if (proposal.action.kind === 'settle' && record.place.kind === 'published') {
       await this.completeBitcoinPayout(record, proposal, contract, coin, data)
       return
@@ -1413,6 +1443,230 @@ export class Desk {
     await this.save(record)
     await this.flushCopies(record)
     await this.limit(this.service(contract.agreement).submit(signed))
+  }
+
+  /** Preview a top-up before the user proposes it. The operator fee is 0 in this profile. */
+  async previewTopUp(id: string, topUp: number): Promise<{ topUp: number; newPrice: number; newTotal: number; fee: number; change: number | null }> {
+    const record = await this.parts.store.trade(id)
+    const trade = record && this.read(record)
+    if (!record || !trade?.agreement) throw new Error('This trade is not on this device')
+    this.requireTopUp(record, trade)
+    if (!Number.isSafeInteger(topUp) || topUp < DUST_SATS) throw new Error(`A top-up must be at least ${DUST_SATS} sats`)
+    const next = applyAmend(trade.agreement, { price: trade.agreement.price + topUp, topUp }, trade.profile)
+    if (!next.ok) throw new Error(next.error)
+    let change: number | null = null
+    if (record.role === 'buyer') {
+      const coins = await this.pickTopUpCoins(record, next.value, topUp, false)
+      change = coins.reduce((sum, coin) => sum + coin.value, 0) - topUp
+    }
+    return { topUp, newPrice: next.value.price, newTotal: lockedTotal(next.value), fee: 0, change }
+  }
+
+  /** The buyer signs a top-up last and submits it. The seller never holds a complete top-up. */
+  completeTopUp(id: string, proposalId: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      if (record.role !== 'buyer') throw new Error('Only the buyer completes a top-up')
+      this.requireTopUp(record, trade)
+      const { contract, coin } = this.locked(record, trade, status)
+      const proposal = trade.proposals.find((item) => item.id === proposalId)
+      if (!proposal || proposal.action.kind !== 'amend' || !proposal.action.topUp || proposal.rejected) throw new Error('This proposal is not open')
+      if (!proposal.approved && proposal.from === 'buyer') throw new Error('The seller has not approved this top-up')
+      if (proposal.from === 'seller' && !proposal.approved) throw new Error('Approve this top-up first')
+      const plan = await this.topUpPlan(record, proposal, contract, coin)
+      const sellerFallback = this.sellerTopUpFallback(record, proposal)
+      const sellerSignature = this.sellerTopUpSignature(record, proposal)
+      if (!sellerFallback || !sellerSignature) throw new Error('The seller has not signed this top-up')
+      const theirs = assertPeerFallback(plan.fallback, sellerFallback, 'seller')
+      await this.keepFallback(record, plan.fallback, theirs)
+      const signed = await completeBuyerTopUp({
+        plan, wallet: this.parts.wallet.identity, contract: this.identity(record, contract), sellerFallback: theirs, sellerSignature,
+      })
+      await this.save(record)
+      await this.flushCopies(record)
+      await this.limit(this.service(contract.agreement).submit(signed))
+    })
+  }
+
+  /** Spend one buyer coin so a signed top-up cannot complete. The old escrow stays locked. */
+  withdrawTopUp(id: string, proposalId: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      if (record.role !== 'buyer') throw new Error('Only the buyer cancels a top-up')
+      const { contract, coin } = this.locked(record, trade, status)
+      const proposal = trade.proposals.find((item) => item.id === proposalId)
+      if (!proposal || proposal.action.kind !== 'amend' || !proposal.action.topUp) throw new Error('This proposal is not open')
+      const share = this.topUpShare(record, proposal)
+      if (!share) throw new Error('This top-up has no buyer coins')
+      const plan = await this.topUpPlan(record, proposal, contract, coin)
+      const live = await this.live(contract.agreement)
+      for (const listed of share.coins.map(deserializeFundingCoin)) {
+        if (await this.limit(this.service(contract.agreement).spender(listed))) continue
+        const tx = buildTopUpWithdraw(plan, listed, await this.parts.wallet.address(), live)
+        await this.limit(this.service(contract.agreement).submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
+        return
+      }
+      throw new Error('The top-up coins are already spent')
+    })
+  }
+
+  private async proposeTopUp(
+    record: TradeRecord, trade: Trade, status: ContractStatus, amend: Amend, body: Record<string, unknown>,
+  ) {
+    this.requireTopUp(record, trade)
+    if (status.kind === 'published') throw new Error('The funds are on Bitcoin. The terms cannot change')
+    const { contract, coin } = this.locked(record, trade, status)
+    const next = applyAmend(contract.agreement, amend, trade.profile)
+    if (!next.ok) throw new Error(next.error)
+    const live = await this.live(contract.agreement)
+    const liveError = trade.profile.liveAmendError(contract.agreement, next.value, { now: live.now, fundsExpireAt: coin.expiresAt })
+    if (liveError) throw new Error(liveError)
+    if (record.role === 'seller') {
+      body.contract = { caps: this.caps() }
+      return
+    }
+    const share = await this.pickTopUpShare(record, next.value, amend.topUp!)
+    const plan = buildAmend(contract, buildBondContract(next.value), coin, live, share.live)
+    body.contract = {
+      fallback: await signFallback(plan.fallback, this.identity(record, plan.next)),
+      caps: this.caps(),
+      coins: share.coins,
+      change: share.change,
+    }
+  }
+
+  private async approveTopUp(
+    record: TradeRecord, trade: Trade, proposal: Proposal, contract: BondContract, coin: LiveOutpoint,
+  ) {
+    this.requireTopUp(record, trade)
+    if (proposal.action.kind !== 'amend' || !proposal.action.topUp) throw new Error('This proposal is not a top-up')
+    if (record.role === 'buyer') {
+      const share = this.topUpShare(record, proposal) ?? await this.pickTopUpShare(record, proposal.action.next, proposal.action.topUp)
+      const plan = await this.topUpPlan(record, proposal, contract, coin, share)
+      this.write(record, 'approve', proposal.id, {
+        contract: {
+          fallback: await signFallback(plan.fallback, this.identity(record, plan.next)),
+          caps: this.caps(),
+          coins: share.coins,
+          change: share.change,
+        },
+      })
+      return
+    }
+    const plan = await this.topUpPlan(record, proposal, contract, coin)
+    const buyerFallback = this.buyerTopUpFallback(record, proposal)
+    if (!buyerFallback) throw new Error('The buyer coins are not there yet')
+    const theirs = assertPeerFallback(plan.fallback, buyerFallback, 'buyer')
+    const mine = await this.keepFallback(record, plan.fallback, theirs)
+    const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
+    this.write(record, 'approve', proposal.id, { contract: { ...signature, fallback: mine, caps: this.caps() } })
+  }
+
+  private async advertiseCaps(record: TradeRecord, _trade: Trade) {
+    const mine = this.publicKey(record.tradeKeyName)
+    if (advertisesTopUp(this.messages(record), mine)) return
+    const accept = this.messages(record).find((message) => message.type === 'accept' && message.re === record.id)
+    if (!accept) return
+    this.write(record, 'lock', accept.id, { contract: { step: 'caps', caps: this.caps() } })
+  }
+
+  /** After the buyer lists coins, the seller signs only the contract input. The buyer still has to tap to complete. */
+  private async continueTopUp(record: TradeRecord, trade: Trade, status: Extract<ContractStatus, { kind: 'locked' }>) {
+    if (record.role !== 'seller' || trade.unknownTerms) return
+    if (!this.topUpSupported(record, trade)) return
+    const proposal = trade.proposals.find((item) => item.action.kind === 'amend' && item.action.topUp && !item.rejected)
+    if (!proposal || proposal.action.kind !== 'amend') return
+    const tapped = proposal.from === 'seller' || record.sent.some((sent) => {
+      const message = messageOf(sent)
+      return message.type === 'approve' && message.re === proposal.id
+    })
+    if (!tapped) return
+    if (this.sellerTopUpSignature(record, proposal)) return
+    const share = this.topUpShare(record, proposal)
+    const buyerFallback = this.buyerTopUpFallback(record, proposal)
+    if (!share || !buyerFallback) return
+    const { contract, coin } = this.locked(record, trade, status)
+    const plan = await this.topUpPlan(record, proposal, contract, coin, share)
+    const theirs = assertPeerFallback(plan.fallback, buyerFallback, 'buyer')
+    const mine = await this.keepFallback(record, plan.fallback, theirs)
+    const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
+    const accept = this.messages(record).find((message) => message.type === 'accept' && message.re === record.id)
+    if (!accept) return
+    this.write(record, 'lock', accept.id, { contract: { step: 'topup-sign', proposal: proposal.id, caps: this.caps(), fallback: mine, ...signature } })
+  }
+
+  private topUpShare(record: TradeRecord, proposal: Proposal): { coins: SerializedFundingCoin[]; change: string } | null {
+    const bodies = [
+      proposal.message.body.contract,
+      ...this.messages(record).filter((message) => message.re === proposal.id).map((message) => message.body.contract),
+    ]
+    for (const data of bodies) {
+      if (!isObject(data) || !Array.isArray(data.coins) || typeof data.change !== 'string') continue
+      if (data.coins.length === 0 || data.coins.length > MAX_COINS) throw new Error('The coins of the other device are not valid')
+      return { coins: data.coins as SerializedFundingCoin[], change: data.change }
+    }
+    return null
+  }
+
+  private buyerTopUpFallback(record: TradeRecord, proposal: Proposal): unknown {
+    if (proposal.from === 'buyer') return (proposal.message.body.contract as { fallback?: unknown } | undefined)?.fallback
+    const approve = this.messages(record).find((message) => message.type === 'approve' && message.re === proposal.id)
+    return (approve?.body.contract as { fallback?: unknown } | undefined)?.fallback
+  }
+
+  private sellerTopUpFallback(record: TradeRecord, proposal: Proposal): unknown {
+    if (proposal.from === 'seller') {
+      const signed = this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
+      if (signed) return (signed.body.contract as { fallback?: unknown }).fallback
+    }
+    const approve = this.messages(record).find((message) => message.type === 'approve' && message.re === proposal.id)
+    return (approve?.body.contract as { fallback?: unknown } | undefined)?.fallback
+      ?? (proposal.from === 'seller' ? (proposal.message.body.contract as { fallback?: unknown } | undefined)?.fallback : undefined)
+  }
+
+  private sellerTopUpSignature(record: TradeRecord, proposal: Proposal): unknown {
+    const approve = this.messages(record).find((message) => message.type === 'approve' && message.re === proposal.id)
+    const fromApprove = approve?.body.contract
+    if (isObject(fromApprove) && typeof fromApprove.tx === 'string') return fromApprove
+    const signed = this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
+    return signed?.body.contract
+  }
+
+  private async pickTopUpShare(record: TradeRecord, next: Agreement, topUp: number) {
+    const coins = await this.pickTopUpCoins(record, next, topUp, true)
+    const live = await this.limit(this.service(next).liveCoins(coins))
+    const change = await this.parts.wallet.address()
+    return { coins: coins.map(serializeFundingCoin), change, live: { coins: live, change } }
+  }
+
+  private async pickTopUpCoins(record: TradeRecord, next: Agreement, topUp: number, reserve: boolean): Promise<FundingCoin[]> {
+    const until = bondParams(next).deadline + EXPIRY_MARGIN_SEC
+    const taken = reservedCoins([...(await this.parts.store.trades()).filter(({ id }) => id !== record.id), record])
+    const pick = async () => {
+      const free = (await this.limit(this.parts.wallet.coins(until), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))
+      return selectCoveringCoins(free, topUp, DUST_SATS)
+    }
+    await this.readyCoins(bondParams(next).deadline, topUp)
+    let coins = await pick()
+    try {
+      await this.assertCoinsOutlive(bondParams(next).deadline, coins)
+    } catch (error) {
+      if (!this.parts.wallet.renew) throw error
+      await this.parts.wallet.renew(until)
+      coins = await pick()
+      await this.assertCoinsOutlive(bondParams(next).deadline, coins)
+    }
+    if (coins.length > MAX_COINS) throw new Error('This wallet has too many small coins. Combine them first')
+    void reserve
+    return coins
+  }
+
+  private async topUpPlan(
+    record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint,
+    share = this.topUpShare(record, proposal),
+  ): Promise<AmendPlan> {
+    if (proposal.action.kind !== 'amend') throw new Error('This proposal is not a top-up')
+    if (!share) throw new Error('The buyer coins are not there yet')
+    const liveCoins = await this.limit(this.service(contract.agreement).liveCoins(share.coins.map(deserializeFundingCoin)))
+    return buildAmend(contract, buildBondContract(proposal.action.next), coin, await this.live(contract.agreement), { coins: liveCoins, change: share.change })
   }
 
   /** After the deadline, either trader pays the fallback with the saved signatures. */
@@ -1461,7 +1715,7 @@ export class Desk {
     attempt.txid = plan.coin.txid
     const mine = this.myLock(record, 'fallback', attempt.n)
     if (!mine) {
-      this.write(record, 'lock', base, { contract: { step: 'fallback', attempt: attempt.n, ...(await signFallback(plan.fallback, this.identity(record, plan.contract))) } })
+      this.write(record, 'lock', base, { contract: { step: 'fallback', attempt: attempt.n, caps: this.caps(), ...(await signFallback(plan.fallback, this.identity(record, plan.contract))) } })
       return
     }
     const received = theirStep('fallback', attempt.n)
@@ -1473,7 +1727,7 @@ export class Desk {
       if (attempt.signedAt) return
       const signature = await signSellerLock(plan, this.parts.wallet.identity, theirs)
       attempt.signedAt = now
-      this.write(record, 'lock', base, { contract: { step: 'sign', attempt: attempt.n, ...signature } })
+      this.write(record, 'lock', base, { contract: { step: 'sign', attempt: attempt.n, caps: this.caps(), ...signature } })
       return
     }
     const signed = theirStep('sign', attempt.n)
@@ -1584,7 +1838,7 @@ export class Desk {
       if (coins.length > MAX_COINS) throw new Error('This wallet has too many small coins. Combine them first')
       const attempt: Attempt = { n, coins: coins.map(serializeFundingCoin) }
       record.attempts.push(attempt)
-      this.write(record, 'lock', base, { contract: { step: 'coins', attempt: n, coins: attempt.coins, change: await wallet.address() } })
+      this.write(record, 'lock', base, { contract: { step: 'coins', attempt: n, coins: attempt.coins, change: await wallet.address(), caps: this.caps() } })
       await this.save(record)
       return attempt
     })

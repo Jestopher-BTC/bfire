@@ -89,6 +89,8 @@ export interface TradeRecord {
   deadlineLimit?: number
   /** The miner-fee cap that the user raised for this trade, in sats. Optional: old records have none. */
   feeCap?: number
+  /** The step that stopped because the fee is above the limit, and the sats that step needs. */
+  feeAsk?: { step: 'fallback' | 'payout' | 'defense' | 'publish'; sats: number }
   /** From a backup that can be older than the last signature. It never starts a lock. */
   restored?: boolean
   /** The newest state copy that this device wrote or restored. */

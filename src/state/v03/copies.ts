@@ -44,6 +44,8 @@ export interface CopyState {
   deadlineLimit?: number
   /** The miner-fee cap that the user raised for this trade. Optional: old copies have none. */
   feeCap?: number
+  /** The step that asked the user to raise the cap, and the sats that step needs. */
+  feeAsk?: { step: 'fallback' | 'payout' | 'defense' | 'publish'; sats: number }
   opened?: boolean
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */
   offer?: Rumor

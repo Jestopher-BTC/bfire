@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../../src/state/BtcPrice'
@@ -147,6 +147,8 @@ function summary(partial: Partial<TradeSummary['record']> & { state?: TradeSumma
       lookAt: 0,
       slowAt: 0,
       fault: partial.fault,
+      operatorAway: partial.operatorAway,
+      feeAsk: partial.feeAsk,
       opened: true,
       terms: {
         bf: '0.3',
@@ -255,17 +257,19 @@ describe('package 8 screens', () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(summary({ place: { kind: 'published', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } }))
     renderTrade()
-    await user.click(await screen.findByRole('button', { name: 'Release' }))
+    const release = await screen.findByRole('button', { name: 'Release' })
+    await waitFor(() => expect(release).toHaveProperty('disabled', false))
+    await user.click(release)
     const dialog = screen.getByRole('dialog')
     expect(dialog.textContent).toMatch(/This signature is final/)
-    expect(dialog.textContent).toMatch(/Buyer gets/)
-    expect(dialog.textContent).toMatch(/Seller gets/)
+    expect(dialog.textContent).toMatch(/You get/)
+    expect(dialog.textContent).toMatch(/The seller gets/)
     expect(dialog.textContent).toMatch(/Last safe time/)
   })
 
   it('break: Leave Arkade stays off until the fee wallet has confirmed coins', async () => {
     desk.feeWallet.mockResolvedValue({ address: 'tb1qfee', balance: 9_000, confirmed: 0 })
-    const locked = summary({ place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) } })
+    const locked = summary({ place: { kind: 'locked', agreementHash: 'cc'.repeat(32), txid: 'dd'.repeat(32) }, operatorAway: now - 3_601 })
     render(
       <BtcPriceProvider>
         <BitcoinPayoutHook record={locked.record} />

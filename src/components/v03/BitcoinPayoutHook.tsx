@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { bondEscrow1, bondParams } from '../../ark/bondEscrow1/terms'
 import { formatSats } from '../../lib/format'
-import type { PayoutDeadline } from '../../state/v03/desk'
+import { OPERATOR_AWAY, type PayoutDeadline } from '../../state/v03/desk'
 import type { TradeRecord } from '../../state/v03/record'
 import { TradeConfirmModal } from '../TradeConfirmModal'
 import { FEE_WALLET_REFRESH_MS } from './FeeWalletPanel'
@@ -18,6 +18,8 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
   const [fees, setFees] = useState<{ address: string; balance: number; confirmed: number } | null>(null)
   const [deadline, setDeadline] = useState<PayoutDeadline | null>(null)
   const [limit, setLimit] = useState<number | null>(null)
+  const [needed, setNeeded] = useState<number | null>(null)
+  const [askStep, setAskStep] = useState<string | null>(null)
   const [capDraft, setCapDraft] = useState('')
   const [operatorGone, setOperatorGone] = useState(false)
   const [error, setError] = useState('')
@@ -27,7 +29,9 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
   const deadlineAt = terms ? bondParams(terms).deadline : 0
   const lockedOrPublished = record.place.kind === 'locked' || record.place.kind === 'published'
   const published = record.place.kind === 'published' || record.place.kind === 'swept'
-  const needsCap = Boolean(record.fault && /cap|limit allows|Raise the cap|Ask the user before spending more/i.test(record.fault))
+  const needsCap = Boolean(record.feeAsk)
+  const operatorAwayLong = record.operatorAway !== undefined && now - record.operatorAway >= OPERATOR_AWAY
+  const mayLeave = record.place.kind === 'locked' && (now > deadlineAt || operatorAwayLong)
   const confirmed = (fees?.confirmed ?? 0) > 0
 
   useEffect(() => {
@@ -44,6 +48,8 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
         setFees(nextFees)
         setDeadline(nextDeadline)
         setLimit(status?.limit ?? null)
+        setNeeded(status?.needed ?? record.feeAsk?.sats ?? null)
+        setAskStep(status?.step ?? record.feeAsk?.step ?? null)
       } catch (caught) {
         if (!cancelled) setError(caught instanceof Error ? caught.message : 'Bitcoin could not be read')
       }
@@ -54,7 +60,7 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
       cancelled = true
       window.clearInterval(timer)
     }
-  }, [desk, record.id, record.place.kind, lockedOrPublished, published])
+  }, [desk, record.id, record.place.kind, record.feeAsk?.sats, record.feeAsk?.step, lockedOrPublished, published])
 
   if (!desk || (!lockedOrPublished && !published)) return null
 
@@ -102,7 +108,10 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
 
       {needsCap ? (
         <div className="stack" data-v03-raise-cap="true">
-          <p>The fee is above the current cap. Enter a higher maximum in sats. This approval is for this trade only.</p>
+          <p>
+            {askStep ? `The ${askStep} needs ${formatSats(needed ?? record.feeAsk!.sats)}.` : 'The fee is above the current cap.'}
+            {' '}Enter a higher maximum in sats. This approval is for this trade only.
+          </p>
           <label>
             New maximum in sats
             <input inputMode="numeric" value={capDraft} onChange={(event) => setCapDraft(event.target.value)} />
@@ -126,7 +135,7 @@ export function BitcoinPayoutHook({ record }: { record: TradeRecord }) {
         </div>
       ) : null}
 
-      {record.place.kind === 'locked' ? (
+      {mayLeave ? (
         <div className="stack" data-v03-leave="true">
           <p>
             Leaving Arkade cannot be undone. It ends all settlements inside Arkade. Miner fees come from the fee wallet

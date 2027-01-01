@@ -18,7 +18,10 @@ export function FeeWalletPanel() {
   const [address, setAddress] = useState('')
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState(false)
-  const openDefense = runtime.trades.some(({ record }) => !record.closed && (record.place.kind === 'locked' || record.place.kind === 'published'))
+  const openDefense = runtime.restoring || runtime.trades.some(({ record }) => !record.closed && (
+    record.place.kind === 'locked' || record.place.kind === 'published'
+    || record.attempts.some(({ signedAt, dead }) => signedAt && !dead)
+  ))
 
   useEffect(() => {
     if (!desk) return

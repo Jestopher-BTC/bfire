@@ -4,6 +4,7 @@ import { hexToBytes } from '../lib/bytes'
 import { isHandshake, type HandshakePayload } from '../protocol/handshake'
 import { GIFT_WRAP_KIND, RUMOR_KIND } from '../protocol/constants'
 import { isTradeEnvelope, type TradeEnvelope } from '../protocol/tradeEnvelope'
+import { stampTradeEnvelopeNetwork, tradeEnvelopeAcceptedOnNetwork } from '../protocol/networkIsolation'
 import { isSettlementWrapPayload, type SettlementWrapPayload } from '../ark/settlement'
 import type { Session } from '../types'
 import { Nip44UnavailableError } from './auth'
@@ -84,13 +85,23 @@ export function wrapTradePayloadWithSecret(
   createdAt = Math.floor(Date.now() / 1000),
 ): NostrEvent {
   const sender = hexToBytes(senderSecretHex)
-  return wrapEvent(sender, { publicKey: recipientPubkey }, JSON.stringify(payload), undefined, undefined, createdAt)
+  return wrapEvent(
+    sender,
+    { publicKey: recipientPubkey },
+    JSON.stringify(stampTradeEnvelopeNetwork(payload as unknown as Record<string, unknown>)),
+    undefined,
+    undefined,
+    createdAt,
+  )
 }
 
 export function unwrapTradePayloadWithSecret(wrap: NostrEvent, recipientSecretHex: string): UnwrappedTradeRumor {
   const rumor = unwrapEvent(wrap, hexToBytes(recipientSecretHex))
   const parsed = JSON.parse(rumor.content) as unknown
   if (!isTradeEnvelope(parsed)) throw new Error('Not a BFire trade envelope')
+  if (!tradeEnvelopeAcceptedOnNetwork(parsed as TradeEnvelope & { network?: unknown }, null)) {
+    throw new Error('This trade message is for a different network')
+  }
   return { rumor, payload: parsed }
 }
 

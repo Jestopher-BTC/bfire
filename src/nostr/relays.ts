@@ -1,6 +1,7 @@
 import { SimplePool } from 'nostr-tools/pool'
 import type { Event as NostrEvent, Filter } from 'nostr-tools'
 import { DEFAULT_RELAYS, LISTING_KIND } from '../protocol/constants'
+import { listingAcceptedOnNetwork, listingFeedTags } from '../protocol/networkIsolation'
 import { diagLog } from '../lib/diagLog'
 import {
   assertListingFitsRelays,
@@ -521,7 +522,7 @@ export async function fetchListings(
   client: RelayClient = pool,
 ): Promise<NostrEvent[]> {
   const started = Date.now()
-  const filter: Filter = { kinds: [LISTING_KIND], '#t': ['bfire'], limit: 80 }
+  const filter: Filter = { kinds: [LISTING_KIND], '#t': listingFeedTags(), limit: 80 }
   const targets = relayTargets(relays)
   try {
     const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client)
@@ -533,7 +534,7 @@ export async function fetchListings(
       const prev = byAddr.get(key)
       if (!prev || event.created_at > prev.created_at) byAddr.set(key, event)
     }
-    const listings = [...byAddr.values()]
+    const listings = [...byAddr.values()].filter((event) => listingAcceptedOnNetwork(event))
     diagLog(
       'nostr',
       'fetchListings',
@@ -573,7 +574,7 @@ export async function fetchListing(
   const started = Date.now()
   const filter: Filter = lookup.pubkey
     ? { kinds: [LISTING_KIND], authors: [lookup.pubkey], '#d': [lookup.identifier] }
-    : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': ['bfire'] }
+    : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': listingFeedTags() }
   const targets = relayTargets(relays)
   try {
     const { events } = await queryRelays(targets, filter, timeoutMs, client)

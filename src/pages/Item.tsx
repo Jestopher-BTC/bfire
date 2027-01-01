@@ -22,6 +22,7 @@ import { isTradeFinished, tradeStatusLabel } from '../lib/tradeGuide'
 import { readHiddenTradeIds } from '../lib/storage'
 import { fetchListingByShareId } from '../nostr/relays'
 import { findListingByShareId, isListingPubkeyHex, listingImages } from '../protocol/listing'
+import { listingNetworkBlockMessage } from '../protocol/networkIsolation'
 import { computePayoff } from '../protocol/payoff'
 import { activeRelays } from '../nostr/relayList'
 import { ForfeitBeneficiary } from '../components/ForfeitBeneficiary'
@@ -135,6 +136,21 @@ export function ItemPage() {
         <h1>Listing not found</h1>
         <p className="muted">
           No relay returned this listing. Ask the seller to publish it again, then open the link once more.
+        </p>
+        <Link className="primary tap" to="/listings">
+          Back to listings
+        </Link>
+      </section>
+    )
+  }
+
+  const networkBlock = listing.sample ? null : listingNetworkBlockMessage(listing)
+  if (networkBlock) {
+    return (
+      <section className="stack">
+        <h1>{networkBlock}</h1>
+        <p className="muted">
+          This share link is for a listing on another Arkade network. It cannot be bought here.
         </p>
         <Link className="primary tap" to="/listings">
           Back to listings

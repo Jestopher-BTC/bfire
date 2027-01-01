@@ -6,6 +6,8 @@ import type { TradeRecord } from '../../state/v03/record'
 import type { Trade } from '../../protocol/v03/trade'
 import { partyKeys } from './partyKeys'
 import { useV03 } from './runtime'
+import { TradeEventTicks } from '../TradeActionProgress'
+import { v03ChatTick } from '../../lib/v03RelayAction'
 
 export function ChatPanel({ record, trade }: { record: TradeRecord; trade: Trade }) {
   const runtime = useV03()
@@ -39,7 +41,10 @@ export function ChatPanel({ record, trade }: { record: TradeRecord; trade: Trade
       <h2>Chat</h2>
       {lines.length === 0 ? <p className="muted">No messages yet.</p> : null}
       {lines.map((line) => (
-        <p key={line.id}><strong>{line.from === record.role ? 'You' : 'Them'}:</strong> {line.text}</p>
+        <p key={line.id}>
+          <strong>{line.from === record.role ? 'You' : 'Them'}:</strong> {line.text}
+          <TradeEventTicks tick={v03ChatTick(record, line.id, line.from === record.role)} />
+        </p>
       ))}
       <label>
         Message

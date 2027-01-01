@@ -17,6 +17,7 @@ import { peerTradeKey, pendingResend } from '../protocol/tradeRuntime'
 import { isTradeControlType } from '../protocol/tradeSyncPolicy'
 import { publishedWrapsFor, rememberPublishedWraps } from '../protocol/tradeOutbox'
 import { noteWrapRelayOk, relaysMissingWrapOk, wrapRelayOkCount } from './wrapRelayAcks'
+import type { PublishRelayObserver } from '../lib/relayAction'
 import type { Listing, Session, StoredTrade } from '../types'
 import { diagLog } from '../lib/diagLog'
 
@@ -192,7 +193,13 @@ export async function publishLiveTrade(
   stored: StoredTrade,
   session: Session,
   relays: string[],
-  options?: { created?: boolean; client?: RelayClient; envelope?: TradeEnvelope; wraps?: NostrEvent[] },
+  options?: {
+    created?: boolean
+    client?: RelayClient
+    envelope?: TradeEnvelope
+    wraps?: NostrEvent[]
+    observer?: PublishRelayObserver
+  },
 ): Promise<TradeSyncPublishResult> {
   if (stored.demo || stored.trade.sandbox) {
     return { wraps: [], results: [], live: true, message: '' }
@@ -226,7 +233,7 @@ export async function publishLiveTrade(
       ? existing
       : await createTradeWraps(session, envelope, recipients, matched?.createdAt)
     if (!existing.length && matched?.rumorId) rememberPublishedWraps(matched.rumorId, wraps)
-    last = await publishPreparedWraps(wraps, relays, options?.client)
+    last = await publishPreparedWraps(wraps, relays, options?.client, options?.observer)
     published.push(...wraps)
   }
   return { ...last, wraps: published }
@@ -250,13 +257,16 @@ export async function publishPreparedWraps(
   wraps: NostrEvent[],
   relays: string[],
   client?: RelayClient,
+  observer?: PublishRelayObserver,
 ): Promise<TradeSyncPublishResult> {
   const targets = activeRelays(relays)
   const results: PublishResult[] = []
   for (const wrap of wraps) {
     const missing = relaysMissingWrapOk(wrap.id, targets)
     if (!missing.length) continue
-    const [result] = client ? await publishWraps([wrap], missing, client) : await publishWraps([wrap], missing)
+    const [result] = client
+      ? await publishWraps([wrap], missing, client, observer)
+      : await publishWraps([wrap], missing, undefined, observer)
     if (result) {
       noteWrapRelayOk(wrap.id, result.ok)
       results.push(result)

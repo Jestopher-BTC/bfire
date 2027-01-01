@@ -20,6 +20,20 @@ const publishEvent = vi.fn(async (event: NostrEvent) => ({
 const fetchListingByShareId = vi.fn(async () => null)
 const onRelayReconnect = vi.fn(() => () => {})
 
+vi.mock('../src/lib/protocolSyncLog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/lib/protocolSyncLog')>()
+  return {
+    ...actual,
+    relayConnectionSnapshot: () => [
+      { url: 'wss://relay.primal.net', connected: true, lastError: '' },
+      { url: 'wss://nos.lol', connected: true, lastError: '' },
+      { url: 'wss://relay.ditto.pub', connected: true, lastError: '' },
+      { url: 'wss://nostr.bitcoiner.social', connected: true, lastError: '' },
+      { url: 'wss://offchain.pub', connected: true, lastError: '' },
+    ],
+  }
+})
+
 vi.mock('../src/nostr/relays', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/nostr/relays')>()
   return {
@@ -68,7 +82,7 @@ describe('Buy/Sell BTC market', () => {
       </AppStateProvider>,
     )
 
-    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
+    expect(await screen.findByText('No listings yet')).toBeTruthy()
     expect(screen.queryByText(sampleListings()[0]!.title)).toBeNull()
     expect(screen.queryByText(sampleBtcOffers()[0]!.summary)).toBeNull()
   })

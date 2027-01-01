@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { listingFeedBusy, listingFeedLoadingCopy } from '../lib/listingFeed'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
@@ -21,7 +22,8 @@ import { useDistanceUnit } from '../hooks/useDistanceUnit'
 import { listingDistanceLabel, originFromLocation } from '../lib/listingProximity'
 
 export function BtcMarketPage() {
-  const { listings, refreshListings, trades, sandbox } = useAppState()
+  const { listings, listingFeed, refreshListings, trades, sandbox } = useAppState()
+  const feedBusy = listingFeed ? listingFeedBusy(listingFeed) : false
   const { location } = useUserLocation()
   const { unit } = useDistanceUnit()
   const origin = originFromLocation(location)
@@ -95,7 +97,14 @@ export function BtcMarketPage() {
         </select>
       </div>
 
-      {visible.length === 0 ? (
+      {feedBusy && listingFeed ? (
+        <p className="muted market-feed-status" role="status" aria-live="polite">
+          {listingFeedLoadingCopy(listingFeed)}
+        </p>
+      ) : null}
+      {visible.length === 0 && feedBusy ? (
+        <p className="muted">Loading Bitcoin offers from relays…</p>
+      ) : visible.length === 0 ? (
         <div className="panel empty-market stack">
           <p>No Bitcoin offers match those filters.</p>
           <Link className="primary tap" to="/btc/new">

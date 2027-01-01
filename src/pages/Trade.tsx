@@ -6,6 +6,7 @@ import { withTradeWriteLock } from '../protocol/tradeWriteLock'
 import { runLiveEscrowExclusively } from '../ark/liveEscrowRun'
 import { ProtocolSyncLog } from '../components/ProtocolSyncLog'
 import { TradeRelayIndicator } from '../components/TradeRelayIndicator'
+import { TradeActionProgress } from '../components/TradeActionProgress'
 import { roleForStoredTrade } from '../protocol/tradeSync'
 import { agreedTradeTimeoutAt, applyLocalAction, offerBodyFor } from '../protocol/tradeRuntime'
 import { sellerTopUpError } from '../protocol/payoutAdjust'
@@ -129,7 +130,7 @@ function delay(ms: number): Promise<void> {
 
 export function TradePage() {
   const { id = '' } = useParams()
-  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, republishUnackedTrade } =
+  const { trades, listings, upsertTrade, getStoredTrade, setTrade, session, markTradesRead, tradeSyncStatus, setListingStatus, customRelays, arkWallet, arkStatus, sandbox, refreshArkWallet, displayName, outboxEpoch, retryTradeDelivery, republishUnackedTrade, relayAction } =
     useAppState()
   const [offerPreviewMethod, setOfferPreviewMethod] = useState<OfferMethod | null>(null)
   const onOfferDraftChange = useCallback((draft: { method: OfferMethod | null }) => {
@@ -717,6 +718,9 @@ export function TradePage() {
           ) : null
         }
       />
+      {relayAction?.tradeId === stored.id ? (
+        <TradeActionProgress action={relayAction} onRetry={() => void retryTradeDelivery(stored.id)} />
+      ) : null}
       {timer && !finished && (!schedule || timer.runningLow) ? (
         <p className={`timer-pill ${timer.urgency}`} role="timer" aria-live="polite">
           {timer.label}
@@ -846,6 +850,8 @@ export function TradePage() {
         role={role}
         busy={busy}
         localDisplayName={displayName}
+        stored={stored}
+        localTradePubkey={session?.tradePubkey}
         onSend={(text) => void act('trade.chat', { text, msgId: randomId('msg') })}
       />
 

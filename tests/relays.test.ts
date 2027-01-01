@@ -20,7 +20,8 @@ import {
 } from '../src/protocol/listing'
 import { listingSharePath } from '../src/lib/lightning'
 import { listingPhotoFits } from '../src/lib/photo'
-import { MAX_LISTING_EVENT_BYTES, MAX_LISTING_PHOTO_BYTES } from '../src/protocol/constants'
+import { LISTING_KIND, MAX_LISTING_EVENT_BYTES, MAX_LISTING_PHOTO_BYTES } from '../src/protocol/constants'
+import { listingFeedTags } from '../src/protocol/networkIsolation'
 
 const listing = sampleListings()[0]
 const otherListing = sampleListings()[1]
@@ -506,6 +507,109 @@ describe('relay query timeouts', () => {
 
     const events = await queryEvents({ kinds: [30402] }, timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool)
     expect(events.map((item) => item.id)).toEqual([event.id])
+  })
+})
+
+describe('listing fetch observer', () => {
+  it('keeps the same subscribe call and waits for EOSE while surfacing events early', async () => {
+    const calls: Array<{ relays: string[]; filter: Filter; maxWait?: number }> = []
+    const seen: string[] = []
+    let finishEose: (() => void) | undefined
+    const pool = mockPool({
+      querySync: async () => {
+        throw new Error('querySync should not run when subscribeMany is available')
+      },
+      subscribeMany: (relays, filter, params) => {
+        calls.push({ relays, filter, maxWait: params.maxWait })
+        params.onevent?.(event)
+        params.receivedEvent?.({ url: relays[0]! }, event.id)
+        finishEose = () => params.oneose?.()
+        return { close: () => {} }
+      },
+    })
+
+    const pending = fetchListings(400, ['wss://relay.fast', 'wss://relay.slow'], pool, {
+      onEvent: (item) => seen.push(item.id),
+    })
+    await delayed(null, 20)
+    expect(seen).toEqual([event.id])
+    expect(calls).toHaveLength(1)
+    expect(calls[0]?.relays).toEqual(['wss://relay.fast', 'wss://relay.slow'])
+    expect(calls[0]?.filter).toEqual({ kinds: [LISTING_KIND], '#t': listingFeedTags(), limit: 80 })
+    expect(calls[0]?.maxWait).toBe(400)
+
+    let settled = false
+    void pending.then(() => {
+      settled = true
+    })
+    await delayed(null, 20)
+    expect(settled).toBe(false)
+
+    finishEose?.()
+    const listings = await pending
+    expect(listings).toHaveLength(1)
+    expect(listings[0]?.id).toBe(event.id)
+  })
+
+  it('reports a timeout without changing the listing filter or timeout', async () => {
+    const timeoutMs = 40
+    let settled: { timedOut: boolean; eventCount: number } | undefined
+    const pool = mockPool({
+      querySync: async () => {
+        throw new Error('querySync should not run when subscribeMany is available')
+      },
+      subscribeMany: (_relays, filter, params) => {
+        expect(filter).toEqual({ kinds: [LISTING_KIND], '#t': listingFeedTags(), limit: 80 })
+        expect(params.maxWait).toBe(timeoutMs)
+        return { close: () => {} }
+      },
+    })
+
+    const listings = await fetchListings(timeoutMs, ['wss://relay.fast', 'wss://relay.slow'], pool, {
+      onSettled: (info) => {
+        settled = info
+      },
+    })
+    expect(listings).toEqual([])
+    expect(settled?.timedOut).toBe(true)
+    expect(settled?.eventCount).toBe(0)
+  })
+
+  it('keeps publish results the same when a relay observer is attached', async () => {
+    const relays = ['wss://relay.one', 'wss://relay.two', 'wss://relay.three']
+    const seen: Array<{ relay: string; ok: boolean }> = []
+    const pool = mockPool({
+      publish: (targets) => targets.map(async (relay) => relay),
+    })
+
+    const withoutObserver = await publishEvent(event, relays, pool, 200)
+    const withObserver = await publishEvent(event, relays, pool, 200, {
+      onRelay: (relay, ok) => seen.push({ relay, ok }),
+    })
+    expect(withObserver.ok.sort()).toEqual(withoutObserver.ok.sort())
+    expect(withObserver.failed).toEqual(withoutObserver.failed)
+    expect(seen).toHaveLength(3)
+    expect(seen.every((item) => item.ok)).toBe(true)
+  })
+
+  it('keeps v0.3 publish timing when a relay observer reads each result', async () => {
+    const relays = ['wss://relay.primal.net', 'wss://relay.example', 'wss://nos.lol']
+    const seen: string[] = []
+    const pool = mockPool({
+      publish: (targets) =>
+        targets.map((relay) =>
+          relay.includes('nos.lol') ? new Promise<string>(() => {}) : delayed('ok', 20),
+        ),
+    })
+    const started = Date.now()
+    const result = await publishV03Event(event, relays, pool, 2_000, { type: 'accept' }, {
+      onRelay: (relay, ok) => {
+        if (ok) seen.push(relay)
+      },
+    })
+    expect(Date.now() - started).toBeLessThan(500)
+    expect(result.ok).toHaveLength(2)
+    expect(seen.sort()).toEqual(result.ok.sort())
   })
 })
 

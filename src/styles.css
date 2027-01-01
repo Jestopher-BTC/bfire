@@ -3628,6 +3628,77 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
 .gavin img { width: 84px; height: 100px; object-fit: cover; border-radius: 12px; }
 .gavin p { margin: 4px 0 0; }
 
+/* Relay loading and progress */
+.relay-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+.relay-status-pill.reconnecting { animation: relay-pill-pulse 1.8s ease-in-out infinite; }
+.relay-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--muted);
+}
+.relay-dot.on { background: var(--ember); }
+.relay-status-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.relay-status-list li { display: grid; gap: 2px; }
+.market-feed-status { margin: 0; }
+.listing-skeleton,
+.trade-skeleton { pointer-events: none; }
+.skeleton-block {
+  display: block;
+  height: 12px;
+  border-radius: 99px;
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, var(--ember) 12%, transparent), transparent),
+    var(--subtle);
+  background-size: 200% 100%, auto;
+  animation: lightning-skeleton 1.4s ease-in-out infinite;
+}
+.skeleton-photo { width: 100%; aspect-ratio: 4 / 3; border-radius: 16px; height: auto; }
+.skeleton-short { width: 58%; }
+.skeleton-avatar { width: 56px; height: 56px; border-radius: 16px; }
+.trade-skeletons { display: grid; gap: 8px; }
+.trade-action-progress {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+.trade-action-progress p { margin: 0; }
+.trade-action-progress.failed { border-color: color-mix(in srgb, var(--warn) 50%, var(--line)); }
+.relay-confirm-dots { display: inline-flex; gap: 6px; }
+.relay-confirm-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: var(--line);
+}
+.relay-confirm-dot.on { background: var(--ember); }
+.trade-event-ticks { margin: 4px 0 0; font-size: 12px; }
+.waiting-on-phone { margin: 0; color: var(--muted); }
+.refresh-spinning { display: inline-flex; align-items: center; }
+@keyframes relay-pill-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .relay-status-pill.reconnecting,
+  .skeleton-block { animation: none; }
+}
+
 /* v0.3 trade screens */
 .v03-banners { display: grid; gap: 8px; padding: 8px 16px 0; }
 .v03-trade, .v03-terms { max-width: 100%; }

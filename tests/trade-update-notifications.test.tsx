@@ -204,7 +204,9 @@ beforeEach(() => {
 })
 
 // A busy CI machine can need more than the default of one second.
+// Keep the test timeout above that wait so a slow notice fails as a wait, not a 5s kill.
 configure({ asyncUtilTimeout: 5_000 })
+vi.setConfig({ testTimeout: 15_000 })
 
 afterEach(() => {
   cleanup()
@@ -245,6 +247,9 @@ describe('trade update notifications', () => {
       msgId: 'msg_renotify_1',
     })
     await deliver(buyerSession, session.tradePubkey!, first.event.envelope)
+    await waitFor(() => {
+      expect(screen.getByTestId('toast').textContent).toBe('Trade update|trade_notify_renotify')
+    })
     await waitFor(() => expect(shownNotifications).toHaveLength(1))
 
     const second = applyLocalAction(first.stored, buyerSession, 'buyer', 'trade.chat', {

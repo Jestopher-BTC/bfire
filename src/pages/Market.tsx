@@ -1,6 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
+import { ListingSkeletons } from '../components/ListingSkeletons'
+import { listingFeedBusy, listingFeedLoadingCopy } from '../lib/listingFeed'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingPathFromShareInput, listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
@@ -29,7 +31,8 @@ import { formatRadius, nextBrowseRadiusKm } from '../lib/distanceUnits'
 import type { FulfillmentKind } from '../types'
 
 export function MarketPage() {
-  const { listings, refreshListings, trades } = useAppState()
+  const { listings, listingFeed, refreshListings, trades } = useAppState()
+  const feedBusy = listingFeed ? listingFeedBusy(listingFeed) : false
   const { prefs, location, setRadiusKm, setScope } = useUserLocation()
   const { unit } = useDistanceUnit()
   const navigate = useNavigate()
@@ -214,7 +217,14 @@ export function MarketPage() {
           </div>
         ) : null}
         {view === 'map' ? <MeetupMap listings={visible} center={origin ?? undefined} radiusKm={nearbyOn ? prefs.radiusKm : null} height={260} /> : null}
-        {visible.length === 0 ? (
+        {feedBusy && listingFeed ? (
+          <p className="muted market-feed-status" role="status" aria-live="polite" data-market-feed-status="true">
+            {listingFeedLoadingCopy(listingFeed)}
+          </p>
+        ) : null}
+        {visible.length === 0 && feedBusy ? (
+          <ListingSkeletons />
+        ) : visible.length === 0 ? (
           query ? (
             <div className="panel empty-market stack">
               <p>No listings match that search. Try another word, or list something of your own.</p>
@@ -241,8 +251,8 @@ export function MarketPage() {
               </div>
             </div>
           ) : (
-            <div className="panel empty-market stack">
-              <p>The market is quiet right now. When someone lists an item, it will show up here.</p>
+            <div className="panel empty-market stack" data-market-empty="true">
+              <p>No listings yet</p>
               <Link className="primary tap" to="/sell">
                 Sell something
               </Link>

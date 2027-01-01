@@ -2,7 +2,10 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { formatChatWhen } from '../lib/format'
 import { chatLedgerEvents, partyHandle } from '../lib/tradeLedger'
 import { isTradeFinished, tradeChatStarted } from '../lib/tradeGuide'
-import type { Role, TradeState } from '../types'
+import { TradeEventTicks } from './TradeActionProgress'
+import { tradeDeliveryFor } from '../protocol/tradeOutbox'
+import { tradeEventTick } from '../lib/relayAction'
+import type { Role, StoredTrade, TradeState } from '../types'
 
 type StreamItem =
   | { kind: 'event'; id: string; at: number; label: string; seq?: number }
@@ -24,17 +27,36 @@ function withLocalDisplayName(trade: TradeState, role: Role, localDisplayName?: 
   return trade
 }
 
+function tickForSeq(
+  stored: StoredTrade | undefined,
+  localTradePubkey: string | undefined,
+  seq: number | undefined,
+): 'sent' | 'seen' | null {
+  if (!stored || stored.demo || stored.trade.sandbox || !localTradePubkey || seq == null) return null
+  const mine = (stored.events ?? []).find(
+    (event) => event.authorTradePubkey === localTradePubkey && event.envelope.seq === seq,
+  )
+  if (!mine) return null
+  const delivery = tradeDeliveryFor(mine.rumorId)
+  const delivered = !delivery || delivery.status === 'delivered' || delivery.okCount > 0
+  return tradeEventTick(stored, localTradePubkey, mine.rumorId, delivered)
+}
+
 export function TradeChat({
   trade,
   role,
   busy = false,
   localDisplayName,
+  stored,
+  localTradePubkey,
   onSend,
 }: {
   trade: TradeState
   role: Role
   busy?: boolean
   localDisplayName?: string
+  stored?: StoredTrade
+  localTradePubkey?: string
   onSend?: (text: string) => void
 }) {
   const [draft, setDraft] = useState('')
@@ -84,6 +106,7 @@ export function TradeChat({
                 return (
                   <li key={item.id} className="chat-event">
                     — {item.label} —
+                    <TradeEventTicks tick={tickForSeq(stored, localTradePubkey, item.seq)} />
                   </li>
                 )
               }
@@ -95,6 +118,7 @@ export function TradeChat({
                     <span className="muted">{formatChatWhen(item.at)}</span>
                   </p>
                   <p>{item.text}</p>
+                  {mine ? <TradeEventTicks tick={tickForSeq(stored, localTradePubkey, item.seq)} /> : null}
                 </li>
               )
             })}

@@ -24,6 +24,20 @@ const publishEvent = vi.fn(async (event: NostrEvent) => ({
 const fetchListingByShareId = vi.fn(async () => null)
 const onRelayReconnect = vi.fn(() => () => {})
 
+vi.mock('../src/lib/protocolSyncLog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/lib/protocolSyncLog')>()
+  return {
+    ...actual,
+    relayConnectionSnapshot: () => [
+      { url: 'wss://relay.primal.net', connected: true, lastError: '' },
+      { url: 'wss://nos.lol', connected: true, lastError: '' },
+      { url: 'wss://relay.ditto.pub', connected: true, lastError: '' },
+      { url: 'wss://nostr.bitcoiner.social', connected: true, lastError: '' },
+      { url: 'wss://offchain.pub', connected: true, lastError: '' },
+    ],
+  }
+})
+
 vi.mock('../src/nostr/relays', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/nostr/relays')>()
   return {
@@ -92,7 +106,7 @@ describe('Market sample listings by mode', () => {
     localStorage.setItem('bfire:sandbox', JSON.stringify(false))
     renderMarket()
 
-    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
+    expect(await screen.findByText('No listings yet')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Sell something' })).toBeTruthy()
     expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
   })
@@ -101,7 +115,7 @@ describe('Market sample listings by mode', () => {
     localStorage.setItem('bfire:sandbox', JSON.stringify(true))
     renderMarket()
 
-    expect(await screen.findByText('The market is quiet right now. When someone lists an item, it will show up here.')).toBeTruthy()
+    expect(await screen.findByText('No listings yet')).toBeTruthy()
     expect(screen.queryByText(SAMPLE_TITLE)).toBeNull()
     expect(screen.queryByText('Wagon wheel')).toBeNull()
   })

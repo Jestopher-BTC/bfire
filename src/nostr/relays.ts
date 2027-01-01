@@ -11,6 +11,9 @@ import {
 } from '../protocol/listing'
 import { activeRelays } from './relayList'
 import { shouldResetDisconnectedPool } from './relayStatus'
+import { noteRelaySync } from './relaySync'
+import type { ListingFetchObserver } from '../lib/listingFeed'
+import type { PublishRelayObserver } from '../lib/relayAction'
 import type { Listing } from '../types'
 
 const CONNECTION_WAIT_MS = 8_000
@@ -70,6 +73,7 @@ function relayErrorKey(url: string): string {
 
 function noteRelaySuccess(url: string): void {
   relayErrors.delete(relayErrorKey(url))
+  noteRelaySync(url)
 }
 
 function noteRelayFailure(url: string, error = 'connection failed'): void {
@@ -260,6 +264,8 @@ export interface RelaySubscribeParams {
   onevent?: (event: NostrEvent) => void
   oneose?: () => void
   onclose?: (reasons: { url: string; reason: string }[]) => void
+  /** Observational: fires when a relay delivers an event. Does not change the query. */
+  receivedEvent?: (relay: { url: string }, id: string) => void
 }
 
 export interface RelayClient {
@@ -417,12 +423,22 @@ async function queryRelaysViaSubscribe(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient & { subscribeMany: NonNullable<RelayClient['subscribeMany']> },
+  observer?: ListingFetchObserver,
 ): Promise<QueryRelaysResult> {
   return new Promise((resolve, reject) => {
     const byId = new Map<string, NostrEvent>()
+    const answered = new Set<string>()
     let settled = false
     let sub: RelaySubscription | undefined
     let graceTimer: ReturnType<typeof setTimeout> | undefined
+
+    const noteAnswered = (url: string) => {
+      const key = url.replace(/\/+$/, '')
+      if (!key || answered.has(key)) return
+      answered.add(key)
+      noteRelaySync(url)
+      observer?.onAnswered?.(answered.size, targets.length)
+    }
 
     const finish = (timedOut: boolean) => {
       if (settled) return
@@ -435,6 +451,7 @@ async function queryRelaysViaSubscribe(
       } catch {
         // Closing a finished query subscription is best-effort.
       }
+      if (!timedOut) observer?.onAnswered?.(targets.length, targets.length)
       resolve({ events: [...byId.values()], timedOut })
     }
 
@@ -452,9 +469,17 @@ async function queryRelaysViaSubscribe(
         onevent: (event) => {
           if (!event?.id || byId.has(event.id)) return
           byId.set(event.id, event)
+          observer?.onEvent?.(event)
         },
         oneose: () => finish(false),
         onclose: () => finish(byId.size === 0),
+        ...(observer
+          ? {
+              receivedEvent: (relay: { url: string }) => {
+                noteAnswered(relay.url)
+              },
+            }
+          : {}),
       })
     } catch (error) {
       if (settled) return
@@ -478,10 +503,11 @@ async function queryRelaysOnce(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient,
+  observer?: ListingFetchObserver,
 ): Promise<QueryRelaysResult> {
   if (hasSubscribeMany(client)) {
     try {
-      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client)
+      return await queryRelaysViaSubscribe(targets, filter, timeoutMs, client, observer)
     } catch {
       // Fall through to querySync when a subscribe-capable client still fails to open.
     }
@@ -494,17 +520,18 @@ async function queryRelays(
   filter: Filter,
   timeoutMs: number,
   client: RelayClient,
+  observer?: ListingFetchObserver,
 ): Promise<QueryRelaysResult> {
   if (targets.length === 0) return { events: [], timedOut: false }
   inFlightQueries += 1
   const usingSharedPool = isSharedPoolClient(client)
   let seenGeneration = relayGeneration
   try {
-    let result = await queryRelaysOnce(targets, filter, timeoutMs, usingSharedPool ? pool : client)
+    let result = await queryRelaysOnce(targets, filter, timeoutMs, usingSharedPool ? pool : client, observer)
     // A reset closes the old socket. Re-issue on the new pool instead of treating that empty close as final.
     for (let attempt = 0; usingSharedPool && attempt < 3 && relayGeneration !== seenGeneration; attempt += 1) {
       seenGeneration = relayGeneration
-      const retry = await queryRelaysOnce(targets, filter, timeoutMs, pool)
+      const retry = await queryRelaysOnce(targets, filter, timeoutMs, pool, observer)
       result = {
         events: dedupeEvents([...result.events, ...retry.events]),
         timedOut: retry.timedOut && result.events.length === 0 && retry.events.length === 0,
@@ -520,12 +547,13 @@ export async function fetchListings(
   timeoutMs = LISTING_FEED_TIMEOUT_MS,
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
+  observer?: ListingFetchObserver,
 ): Promise<NostrEvent[]> {
   const started = Date.now()
   const filter: Filter = { kinds: [LISTING_KIND], '#t': listingFeedTags(), limit: 80 }
   const targets = relayTargets(relays)
   try {
-    const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client)
+    const { events, timedOut } = await queryRelays(targets, filter, timeoutMs, client, observer)
     const byAddr = new Map<string, NostrEvent>()
     for (const event of events) {
       const d = event.tags.find((t) => t[0] === 'd')?.[1]
@@ -546,6 +574,12 @@ export async function fetchListings(
       },
       timedOut && listings.length === 0 ? 'warn' : 'info',
     )
+    observer?.onSettled?.({
+      timedOut,
+      eventCount: listings.length,
+      answered: targets.length,
+      total: targets.length,
+    })
     return listings
   } catch (error) {
     diagLog(
@@ -560,6 +594,7 @@ export async function fetchListings(
       },
       'warn',
     )
+    observer?.onSettled?.({ timedOut: true, eventCount: 0, answered: 0, total: targets.length })
     return []
   }
 }
@@ -621,6 +656,7 @@ export async function publishEvent(
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
   timeoutMs = PUBLISH_WAIT_MS,
+  observer?: PublishRelayObserver,
 ): Promise<PublishResult> {
   const started = Date.now()
   if (event.kind === LISTING_KIND) assertListingFitsRelays(event)
@@ -688,6 +724,8 @@ export async function publishEvent(
           if (!pending.has(relay)) return
           pending.delete(relay)
           ok.push(relay)
+          noteRelaySync(relay)
+          observer?.onRelay?.(relay, true)
           settleIfReady()
         },
         (error: unknown) => {
@@ -695,6 +733,7 @@ export async function publishEvent(
           pending.delete(relay)
           failed.push(relay)
           reasons[relay] = reasonOf(error)
+          observer?.onRelay?.(relay, false)
           settleIfReady()
         },
       )
@@ -747,8 +786,9 @@ export async function publishWraps(
   wraps: NostrEvent[],
   relays: string[] = DEFAULT_RELAYS,
   client: RelayClient = pool,
+  observer?: PublishRelayObserver,
 ): Promise<PublishResult[]> {
-  return Promise.all(wraps.map((wrap) => publishEvent(wrap, relays, client)))
+  return Promise.all(wraps.map((wrap) => publishEvent(wrap, relays, client, PUBLISH_WAIT_MS, observer)))
 }
 
 export async function queryEvents(

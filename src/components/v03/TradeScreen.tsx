@@ -20,6 +20,7 @@ import {
   viewerCopy,
   viewerStateOf,
 } from './words'
+import { WaitingOnPhone } from '../WaitingOnPhone'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import type { Place } from '../../state/v03/record'
@@ -137,6 +138,7 @@ function TradeBody({
       <p className="kicker">v0.3 trade · {record.role}</p>
       <h1>{listingTitle(record.listing)}</h1>
       <p data-v03-status="true">{copy.status}</p>
+      <WaitingOnPhone show={copy.status.startsWith('Waiting for the ')} />
       {record.role === 'seller' && trade.state === 'offered' ? (
         <SellerAccept onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
       ) : null}

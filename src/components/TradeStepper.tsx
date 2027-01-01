@@ -11,8 +11,10 @@ import {
   isTradeFinished,
   otherRole,
   tradeHasLockedSats,
+  waitingOnRole,
   whoseTurnLabel,
 } from '../lib/tradeGuide'
+import { WaitingOnPhone } from './WaitingOnPhone'
 import {
   discountDeltaFromSplit,
   extraToSellerFromSplit,
@@ -598,6 +600,7 @@ export function TradeStepper({
             </p>
           ) : null}
           <h2 className="whose-turn">{turn}</h2>
+          <WaitingOnPhone show={waitingOnRole(trade, role) === otherRole(role)} />
           {schedule && !pendingMine && !pendingTheirsCancel && !pendingTheirsSplit ? (
             <StepSchedule schedule={schedule} role={role} />
           ) : null}

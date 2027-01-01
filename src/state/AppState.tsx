@@ -19,6 +19,12 @@ import {
 } from '../nostr/auth'
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
+import { relayConnectionSnapshot } from '../lib/protocolSyncLog'
+import {
+  nextListingRetryDelayMs,
+  type ListingFeedStatus,
+} from '../lib/listingFeed'
+import { isTrackedTradeAction, type RelayActionStatus } from '../lib/relayAction'
 import { listingFromEvent, listingPublishedStatus } from '../protocol/listing'
 import {
   listingAcceptedOnNetwork,
@@ -147,6 +153,7 @@ interface AppStateValue {
   session: Session | null
   setSession: (session: Session | null) => void
   listings: Listing[]
+  listingFeed: ListingFeedStatus
   refreshListings: () => Promise<void>
   addLocalListing: (listing: Listing) => void
   markListingSold: (listing: Listing, options?: { localOnly?: boolean }) => Promise<Listing>
@@ -164,6 +171,9 @@ interface AppStateValue {
   markTradesRead: (tradeId?: string) => void
   refreshTradeSync: () => Promise<void>
   tradeSyncStatus: string
+  tradeSyncing: boolean
+  lastTradeSyncAt: number | null
+  relayAction: RelayActionStatus | null
   outboxEpoch: number
   retryTradeDelivery: (tradeId: string) => Promise<void>
   republishUnackedTrade: (tradeId: string) => Promise<void>
@@ -274,6 +284,18 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [arkOpening, setArkOpening] = useState(false)
   const [unreadTradeIds, setUnreadTradeIds] = useState<string[]>(() => loadJson<string[]>(STORAGE_KEYS.unreadTrades, []))
   const [tradeSyncStatus, setTradeSyncStatus] = useState('')
+  const [tradeSyncing, setTradeSyncing] = useState(false)
+  const [lastTradeSyncAt, setLastTradeSyncAt] = useState<number | null>(null)
+  const [relayAction, setRelayAction] = useState<RelayActionStatus | null>(null)
+  const [listingFeed, setListingFeed] = useState<ListingFeedStatus>({
+    phase: 'loading',
+    answered: 0,
+    total: activeRelays([]).length,
+  })
+  const listingFetchGen = useRef(0)
+  const listingRetryStep = useRef(0)
+  const listingRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const refreshListingsRef = useRef<() => Promise<void>>(async () => {})
   const [outboxEpoch, setOutboxEpoch] = useState(0)
   const [tradeToast, setTradeToast] = useState<TradeToast | null>(null)
   const tradesRef = useRef(trades)
@@ -533,9 +555,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     replayPendingListingWraps()
   }, [listings, replayPendingListingWraps])
 
-  const refreshListings = useCallback(async () => {
-    const remote = await fetchListings(undefined, activeRelays(customRelays))
-    const parsed = remote
+  const applyRemoteListings = useCallback((events: import('nostr-tools').Event[]) => {
+    const parsed = events
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))
       .filter((item) => listingAcceptedOnNetwork(item))
@@ -545,10 +566,67 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     listingsRef.current = merged
     setListings(merged)
     replayPendingListingWraps()
-  }, [customRelays, replayPendingListingWraps])
+    return parsed
+  }, [replayPendingListingWraps])
+
+  const refreshListings = useCallback(async () => {
+    const gen = listingFetchGen.current + 1
+    listingFetchGen.current = gen
+    if (listingRetryTimer.current) {
+      clearTimeout(listingRetryTimer.current)
+      listingRetryTimer.current = null
+    }
+    const targets = activeRelays(customRelays)
+    setListingFeed({
+      phase: listingRetryStep.current > 0 ? 'retrying' : 'loading',
+      answered: 0,
+      total: targets.length,
+    })
+    const partial: import('nostr-tools').Event[] = []
+    const settled: { current: { timedOut: boolean; eventCount: number } | null } = { current: null }
+    const remote = await fetchListings(undefined, targets, undefined, {
+      onEvent: (event) => {
+        if (listingFetchGen.current !== gen) return
+        if (partial.some((item) => item.id === event.id)) return
+        partial.push(event)
+        applyRemoteListings(partial)
+      },
+      onAnswered: (answered, total) => {
+        if (listingFetchGen.current !== gen) return
+        setListingFeed((prev) => ({ ...prev, answered, total }))
+      },
+      onSettled: (info) => {
+        settled.current = info
+      },
+    })
+    if (listingFetchGen.current !== gen) return
+    const timedOut = settled.current?.timedOut === true
+    const unreachable = relayConnectionSnapshot(targets).every((relay) => !relay.connected)
+    if ((timedOut || unreachable) && remote.length === 0) {
+      setListingFeed({ phase: 'retrying', answered: targets.length, total: targets.length })
+      const delay = nextListingRetryDelayMs(listingRetryStep.current)
+      listingRetryStep.current += 1
+      listingRetryTimer.current = setTimeout(() => {
+        void refreshListingsRef.current()
+      }, delay)
+      return
+    }
+    listingRetryStep.current = 0
+    applyRemoteListings(remote)
+    setListingFeed({ phase: 'ready', answered: targets.length, total: targets.length })
+  }, [applyRemoteListings, customRelays])
+
+  refreshListingsRef.current = refreshListings
 
   useEffect(() => {
     void refreshListings()
+    return () => {
+      listingFetchGen.current += 1
+      if (listingRetryTimer.current) {
+        clearTimeout(listingRetryTimer.current)
+        listingRetryTimer.current = null
+      }
+    }
   }, [refreshListings])
 
   const addLocalListing = useCallback((listing: Listing) => {
@@ -765,12 +843,41 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             seq: event.envelope.seq,
           })
           setOutboxEpoch((value) => value + 1)
+          const relayTotal = activeRelays(customRelaysRef.current).length
+          const trackAction = isTrackedTradeAction(event.envelope.type)
+          const confirmed = new Set<string>()
+          if (trackAction) {
+            setRelayAction({
+              tradeId: stored.id,
+              type: event.envelope.type,
+              rumorId: event.rumorId,
+              ok: 0,
+              total: relayTotal,
+              phase: 'sending',
+            })
+          }
           try {
             const storedWraps = publishedWrapsFor(event.rumorId)
             const result = await publishLiveTrade(stored, currentSession, customRelaysRef.current, {
               created,
               envelope: event.envelope,
               wraps: storedWraps.length ? storedWraps : undefined,
+              observer: trackAction
+                ? {
+                    onRelay: (relay, ok) => {
+                      if (!ok) return
+                      confirmed.add(relay.replace(/\/+$/, ''))
+                      setRelayAction({
+                        tradeId: stored.id,
+                        type: event.envelope.type,
+                        rumorId: event.rumorId,
+                        ok: confirmed.size,
+                        total: relayTotal,
+                        phase: 'sending',
+                      })
+                    },
+                  }
+                : undefined,
             })
             if (!storedWraps.length && result.wraps.length) rememberPublishedWraps(event.rumorId, result.wraps)
             const sessionOk = result.wraps.reduce((count, wrap) => Math.max(count, wrapRelayOkCount(wrap.id)), 0)
@@ -782,11 +889,31 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
             )
             markTradeDeliveryResult(event.rumorId, { okCount, relayCount })
             setOutboxEpoch((value) => value + 1)
+            if (trackAction) {
+              setRelayAction({
+                tradeId: stored.id,
+                type: event.envelope.type,
+                rumorId: event.rumorId,
+                ok: okCount,
+                total: relayCount || relayTotal,
+                phase: okCount > 0 ? 'sent' : 'failed',
+              })
+            }
             if (okCount > 0) policy.markPublished(event.rumorId)
             if (result.message) setTradeSyncStatus(result.message)
           } catch (error) {
             markTradeDeliveryResult(event.rumorId, { okCount: 0, relayCount: 0 })
             setOutboxEpoch((value) => value + 1)
+            if (trackAction) {
+              setRelayAction({
+                tradeId: stored.id,
+                type: event.envelope.type,
+                rumorId: event.rumorId,
+                ok: 0,
+                total: relayTotal,
+                phase: 'failed',
+              })
+            }
             throw error
           } finally {
             policy.endSend(event.rumorId)
@@ -1333,6 +1460,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     if (!currentSession || sandboxRef.current) return
     if (!currentSession.tradePubkey || !currentSession.tradeSecretHex) return
     setTradeSyncStatus('Checking relays for trade updates…')
+    setTradeSyncing(true)
     try {
       await catchUpTradeWraps()
       if (currentSession.tradePubkey) {
@@ -1375,8 +1503,12 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         await catchUpTradeWraps()
       }
       setTradeSyncStatus((prev) => (prev === 'Checking relays for trade updates…' ? '' : prev))
+      setLastTradeSyncAt(Date.now())
     } catch (error) {
       setTradeSyncStatus(error instanceof Error ? error.message : 'Could not refresh trades from relays.')
+      setLastTradeSyncAt(Date.now())
+    } finally {
+      setTradeSyncing(false)
     }
   }, [catchUpTradeWraps, publishTradeEvents, upsertTrade])
 
@@ -1653,6 +1785,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       session,
       setSession: persistSession,
       listings,
+      listingFeed,
       refreshListings,
       addLocalListing,
       markListingSold,
@@ -1670,6 +1803,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markTradesRead,
       refreshTradeSync,
       tradeSyncStatus,
+      tradeSyncing,
+      lastTradeSyncAt,
+      relayAction,
       outboxEpoch,
       retryTradeDelivery,
       republishUnackedTrade,
@@ -1722,6 +1858,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       session,
       persistSession,
       listings,
+      listingFeed,
       refreshListings,
       addLocalListing,
       markListingSold,
@@ -1737,6 +1874,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       markTradesRead,
       refreshTradeSync,
       tradeSyncStatus,
+      tradeSyncing,
+      lastTradeSyncAt,
+      relayAction,
       outboxEpoch,
       retryTradeDelivery,
       republishUnackedTrade,

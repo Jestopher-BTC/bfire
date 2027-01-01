@@ -13,9 +13,11 @@ import { sampleListings } from '../sandbox/samples'
 import { shouldPersistLiveTrade } from '../lib/tradeVisibility'
 import type { StoredTrade } from '../types'
 import { LazyV03TradesList } from '../components/v03/LazyBits'
+import { TradeSkeletons } from '../components/ListingSkeletons'
+import { checkedAgoLabel } from '../lib/listingFeed'
 
 export function TradesPage() {
-  const { trades, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus } = useAppState()
+  const { trades, startTrade, sandbox, session, markTradesRead, refreshTradeSync, tradeSyncStatus, tradeSyncing, lastTradeSyncAt } = useAppState()
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [busy, setBusy] = useState(false)
@@ -76,19 +78,31 @@ export function TradesPage() {
         {!sandbox ? (
           <button
             type="button"
-            className="quiet-link tap"
-            disabled={refreshing}
+            className={refreshing || tradeSyncing ? 'quiet-link tap refresh-spinning' : 'quiet-link tap'}
+            disabled={refreshing || tradeSyncing}
             onClick={() => {
               setRefreshing(true)
               void refreshTradeSync().finally(() => setRefreshing(false))
             }}
           >
-            {refreshing ? 'Refreshing…' : 'Refresh'}
+            {refreshing || tradeSyncing ? (
+              <>
+                <span className="lightning-spinner lightning-spinner-inline" aria-hidden="true" />
+                Refreshing…
+              </>
+            ) : (
+              'Refresh'
+            )}
           </button>
         ) : null}
       </div>
       <SaveAccountCard />
       {tradeSyncStatus && !sandbox ? <p className="muted">{tradeSyncStatus}</p> : null}
+      {!sandbox && lastTradeSyncAt ? (
+        <p className="muted trades-checked" data-trades-checked="true">
+          {checkedAgoLabel(lastTradeSyncAt, now * 1000)}
+        </p>
+      ) : null}
       <LazyV03TradesList />
 
       {mine.length ? (
@@ -132,7 +146,9 @@ export function TradesPage() {
         </section>
       ) : null}
 
-      {mine.length + theirs.length === 0 ? (
+      {mine.length + theirs.length === 0 && Boolean(tradeSyncing) ? (
+        <TradeSkeletons />
+      ) : mine.length + theirs.length === 0 ? (
         <article className="empty-state">
           <h2>No trades yet</h2>
           <p>When someone makes an offer on your item, it shows up here.</p>

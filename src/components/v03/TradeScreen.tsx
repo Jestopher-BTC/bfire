@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom'
 import { applyAmend } from '../../protocol/v03/agreement'
 import { lockBlocker } from '../../protocol/v03/consent'
 import { bondEscrow1, bondParams, DUST_SATS } from '../../ark/bondEscrow1/terms'
+import { matchedBuyerDeposit, maxPriceIncreaseSats, originalBuyerDepositOf, priceIncreaseCapError } from './amendPrice'
 import { TradeConfirmModal } from '../TradeConfirmModal'
 import { TermsCard } from './TermsCard'
 import { ChatPanel } from './ChatPanel'
@@ -16,6 +17,9 @@ import {
   allocationWords,
   amendChangeWords,
   amendOverCapWords,
+  amendPreviewWords,
+  amendPriceHelpWords,
+  buyerAutoFullRefund,
   earlyPayoutHelpWords,
   faultWords,
   releasePreviewWords,
@@ -337,17 +341,62 @@ function LockedActions({
   const agreement = trade.agreement!
   const refund = bondEscrow1.refund(agreement)
   const release = bondEscrow1.release(agreement)
+  const params = bondParams(agreement)
+  const [depositEdited, setDepositEdited] = useState(false)
+  const previewPrice = amendPrice ? Number(amendPrice) : null
+  const previewDeposit = amendDeposit
+    ? Number(amendDeposit)
+    : previewPrice !== null && Number.isSafeInteger(previewPrice)
+      ? matchedBuyerDeposit(agreement.price, params.buyerDeposit, previewPrice)
+      : null
+  const showPreview = previewPrice !== null && previewDeposit !== null && Number.isSafeInteger(previewPrice) && Number.isSafeInteger(previewDeposit)
+
+  function onPriceChange(value: string) {
+    setAmendPrice(value)
+    if (depositEdited) return
+    const nextPrice = Number(value)
+    if (value !== '' && Number.isSafeInteger(nextPrice) && nextPrice > 0) {
+      setAmendDeposit(String(matchedBuyerDeposit(agreement.price, params.buyerDeposit, nextPrice)))
+    } else if (value === '') {
+      setAmendDeposit('')
+    }
+  }
 
   const canAddFunds = summary.topUpSupported === true
-  const maxMove = Math.max(0, bondParams(agreement).buyerDeposit - DUST_SATS)
+  const maxMove = maxPriceIncreaseSats({
+    originalBuyerDeposit: originalBuyerDepositOf(summary),
+    buyerDeposit: params.buyerDeposit,
+    price: agreement.price,
+  })
+
+  function showOverCap(topUpHint: number) {
+    setOverCap(true)
+    setAmendError(amendOverCapWords({ role: record.role, maxMove, canAddFunds }))
+    if (canAddFunds && topUpHint >= DUST_SATS) setTopUpAmount(String(topUpHint))
+  }
 
   function proposeAmend() {
     setAmendError('')
     setOverCap(false)
-    const params = bondParams(agreement)
+    const nextPrice = amendPrice ? Number(amendPrice) : agreement.price
+    const nextDeposit = amendDeposit
+      ? Number(amendDeposit)
+      : amendPrice
+        ? matchedBuyerDeposit(agreement.price, params.buyerDeposit, nextPrice)
+        : params.buyerDeposit
+    const capError = priceIncreaseCapError({
+      originalBuyerDeposit: originalBuyerDepositOf(summary),
+      buyerDeposit: params.buyerDeposit,
+      price: agreement.price,
+      newPrice: nextPrice,
+    })
+    if (capError) {
+      showOverCap(Math.max(0, nextPrice - agreement.price))
+      return
+    }
     const amend: Amend = { params: {} }
-    if (amendPrice) amend.price = Number(amendPrice)
-    if (amendDeposit) amend.params = { ...amend.params, buyerDeposit: Number(amendDeposit) }
+    if (amendPrice) amend.price = nextPrice
+    if (amendDeposit || amendPrice) amend.params = { ...amend.params, buyerDeposit: nextDeposit }
     if (advanceTotal) amend.params = { ...amend.params, advance: Number(advanceTotal) }
     if (deadlineHours) amend.params = { ...amend.params, deadline: params.deadline + Number(deadlineHours) * 3600 }
     const next = applyAmend(agreement, amend, trade.profile)
@@ -355,9 +404,7 @@ function LockedActions({
       const nextPrice = amend.price ?? agreement.price
       const nextDeposit = (amend.params as { buyerDeposit?: number } | undefined)?.buyerDeposit ?? params.buyerDeposit
       if (nextPrice + nextDeposit > agreement.price + params.buyerDeposit) {
-        setOverCap(true)
-        setAmendError(amendOverCapWords({ role: record.role, maxMove, canAddFunds }))
-        if (canAddFunds) setTopUpAmount(String(nextPrice + nextDeposit - agreement.price - params.buyerDeposit))
+        showOverCap(nextPrice + nextDeposit - agreement.price - params.buyerDeposit)
         return
       }
       setAmendError(next.error)
@@ -411,11 +458,16 @@ function LockedActions({
       </button>
       <article className="panel stack">
         <h2>Change the terms</h2>
+        <p className="muted" data-v03-amend-help="true">{amendPriceHelpWords(record.role)}</p>
         <p className="muted">{earlyPayoutHelpWords(record.role, DUST_SATS)}</p>
-        <label>New price in sats<input inputMode="numeric" value={amendPrice} onChange={(event) => setAmendPrice(event.target.value)} /></label>
-        <label>{record.role === 'buyer' ? 'New deposit in sats' : 'New buyer deposit in sats'}<input inputMode="numeric" value={amendDeposit} onChange={(event) => setAmendDeposit(event.target.value)} /></label>
+        <label>New price in sats<input inputMode="numeric" value={amendPrice} onChange={(event) => onPriceChange(event.target.value)} /></label>
+        <label>{record.role === 'buyer' ? 'New deposit in sats' : 'New buyer deposit in sats'}<input inputMode="numeric" value={amendDeposit} onChange={(event) => {
+          setDepositEdited(event.target.value !== '')
+          setAmendDeposit(event.target.value)
+        }} /></label>
         <label>New early payout total in sats<input inputMode="numeric" value={advanceTotal} onChange={(event) => setAdvanceTotal(event.target.value)} /></label>
         <label>Add hours to the deadline<input inputMode="numeric" value={deadlineHours} onChange={(event) => setDeadlineHours(event.target.value)} /></label>
+        {showPreview ? <p data-v03-amend-preview="true">{amendPreviewWords(record.role, previewPrice, previewDeposit)}</p> : null}
         <button type="button" className="ghost tap" onClick={proposeAmend}>Review this change</button>
         {amendError ? <p className="error">{amendError}</p> : null}
         {overCap && canAddFunds ? (
@@ -474,23 +526,27 @@ function ProposalCard({
   const topUp = proposal.action.kind === 'amend' ? proposal.action.topUp : undefined
   const buyer = summary.record.role === 'buyer'
   const sellerSigned = topUp ? sellerSignedTopUp(summary, proposal) : false
+  const autoRefund = buyerAutoFullRefund(summary.record.role, viewerStateOf(summary), proposal)
   return (
     <article className="panel stack" data-v03-proposal={proposal.id}>
       <h2>{mine ? 'Your proposal' : 'A proposal for you'}</h2>
       <p>{proposalWords(proposal, summary)}</p>
-      {!mine && !proposal.approved ? (
+      {!mine && !proposal.approved && !autoRefund ? (
         <>
           <button type="button" className="primary tap" data-v03-approve-proposal="true" onClick={onApprove}>Review and approve</button>
           <button type="button" className="ghost tap" onClick={onReject}>Reject</button>
         </>
       ) : null}
+      {autoRefund && !proposal.approved ? <p className="muted">The seller refunded you in full. No action needed.</p> : null}
       {topUp && buyer && sellerSigned && (proposal.approved || proposal.from === 'buyer') ? (
         <button type="button" className="primary tap" data-v03-complete-topup="true" onClick={onComplete}>Complete the top-up</button>
       ) : null}
       {topUp && buyer && topUpCoinsListed(summary, proposal) ? (
         <button type="button" className="ghost tap" data-v03-withdraw-topup="true" onClick={onWithdraw}>Cancel this top-up</button>
       ) : null}
-      {proposal.approved && !topUp ? <p className="muted">Approved. Waiting for the contract.</p> : null}
+      {proposal.approved && !topUp ? (
+        <p className="muted">{autoRefund ? 'Full refund on its way. No action needed.' : 'Approved. Waiting for the contract.'}</p>
+      ) : null}
       {proposal.approved && topUp && !sellerSigned ? <p className="muted">Approved. Waiting for the top-up signatures.</p> : null}
     </article>
   )
@@ -548,5 +604,6 @@ function proposalWords(proposal: Proposal, summary: TradeSummary): string {
       change: null,
     })} Current total locked: ${beforeTotal} sats. ${releasePreviewWords(summary.record.role, view.release)}`
   }
-  return `This change continues the trade. ${releasePreviewWords(summary.record.role, view.release)}${paidNow ? ` Early payout now: ${paidNow} sats. A later refund does not return that payout.` : ''}`
+  const preview = amendPreviewWords(summary.record.role, next.price, bondParams(next).buyerDeposit)
+  return `This change continues the trade. ${preview}. ${releasePreviewWords(summary.record.role, view.release)}${paidNow ? ` Early payout now: ${paidNow} sats. A later refund does not return that payout.` : ''}`
 }

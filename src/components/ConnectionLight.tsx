@@ -60,8 +60,9 @@ export function ConnectionLight() {
   const relays = sandbox ? [] : relayConnectionSnapshot(customRelays).map((relay) => ({ ...relay, connected: online && relay.connected }))
   const connected = relays.filter((relay) => relay.connected).length
   useEffect(() => {
-    setLostAt((since) => (connected > 0 ? null : since ?? Date.now()))
-  }, [connected])
+    // Time without a network does not count: after it, the relays need a moment to open again.
+    setLostAt((since) => (connected > 0 || !online ? null : since ?? Date.now()))
+  }, [connected, online])
 
   useEffect(() => {
     if (!open) return

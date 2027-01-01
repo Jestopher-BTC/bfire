@@ -15,7 +15,8 @@ export const FAILED_SEND_MS = 5 * 60_000
 const SAFE_RELAYS = 2
 
 interface Send { ok: number; at: number }
-let lastSend: (Send & { id?: string; started: number }) | null = null
+let lastSend: (Send & { ticket: number }) | null = null
+let tickets = 0
 const watchers = new Set<() => void>()
 
 function setLastSend(send: typeof lastSend): void {
@@ -23,17 +24,22 @@ function setLastSend(send: typeof lastSend): void {
   for (const tell of watchers) tell()
 }
 
+/** Takes a ticket when an attempt starts. The order does not depend on the clock, which can step back. */
+export function startSend(): number {
+  return ++tickets
+}
+
 /**
  * Record-only: how many relays took the last message. It never changes how a message goes out.
- * The newest message counts, so a slow result of an older one is ignored.
+ * The newest attempt counts, so a slow result of an older one is ignored.
  */
-export function noteSend(ok: number, targets: number, { id, started = Date.now() }: { id?: string; started?: number } = {}): void {
-  if (targets > 0 && (!lastSend || started >= lastSend.started)) setLastSend({ ok, at: Date.now(), id, started })
+export function noteSend(ok: number, targets: number, ticket = startSend()): void {
+  if (targets > 0 && (!lastSend || ticket >= lastSend.ticket)) setLastSend({ ok, at: Date.now(), ticket })
 }
 
 /** One more relay took a message after its result was noted. It counts only while that attempt is still the last one. */
-export function noteLateRelay(id: string, started: number): void {
-  if (lastSend?.id === id && lastSend.started === started) setLastSend({ ...lastSend, ok: lastSend.ok + 1, at: Date.now() })
+export function noteLateRelay(ticket: number): void {
+  if (lastSend?.ticket === ticket) setLastSend({ ...lastSend, ok: lastSend.ok + 1, at: Date.now() })
 }
 
 export function onSendResult(tell: () => void): () => void {

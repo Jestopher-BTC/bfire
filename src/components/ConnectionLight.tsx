@@ -1,12 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import { useNow } from '../hooks/useNow'
-import { connectionLight, lastSendResult, type Light } from '../lib/connectionLight'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { connectionLight, lastSendResult, onSendResult, type Light } from '../lib/connectionLight'
 import { relayLastSyncLabel } from '../lib/listingFeed'
 import { relayConnectionSnapshot } from '../lib/protocolSyncLog'
 import { relayLastSyncAt } from '../nostr/relaySync'
 import { useAppState } from '../state/AppState'
 
-const LOOK_MS = 1_500
+const LOOK_MS = 1_000
 const RADIUS = 9.5
 /** The part of each section that is a gap. */
 const GAP = 0.24
@@ -38,13 +37,14 @@ export function ConnectionRing({ light, relays, size = 24 }: { light: Light; rel
 export function ConnectionLight() {
   const { customRelays = [], sandbox } = useAppState()
   const [open, setOpen] = useState(false)
-  const [, look] = useState(0)
-  const now = useNow(1000)
+  // One clock in milliseconds, for the grace time and for the age of a failed send.
+  const [now, setNow] = useState(() => Date.now())
+  const send = useSyncExternalStore(onSendResult, lastSendResult)
   const [lostAt, setLostAt] = useState<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
-    const again = () => look((value) => value + 1)
+    const again = () => setNow(Date.now())
     const timer = window.setInterval(again, LOOK_MS)
     window.addEventListener('online', again)
     window.addEventListener('offline', again)
@@ -55,7 +55,9 @@ export function ConnectionLight() {
     }
   }, [])
 
-  const relays = sandbox ? [] : relayConnectionSnapshot(customRelays)
+  const online = navigator.onLine !== false
+  // A browser can keep a socket marked as open for a while after the network is gone.
+  const relays = sandbox ? [] : relayConnectionSnapshot(customRelays).map((relay) => ({ ...relay, connected: online && relay.connected }))
   const connected = relays.filter((relay) => relay.connected).length
   useEffect(() => {
     setLostAt((since) => (connected > 0 ? null : since ?? Date.now()))
@@ -71,12 +73,12 @@ export function ConnectionLight() {
 
   if (sandbox) return null
   const { light, words } = connectionLight({
-    online: navigator.onLine !== false,
+    online,
     connected,
     total: relays.length,
-    lostForMs: connected > 0 || lostAt === null ? 0 : now * 1000 - lostAt,
-    send: lastSendResult(),
-    now: now * 1000,
+    lostForMs: connected > 0 || lostAt === null ? 0 : now - lostAt,
+    send,
+    now,
   })
   const ring = relays.map((relay) => relay.connected)
 
@@ -115,7 +117,7 @@ export function ConnectionLight() {
                   <li key={relay.url}>
                     <span className={relay.connected ? 'on' : ''} aria-hidden="true" />
                     <strong>{relay.url.replace(/^wss:\/\//, '')}</strong>
-                    <span className="muted">{relay.connected ? relayLastSyncLabel(relayLastSyncAt(relay.url), now * 1000) : 'Reconnecting'}</span>
+                    <span className="muted">{relay.connected ? relayLastSyncLabel(relayLastSyncAt(relay.url), now) : 'Reconnecting'}</span>
                   </li>
                 ))}
               </ul>

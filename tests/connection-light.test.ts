@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
 import { connectionLight, FAILED_SEND_MS, lastSendResult, LOST_GRACE_MS, resetLastSendForTests } from '../src/lib/connectionLight'
 import { publishEvent, publishV03Event, type RelayClient } from '../src/nostr/relays'
@@ -26,6 +26,15 @@ describe('connection light', () => {
     expect(light({ connected: 0, lostForMs: LOST_GRACE_MS })).toBe('bad')
     expect(light({ send: { ok: 0, at: base.now - 1_000 } })).toBe('bad')
     expect(light({ send: { ok: 0, at: base.now - FAILED_SEND_MS } })).toBe('good')
+  })
+
+  it('turns green when the last message reaches a relay late', async () => {
+    const event = finalizeEvent({ kind: 1, created_at: 1, tags: [], content: '' }, generateSecretKey())
+    let calls = 0
+    const late: RelayClient = { publish: (urls) => urls.map(async () => { if (calls++ === 0) throw new Error('blocked'); return 'ok' }), querySync: async () => [] }
+    await publishV03Event(event, ['wss://a.example'], late, 500)
+    expect(lastSendResult()?.ok).toBe(0)
+    await vi.waitFor(() => expect(lastSendResult()?.ok).toBe(1))
   })
 
   it('learns the result of a send from both publish paths', async () => {

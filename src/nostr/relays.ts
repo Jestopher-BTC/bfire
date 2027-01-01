@@ -12,7 +12,7 @@ import {
 import { activeRelays } from './relayList'
 import { shouldResetDisconnectedPool } from './relayStatus'
 import { noteRelaySync } from './relaySync'
-import { noteSend } from '../lib/connectionLight'
+import { noteLateRelay, noteSend } from '../lib/connectionLight'
 import type { ListingFetchObserver } from '../lib/listingFeed'
 import type { PublishRelayObserver } from '../lib/relayAction'
 import type { Listing } from '../types'
@@ -690,7 +690,7 @@ function logPublish(
   meta?: PublishLogMeta,
   path?: 'v03',
 ) {
-  noteSend(result.ok.length, targets.length)
+  noteSend(result.ok.length, targets.length, { id: event.id, started })
   diagLog(
     'nostr',
     'publishEvent',
@@ -899,7 +899,7 @@ export async function publishV03Event(
 
   const result = { ok: [...ok], failed: [...failed], reasons: { ...reasons } }
   logPublish(event, targets, result, started, meta, 'v03')
-  retryV03Relays(event, targets, client, attempts, new Set(ok), meta)
+  retryV03Relays(event, targets, client, attempts, new Set(ok), started, meta)
   return result
 }
 
@@ -909,6 +909,7 @@ function retryV03Relays(
   client: RelayClient,
   attempts: Map<string, Promise<void>>,
   accepted: Set<string>,
+  started: number,
   meta?: PublishLogMeta,
 ) {
   for (const relay of targets) {
@@ -919,7 +920,7 @@ function retryV03Relays(
       () => publishToRelay(client, relay, event, PUBLISH_WAIT_MS),
     ).then(
       () => {
-        noteSend(1, targets.length)
+        noteLateRelay(event.id, started)
         diagLog('nostr', 'publishEvent-retry', {
           kind: event.kind,
           ...(meta?.type ? { type: meta.type } : {}),

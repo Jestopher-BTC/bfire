@@ -1,6 +1,4 @@
-import { DOC_ENTRIES } from './catalog'
-import { DOC_PAGES_CONTENT } from './content'
-import { DOC_GLOSSARY } from './glossary'
+import { visibleDocEntries, visibleDocPages, visibleGlossary, docsV03On } from './visibility'
 import { plainText } from './markup'
 import type { DocBlock, DocPageContent, DocSection } from './types'
 
@@ -41,11 +39,14 @@ function pagePath(slug: string): string {
   return slug ? `/docs/${slug}` : '/docs'
 }
 
-export function buildSearchIndex(): SearchRecord[] {
+export function buildSearchIndex(v03 = docsV03On()): SearchRecord[] {
   const records: SearchRecord[] = []
+  const pages = visibleDocPages(v03)
+  const entries = visibleDocEntries(v03)
+  const glossary = visibleGlossary(v03)
 
-  for (const page of DOC_PAGES_CONTENT) {
-    const entry = DOC_ENTRIES.find((item) => item.slug === page.slug)
+  for (const page of pages) {
+    const entry = entries.find((item) => item.slug === page.slug)
     const path = pagePath(page.slug)
     const lede = page.lede.map(blockText).join(' ')
     records.push({
@@ -92,14 +93,14 @@ export function buildSearchIndex(): SearchRecord[] {
     }
   }
 
-  for (const term of DOC_GLOSSARY) {
-    const page = DOC_PAGES_CONTENT.find((item) => pagePath(item.slug) === term.path)
+  for (const term of glossary) {
+    const page = pages.find((item) => pagePath(item.slug) === term.path)
     const section = page?.sections.find((item) => item.id === term.sectionId)
     records.push({
       id: `glossary:${term.term}`,
       path: term.path,
       href: `${term.path}#${term.sectionId}`,
-      pageTitle: DOC_ENTRIES.find((entry) => entry.path === term.path)?.title ?? term.path,
+      pageTitle: entries.find((entry) => entry.path === term.path)?.title ?? term.path,
       sectionId: term.sectionId,
       sectionHeading: section?.heading ?? term.term,
       kind: 'glossary',
@@ -112,7 +113,7 @@ export function buildSearchIndex(): SearchRecord[] {
   return records
 }
 
-export const DOC_SEARCH_INDEX = buildSearchIndex()
+export const DOC_SEARCH_INDEX = buildSearchIndex(false)
 
 export function normalizeQuery(query: string): string {
   return query.trim().toLowerCase().replace(/\s+/g, ' ')
@@ -181,12 +182,12 @@ export function snippetAround(text: string, query: string, radius = 72): string 
   return `${start > 0 ? '…' : ''}${plain.slice(start, end)}${end < plain.length ? '…' : ''}`
 }
 
-export function searchDocs(query: string, limit = 12): SearchHit[] {
+export function searchDocs(query: string, limit = 12, v03 = docsV03On()): SearchHit[] {
   const normalized = normalizeQuery(query)
   const tokens = queryTokens(query)
   if (!normalized || tokens.length === 0) return []
 
-  const ranked = DOC_SEARCH_INDEX.map((record) => ({
+  const ranked = buildSearchIndex(v03).map((record) => ({
     record,
     score: scoreRecord(record, normalized, tokens),
     snippet: snippetAround(record.text, normalized),
@@ -220,7 +221,7 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
-export function pageContent(slug: string | undefined): DocPageContent | undefined {
+export function pageContent(slug: string | undefined, v03 = docsV03On()): DocPageContent | undefined {
   const key = (slug ?? '').trim()
-  return DOC_PAGES_CONTENT.find((page) => page.slug === key)
+  return visibleDocPages(v03).find((page) => page.slug === key)
 }

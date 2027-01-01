@@ -3701,6 +3701,48 @@ input[type='file']::file-selector-button { min-height: 36px; margin-right: 12px;
   .skeleton-block { animation: none; }
 }
 
+.tutorial-relay,
+.tutorial-add-funds {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.tutorial-relay-ring .section {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 4;
+}
+.tutorial-relay-ring .section.on { stroke: var(--ember); }
+.tutorial-relay-ring .dot { fill: var(--line); }
+.tutorial-relay-ring .dot.on { fill: var(--ember); }
+.tutorial-relay:not(.still) .tutorial-relay-ring .dot.on {
+  animation: tutorial-relay-pulse 1s ease-in-out infinite;
+}
+.tutorial-skeleton { display: grid; gap: 6px; width: min(240px, 100%); }
+.tutorial-add-funds svg { width: min(320px, 100%); height: auto; }
+.tutorial-add-funds:not(.still) .tutorial-add-coin {
+  transition: cx 0.7s ease;
+}
+.tutorial-add-funds.added:not(.still) .tutorial-add-coin {
+  animation: tutorial-coin-in 0.7s ease forwards;
+}
+@keyframes tutorial-relay-pulse {
+  50% { opacity: 0.55; }
+}
+@keyframes tutorial-coin-in {
+  from { transform: translateX(-150px); }
+  to { transform: translateX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tutorial-relay-ring .dot,
+  .tutorial-add-coin { animation: none; transition: none; }
+}
+
 /* v0.3 trade screens */
 .v03-banners { display: grid; gap: 8px; padding: 8px 16px 0; }
 .v03-banners p { margin: 0; }

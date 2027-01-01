@@ -27,11 +27,31 @@ After the seller accepts, both sides need to lock within the **12-hour lock wind
 
 If one side closes the browser mid-swap, reopen ₿Fire. Pending swaps recover automatically.
 
+### v0.3 trades
+
+The **v0.3 trades** switch is off by default. Turn it on in **You → Advanced → For experts → Turn on v0.3 trades**. On mainnet, a link with `?v03Trades=1` does not turn it on. In-app docs and Gavin’s woodcut tutorial show the v0.3 screens only while that switch is on.
+
+With the switch on, a goods trade uses these screens:
+
+1. Buyer taps **Review my offer**, checks **You put in**, **Price**, and **Your deposit**, then **Send offer**.
+2. Seller taps **Accept the offer** or **Decline**. If the seller answers late, the buyer taps **Yes, start the trade**.
+3. Both apps stay open for the lock. If one side cannot lock, nothing is taken. Every other step can happen at different times.
+4. After the lock, tap **Save a copy**. **Trades → Copies and restore** can **Find my trades online**. Keep BFire open, then tap **Finish restore**.
+5. Buyer taps **It is good, pay the seller**, then **Pay the seller**. Withdraw settled sats to your Lightning Address right away.
+
+After the lock, **I need something changed** opens **More time**, **A different price**, **Cancel and refund**, and **End it and split the money**. The seller taps **Refund the buyer** for a full refund. The buyer’s app approves that full refund by itself and shows **The seller refunded you in full. No action needed.** A split still asks.
+
+A higher price can come **From the deposit**: at most half of the first deposit, and 25% of the new price must stay as deposit. Inside that cap, the buyer can choose **Paid to the seller now**. Past the cap, **The buyer adds money** only when both apps support it; the buyer taps **Add** after both agree. Otherwise the seller can **Ask to start again**. The refund is sent only after the buyer taps **End and get my money back**.
+
+The header **connection light** is a ring of message servers. Confirmation dots fill as relays take a send. **✓ sent to relays** and **✓✓ seen by the other side** mark delivery. If the other person is slow, the trade can say **Still waiting for the other person**. **Trade notifications** is one switch for offers, answers, and last days while BFire is open.
+
+Buyer and seller can act at different times except for the lock.
+
 ### Withdraw immediately
 
 Settled funds land in your temporary embedded Arkade wallet first, so a failed Lightning payout never loses your sats. Withdraw them to your Lightning Address right away after a trade finishes.
 
-Arkade VTXOs have a **~30-day refresh/expiry window**. ₿Fire is built for active trades and the short hold around a trade.
+Arkade is a programmable extension of Bitcoin, not a Layer 2, sidechain, or rollup. Every Arkade output is a Bitcoin output. The operator cosigns a spend only when the spending conditions are met. If the operator is unavailable, the exit path still lets the owners spend after a delay. Virtual outputs expire with their batch, about 30 days, unless the wallet renews them. ₿Fire is built for active trades and the short hold around a trade. See [docs.arkadeos.com](https://docs.arkadeos.com).
 
 ### Lightning Address payouts
 

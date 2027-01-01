@@ -32,6 +32,10 @@ import { advertisesTopUp, bothSupportTopUp, TOP_UP_CAP, TOP_UP_UPDATE_REQUIRED }
 import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferBody } from '../../protocol/v03/agreement'
 import { isObject, type JsonObject } from '../../protocol/v03/canonical'
 import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
+import {
+  REOFFER_AGREE, REOFFER_ASK, REOFFER_DECLINE, acceptedReofferPrice, isReofferRefund, pendingReofferAsk,
+  reofferAgreeError, reofferAskError, reofferDeclineError, reofferTagPrice,
+} from '../../protocol/v03/reoffer'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { listingAcceptedOnNetwork } from '../../protocol/networkIsolation'
 import type { ProfileRegistry } from '../../protocol/v03/profile'
@@ -271,6 +275,10 @@ export class Desk {
   }
 
   private messages = (record: TradeRecord): TradeMessage[] => [...record.sent.map(messageOf), ...record.received]
+  private parties(record: TradeRecord): { buyer: string; seller: string } {
+    const self = this.publicKey(record.tradeKeyName)
+    return record.role === 'buyer' ? { buyer: self, seller: record.peer } : { buyer: record.peer, seller: self }
+  }
   private partyKeys(record: TradeRecord, trade: Trade) {
     return {
       buyer: trade.offer.buyer.key,
@@ -492,13 +500,19 @@ export class Desk {
   }
 
   /** The user saw the terms (section 7 of the protocol) and sends an offer. */
-  async offer(event: NostrEvent, terms: { price: number; contract: string; params: JsonObject; ext?: JsonObject; expires: number; relays: string[] }): Promise<string> {
+  async offer(
+    event: NostrEvent,
+    terms: { price: number; contract: string; params: JsonObject; ext?: JsonObject; expires: number; relays: string[] },
+    reuseFrom?: string,
+  ): Promise<string> {
     const now = this.clock()
     const listing = readV03Listing(event, now)
     if (!listing || !verifyEvent(event)) throw new Error('This listing is not available')
     if (!listingAcceptedOnNetwork(event, this.parts.network)) throw new Error('This listing is on a different network')
     const d = event.tags.find((tag) => tag[0] === 'd')?.[1] ?? ''
-    const tradeKeyName = newTradeKeyName()
+    const prior = reuseFrom ? await this.parts.store.trade(reuseFrom) : null
+    if (reuseFrom && (!prior || prior.role !== 'buyer')) throw new Error('The earlier trade is not on this device')
+    const tradeKeyName = prior?.tradeKeyName ?? newTradeKeyName()
     const contractKeyName = newContractKeyName()
     const body: OfferBody = {
       listing: { id: event.id, address: `30402:${event.pubkey}:${d}` }, price: terms.price, contract: terms.contract, params: terms.params,
@@ -573,6 +587,54 @@ export class Desk {
       const { operator } = await this.live(contract.agreement)
       const signature = await signFor(buildSettleTx(contract, coin, allocation, operator), this.identity(record, contract), [0])
       this.write(record, 'propose', trade.baseId, { allocation, contract: signature })
+    })
+  }
+
+  /** The seller asks to refund and re-offer. This moves no funds. */
+  askReoffer(id: string, price: number): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      this.locked(record, trade, status)
+      if (record.role !== 'seller') throw new Error('Only the seller asks to refund and re-offer')
+      const error = reofferAskError({ price })
+      if (error) throw new Error(error)
+      if (trade.agreement && price === trade.agreement.price) throw new Error('The new price must be different')
+      const parties = this.parties(record)
+      if (pendingReofferAsk(this.messages(record), id, parties.buyer, parties.seller)) {
+        throw new Error('A re-offer request is already waiting for the buyer')
+      }
+      if (acceptedReofferPrice(this.messages(record), id, parties.buyer, parties.seller) !== null) {
+        throw new Error('The buyer already agreed to refund and re-offer')
+      }
+      this.write(record, REOFFER_ASK, id, { price })
+    })
+  }
+
+  /** The buyer agrees to the refund and the new price. The refund propose comes after this. */
+  agreeReoffer(id: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      this.locked(record, trade, status)
+      if (record.role !== 'buyer') throw new Error('Only the buyer answers a re-offer request')
+      const parties = this.parties(record)
+      const ask = pendingReofferAsk(this.messages(record), id, parties.buyer, parties.seller)
+      if (!ask) throw new Error('There is no re-offer request to answer')
+      const body = { price: ask.price }
+      const error = reofferAgreeError(body)
+      if (error) throw new Error(error)
+      this.write(record, REOFFER_AGREE, ask.id, body)
+    })
+  }
+
+  /** The buyer declines. The trade stays locked. */
+  declineReoffer(id: string): Promise<void> {
+    return this.act(id, async (record, trade, status) => {
+      this.locked(record, trade, status)
+      if (record.role !== 'buyer') throw new Error('Only the buyer answers a re-offer request')
+      const parties = this.parties(record)
+      const ask = pendingReofferAsk(this.messages(record), id, parties.buyer, parties.seller)
+      if (!ask) throw new Error('There is no re-offer request to answer')
+      const error = reofferDeclineError({})
+      if (error) throw new Error(error)
+      this.write(record, REOFFER_DECLINE, ask.id, {})
     })
   }
 
@@ -1339,6 +1401,10 @@ export class Desk {
     if (status.kind === 'locked') {
       // A payout that both traders signed goes first, also after the deadline. The fallback pays neither of them.
       if (await this.completeOne(record, trade, status)) return
+      if (await this.proposeAgreedReofferRefund(record, trade, status)) {
+        record.lookAt = 0
+        return
+      }
       if (now > bondParams(status.contract.agreement).deadline) {
         try {
           await this.expire(record, status)
@@ -1378,6 +1444,12 @@ export class Desk {
     for (const proposal of trade.proposals) {
       if (status.kind === 'published' && proposal.action.kind === 'amend') continue
       if (!maySignWithoutAsking({ trade, proposal, role: record.role, live: limits, ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}) })) continue
+      // A refund tagged as a re-offer must not use the normal full-refund auto co-sign unless this buyer already agreed.
+      if (record.role === 'buyer' && isReofferRefund(proposal)) {
+        const price = reofferTagPrice(proposal.message.body)
+        const parties = this.parties(record)
+        if (price === null || acceptedReofferPrice(this.messages(record), record.id, parties.buyer, parties.seller) !== price) continue
+      }
       const answers = proposal.from === record.role
         ? record.received.filter((m) => m.type === 'approve' && m.re === proposal.id).map((m) => m.body.contract)
         : [proposal.message.body.contract]
@@ -1398,6 +1470,24 @@ export class Desk {
       }
     }
     return false
+  }
+
+  /** After the buyer agrees, the seller sends the normal refund, tagged so a new buyer will not auto-sign without that agreement. */
+  private async proposeAgreedReofferRefund(record: TradeRecord, trade: Trade, status: ContractStatus): Promise<boolean> {
+    if (record.role !== 'seller' || trade.state !== 'locked' || !trade.agreement) return false
+    const parties = this.parties(record)
+    const price = acceptedReofferPrice(this.messages(record), record.id, parties.buyer, parties.seller)
+    if (price === null) return false
+    const refund = trade.profile.refund(trade.agreement)
+    const already = trade.proposals.some((proposal) =>
+      proposal.from === 'seller' && !proposal.rejected && proposal.action.kind === 'settle'
+      && proposal.action.allocation.buyer === refund.buyer && proposal.action.allocation.seller === refund.seller)
+    if (already) return false
+    const { contract } = this.locked(record, trade, status)
+    const error = trade.profile.allocationError(contract.agreement, refund)
+    if (error) throw new Error(error)
+    this.write(record, 'propose', trade.baseId, { allocation: refund, reoffer: { price } })
+    return true
   }
 
   private async answer(record: TradeRecord, proposal: Proposal, contract: BondContract, coin: LiveOutpoint, data: unknown) {

@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { applyAmend } from '../../protocol/v03/agreement'
 import { lockBlocker } from '../../protocol/v03/consent'
+import { REOFFER_WARNING } from '../../protocol/v03/reoffer'
 import { bondEscrow1, bondParams, DUST_SATS } from '../../ark/bondEscrow1/terms'
 import { matchedBuyerDeposit, maxPriceIncreaseSats, originalBuyerDepositOf, priceIncreaseCapError } from './amendPrice'
 import { TradeConfirmModal } from '../TradeConfirmModal'
@@ -28,6 +29,7 @@ import {
   viewerCopy,
   viewerStateOf,
 } from './words'
+import { reofferState, sellerAgreedReoffer } from './reofferView'
 import { WaitingOnPhone } from '../WaitingOnPhone'
 import { TradeActionProgress } from '../TradeActionProgress'
 import { subscribeV03RelayAction, v03RelayAction } from '../../lib/v03RelayAction'
@@ -160,7 +162,11 @@ function TradeBody({
         />
       ) : null}
       {record.role === 'seller' && trade.state === 'offered' ? (
-        <SellerAccept onAccept={() => run(() => runtime.desk!.accept(record.id))} onReject={() => run(() => runtime.desk!.reject(record.id))} />
+        <SellerAccept
+          agreedPrice={sellerAgreedReoffer(runtime.trades, summary)}
+          onAccept={() => run(() => runtime.desk!.accept(record.id))}
+          onReject={() => run(() => runtime.desk!.reject(record.id))}
+        />
       ) : null}
       {fault ? <p className="error" data-v03-fault="true">{fault}</p> : null}
       {!v03WatcherUrl() && (record.place.kind === 'locked' || record.place.kind === 'published') ? (
@@ -186,6 +192,12 @@ function TradeBody({
       {(trade.state === 'offered' || trade.state === 'accepted') && record.role === 'buyer' ? (
         <button type="button" className="ghost tap" onClick={() => void run(() => runtime.desk!.reject(record.id))}>Withdraw this offer</button>
       ) : null}
+
+      {trade.state === 'locked' && trade.agreement ? (
+        <ReofferPanel summary={summary} now={now} onConfirm={setConfirm} onRun={run} />
+      ) : null}
+
+      {trade.state === 'settled' && record.role === 'buyer' ? <BuyerReofferLink summary={summary} /> : null}
 
       {trade.state === 'locked' && trade.agreement ? (
         <LockedActions
@@ -259,17 +271,118 @@ function TradeBody({
 }
 
 function SellerAccept({
+  agreedPrice,
   onAccept,
   onReject,
 }: {
+  agreedPrice: number | null
   onAccept: () => void
   onReject: () => void
 }) {
   return (
     <div className="stack" data-v03-accept="true">
-      <button type="button" className="primary tap" data-v03-accept-confirm="true" onClick={onAccept}>Accept</button>
+      {agreedPrice ? <p className="notice">This is the agreed re-offer at {agreedPrice} sats.</p> : null}
+      <button type="button" className="primary tap" data-v03-accept-confirm="true" onClick={onAccept}>
+        {agreedPrice ? 'Accept the agreed re-offer' : 'Accept'}
+      </button>
       <button type="button" className="ghost tap" onClick={onReject}>Reject</button>
     </div>
+  )
+}
+
+function ReofferPanel({
+  summary,
+  now,
+  onConfirm,
+  onRun,
+}: {
+  summary: TradeSummary
+  now: number
+  onConfirm: (value: { title: string; body: string; confirmLabel?: string; run: () => Promise<void> }) => void
+  onRun: (task: () => Promise<void>) => Promise<void>
+}) {
+  const runtime = useV03()
+  const { record, trade } = summary
+  const [price, setPrice] = useState('')
+  const state = reofferState(summary, now)
+  const current = trade.agreement?.price
+
+  if (record.role === 'seller') {
+    return (
+      <article className="panel stack" data-v03-reoffer="true">
+        <h2>Refund and re-offer at a new price</h2>
+        <p className="muted">Use this when the price must rise by more than the buyer deposit can cover. The funds stay locked until the buyer agrees.</p>
+        {state.pending ? (
+          <p className="notice">
+            Waiting for the buyer to agree to {state.pending.price} sats.
+            {state.timedOut ? ' The buyer\'s app needs an update for this.' : ''}
+          </p>
+        ) : null}
+        {state.declined ? <p className="notice">The buyer declined. The trade stays locked.</p> : null}
+        {state.agreed ? <p className="notice">The buyer agreed to {state.agreed} sats. The refund is next. Nothing is held after it settles.</p> : null}
+        {!state.pending && !state.agreed ? (
+          <>
+            <p className="notice">{REOFFER_WARNING}</p>
+            <label>Re-offer price in sats<input inputMode="numeric" value={price} onChange={(event) => setPrice(event.target.value)} /></label>
+            <button
+              type="button"
+              className="ghost tap"
+              onClick={() => onConfirm({
+                title: `Refund and re-offer at ${price} sats`,
+                body: REOFFER_WARNING,
+                confirmLabel: 'Send the request',
+                run: () => onRun(() => runtime.desk!.askReoffer(record.id, Number(price))),
+              })}
+            >
+              Refund and re-offer at a new price
+            </button>
+          </>
+        ) : null}
+        {current ? <p className="muted">The locked price is {current} sats.</p> : null}
+      </article>
+    )
+  }
+
+  if (!state.pending && !state.agreed && !state.declined) return null
+  return (
+    <article className="panel stack" data-v03-reoffer="true">
+      <h2>Refund and re-offer at a new price</h2>
+      {state.pending ? (
+        <>
+          <p>The seller asks to refund this trade and re-offer at {state.pending.price} sats.</p>
+          <p className="notice">{REOFFER_WARNING}</p>
+          <button
+            type="button"
+            className="primary tap"
+            onClick={() => onConfirm({
+              title: `Agree to refund and re-offer at ${state.pending!.price} sats`,
+              body: REOFFER_WARNING,
+              confirmLabel: 'I agree',
+              run: () => onRun(() => runtime.desk!.agreeReoffer(record.id)),
+            })}
+          >
+            Agree to refund and re-offer
+          </button>
+          <button type="button" className="ghost tap" onClick={() => void onRun(() => runtime.desk!.declineReoffer(record.id))}>
+            Decline. Keep this trade locked
+          </button>
+        </>
+      ) : null}
+      {state.agreed ? <p className="notice">You agreed to {state.agreed} sats. The refund can complete. After it settles, you can send a new offer at that price.</p> : null}
+      {state.declined ? <p className="notice">You declined. The trade stays locked.</p> : null}
+    </article>
+  )
+}
+
+function BuyerReofferLink({ summary }: { summary: TradeSummary }) {
+  const state = reofferState(summary, 0)
+  const event = summary.record.listing as NostrEvent
+  const d = event?.tags?.find((tag) => tag[0] === 'd')?.[1]
+  if (!state.agreed || !event?.pubkey || !d) return null
+  return (
+    <p className="notice" data-v03-reoffer-next="true">
+      The refund is complete. <Link to={`/l/${event.pubkey}/${encodeURIComponent(d)}`}>Re-offer at {state.agreed} sats</Link>. Nothing is held until that offer locks.
+    </p>
   )
 }
 

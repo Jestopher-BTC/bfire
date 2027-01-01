@@ -1,0 +1,73 @@
+# Extension: reoffer/1
+
+**Status:** Draft 1, 2027-01-01. Beta software.
+**For:** [BFire Protocol v0.3](bfire-protocol-v0.3.md)
+
+This optional extension lets a seller ask to refund a locked trade and then make a new offer at a new price. It does not change the contract, the refund allocation, or the six core messages. An app that does not support `reoffer/1` ignores these messages ([protocol section 6.2](bfire-protocol-v0.3.md): unknown message types MUST be ignored).
+
+A listing MUST NOT require this extension. The agreement `ext` stays unchanged.
+
+## 1. Why a handshake comes first
+
+After the lock, [bond-escrow-arkade/1 section 8](bond-escrow-arkade-1.md) can raise the price only by moving part of the buyer deposit. A larger increase needs a refund and a new offer.
+
+A full refund pays the buyer at least the refund amount. [Protocol section 7 rule 4](bfire-protocol-v0.3.md) then lets the buyer's app sign without a new tap (`maySignWithoutAsking` in `src/protocol/v03/consent.ts`). An old buyer app that received a refund `propose`, even with an extra field, would co-sign at once.
+
+For this reason:
+
+1. The seller MUST send a request first. The request moves no funds.
+2. The buyer MUST agree with a new tap. The buyer's app MUST NOT agree on its own.
+3. Only after that agreement MAY the seller send the normal refund `propose`.
+4. An old buyer app ignores the request, never answers, and the funds stay locked.
+
+## 2. Messages
+
+The types are `reoffer/1/ask`, `reoffer/1/agree` and `reoffer/1/decline`. The rumor uses the same transport as a core message.
+
+`re` of `ask` MUST be the trade id. `re` of `agree` and `decline` MUST be the id of the `ask`.
+
+```json
+{"bf": "0.3", "type": "reoffer/1/ask", "trade": "<offer id>", "re": "<offer id>", "body": {"price": 120000}}
+```
+
+| Message | From | Body |
+| --- | --- | --- |
+| `ask` | Seller | `price`: the new price, a positive integer |
+| `agree` | Buyer | `price`: the same new price |
+| `decline` | Buyer | empty object |
+
+Rules:
+
+- The trade MUST be Locked.
+- The body MUST contain only the fields above.
+- The receiver MUST ignore a message from a key that is not a party, or that names the wrong recipient.
+- These messages MUST NOT change the result of `readTrade`.
+- The buyer MUST see the new price and this warning before agreeing: the lock will be released, the buyer gets everything back, and nothing is held until the buyer re-offers and it locks again. Either side can walk away in between, so nothing should ship yet.
+- The seller MUST show the same warning before sending `ask`.
+- If the buyer declines, the trade stays Locked.
+
+## 3. Refund after agreement
+
+After the seller receives `agree` for the open `ask`, the seller's app sends a normal refund `propose` ([profile section 7](bond-escrow-arkade-1.md)). The body MAY include `"reoffer": {"price": <agreed price>}`.
+
+- A new buyer app MUST NOT co-sign a refund `propose` tagged as a re-offer unless this device already sent `agree` for that trade and that price.
+- After that recorded agreement, the buyer app MAY co-sign, including without a new tap, because the buyer already approved the refund in the handshake.
+- A refund `propose` with no `reoffer` tag keeps the present rule: a full refund to the buyer MAY be signed without a new tap.
+
+The seller MUST NOT send the tagged or untagged refund for this flow before `agree`.
+
+If no answer arrives, the seller UI SHOULD say that the buyer's app needs an update. A late `agree` still counts. The funds stay locked until a refund completes.
+
+## 4. The new offer
+
+After the refund settles:
+
+- The buyer's app SHOULD pre-fill a new offer on the same listing at the agreed price, with deposits from the usual listing rules, and send it only after the buyer taps.
+- That new offer SHOULD reuse the buyer's trade key from the refunded trade, so the seller can match it. The contract key is new.
+- The seller's app SHOULD treat an offer as the agreed re-offer only when the listing, the buyer trade key and the price all match. It MAY then show a one-tap accept. Any other offer keeps the normal accept.
+
+The listing must still be available. Either party can walk away after the refund.
+
+## 5. What this extension does not do
+
+It does not add funds to a locked trade, change amendment limits, or hold a deposit between the refund and the new lock.

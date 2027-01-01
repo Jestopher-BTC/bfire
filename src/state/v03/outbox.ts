@@ -50,6 +50,8 @@ function waits(sent: Sent, record: TradeRecord, trade: Trade): boolean {
       const proposal = trade.proposals.find((item) => item.id === id)
       return Boolean(proposal && !proposal.rejected && (message.type === 'approve' || !proposal.approved))
     }
+    case 'reoffer/1/ask':
+      return trade.state === 'locked' && !answered(['reoffer/1/agree', 'reoffer/1/decline'])
     default:
       return sent.tries < WITHOUT_ANSWER
   }
@@ -72,7 +74,7 @@ export function sentNow(sent: Sent, now: number) {
 
 /** True when no `reject` or extension message must go out again. */
 export const finalWords = (record: TradeRecord): boolean =>
-  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve'].includes(messageOf(sent).type))
+  record.sent.every((sent) => sent.tries >= WITHOUT_ANSWER || ['offer', 'accept', 'lock', 'propose', 'approve', 'reoffer/1/ask'].includes(messageOf(sent).type))
 
 /** The other person repeated a message, so the answer of this device did not arrive. */
 export function repeatAnswer(record: TradeRecord, message: TradeMessage, now: number) {

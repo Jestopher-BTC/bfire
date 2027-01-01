@@ -346,6 +346,7 @@ These extensions come from features of the current app. Each one needs its own s
 | [`chat/1`](chat-1.md) | Text messages in a trade. |
 | [`delivery/1`](delivery-1.md) | Method, coarse zone before the lock, address after the lock, tracking and photos. |
 | [`reputation/1`](reputation-1.md) | Matched receipts and reviews, linked to identity keys. |
+| [`reoffer/1`](reoffer-1.md) | Optional handshake before a refund that is followed by a new offer at a new price. |
 | `lightning/1` | Fund by invoice and withdraw to a Lightning Address. |
 
 ## 10. Security and privacy

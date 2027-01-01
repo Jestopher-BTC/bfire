@@ -34,11 +34,21 @@ If this build has no `VITE_V03_WATCHER_URL`, the trade screen says there is no w
 2. Seller opens Trades → the v0.3 row. Accept and Reject are at the top, above the terms. If the offer differs from the listing, those differences are shown.
 3. Keep both apps open. The funds lock. If the seller answered after the offer expired, the buyer must review the terms again and tap **I still agree to lock**.
 4. After the lock, save a backup. Chat and delivery details work after the lock.
-5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. Read the proposal before you approve. A settlement ends the trade. An amendment continues it.
+5. Buyer taps **Release**, then **Release the funds**. Either person can ask for a refund, a new price, or an early payout. A partial split still asks the other person to review and approve or reject. A settlement ends the trade. An amendment continues it. For a full refund from the seller, see Test B.
 6. For a price rise larger than the buyer deposit can cover: on a locked trade the seller taps **Refund and re-offer at a new price**, enters the new price, and reads the warning (the lock will be released, the buyer gets everything back, nothing is held until the new offer locks, either side can walk away, do not ship yet). The buyer sees the same warning and the new price, and must tap **Agree**. The buyer can decline; the trade stays locked. The refund is not sent until the buyer agrees. After settlement the buyer's listing page pre-fills the agreed price. The seller sees **Accept the agreed re-offer** only for that buyer trade key, listing and price. A normal **Ask for a refund** still auto-approves on the buyer device.
 7. After each lock and each change of the terms, save a new backup.
 
 At the deadline, all locked funds go to the fallback.
+
+## Test B: full refund
+
+Use Mutinynet and two devices.
+
+1. Lock a v0.3 trade.
+2. Seller taps **Ask for a refund**.
+3. The buyer's device approves automatically for a full refund. The buyer never sees **Review and approve** or **Reject**, including in the seconds before the co-sign. The trade screen, the status line, and the Trades list show **The seller refunded you in full. No action needed.** Then **Full refund on its way. No action needed.** Then the usual settled state.
+4. On a second locked trade, the seller proposes a partial split that pays the buyer less than the full refund. The buyer still sees the existing approve or reject prompt.
+5. On a third locked trade, a refund `propose` tagged as a re-offer must not use the no-action copy unless this buyer already agreed to that trade and price. Without that recorded agreement, the buyer still sees **Review and approve** or **Reject**.
 
 ## Restore
 

@@ -241,4 +241,74 @@ describe('re-offer screens', () => {
     expect(await screen.findByDisplayValue('8000')).toBeTruthy()
     expect(screen.getByText(/agreed re-offer at 8000 sats/)).toBeTruthy()
   })
+
+  it('does not treat a tagged re-offer refund as auto-approved without recorded agreement', async () => {
+    const next = lockedSummary('buyer')
+    next.trade.proposals = [{
+      id: 'bb'.repeat(32),
+      from: 'seller',
+      action: { kind: 'settle', allocation: { buyer: 6000, seller: 1000 } },
+      approved: false,
+      rejected: false,
+      message: {
+        id: 'bb'.repeat(32), author: '44'.repeat(32), recipient: '77'.repeat(32), createdAt: now,
+        type: 'propose', trade: next.record.id, re: next.record.id,
+        body: { allocation: { buyer: 6000, seller: 1000 }, reoffer: { price: 8000 } },
+      },
+    }]
+    desk.get.mockResolvedValue(next)
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32)]}>
+          <Routes><Route path="/v03/:id" element={<V03TradeScreen />} /></Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+    expect(await screen.findByRole('button', { name: 'Review and approve' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy()
+    expect(screen.queryByText('The seller refunded you in full. No action needed.')).toBeNull()
+  })
+
+  it('uses the full-refund no-action copy after the buyer recorded agreement', async () => {
+    const next = lockedSummary('buyer')
+    const ask = {
+      id: 'b1'.repeat(32), author: '44'.repeat(32), recipient: '77'.repeat(32), createdAt: now,
+      type: REOFFER_ASK, trade: next.record.id, re: next.record.id, body: { price: 8000 },
+    }
+    const agree = {
+      id: 'b2'.repeat(32), author: '77'.repeat(32), recipient: '44'.repeat(32), createdAt: now + 1,
+      type: 'reoffer/1/agree', trade: next.record.id, re: ask.id, body: { price: 8000 },
+    }
+    next.record.received = [ask]
+    next.record.sent = [{
+      rumor: {
+        id: agree.id, pubkey: agree.author, created_at: agree.createdAt, kind: 3402, tags: [['p', agree.recipient]],
+        content: JSON.stringify({ bf: '0.3', type: agree.type, trade: agree.trade, re: agree.re, body: agree.body }),
+      },
+      tries: 1, sentAt: now, nextAt: now,
+    }]
+    next.trade.proposals = [{
+      id: 'bb'.repeat(32),
+      from: 'seller',
+      action: { kind: 'settle', allocation: { buyer: 6000, seller: 1000 } },
+      approved: false,
+      rejected: false,
+      message: {
+        id: 'bb'.repeat(32), author: '44'.repeat(32), recipient: '77'.repeat(32), createdAt: now,
+        type: 'propose', trade: next.record.id, re: next.record.id,
+        body: { allocation: { buyer: 6000, seller: 1000 }, reoffer: { price: 8000 } },
+      },
+    }]
+    desk.get.mockResolvedValue(next)
+    render(
+      <BtcPriceProvider>
+        <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32)]}>
+          <Routes><Route path="/v03/:id" element={<V03TradeScreen />} /></Routes>
+        </MemoryRouter>
+      </BtcPriceProvider>,
+    )
+    expect((await screen.findAllByText('The seller refunded you in full. No action needed.')).length).toBeGreaterThan(0)
+    expect(screen.queryByRole('button', { name: 'Review and approve' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+  })
 })

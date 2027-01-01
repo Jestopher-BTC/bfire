@@ -1,7 +1,13 @@
 import { formatWhen } from '../../lib/format'
-import type { Allocation, Role } from '../../protocol/v03/types'
+import { maySignWithoutAsking } from '../../protocol/v03/consent'
+import { acceptedReofferPrice, isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
+import type { Allocation, Role, TradeMessage } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
-import type { Place } from '../../state/v03/record'
+import { messageOf } from '../../state/v03/outbox'
+import type { Place, Sent } from '../../state/v03/record'
+
+/** Settlement signing does not read live limits. The consent predicate still requires them. */
+const UI_LIVE = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
 
 export function whenWords(unix: number): string {
   return formatWhen(unix)
@@ -41,6 +47,11 @@ export interface ViewerState {
   proposals?: readonly Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>[]
   refund?: Allocation | null
   release?: Allocation | null
+  /** Full trade, so copy can reuse `maySignWithoutAsking` on the same proposal objects. */
+  trade?: Trade
+  deadlineLimit?: number
+  /** Agreed re-offer price from this device's handshake, if any. */
+  reofferAgreedPrice?: number | null
 }
 
 export interface TermsLabels {
@@ -65,13 +76,19 @@ export interface ViewerCopy {
 }
 
 export function viewerStateOf(input: {
-  trade: Pick<Trade, 'state' | 'reason' | 'conflict' | 'proposals' | 'agreement' | 'profile'>
+  trade: Trade
   record: {
+    id?: string
+    role?: Role
+    peer?: string
     lockApproved: boolean
     place: Place
     leaving?: { operatorGone: boolean }
     operatorAway?: number
     signedPayout?: { output: string; buyer: number; seller: number }
+    deadlineLimit?: number
+    sent?: Sent[]
+    received?: TradeMessage[]
   }
 }): ViewerState {
   const agreement = input.trade.agreement
@@ -87,7 +104,58 @@ export function viewerStateOf(input: {
     proposals: input.trade.proposals,
     refund: agreement ? input.trade.profile.refund(agreement) : null,
     release: agreement ? input.trade.profile.release(agreement) : null,
+    trade: input.trade,
+    deadlineLimit: input.record.deadlineLimit,
+    reofferAgreedPrice: agreedReofferPrice(input),
   }
+}
+
+function agreedReofferPrice(input: {
+  trade: Trade
+  record: { id?: string; role?: Role; peer?: string; sent?: Sent[]; received?: TradeMessage[] }
+}): number | null {
+  const { record, trade } = input
+  if (!record.id || !record.peer || !record.sent || !record.received) return null
+  const buyer = trade.offer.buyer.key
+  const seller = record.role === 'buyer' ? record.peer : (trade.agreement?.seller.key ?? '')
+  if (!seller) return null
+  return acceptedReofferPrice([...record.sent.map(messageOf), ...record.received], record.id, buyer, seller)
+}
+
+function proposalOnTrade(state: ViewerState, proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>): Proposal | null {
+  const trade = state.trade
+  if (!trade) return null
+  return trade.proposals.find((item) => item === proposal) ?? null
+}
+
+/**
+ * True when this buyer device will co-sign the incoming settlement without a tap.
+ * Amount checks stay in `maySignWithoutAsking`.
+ */
+export function buyerAutoFullRefund(
+  role: Role,
+  state: ViewerState,
+  proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>,
+): boolean {
+  if (role !== 'buyer' || proposal.from === role || proposal.rejected) return false
+  if (proposal.action.kind !== 'settle') return false
+  const trade = state.trade
+  const full = proposalOnTrade(state, proposal)
+  if (!trade || !full) return false
+  if (!maySignWithoutAsking({
+    trade,
+    proposal: full,
+    role,
+    live: UI_LIVE,
+    ...(state.deadlineLimit !== undefined ? { deadlineLimit: state.deadlineLimit } : {}),
+  })) return false
+  // A refund tagged as a re-offer is a full refund, so the consent predicate is true.
+  // The desk still waits for this buyer's recorded agreement before it co-signs.
+  if (isReofferRefund(full)) {
+    const price = reofferTagPrice(full.message.body)
+    return price !== null && state.reofferAgreedPrice === price
+  }
+  return true
 }
 
 function sameAllocation(a: Allocation | null | undefined, b: Allocation | null | undefined): boolean {
@@ -103,6 +171,9 @@ function proposalStatus(role: Role, state: ViewerState): string | null {
   if (open.length === 0) return null
   const incoming = open.find((item) => item.from !== role && !item.approved)
   if (incoming) {
+    if (buyerAutoFullRefund(role, state, incoming)) {
+      return 'The seller refunded you in full. No action needed.'
+    }
     if (incoming.action.kind === 'settle') {
       const refund = sameAllocation(incoming.action.allocation, state.refund)
       return refund
@@ -117,6 +188,9 @@ function proposalStatus(role: Role, state: ViewerState): string | null {
       return `Waiting for the ${them(role)} to answer your refund request.`
     }
     return `Waiting for the ${them(role)} to answer your proposal.`
+  }
+  if (open.some((item) => item.approved && buyerAutoFullRefund(role, state, item))) {
+    return 'Full refund on its way. No action needed.'
   }
   if (open.some((item) => item.approved)) return 'The proposal is approved. Waiting for the contract.'
   return null

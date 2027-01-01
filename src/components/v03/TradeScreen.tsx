@@ -15,6 +15,7 @@ import { listingDifferences, listingPriceSats, listingTitle, readListingBond, te
 import {
   allocationWords,
   amendChangeWords,
+  buyerAutoFullRefund,
   earlyPayoutHelpWords,
   faultWords,
   releasePreviewWords,
@@ -503,17 +504,21 @@ function ProposalCard({
   onReject: () => void
 }) {
   const mine = proposal.from === summary.record.role
+  const autoRefund = buyerAutoFullRefund(summary.record.role, viewerStateOf(summary), proposal)
   return (
     <article className="panel stack" data-v03-proposal={proposal.id}>
       <h2>{mine ? 'Your proposal' : 'A proposal for you'}</h2>
       <p>{proposalWords(proposal, summary)}</p>
-      {!mine && !proposal.approved ? (
+      {!mine && !proposal.approved && !autoRefund ? (
         <>
           <button type="button" className="primary tap" data-v03-approve-proposal="true" onClick={onApprove}>Review and approve</button>
           <button type="button" className="ghost tap" onClick={onReject}>Reject</button>
         </>
       ) : null}
-      {proposal.approved ? <p className="muted">Approved. Waiting for the contract.</p> : null}
+      {autoRefund && !proposal.approved ? <p className="muted">The seller refunded you in full. No action needed.</p> : null}
+      {proposal.approved ? (
+        <p className="muted">{autoRefund ? 'Full refund on its way. No action needed.' : 'Approved. Waiting for the contract.'}</p>
+      ) : null}
     </article>
   )
 }

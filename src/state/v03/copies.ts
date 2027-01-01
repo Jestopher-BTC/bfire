@@ -18,6 +18,11 @@ const DAY = 24 * 60 * 60
 const TWO_DAYS = 2 * DAY
 /** Older NIP-44 libraries refuse a plaintext longer than this. The seal and the wrap both stay inside it. */
 export const MAX_PLAINTEXT_BYTES = 65_535
+/**
+ * Some relays refuse a gift wrap whose JSON is 32,768 bytes or more (`invalid: gift wrap larger than 32768 bytes`).
+ * Each wrap this device publishes stays strictly under that size. Older, larger wraps still open on restore.
+ */
+export const MAX_WRAP_BYTES = 32_768
 const LABEL = 'bfire-v03-copy/1'
 
 export interface CopyState {
@@ -110,8 +115,13 @@ function wrapSeal(content: string, secret: Uint8Array, self: string, keepUntil: 
   )
 }
 
+function wrapSize(wrap: NostrEvent): number {
+  return sizeOf(JSON.stringify(wrap))
+}
+
 function fits(content: string, secret: Uint8Array, self: string, now: number): boolean {
-  return wrapSeal(content, secret, self, now, now) !== null
+  const wrap = wrapSeal(content, secret, self, now, now)
+  return wrap !== null && wrapSize(wrap) < MAX_WRAP_BYTES
 }
 
 function partsOf(text: string, secret: Uint8Array, self: string, now: number): string[] {
@@ -129,7 +139,7 @@ function partsOf(text: string, secret: Uint8Array, self: string, now: number): s
   }
 }
 
-/** Gift wraps of one copy, split when the plain text of the seal or of the wrap would pass 65,535 bytes. */
+/** Gift wraps of one copy. Split when a wrap would reach 32,768 bytes, or when the seal plaintext would pass 65,535 bytes. */
 export function wrapCopy(input: {
   payload: CopyPayload
   secret: Uint8Array
@@ -140,7 +150,7 @@ export function wrapCopy(input: {
   const text = JSON.stringify(input.payload)
   return partsOf(text, input.secret, input.self, input.now).map((content) => {
     const wrap = wrapSeal(content, input.secret, input.self, input.keepUntil, input.now)
-    if (!wrap) throw new Error('A copy does not fit in the wrap limit')
+    if (!wrap || wrapSize(wrap) >= MAX_WRAP_BYTES) throw new Error('A copy does not fit in the wrap limit')
     return wrap
   })
 }

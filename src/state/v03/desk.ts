@@ -44,6 +44,7 @@ import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
 import { createTradeRumor, openTradeRumor, parseRumor, rumorFromMessage, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
 import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
 import { diagLog } from '../../lib/diagLog'
+import { logOperatorAwayCleared, logTradeFault, logTradeFaultCleared } from '../../lib/tradeFaultLog'
 import { COPY_KEY_NAME, contractKeyNameForOffer, listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
 import { joinCopyFragments, openCopyWrap, readCopyRumor, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
 import { due, finalWords, messageOf, repeatAnswer, sentNow } from './outbox'
@@ -152,6 +153,12 @@ export class Desk {
   constructor(parts: DeskParts) {
     this.parts = parts
     this.clock = () => parts.clock?.() ?? Math.floor(Date.now() / 1000)
+  }
+
+  /** Keep the user-facing fault text, and write the underlying error for support. */
+  private setFault(record: TradeRecord, fault: string, call?: string, error?: unknown) {
+    record.fault = fault
+    logTradeFault({ tradeId: record.id, fault, call, error })
   }
 
   private publicKey(name: string): string {
@@ -426,7 +433,7 @@ export class Desk {
     const self = this.publicKey(COPY_KEY_NAME)
     const relays = [...new Set([...this.ownRelays(record), ...(record.copyRelays ?? []), ...(this.parts.relays ?? [])])]
     if (relays.length === 0) {
-      record.fault = 'A copy was not sent: this device has no relay of its own'
+      this.setFault(record, 'A copy was not sent: this device has no relay of its own', 'copy')
       record.copyDirty = true
       record.copyAt = now + COPY_RETRY_SEC
       return
@@ -451,7 +458,7 @@ export class Desk {
     } catch (error) {
       record.copyDirty = true
       record.copyAt = now + COPY_RETRY_SEC
-      record.fault = `A copy was not sent: ${text(error)}`
+      this.setFault(record, `A copy was not sent: ${text(error)}`, 'copy', error)
     }
   }
 
@@ -484,7 +491,7 @@ export class Desk {
       } catch (error) {
         // No relay took it. Try again soon, and do not count it.
         sent.nextAt = now + SOON
-        record.fault = `A message was not sent: ${text(error)}`
+        this.setFault(record, `A message was not sent: ${text(error)}`, 'publish', error)
       }
     }
     if (changed || copiesChanged) await this.save(record, false)
@@ -1203,15 +1210,19 @@ export class Desk {
   async work(id: string): Promise<void> {
     await this.change(id, async (record) => {
       if (record.closed) return
+      const previousFault = record.fault
+      const previousAway = record.operatorAway
       delete record.fault
       try {
         await this.step(record)
       } catch (error) {
-        record.fault = text(error)
+        this.setFault(record, text(error), 'step', error)
         record.lookAt = this.clock() + SOON
       }
       await this.save(record)
       await this.flush(record)
+      if (previousFault && !record.fault) logTradeFaultCleared(record.id, previousFault)
+      if (previousAway !== undefined && record.operatorAway === undefined) logOperatorAwayCleared(record.id, previousAway)
     })
   }
 
@@ -1235,13 +1246,23 @@ export class Desk {
   /** Ask the operator where the funds are. An operator that does not answer is not "not locked". */
   private async look(record: TradeRecord): Promise<ContractStatus> {
     let operator: ContractStatus | 'none' = 'none'
+    let call: 'follow' | 'findLock' = 'follow'
     try {
       operator = await this.follow(record)
-      if (operator.kind === 'none' && record.restored && (await this.findLock(record))) operator = await this.follow(record)
+      if (operator.kind === 'none' && record.restored) {
+        call = 'findLock'
+        const found = await this.findLock(record)
+        if (found) {
+          call = 'follow'
+          operator = await this.follow(record)
+        }
+      }
+      const away = record.operatorAway
       delete record.operatorAway
+      if (away !== undefined) logOperatorAwayCleared(record.id, away)
     } catch (error) {
       record.operatorAway ??= this.clock()
-      record.fault = text(error)
+      this.setFault(record, text(error), call, error)
     }
     return this.decide(record, operator)
   }
@@ -1430,7 +1451,7 @@ export class Desk {
     const known = record.attempts.map(({ txid }) => txid).filter((txid): txid is string => Boolean(txid && found.includes(txid)))
     if (known.length === 1) return known[0]!
     if (known.length > 1) {
-      record.fault = 'More than one lock of this trade is on the operator. This device follows none'
+      this.setFault(record, 'More than one lock of this trade is on the operator. This device follows none', 'findLock')
       return null
     }
     // One output is the lock. The decoy rule applies only when more than one qualifies.
@@ -1440,9 +1461,9 @@ export class Desk {
       if (await this.limit(this.service(contract.agreement).spendsBothTraders(contract, txid))) both.push(txid)
     }
     if (both.length === 1) return both[0]!
-    record.fault = both.length > 1
+    this.setFault(record, both.length > 1
       ? 'More than one lock of this trade is on the operator. This device follows none'
-      : 'The lock of this trade is not clear. This device follows none'
+      : 'The lock of this trade is not clear. This device follows none', 'findLock')
     return null
   }
 
@@ -1521,7 +1542,7 @@ export class Desk {
           // A short fault of the operator must not publish. Wait until it has been away for a while.
           const away = record.operatorAway !== undefined && now - record.operatorAway >= OPERATOR_AWAY
           if (!this.parts.exit?.fees) throw error
-          record.fault = text(error)
+          this.setFault(record, text(error), 'follow', error)
           if (away || record.leaving) {
             record.leaving ??= { operatorGone: false }
             await this.continueLeave(record)
@@ -1536,7 +1557,7 @@ export class Desk {
     // A later protection fault must not hide why a signed payout is still unsent.
     const payoutFault = status.kind === 'published' && record.signedPayout?.output === status.coin.txid ? record.fault : undefined
     const saved = await this.protect(record, status, now)
-    if (payoutFault) record.fault = payoutFault
+    if (payoutFault) this.setFault(record, payoutFault)
     const busy = trade.proposals.some(({ rejected }) => !rejected) || (record.slowFor !== undefined && record.slowAt === now + SOON)
     if (record.lookAt) record.lookAt = now + (busy ? SOON : QUIET)
     // An unknown payment stays open: a message that explains it can still arrive.
@@ -1574,7 +1595,7 @@ export class Desk {
           return true
         } catch (error) {
           // One bad signature must not stop a different proposal.
-          record.fault = text(error)
+          this.setFault(record, text(error), 'complete', error)
         }
       }
     }
@@ -2161,7 +2182,7 @@ export class Desk {
       if (exit?.fees && !(await this.canDefend())) {
         const plan = this.exitPlan(record)
         if (plan && (await this.attackSeen(plan, exit.bitcoin))) {
-          record.fault = 'This device cannot defend: the fee wallet has no confirmed coins'
+          this.setFault(record, 'This device cannot defend: the fee wallet has no confirmed coins', 'bitcoin')
           record.slowAt = now + SLOW
           return false
         }
@@ -2170,20 +2191,24 @@ export class Desk {
       const step = await this.defend(record)
       if (step && step.kind !== 'quiet') {
         record.slowAt = now + (step.kind === 'costly' ? FEE_RETRY : SOON)
-        record.fault = step.kind === 'costly'
+        this.setFault(record, step.kind === 'costly'
           ? `The defense costs ${step.sats} sats, more than the limit allows`
-          : `An older transaction of this trade is on Bitcoin (${step.kind})`
+          : `An older transaction of this trade is on Bitcoin (${step.kind})`, 'bitcoin')
         return false
       }
       // With a fee wallet, this device defends the trade itself, until nothing can come back.
       return !exit?.fees || exitIsOver(record.exit!, exit.bitcoin)
     } catch (error) {
       if (error instanceof FeeTooLow) {
-        record.fault = 'Bitcoin refused the fee of a protection step. This device raises it up to the limit.'
+        this.setFault(record, 'Bitcoin refused the fee of a protection step. This device raises it up to the limit.', 'bitcoin', error)
         record.slowAt = now + FEE_RETRY
         return false
       }
-      record.fault = `The safety copy is not complete: ${text(error)}`
+      const message = text(error)
+      const call = /operator did not show|indexer|virtual/i.test(message) ? 'indexer'
+        : /bitcoin|batch|explorer|not confirmed on Bitcoin/i.test(message) ? 'bitcoin'
+        : 'saveExit'
+      this.setFault(record, `The safety copy is not complete: ${message}`, call, error)
       record.slowAt = now + SLOW
       return false
     }
@@ -2266,7 +2291,7 @@ export class Desk {
   private async broadcastPayout(record: TradeRecord, contract: BondContract, coin: LiveOutpoint, allocation: Allocation, parts: string[]) {
     const { exit } = this.parts
     if (!exit?.fees || !(await this.canDefend())) {
-      record.fault = 'The payout is not sent: the fee wallet has no confirmed coins. Top up the fee wallet.'
+      this.setFault(record, 'The payout is not sent: the fee wallet has no confirmed coins. Top up the fee wallet.', 'bitcoin')
       return
     }
     const seen = await this.chainStatus(exit.bitcoin, coin.txid)
@@ -2281,7 +2306,7 @@ export class Desk {
       fees: this.raiseWallet(record, contract.total, PAYOUT_FEE_SHARE),
       state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
     })
-    if (step.kind === 'costly') record.fault = 'The payout is not sent: the fee is above your cap. Raise the cap.'
+    if (step.kind === 'costly') this.setFault(record, 'The payout is not sent: the fee is above your cap. Raise the cap.', 'bitcoin')
   }
 
   /** After publish: send a signed payout, or the fallback if no payout can go out. */
@@ -2300,14 +2325,14 @@ export class Desk {
           valid = true
         } catch (error) {
           // Data that is not valid is ignored. The fallback can still go out.
-          record.fault = text(error)
+          this.setFault(record, text(error), 'bitcoin', error)
         }
         if (valid) {
           // Both traders agreed to this payout, and it stays valid. The fallback pays neither trader, so it is never better than
           // waiting, however long a fee spike or a network fault lasts. The next look tries the payout again.
           await this.broadcastPayout(record, status.contract, status.coin, signed.action.allocation, parts).catch(() => {
             // A valid payout stays signed. The next look tries it again. The fallback is not sent.
-            record.fault = 'The payout is not sent: the send was rejected. Wait, and this device will try again.'
+            this.setFault(record, 'The payout is not sent: the send was rejected. Wait, and this device will try again.', 'bitcoin')
           })
           return
         }
@@ -2329,22 +2354,22 @@ export class Desk {
     }
     if (record.place.kind !== 'locked' && record.place.kind !== 'published') return
     if (!exit?.fees || !record.exit) {
-      record.fault = 'This device cannot publish on Bitcoin'
+      this.setFault(record, 'This device cannot publish on Bitcoin', 'bitcoin')
       return
     }
     if (record.exit.tip.txid !== record.place.txid) {
       // After a change of the terms, the copy of the old output is a cancelled state. `protect` gets the new copy.
-      record.fault = 'This device does not have the copy of the newest contract output. It will not publish the old output. After the deadline, the fallback needs the copy of the newest output.'
+      this.setFault(record, 'This device does not have the copy of the newest contract output. It will not publish the old output. After the deadline, the fallback needs the copy of the newest output.', 'saveExit')
       record.lookAt = 0
       return
     }
     if (!(await this.canDefend())) {
-      record.fault = 'The fee wallet has no confirmed coins'
+      this.setFault(record, 'The fee wallet has no confirmed coins', 'bitcoin')
       return
     }
     const plan = this.exitPlan(record)
     if (!plan) {
-      record.fault = 'This device has no exit copy'
+      this.setFault(record, 'This device has no exit copy', 'saveExit')
       return
     }
     // The automatic publish pays neither trader, so it stays inside the fallback limit.
@@ -2358,18 +2383,18 @@ export class Desk {
         state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
       })
       if (step.kind === 'costly') {
-        record.fault = `Publishing on Bitcoin costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+        this.setFault(record, `Publishing on Bitcoin costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`, 'bitcoin')
         return
       }
       if (step.kind === 'done') delete record.leaving
       else record.lookAt = 0
     } catch (error) {
       if (error instanceof FeeTooLow) {
-        record.fault = 'Bitcoin refused the fee of a publish step. This device raises it up to the limit.'
+        this.setFault(record, 'Bitcoin refused the fee of a publish step. This device raises it up to the limit.', 'bitcoin')
         record.lookAt = this.clock() + FEE_RETRY
         return
       }
-      record.fault = `Publishing on Bitcoin is not complete: ${text(error)}`
+      this.setFault(record, `Publishing on Bitcoin is not complete: ${text(error)}`, 'bitcoin', error)
     }
   }
 
@@ -2383,7 +2408,7 @@ export class Desk {
       fees: this.raiseWallet(record, plan.value, FALLBACK_FEE_SHARE),
       state: record, now: this.clock(), maxFee, feeRate: () => exit.bitcoin.getFeeRate(),
     })
-    if (step.kind === 'costly') record.fault = `The fallback costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`
+    if (step.kind === 'costly') this.setFault(record, `The fallback costs ${step.sats} sats, more than the limit allows. Ask the user before spending more.`, 'bitcoin')
   }
 
   /** Save first, and count the day limit first, so a stop never pays more than the record shows. */

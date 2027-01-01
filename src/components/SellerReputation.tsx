@@ -42,6 +42,7 @@ export function SellerReputation({
         <LineIcon name="person" />
         <div>
           <strong>{fresh ? 'New seller' : displayTier.badge}</strong>
+          {loading ? <span className="skeleton-block skeleton-short reputation-skeleton" aria-hidden="true" /> : null}
           <p className="muted reputation-counts">{counts}</p>
         </div>
       </div>

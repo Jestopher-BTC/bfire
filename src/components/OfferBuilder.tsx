@@ -206,7 +206,7 @@ export function OfferBuilder({
 
       <div className="action-bar">
         <button type="submit" className="primary tap" disabled={busy}>
-          Send offer
+          {busy ? 'Sending…' : 'Send offer'}
         </button>
         <p className="muted">Free to send. You lock nothing until they accept.</p>
       </div>

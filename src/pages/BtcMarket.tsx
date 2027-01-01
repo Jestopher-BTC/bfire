@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { listingFeedBusy, listingFeedLoadingCopy } from '../lib/listingFeed'
+import { BtcOfferSkeletons } from '../components/ListingSkeletons'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingSharePath } from '../lib/lightning'
 import { listingHiddenByLiveUserTrade, listingVisibleOnMarket } from '../lib/markListingSold'
@@ -98,12 +99,24 @@ export function BtcMarketPage() {
       </div>
 
       {feedBusy && listingFeed ? (
-        <p className="muted market-feed-status" role="status" aria-live="polite">
-          {listingFeedLoadingCopy(listingFeed)}
-        </p>
+        <div className="market-feed-status-row">
+          <p className="muted market-feed-status" role="status" aria-live="polite">
+            {listingFeedLoadingCopy(listingFeed)}
+          </p>
+          {listingFeed.phase === 'retrying' ? (
+            <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
+              Try again
+            </button>
+          ) : null}
+        </div>
       ) : null}
       {visible.length === 0 && feedBusy ? (
-        <p className="muted">Loading Bitcoin offers from relays…</p>
+        <>
+          <p className="visually-hidden" role="status">
+            Loading Bitcoin offers from relays…
+          </p>
+          <BtcOfferSkeletons />
+        </>
       ) : visible.length === 0 ? (
         <div className="panel empty-market stack">
           <p>No Bitcoin offers match those filters.</p>

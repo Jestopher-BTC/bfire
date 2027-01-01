@@ -2,6 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import { ListingSkeletons } from '../components/ListingSkeletons'
+import { FadeImage } from '../components/FadeImage'
 import { listingFeedBusy, listingFeedLoadingCopy } from '../lib/listingFeed'
 import { PriceAmount } from '../components/PriceAmount'
 import { listingPathFromShareInput, listingSharePath } from '../lib/lightning'
@@ -218,9 +219,16 @@ export function MarketPage() {
         ) : null}
         {view === 'map' ? <MeetupMap listings={visible} center={origin ?? undefined} radiusKm={nearbyOn ? prefs.radiusKm : null} height={260} /> : null}
         {feedBusy && listingFeed ? (
-          <p className="muted market-feed-status" role="status" aria-live="polite" data-market-feed-status="true">
-            {listingFeedLoadingCopy(listingFeed)}
-          </p>
+          <div className="market-feed-status-row" data-market-feed-status="true">
+            <p className="muted market-feed-status" role="status" aria-live="polite">
+              {listingFeedLoadingCopy(listingFeed)}
+            </p>
+            {listingFeed.phase === 'retrying' ? (
+              <button type="button" className="ghost tap" onClick={() => void refreshListings()}>
+                Try again
+              </button>
+            ) : null}
+          </div>
         ) : null}
         {visible.length === 0 && feedBusy ? (
           <ListingSkeletons />
@@ -265,7 +273,7 @@ export function MarketPage() {
               return (
                 <Link key={item.id} to={listingSharePath(item)} className="listing-card">
                   <div className="listing-card-photo">
-                    <img src={listingCoverImage(item)} alt="" />
+                    <FadeImage src={listingCoverImage(item)} alt="" />
                     {listingImages(item).length > 1 ? (
                       <span className="photo-count-badge">{listingImages(item).length} photos</span>
                     ) : null}

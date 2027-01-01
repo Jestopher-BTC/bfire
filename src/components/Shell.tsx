@@ -187,7 +187,11 @@ export function Shell() {
         ) : null}
         <TradeToast />
         <SwapRefundWatcher />
-        {sendHomeToMarket ? null : <Outlet />}
+        {sendHomeToMarket ? null : (
+          <div className="page-view" key={pathname}>
+            <Outlet />
+          </div>
+        )}
         <ActionToast />
       </main>
 

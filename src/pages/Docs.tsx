@@ -4,9 +4,12 @@ import { DocArticle } from '../docs/DocArticle'
 import { DocsSearch } from '../docs/DocsSearch'
 import { docBySlug, groupedDocs } from '../docs/catalog'
 import { pageContent } from '../docs/search'
+import { visibleDocEntries } from '../docs/visibility'
+import { useV03Trades } from '../lib/v03Trades'
 
 function DocsNav() {
-  const groups = useMemo(() => groupedDocs(), [])
+  const v03 = useV03Trades()
+  const groups = useMemo(() => groupedDocs(visibleDocEntries(v03)), [v03])
 
   return (
     <nav className="docs-nav" aria-label="Documentation">
@@ -45,8 +48,9 @@ function useDocsHashScroll() {
 
 export function DocsPage() {
   const { slug } = useParams()
+  const v03 = useV03Trades()
   const entry = docBySlug(slug)
-  const page = pageContent(slug)
+  const page = pageContent(slug, v03)
   useDocsHashScroll()
 
   if (slug && !entry) {

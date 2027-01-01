@@ -189,7 +189,10 @@ export function LightningFundingPanel({
         <>
           <p>
             {walletSyncing ? (
-              'Syncing wallet balance…'
+              <>
+                <span className="skeleton-block skeleton-inline" aria-hidden="true" />
+                Syncing wallet balance…
+              </>
             ) : (
               <>
                 Wallet balance: <strong>{formatSats(balanceSats)}</strong>.{' '}

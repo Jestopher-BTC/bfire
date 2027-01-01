@@ -51,6 +51,7 @@ import {
 } from '../lib/btcOffers'
 import type { Listing } from '../types'
 import { LazyV03ItemOffer, LazyV03ListingOffers } from '../components/v03/LazyBits'
+import { ItemLookupSkeleton } from '../components/ListingSkeletons'
 
 export function ItemPage() {
   const { id: itemId = '', pubkey: routePubkey = '', dTag: routeDTag = '' } = useParams()
@@ -79,6 +80,7 @@ export function ItemPage() {
   const [restockError, setRestockError] = useState('')
   const [relistBusy, setRelistBusy] = useState(false)
   const [relistError, setRelistError] = useState('')
+  const [lookupTick, setLookupTick] = useState(0)
 
   const cached = useMemo(() => findListingByShareId(listings, id), [id, listings])
   const listing = cached ?? fetched
@@ -119,25 +121,30 @@ export function ItemPage() {
     return () => {
       cancelled = true
     }
-  }, [cachedId, customRelays, id])
+  }, [cachedId, customRelays, id, lookupTick])
 
   if (!listing && !missing) {
-    return (
-      <section className="stack">
-        <h1>Looking up this listing</h1>
-        <p className="muted">Checking the relays for this share link…</p>
-      </section>
-    )
+    return <ItemLookupSkeleton />
   }
 
   if (!listing) {
     return (
-      <section className="stack">
+      <section className="stack empty-state" data-listing-missing="true">
         <h1>Listing not found</h1>
         <p className="muted">
           No relay returned this listing. Ask the seller to publish it again, then open the link once more.
         </p>
-        <Link className="primary tap" to="/listings">
+        <button
+          type="button"
+          className="primary tap"
+          onClick={() => {
+            setMissing(false)
+            setLookupTick((tick) => tick + 1)
+          }}
+        >
+          Try again
+        </button>
+        <Link className="quiet-link tap" to="/listings">
           Back to listings
         </Link>
       </section>

@@ -14,7 +14,7 @@ export interface Proposal {
   action: ProposalAction
   /** The other party sent `approve`. */
   approved: boolean
-  /** Either party sent `reject`. A signature that was already sent stays usable. */
+  /** Either party sent `reject`. A top-up signature is then void. Other signatures already sent stay usable. */
   rejected: boolean
   message: TradeMessage
 }

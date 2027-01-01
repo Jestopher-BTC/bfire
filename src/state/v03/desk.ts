@@ -25,7 +25,7 @@ import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, buildTopUpWithdraw,
   combineSignatures, completeBuyerLock, completeBuyerTopUp, finalizeOnchainFallback, lockAmounts, mustWithdrawLock, signAmend,
-  signFallback, signFor, signSellerLock, signSellerTopUp,
+  signFallback, signFor, signSellerLock, signSellerTopUp, TOP_UP_WINDOW_SEC,
   type AmendPlan, type FallbackPlan, type FallbackSignature, type Live, type LiveOutpoint, type LockPlan, type LockShare, type VerifiedFallback,
 } from '../../ark/bondEscrow1/transactions'
 import { advertisesTopUp, bothSupportTopUp, TOP_UP_CAP, TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
@@ -41,11 +41,11 @@ import { readV03Listing } from '../../protocol/v03/listing'
 import { listingAcceptedOnNetwork } from '../../protocol/networkIsolation'
 import type { ProfileRegistry } from '../../protocol/v03/profile'
 import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
-import { createTradeRumor, openTradeRumor, parseRumor, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
+import { createTradeRumor, openTradeRumor, parseRumor, rumorFromMessage, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
 import { CORE_TYPES, type Agreement, type Allocation, type Amend, type ContractView, type OfferBody, type Party, type Role, type TradeMessage } from '../../protocol/v03/types'
 import { diagLog } from '../../lib/diagLog'
 import { COPY_KEY_NAME, contractKeyNameForOffer, listingKeyName, newContractKeyName, newTradeKeyName, type KeyRing } from './keys'
-import { joinCopyFragments, openCopyWrap, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
+import { joinCopyFragments, openCopyWrap, readCopyRumor, stateHash, wrapCopy, type CopyFragment, type CopyState, type OpenedCopy } from './copies'
 import { due, finalWords, messageOf, repeatAnswer, sentNow } from './outbox'
 import { placeFromSources, seenPlace, type BitcoinAnswer, type OperatorAnswer } from './place'
 import {
@@ -115,6 +115,8 @@ const SLOW = 600
 /** Look on Bitcoin this often. The spec needs two checks in the shorter delay, and the delays are 7 days on the main network. */
 const DEFENSE = 3_600
 const extension = (type: string) => !(CORE_TYPES as readonly string[]).includes(type)
+/** Peer messages a state copy carries, so a restore can explain the contract before the relays send them again. */
+const PEER_COPY_TYPES = new Set<string>(['accept', 'lock', 'propose', 'approve', 'reject', REOFFER_ASK, REOFFER_AGREE, REOFFER_DECLINE, REOFFER_WITHDRAW])
 const peerOf = (role: Role): Role => (role === 'buyer' ? 'seller' : 'buyer')
 /** An offer that waits for this seller. A restored one can have an answer that this device does not know. */
 const neverAnswered = (record: TradeRecord) => record.role === 'seller' && record.sent.length === 0 && !record.restored
@@ -142,8 +144,10 @@ export class Desk {
   private readonly copyParts = new Map<string, CopyFragment[]>()
   /** Own message copies that arrived before the state copy of that trade. */
   private readonly copyWait = new Map<string, Rumor[]>()
-  /** Valid peer messages that arrived while restoring, before the trade was here. */
+  /** Valid peer messages that arrived before the trade was here. */
   private readonly heldWraps: { trade: string; wrap: NostrEvent }[] = []
+  /** Ask `runDesk` for every wrap still on the relays, with no start time. */
+  private fullCatchUp = false
 
   constructor(parts: DeskParts) {
     this.parts = parts
@@ -325,8 +329,10 @@ export class Desk {
       const pending = record.sent.some(({ rumor }) => !(record.copied ?? []).includes(rumor.id))
       const next = { ...this.copyState(record), n: 1 }
       const previous = record.copiedState
-      if (pending || previous !== stateHash(next)) {
-        if (previous !== undefined && previous !== stateHash(next)) record.copySeq = (record.copySeq ?? 1) + 1
+      // Peer messages ride on the next state copy. They do not start a copy of their own, so a live trade copies when it did before.
+      const hash = stateHash(this.copyStateWithoutPeer(next))
+      if (pending || previous !== hash) {
+        if (previous !== undefined && previous !== hash) record.copySeq = (record.copySeq ?? 1) + 1
         else record.copySeq ??= 1
         record.copyDirty = true
       }
@@ -349,7 +355,14 @@ export class Desk {
     return messageOf(sent)
   }
 
+  /** The hash of a state copy ignores peer messages, so older copiedState values still match. */
+  private copyStateWithoutPeer(state: CopyState): CopyState {
+    const { peerMessages: _, ...rest } = state
+    return rest
+  }
+
   private copyState(record: TradeRecord): CopyState {
+    const peerMessages = this.peerCopyRumors(record)
     return {
       n: record.copySeq ?? 1,
       role: record.role, peer: record.peer, relays: record.relays, tradeKeyName: record.tradeKeyName, contractKeyName: record.contractKeyName,
@@ -363,7 +376,33 @@ export class Desk {
       ...(record.deadlineLimit ? { deadlineLimit: record.deadlineLimit } : {}),
       ...(record.opened ? { opened: true } : {}),
       ...(this.offerRumorOf(record) ? { offer: this.offerRumorOf(record) } : {}),
+      ...(peerMessages.length ? { peerMessages } : {}),
     }
+  }
+
+  /** Core messages this device received from the other trader, bounded by the same limits as receive. */
+  private peerCopyRumors(record: TradeRecord): Rumor[] {
+    const stored = new Map((record.receivedRumors ?? []).map((rumor) => [rumor.id, rumor]))
+    const rumors: Rumor[] = []
+    let core = 0
+    let extra = 0
+    for (const message of record.received) {
+      if (!PEER_COPY_TYPES.has(message.type) || message.author !== record.peer) continue
+      const rumor = stored.get(message.id) ?? rumorFromMessage(message, this.parts.network)
+      if (!rumor || rumor.id !== message.id) continue
+      const isExtension = extension(message.type)
+      if (isExtension ? extra >= MAX_EXTENSION_MESSAGES : core >= MAX_CORE_MESSAGES) continue
+      rumors.push(rumor)
+      if (isExtension) extra += 1
+      else core += 1
+    }
+    return rumors
+  }
+
+  private keepReceivedRumor(record: TradeRecord, rumor: Rumor) {
+    const list = record.receivedRumors ?? []
+    if (list.some((item) => item.id === rumor.id)) return
+    record.receivedRumors = [...list, rumor]
   }
 
   /** Save first, then the copy, then the message to the peer. A copy that no relay takes does not stop the trade. */
@@ -380,7 +419,7 @@ export class Desk {
     const keepUntil = trade ? (trade.agreement ?? record.terms ? trade.profile.deadline(trade.agreement ?? record.terms!) : trade.offer.expires) : now + 86_400
     record.copySeq ??= 1
     const state = { ...this.copyState(record), daySpends: await this.parts.store.feeSpends() }
-    const hash = stateHash({ ...state, n: 1 })
+    const hash = stateHash(this.copyStateWithoutPeer({ ...state, n: 1 }))
     const pending = record.sent.filter(({ rumor }) => !(record.copied ?? []).includes(rumor.id))
     if (!record.copyDirty && pending.length === 0 && record.copiedState === hash) return
     const secret = this.parts.keys.secret(COPY_KEY_NAME)
@@ -393,7 +432,7 @@ export class Desk {
       return
     }
     try {
-      // Each own message is copied one time, alone. The state copy has no messages.
+      // Each own message is copied one time, alone. The state copy also carries the peer messages this device received.
       for (const { rumor } of pending) {
         for (const wrap of wrapCopy({ payload: { v: 1, trade: record.id, rumor }, secret, self, keepUntil, now })) {
           await this.limit(this.parts.publish(wrap, relays, 'copy'), COPY_LIMIT_MS)
@@ -780,11 +819,11 @@ export class Desk {
       ...(state ? { state } : {}),
     }, applied ? 'info' : 'warn')
     if (typeof result === 'string') {
-      if (await this.parts.store.flag('restoring')) await this.applyHeld(result)
+      await this.applyHeld(result)
       return result
     }
-    // A relay gives each wrap one time. While restoring, a valid peer message waits until the copies make the trade.
-    if (result && await this.parts.store.flag('restoring')) this.hold(result.trade, wrap)
+    // A relay may give each wrap one time. A valid peer message waits until the copies, or the offer, make the trade.
+    if (result) this.hold(result.trade, wrap)
     return null
   }
 
@@ -861,13 +900,13 @@ export class Desk {
         // The state copy carries the offer. An expired offer is not stored, and waits with the other peer messages.
         return (await store.flag('restoring')) && await this.expiredOfferFits(listing, message) ? { trade: message.trade } : null
       }
-      // A later message of a trade that the copies have not made yet.
-      return listing || (await store.flag('restoring')) ? { trade: message.trade } : null
+      // A later message of a trade that is not here yet. Hold it until the copies, or the offer, make the trade.
+      return { trade: message.trade }
     }
     if (known.tradeKeyName !== name || known.peer !== message.author) return null
-    if (!this.hasOffer(known) && message.type !== 'offer') return (await store.flag('restoring')) ? { trade: message.trade } : null
+    if (!this.hasOffer(known) && message.type !== 'offer') return { trade: message.trade }
     return this.change(known.id, async (record) => {
-      if (!this.hasOffer(record) && message.type !== 'offer') return (await store.flag('restoring')) ? { trade: message.trade } : null
+      if (!this.hasOffer(record) && message.type !== 'offer') return { trade: message.trade }
       if (record.received.some(({ id }) => id === message.id)) repeatAnswer(record, message, this.clock())
       else {
         const isExtension = extension(message.type)
@@ -876,6 +915,7 @@ export class Desk {
         // The user must agree again if the seller answers after the offer expired.
         if (message.type === 'accept' && this.clock() >= this.offerOf(record).expires && !record.terms) record.lockApproved = false
         record.received.push(message)
+        this.keepReceivedRumor(record, rumor)
         if (message.type === 'offer') record.offerRumor = rumor
       }
       record.lookAt = 0
@@ -979,6 +1019,7 @@ export class Desk {
             ...(state.deadlineLimit ? { deadlineLimit: state.deadlineLimit } : {}),
             ...(state.opened ? { opened: true } : {}),
           }, false)
+          this.fullCatchUp = true
         })
       }
     }
@@ -1035,6 +1076,11 @@ export class Desk {
         changed = true
       }
     }
+    if (state.peerMessages) {
+      for (const item of state.peerMessages) {
+        if (this.mergePeerCopy(record, item)) changed = true
+      }
+    }
     if (!record.terms && state.terms) { record.terms = state.terms; changed = true }
     // Choices come from the newest state only. An older copy must not undo a later choice.
     if (state.n >= (record.copySeq ?? 0)) {
@@ -1086,6 +1132,31 @@ export class Desk {
     return changed
   }
 
+  /**
+   * Take one peer rumor from a state copy. Same author, recipient, trade and size checks as a wrap that `receive` opens.
+   * A rumor that fails a check is left out. The rest of the copy still restores.
+   */
+  private mergePeerCopy(record: TradeRecord, value: unknown): boolean {
+    const rumor = readCopyRumor(value)
+    if (!rumor) return false
+    const message = parseRumor(rumor, this.parts.network)
+    if (!message || message.type === 'offer') return false
+    if (!PEER_COPY_TYPES.has(message.type)) return false
+    if (message.author !== record.peer || rumor.pubkey !== record.peer) return false
+    if (message.recipient !== this.publicKey(record.tradeKeyName)) return false
+    if (message.trade !== record.id) return false
+    if (record.received.some(({ id }) => id === message.id)) {
+      this.keepReceivedRumor(record, rumor)
+      return false
+    }
+    const isExtension = extension(message.type)
+    const count = record.received.filter(({ type }) => extension(type) === isExtension).length
+    if (count >= (isExtension ? MAX_EXTENSION_MESSAGES : MAX_CORE_MESSAGES)) return false
+    record.received.push(message)
+    this.keepReceivedRumor(record, rumor)
+    return true
+  }
+
   /** A restore must not start the day limit again. Keep the higher spend of each time. */
   private async keepDaySpends(state: CopyState) {
     if (!state.daySpends?.length) return
@@ -1107,7 +1178,7 @@ export class Desk {
   /** Call this often, for example each 5 seconds while the app is open. Each trade decides when it needs work. */
   async tick(): Promise<void> {
     await this.refreshCoins().catch(() => {})
-    if (await this.parts.store.flag('restoring')) await this.applyHeld()
+    await this.applyHeld()
     let fault: unknown
     for (const record of await this.parts.store.trades()) {
       if (!this.hasOffer(record)) continue
@@ -1391,7 +1462,15 @@ export class Desk {
       const agreementHash = status.contract.hash
       if (status.kind === 'spent') {
         const { result, txid: by } = status
-        record.place = result.kind === 'settled' ? { kind: 'settled', agreementHash, txid: by, allocation: result.allocation } : { kind: result.kind, agreementHash, txid: by }
+        // A finished place this device already explained stays explained. unknown → settled is still allowed.
+        if ((record.place.kind === 'settled' || record.place.kind === 'expired') && result.kind === 'unknown') {
+          return this.statusFromPlace(record)
+        }
+        if (result.kind === 'settled') record.place = { kind: 'settled', agreementHash, txid: by, allocation: result.allocation }
+        else if (result.kind === 'unknown') {
+          const waiting = Boolean(record.restored) || await this.parts.store.flag('restoring')
+          record.place = { kind: 'unknown', agreementHash, txid: by, ...(waiting ? { pending: 'messages' as const } : {}) }
+        } else record.place = { kind: result.kind, agreementHash, txid: by }
       } else record.place = { kind: status.kind, agreementHash, txid: status.kind === 'swept' ? record.place.kind === 'none' ? txid : record.place.txid : status.coin.txid }
       return status
     }
@@ -1603,12 +1682,15 @@ export class Desk {
       if (proposal.from === 'seller' && !proposal.approved) throw new Error('Approve this top-up first')
       const plan = await this.topUpPlan(record, proposal, contract, coin)
       const sellerFallback = this.sellerTopUpFallback(record, proposal)
-      const sellerSignature = this.sellerTopUpSignature(record, proposal)
-      if (!sellerFallback || !sellerSignature) throw new Error('The seller has not signed this top-up')
+      const signedMessage = this.sellerTopUpMessage(record, proposal)
+      const sellerSignature = signedMessage?.body.contract
+      if (!signedMessage || !sellerFallback || !sellerSignature) throw new Error('The seller has not signed this top-up')
       const theirs = assertPeerFallback(plan.fallback, sellerFallback, 'seller')
       await this.keepFallback(record, plan.fallback, theirs)
+      const now = this.clock()
       const signed = await completeBuyerTopUp({
         plan, wallet: this.parts.wallet.identity, contract: this.identity(record, contract), sellerFallback: theirs, sellerSignature,
+        sellerSignedAt: Math.min(signedMessage.createdAt, now), now, voided: proposal.rejected,
       })
       await this.save(record)
       await this.flushCopies(record)
@@ -1689,7 +1771,8 @@ export class Desk {
     const theirs = assertPeerFallback(plan.fallback, buyerFallback, 'buyer')
     const mine = await this.keepFallback(record, plan.fallback, theirs)
     const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
-    this.write(record, 'approve', proposal.id, { contract: { ...signature, fallback: mine, caps: this.caps() } })
+    const expires = Math.min(this.clock() + TOP_UP_WINDOW_SEC, bondParams(contract.agreement).deadline)
+    this.write(record, 'approve', proposal.id, { contract: { ...signature, fallback: mine, caps: this.caps(), expires } })
   }
 
   private async advertiseCaps(record: TradeRecord, _trade: Trade) {
@@ -1722,7 +1805,8 @@ export class Desk {
     const signature = await signSellerTopUp(plan, this.identity(record, contract), theirs)
     const accept = this.messages(record).find((message) => message.type === 'accept' && message.re === record.id)
     if (!accept) return
-    this.write(record, 'lock', accept.id, { contract: { step: 'topup-sign', proposal: proposal.id, caps: this.caps(), fallback: mine, ...signature } })
+    const expires = Math.min(this.clock() + TOP_UP_WINDOW_SEC, bondParams(contract.agreement).deadline)
+    this.write(record, 'lock', accept.id, { contract: { step: 'topup-sign', proposal: proposal.id, caps: this.caps(), fallback: mine, expires, ...signature } })
   }
 
   private topUpShare(record: TradeRecord, proposal: Proposal): { coins: SerializedFundingCoin[]; change: string } | null {
@@ -1754,12 +1838,15 @@ export class Desk {
       ?? (proposal.from === 'seller' ? (proposal.message.body.contract as { fallback?: unknown } | undefined)?.fallback : undefined)
   }
 
-  private sellerTopUpSignature(record: TradeRecord, proposal: Proposal): unknown {
+  private sellerTopUpMessage(record: TradeRecord, proposal: Proposal) {
     const approve = this.messages(record).find((message) => message.type === 'approve' && message.re === proposal.id)
     const fromApprove = approve?.body.contract
-    if (isObject(fromApprove) && typeof fromApprove.tx === 'string') return fromApprove
-    const signed = this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
-    return signed?.body.contract
+    if (approve && isObject(fromApprove) && typeof fromApprove.tx === 'string') return approve
+    return this.messages(record).find((message) => message.type === 'lock' && isObject(message.body.contract) && message.body.contract.step === 'topup-sign' && message.body.contract.proposal === proposal.id)
+  }
+
+  private sellerTopUpSignature(record: TradeRecord, proposal: Proposal): unknown {
+    return this.sellerTopUpMessage(record, proposal)?.body.contract
   }
 
   private async pickTopUpShare(record: TradeRecord, next: Agreement, topUp: number) {
@@ -2352,6 +2439,7 @@ export class Desk {
     await store.setFlag('restoring', true)
     // Marks a restore that actually started, so a half-started flag from an older build can be cleared.
     await store.setFlag('restorePayload', true)
+    this.fullCatchUp = true
     for (const listing of listings) await store.saveListing(listing)
     for (const record of records) {
       await store.exclusive(`trade:${record.id}`, async () => {
@@ -2367,9 +2455,17 @@ export class Desk {
     return this.parts.store.flag('restoring')
   }
 
+  /** True once after a restore starts or copies make a trade. `runDesk` then asks the relays with no start time. */
+  takeFullCatchUp(): boolean {
+    const next = this.fullCatchUp
+    this.fullCatchUp = false
+    return next
+  }
+
   /** Copies are read only until the restore has them. After this, a normal device ignores its own copies. */
   async endRestore(): Promise<void> {
-    this.heldWraps.length = 0
+    await this.applyHeld()
+    this.fullCatchUp = false
     await this.parts.store.setFlag('restoring', false)
     await this.parts.store.setFlag('restorePayload', false)
   }

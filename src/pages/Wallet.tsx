@@ -11,6 +11,7 @@ import { SettingGroup, SettingRow } from '../components/SettingRow'
 import { useActionFeedback } from '../state/ActionFeedback'
 import { hasWithdrawableWalletBalance, WITHDRAW_NOW_BODY } from '../lib/withdrawNow'
 import { reservedForTradesNote, summarizeWalletBalances } from '../lib/walletBalance'
+import { WalletBalanceSkeleton } from '../components/ListingSkeletons'
 
 export function WalletPage() {
   const {
@@ -75,7 +76,7 @@ export function WalletPage() {
           <p>{canWithdraw ? 'Ready to withdraw' : 'Balance'}</p>
           <strong>
             {walletSyncing ? (
-              'Syncing wallet balance…'
+              <WalletBalanceSkeleton />
             ) : (
               <PriceAmount sats={reservedSats > 0 ? readySats : (balanceSats ?? 0)} both />
             )}

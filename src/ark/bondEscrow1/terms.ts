@@ -1,4 +1,5 @@
 import { ArkAddress, networks } from '@arkade-os/sdk'
+
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { closedSetError, isHex32, isUint, type JsonObject } from '../../protocol/v03/canonical'
@@ -186,3 +187,32 @@ export function expiryError(deadline: number, expiry: LiveLimits['fundsExpireAt'
 
 export const addressScript = (address: string): Uint8Array => ArkAddress.decode(address).pkScript
 export const keyBytes = (key: string): Uint8Array => hexToBytes(key)
+
+/** The change of a top-up must be an Arkade address for this operator, and must not collide with a classified payout. */
+export function topUpChangeError(
+  change: string,
+  current: { agreement: Pick<Agreement, 'params' | 'seller'>; pkScript: Uint8Array },
+  next: { pkScript: Uint8Array },
+): string | null {
+  const params = bondParams(current.agreement)
+  let script: Uint8Array
+  try {
+    const address = ArkAddress.decode(change)
+    if (address.hrp !== networks[params.network].hrp || bytesToHex(address.serverPubKey) !== params.operatorKey) {
+      return 'The change is not an Arkade address for this operator'
+    }
+    if (address.encode() !== change) return 'The change address is not valid'
+    script = address.pkScript
+  } catch {
+    return 'The change address is not valid'
+  }
+  const hex = bytesToHex(script)
+  if (hex === bytesToHex(addressScript(partyData(current.agreement.seller).payout))) {
+    return 'The top-up change cannot pay the seller'
+  }
+  if (hex === bytesToHex(addressScript(params.fallback))) return 'The top-up change cannot pay the fallback'
+  if (hex === bytesToHex(current.pkScript) || hex === bytesToHex(next.pkScript)) {
+    return 'The top-up change cannot pay the contract'
+  }
+  return null
+}

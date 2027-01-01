@@ -23,6 +23,15 @@ import {
   TUTORIAL_PRELOAD,
   TUTORIAL_SHOOTOUT_WHY,
   TUTORIAL_THUMBS_UP_MS,
+  V03_ADD_FUNDS_LINE,
+  V03_LOCK_LINE,
+  V03_OFFER_SENT_LINE,
+  V03_PAY_LINE,
+  V03_RELEASE_LINE,
+  V03_RELAY_LINE,
+  V03_REVIEW_LINE,
+  V03_SAVE_COPY_LINE,
+  V03_TRAIL_LINE,
   escrowBeatLine,
   tutorialBondReturnLine,
   tutorialBondSats,
@@ -39,7 +48,9 @@ import {
 } from '../lib/tutorial'
 import { glossaryIdsForSpokenLine } from '../lib/tutorialGlossary'
 import { shouldShowTutorialScrollCue, tutorialScrollCueTarget } from '../lib/tutorialScrollCue'
+import { useV03Trades } from '../lib/v03Trades'
 import { useBtcPrice } from '../state/BtcPrice'
+import { TutorialAddFunds, TutorialRelayConfirm } from '../components/TutorialV03Scenes'
 
 type SwapTap = 1 | 2 | 3
 type InspectChoice = 'as-is' | 'lowball' | 'discount' | 'cancel' | null
@@ -429,6 +440,7 @@ function EscrowMath({ item, showBondReturn = false }: { item: TutorialItem; show
 
 export function TutorialPage() {
   const navigate = useNavigate()
+  const v03 = useV03Trades()
   const [beat, setBeat] = useState(0)
   const [itemId, setItemId] = useState<TutorialItem['id'] | null>(null)
   const [swapTap, setSwapTap] = useState<SwapTap>(1)
@@ -436,6 +448,10 @@ export function TutorialPage() {
   const [released, setReleased] = useState(false)
   const [inspectChoice, setInspectChoice] = useState<InspectChoice>(null)
   const [sellerCosigned, setSellerCosigned] = useState(false)
+  const [v03Step, setV03Step] = useState<'review' | 'relay' | 'lock' | 'copy' | 'funds' | 'inspect' | 'pay'>('review')
+  const [relayDone, setRelayDone] = useState(false)
+  const [copySaved, setCopySaved] = useState(false)
+  const [fundsAdded, setFundsAdded] = useState(false)
   const item = tutorialItemById(itemId) ?? TUTORIAL_ITEMS[0]
   const traderFrame = tutorialTraderFrame(beat, released)
   const traderLoop = tutorialTraderLoop(beat, released)
@@ -445,7 +461,7 @@ export function TutorialPage() {
   const scrollCueVisible = useTutorialScrollCue(
     footerRef,
     continueRef,
-    `${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${sellerCosigned ? '1' : '0'}:${item.id}`,
+    `${beat}:${swapTap}:${locked ? '1' : '0'}:${released ? '1' : '0'}:${inspectChoice ?? 'none'}:${sellerCosigned ? '1' : '0'}:${item.id}:${v03 ? v03Step : 'v02'}:${relayDone ? '1' : '0'}:${copySaved ? '1' : '0'}:${fundsAdded ? '1' : '0'}`,
   )
 
   useEffect(() => {
@@ -461,6 +477,18 @@ export function TutorialPage() {
 
   const spoken = useMemo(() => {
     if (beat === 3) return escrowBeatLine(item.name)
+    if (beat === 4 && v03) {
+      if (v03Step === 'review') return V03_REVIEW_LINE
+      if (v03Step === 'relay') return relayDone ? V03_OFFER_SENT_LINE : V03_RELAY_LINE
+      if (v03Step === 'lock') return locked ? SWAP_LOCK_LINE : V03_LOCK_LINE
+      if (v03Step === 'copy') return V03_SAVE_COPY_LINE
+      if (v03Step === 'funds') return V03_ADD_FUNDS_LINE
+      if (inspectChoice === 'lowball') return SWAP_LOWBALL_DECLINE_LINE
+      if (inspectChoice === 'discount') return sellerCosigned ? SWAP_COSIGN_LINE : SWAP_HAGGLE_REVIEW_LINE
+      if (inspectChoice === 'cancel') return SWAP_CANCEL_LINE
+      if (v03Step === 'inspect') return item.inspect
+      return released ? V03_RELEASE_LINE : V03_PAY_LINE
+    }
     if (beat === 4) {
       if (swapTap === 1) return locked ? SWAP_LOCK_LINE : 'Both sides lock into the shared firepit lockbox. Tap Lock deposits when you’re ready.'
       if (swapTap === 2 && inspectChoice === 'lowball') return SWAP_LOWBALL_DECLINE_LINE
@@ -471,10 +499,11 @@ export function TutorialPage() {
       if (swapTap === 2) return item.inspect
       return released ? SWAP_RELEASE_LINE : 'You’ve got the goods in hand. Confirm you received them to release the lockbox.'
     }
+    if (beat === 5 && v03) return V03_TRAIL_LINE
     return TUTORIAL_BEATS[beat]?.line ?? ''
-  }, [beat, inspectChoice, item.inspect, item.name, locked, released, sellerCosigned, swapTap])
+  }, [beat, inspectChoice, item.inspect, item.name, locked, released, relayDone, sellerCosigned, swapTap, v03, v03Step])
 
-  const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${sellerCosigned ? 'signed' : 'open'}:${item.id}`
+  const typeKey = `${beat}:${swapTap}:${locked ? 'locked' : 'open'}:${released ? 'released' : 'hold'}:${inspectChoice ?? 'none'}:${sellerCosigned ? 'signed' : 'open'}:${item.id}:${v03 ? v03Step : 'v02'}:${relayDone ? '1' : '0'}:${copySaved ? '1' : '0'}:${fundsAdded ? '1' : '0'}`
   const [glossaryOpen, setGlossaryOpen] = useState(false)
   const { shown, done, finish } = useTypewriter(spoken, typeKey, glossaryOpen)
 
@@ -486,6 +515,10 @@ export function TutorialPage() {
     setReleased(false)
     setInspectChoice(null)
     setSellerCosigned(false)
+    setV03Step('review')
+    setRelayDone(false)
+    setCopySaved(false)
+    setFundsAdded(false)
   }
 
   function goNext() {
@@ -494,6 +527,46 @@ export function TutorialPage() {
       return
     }
     if (beat === 2 && !itemId) return
+    if (beat === 4 && v03) {
+      if (v03Step === 'review') {
+        setV03Step('relay')
+        return
+      }
+      if (v03Step === 'relay') {
+        if (!relayDone) return
+        setV03Step('lock')
+        return
+      }
+      if (v03Step === 'lock') {
+        if (!locked) return
+        setV03Step('copy')
+        return
+      }
+      if (v03Step === 'copy') {
+        if (!copySaved) return
+        setV03Step('funds')
+        return
+      }
+      if (v03Step === 'funds') {
+        if (!fundsAdded) return
+        setV03Step('inspect')
+        setInspectChoice(null)
+        setSellerCosigned(false)
+        return
+      }
+      if (v03Step === 'inspect') {
+        if (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball') return
+        if (inspectChoice === 'discount' && !sellerCosigned) return
+        setV03Step('pay')
+        return
+      }
+      if (v03Step === 'pay') {
+        if (!released) return
+        setBeat(5)
+        return
+      }
+      return
+    }
     if (beat === 4) {
       if (swapTap === 1) {
         if (!locked) return
@@ -520,10 +593,17 @@ export function TutorialPage() {
   const continueReady =
     done &&
     !(beat === 2 && !itemId) &&
-    !(beat === 4 && swapTap === 1 && !locked) &&
-    !(beat === 4 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball')) &&
-    !(beat === 4 && swapTap === 2 && inspectChoice === 'discount' && !sellerCosigned) &&
-    !(beat === 4 && swapTap === 3 && !released)
+    !(beat === 4 && v03 && v03Step === 'relay' && !relayDone) &&
+    !(beat === 4 && v03 && v03Step === 'lock' && !locked) &&
+    !(beat === 4 && v03 && v03Step === 'copy' && !copySaved) &&
+    !(beat === 4 && v03 && v03Step === 'funds' && !fundsAdded) &&
+    !(beat === 4 && v03 && v03Step === 'inspect' && (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball')) &&
+    !(beat === 4 && v03 && v03Step === 'inspect' && inspectChoice === 'discount' && !sellerCosigned) &&
+    !(beat === 4 && v03 && v03Step === 'pay' && !released) &&
+    !(beat === 4 && !v03 && swapTap === 1 && !locked) &&
+    !(beat === 4 && !v03 && swapTap === 2 && (!inspectChoice || inspectChoice === 'cancel' || inspectChoice === 'lowball')) &&
+    !(beat === 4 && !v03 && swapTap === 2 && inspectChoice === 'discount' && !sellerCosigned) &&
+    !(beat === 4 && !v03 && swapTap === 3 && !released)
 
   function scrollTowardContinue() {
     const target = tutorialScrollCueTarget(continueRef.current, footerRef.current)
@@ -620,7 +700,103 @@ export function TutorialPage() {
         </div>
       ) : null}
 
-      {beat === 4 ? (
+      {beat === 4 && v03 ? (
+        <div className="tutorial-swap stack" data-tutorial-v03="true">
+          {v03Step === 'review' ? (
+            <aside className="tutorial-callout">
+              <p className="kicker">Review my offer</p>
+              <p>You put in the price plus your deposit. The deposit comes back. Nothing leaves your wallet until I say yes.</p>
+              <EscrowMath item={item} showBondReturn />
+              <button type="button" className="primary tap" onClick={() => setV03Step('relay')}>
+                Review my offer
+              </button>
+            </aside>
+          ) : null}
+          {v03Step === 'relay' ? <TutorialRelayConfirm onDone={() => setRelayDone(true)} /> : null}
+          {v03Step === 'lock' ? (
+            <>
+              <EscrowMath item={item} showBondReturn />
+              <LockReassurance item={item} />
+              {!locked ? (
+                <button type="button" className="primary tap" onClick={() => setLocked(true)}>
+                  Both sides put money in
+                </button>
+              ) : null}
+            </>
+          ) : null}
+          {v03Step === 'copy' ? (
+            <aside className="tutorial-callout">
+              <p className="kicker">Save a copy</p>
+              <p>Copies and restore lives on Trades. Save a copy after the lock, and after any change of the terms.</p>
+              {!copySaved ? (
+                <button type="button" className="primary tap" onClick={() => setCopySaved(true)}>
+                  Save a copy
+                </button>
+              ) : (
+                <p>Copy saved.</p>
+              )}
+            </aside>
+          ) : null}
+          {v03Step === 'funds' ? <TutorialAddFunds added={fundsAdded} onAdd={() => setFundsAdded(true)} /> : null}
+          {v03Step === 'inspect' || v03Step === 'pay' ? (
+            <>
+              {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} showBondReturn />}
+              {inspectChoice === 'discount' ? (
+                <>
+                  <SignatureStatus sellerSigned={sellerCosigned} />
+                  <p className="tutorial-lock-reassurance" data-tutorial-haggle-why="true">
+                    {TUTORIAL_HAGGLE_WHY}
+                  </p>
+                </>
+              ) : null}
+              {v03Step === 'inspect' && inspectChoice === 'lowball' ? <SellerDeclinedBadge /> : null}
+              {v03Step === 'inspect' && inspectChoice !== 'cancel' && inspectChoice !== 'discount' ? (
+                <div className="tutorial-choices">
+                  <p className="kicker">I need something changed · Inspect the {item.name}</p>
+                  <button type="button" className="primary tap" onClick={() => { setInspectChoice('as-is'); setSellerCosigned(false) }}>
+                    It is good, pay the seller
+                  </button>
+                  <button type="button" className="ghost tap" onClick={() => { setInspectChoice('lowball'); setSellerCosigned(false) }}>
+                    Ask for 30% off
+                  </button>
+                  <button type="button" className="ghost tap" onClick={() => { setInspectChoice('discount'); setSellerCosigned(false) }}>
+                    Ask for a different price
+                  </button>
+                  <button type="button" className="ghost tap" onClick={() => { setInspectChoice('cancel'); setSellerCosigned(false) }}>
+                    Cancel and refund
+                  </button>
+                </div>
+              ) : null}
+              {v03Step === 'inspect' && inspectChoice === 'discount' && !sellerCosigned ? (
+                <button type="button" className="primary tap" onClick={() => setSellerCosigned(true)}>
+                  Ask Gavin to co-sign
+                </button>
+              ) : null}
+              {v03Step === 'inspect' && inspectChoice === 'cancel' ? (
+                <div className="tutorial-choices">
+                  <p>Cancel and refund. Each side gets its own money back. A full refund from the seller needs no action from the buyer.</p>
+                  <button type="button" className="primary tap" onClick={() => setBeat(5)}>
+                    Continue
+                  </button>
+                  <button type="button" className="ghost tap" onClick={replay}>
+                    Replay
+                  </button>
+                </div>
+              ) : null}
+              {v03Step === 'pay' && !released ? (
+                <button type="button" className="primary tap" onClick={() => setReleased(true)}>
+                  It is good, pay the seller
+                </button>
+              ) : null}
+              {v03Step === 'pay' && released ? (
+                <SwapPayoutReceipt item={item} discounted={inspectChoice === 'discount'} />
+              ) : null}
+            </>
+          ) : null}
+        </div>
+      ) : null}
+
+      {beat === 4 && !v03 ? (
         <div className="tutorial-swap stack">
           {inspectChoice === 'discount' ? <DiscountMath item={item} /> : <EscrowMath item={item} showBondReturn />}
           {inspectChoice === 'discount' ? (
@@ -717,6 +893,7 @@ export function TutorialPage() {
               Save your recovery key first. After a real trade finishes, settled sats land in your embedded wallet.
               Withdraw them to your Lightning Address right away. Cash App, Primal, Phoenix, Zeus, Wallet of Satoshi, and
               Ambosspay work smoothly for payouts.
+              {v03 ? ' On a v0.3 trade, save a copy after the lock, and turn on Trade notifications if you want a nudge while BFire is open.' : ''}
             </p>
             <p>
               <Link to="/docs/live">Read what to expect on a Live mainnet trade</Link>

@@ -20,6 +20,7 @@ import { ArrivalPage } from './pages/Arrival'
 import { TutorialPage } from './pages/Tutorial'
 import { PracticePage } from './pages/Practice'
 import { DocsPage } from './pages/Docs'
+import { TradeScreenSkeleton } from './components/ListingSkeletons'
 
 const V03TradePage = lazy(() => import('./pages/V03Trade').then((mod) => ({ default: mod.V03TradePage })))
 
@@ -42,7 +43,7 @@ export default function App() {
               <Route path="/btc/new" element={<BtcOfferPage />} />
               <Route path="/trades" element={<TradesPage />} />
               <Route path="/trades/:id" element={<TradePage />} />
-              <Route path="/v03/:id" element={<Suspense fallback={<p className="muted">Opening v0.3 trades…</p>}><V03TradePage /></Suspense>} />
+              <Route path="/v03/:id" element={<Suspense fallback={<TradeScreenSkeleton label="Opening v0.3 trades…" />}><V03TradePage /></Suspense>} />
               <Route path="/sandbox" element={<Navigate to="/trades?demo=1" replace />} />
               <Route path="/wallet" element={<WalletPage />} />
               <Route path="/payout" element={<Navigate to="/wallet" replace />} />

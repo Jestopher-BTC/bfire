@@ -148,7 +148,7 @@ export function TradeChat({
             />
           </label>
           <button type="submit" className="primary tap" disabled={busy || !trimmed}>
-            Send
+            {busy ? 'Sending…' : 'Send'}
           </button>
         </form>
       ) : null}

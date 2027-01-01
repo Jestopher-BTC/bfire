@@ -18,11 +18,11 @@ export interface TradeAlert { id: string; title: string; body: string }
  * A trade that is new on this device alerts only for an offer, so a restore is silent.
  * No alert names the item, the price or a person, because a lock screen can show it to others.
  */
-export function alertsFor(before: SeenMap, trades: TradeSummary[], now: number): { alerts: TradeAlert[]; seen: SeenMap } {
+export function alertsFor(before: SeenMap, trades: TradeSummary[], now: number, restoring = false): { alerts: TradeAlert[]; seen: SeenMap } {
   const seen: SeenMap = {}
   const alerts: TradeAlert[] = []
   for (const { record, trade } of trades) {
-    const { stage } = viewerCopy(record.role, viewerStateOf({ record, trade }))
+    const { stage } = viewerCopy(record.role, viewerStateOf({ record, trade, restoring }))
     const chats = record.received.filter((message) => message.type === CHAT_TEXT_TYPE).length
     const old = before[record.id]
     const next: Seen = { stage: stage.key, chats, ...(old?.warned ? { warned: old.warned } : {}) }

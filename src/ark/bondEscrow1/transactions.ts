@@ -8,6 +8,7 @@ import {
   type Identity,
   type OperatorInfo,
 } from '@arkade-os/sdk'
+import { classifySpend } from './status'
 import { tapLeafHash } from '@scure/btc-signer/payment.js'
 import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { agreementHash } from '../../protocol/v03/agreement'
@@ -26,12 +27,14 @@ import type { BondContract } from './contract'
 import {
   DUST_SATS,
   addressScript,
+  DAY_SEC,
   bondEscrow1,
   bondParams,
   expiryError,
   liveOperatorError,
   partyData,
   topUpAmount,
+  topUpChangeError,
   type BondNetwork,
   type LiveOperator,
 } from './terms'
@@ -67,6 +70,13 @@ export interface FallbackSignature {
 
 /** How long the buyer has to complete a lock after the seller signs. Then the seller withdraws. */
 export const LOCK_WINDOW_SEC = 10 * 60
+/** How long the buyer has to complete a top-up after the seller signs. The first lock stays on the short window. */
+export const TOP_UP_WINDOW_SEC = DAY_SEC
+
+/** The seller's top-up signature dies at this time: 24 hours after approval, or the old deadline if that is sooner. */
+export function topUpExpiresAt(signedAt: number, oldDeadline: number): number {
+  return Math.min(signedAt + TOP_UP_WINDOW_SEC, oldDeadline)
+}
 
 const network = (contract: BondContract) => bondParams(contract.agreement).network
 const pay = (address: string, sats: number) => ({ script: addressScript(address), amount: BigInt(sats) })
@@ -337,7 +347,9 @@ export function buildAmend(
       [contractInput(current, coin, 'settle')], outputs, serverUnrollFromInfo(live.operator, network(current)),
     )
     const created = { txid: tx.arkTx.id, vout: 0 }
-    return { current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator) }
+    const plan = { current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator) }
+    assertAmendExplained(plan)
+    return plan
   }
   if (!topUp) throw new Error('A top-up needs the buyer coins')
   if (next.total + paidNow !== current.total + added) throw new Error('The amendment does not keep the total')
@@ -351,6 +363,7 @@ export function buildAmend(
   const change = sum(coins) - added
   if (change < 0) throw new Error('The buyer coins do not cover the top-up')
   if (change > 0 && change < DUST_SATS) throw new Error('The buyer change is too small')
+  if (change > 0) refuse(topUpChangeError(topUp.change, current, next))
   const outputs = [{ script: next.pkScript, amount: BigInt(next.total) }]
   if (paidNow > 0) outputs.push(pay(partyData(current.agreement.seller).payout, paidNow))
   if (change > 0) outputs.push(pay(topUp.change, change))
@@ -365,16 +378,38 @@ export function buildAmend(
   const created = { txid: tx.arkTx.id, vout: 0 }
   const buyerInputs = coins.map((_, index) => index + 1)
   const operatorKey = bondParams(current.agreement).operatorKey
-  return {
+  const plan = {
     current, next, tx, coin: created, fallback: buildFallback(next, created, live.operator),
     topUp: added, buyerInputs,
     buyerSigners: new Map(buyerInputs.map((index, i) => [index, coinSigners(coins[i]!, operatorKey)])),
+  }
+  assertAmendExplained(plan)
+  return plan
+}
+
+/** Outputs of a planned amendment, in the form that `classifySpend` reads. */
+export function plannedAmendSpend(plan: AmendPlan): { txid: string; outputs: { scriptHex: string; sats: number }[] } {
+  return {
+    txid: plan.tx.arkTx.id,
+    outputs: Array.from({ length: plan.tx.arkTx.outputsLength }, (_, index) => {
+      const output = plan.tx.arkTx.getOutput(index)
+      return { scriptHex: bytesToHex(output.script ?? new Uint8Array()), sats: Number(output.amount ?? 0n) }
+    }),
+  }
+}
+
+/** Refuse to sign unless this device would follow the spend as the expected amendment. */
+export function assertAmendExplained(plan: AmendPlan): void {
+  const result = classifySpend(plan.current, plannedAmendSpend(plan), [plan.next])
+  if (result.kind !== 'amended' || result.next.hash !== plan.next.hash) {
+    throw new Error('This payment would leave the funds unexplained')
   }
 }
 
 /** Sign an amendment only after the other trader signed the fallback of the new contract. */
 export function signAmend(plan: AmendPlan, identity: Identity, peerFallback: VerifiedFallback): Promise<SignatureData> {
   requireFallback(plan.fallback, peerFallback)
+  assertAmendExplained(plan)
   return signFor(plan.tx, identity, [0])
 }
 
@@ -382,12 +417,13 @@ export function signAmend(plan: AmendPlan, identity: Identity, peerFallback: Ver
 export function signSellerTopUp(plan: AmendPlan, identity: Identity, buyerFallback: VerifiedFallback): Promise<SignatureData> {
   if (!plan.topUp) throw new Error('This amendment is not a top-up')
   requireFallback(plan.fallback, buyerFallback)
+  assertAmendExplained(plan)
   return signFor(plan.tx, identity, [0])
 }
 
 /**
  * The buyer signs last. The result is complete: submit it now and do not send it to the seller.
- * Only the buyer can then hold a complete top-up.
+ * Only the buyer can then hold a complete top-up, and only until the signature expires.
  */
 export async function completeBuyerTopUp(input: {
   plan: AmendPlan
@@ -395,10 +431,19 @@ export async function completeBuyerTopUp(input: {
   contract: Identity
   sellerFallback: VerifiedFallback
   sellerSignature: unknown
+  sellerSignedAt: number
+  now: number
+  /** A reject or a cancel already voided this signature. */
+  voided?: boolean
 }): Promise<SignedOffchainTx> {
-  const { plan } = input
+  const { plan, now, sellerSignedAt } = input
   if (!plan.topUp || !plan.buyerInputs) throw new Error('This amendment is not a top-up')
+  if (input.voided) throw new Error('This top-up was cancelled')
+  const deadline = bondParams(plan.current.agreement).deadline
+  if (now >= deadline) throw new Error('The deadline has passed')
+  if (now >= topUpExpiresAt(sellerSignedAt, deadline)) throw new Error('The time to add money is over. Ask again')
   requireFallback(plan.fallback, input.sellerFallback)
+  assertAmendExplained(plan)
   const sellerKey = plan.current.signers.seller
   const theirs = assertPeerSignature({
     expected: plan.tx, received: input.sellerSignature, signers: new Map([[0, [sellerKey]]]),

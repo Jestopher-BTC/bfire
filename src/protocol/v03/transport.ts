@@ -75,6 +75,30 @@ export function wrapTradeRumor(input: {
   )
 }
 
+/**
+ * Rebuild a rumor from a stored message, when the original rumor was not kept.
+ * Returns null if the rebuilt id is not the message id, so a copy never carries a rumor that would fail the usual checks.
+ */
+export function rumorFromMessage(message: TradeMessage, network?: ArkadeNetworkName): Rumor | null {
+  const content = JSON.stringify({
+    bf: BF_VERSION,
+    type: message.type,
+    ...(message.type === 'offer' ? {} : { trade: message.trade, ...(message.re ? { re: message.re } : {}) }),
+    ...(network === 'mutinynet' ? { network: 'mutinynet' } : {}),
+    body: message.body,
+  })
+  const rumor: Rumor = {
+    id: '',
+    pubkey: message.author,
+    created_at: message.createdAt,
+    kind: TRADE_MESSAGE_KIND,
+    tags: [['p', message.recipient]],
+    content,
+  }
+  rumor.id = getEventHash(rumor)
+  return rumor.id === message.id ? rumor : null
+}
+
 /** Decrypt and check a message. Returns null for anything that is not a valid v0.3 trade rumor. */
 export function openTradeRumor(wrap: NostrEvent, secret: Uint8Array, self: string): Rumor | null {
   try {

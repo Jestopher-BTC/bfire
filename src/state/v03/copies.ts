@@ -1,7 +1,9 @@
 /**
  * Encrypted copies that a device sends to itself, so that a restore knows what the lost device knew.
  * The peer does not read them. Only a seal by this wallet's copy key is accepted.
- * Each own message is copied one time. The state holds what no message shows, and the offer one time.
+ * Each own message is copied one time. The state holds what no message shows, the offer one time,
+ * and the core messages this device received from the other trader, so a restore can explain the contract
+ * before those messages arrive again from the relays.
  */
 import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { finalizeEvent, generateSecretKey, getEventHash, verifyEvent, type Event as NostrEvent } from 'nostr-tools/pure'
@@ -45,6 +47,12 @@ export interface CopyState {
   opened?: boolean
   /** The offer, one time, so a state copy can restore the trade if the offer copy is lost. */
   offer?: Rumor
+  /**
+   * Core messages received from the other trader (`accept`, `lock`, `propose`, `approve`, `reject`, re-offer ask/agree/decline/withdraw).
+   * Optional: a copy from an older build has no such field, and restore then works as it did before.
+   * Named apart from `peer`, which is the other trader's key.
+   */
+  peerMessages?: Rumor[]
 }
 
 export interface CopyPayload {
@@ -151,7 +159,18 @@ function readState(value: unknown): CopyState | null {
   if (!Array.isArray(value.relays) || !Array.isArray(value.attempts)) return null
   if (!isObject(value.fallbacks) || typeof value.lockApproved !== 'boolean') return null
   if (value.offer !== undefined && !readRumor(value.offer)) return null
+  // A missing `peerMessages` field is an older copy. A present field that is not a list is ignored, and restore continues.
+  if (value.peerMessages !== undefined && !Array.isArray(value.peerMessages)) {
+    const rest = { ...value }
+    delete rest.peerMessages
+    return rest as unknown as CopyState
+  }
   return value as unknown as CopyState
+}
+
+/** A rumor inside a copy. The id must match the hash, as it must for a rumor that arrived in a wrap. */
+export function readCopyRumor(value: unknown): Rumor | undefined {
+  return readRumor(value)
 }
 
 function readPayload(text: string): OpenedCopy | null {

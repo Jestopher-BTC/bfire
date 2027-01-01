@@ -1,10 +1,11 @@
 import { maySignWithoutAsking } from '../protocol/v03/consent'
 import type { LiveLimits } from '../protocol/v03/profile'
 import type { Proposal, Trade } from '../protocol/v03/trade'
-import type { Role, TradeMessage } from '../protocol/v03/types'
+import type { Role } from '../protocol/v03/types'
 import { roleForStoredTrade } from '../protocol/tradeSync'
+import { reofferState } from '../components/v03/reofferView'
+import { sellerSignedTopUp, topUpOf } from '../components/v03/topUpView'
 import { viewerCopy, viewerStateOf } from '../components/v03/words'
-import { messageOf } from '../state/v03/outbox'
 import type { TradeSummary } from '../state/v03/desk'
 import type { Session, StoredTrade } from '../types'
 import { loadJson, saveJson } from './storage'
@@ -18,10 +19,6 @@ export const TRADE_LAST_SEEN_KEY = 'tradeLastSeen'
 
 /** Offer or lock deadline inside this window counts as soon. Matches the trades-list urgent tone. */
 export const DEADLINE_SOON_SEC = 86_400
-
-const REOFFER_ASK = 'reoffer/1/ask'
-const REOFFER_AGREE = 'reoffer/1/agree'
-const REOFFER_DECLINE = 'reoffer/1/decline'
 
 const lastSeenListeners = new Set<() => void>()
 let lastSeenTick = 0
@@ -72,10 +69,8 @@ export function tradesNeedYouLabel(count: number): string | undefined {
   return count > 0 ? `Trades, ${count} need you` : undefined
 }
 
-function proposalTopUp(proposal: Proposal): number | undefined {
-  if (proposal.action.kind !== 'amend') return undefined
-  const topUp = (proposal.action as { topUp?: unknown }).topUp
-  return typeof topUp === 'number' && Number.isFinite(topUp) && topUp > 0 ? topUp : undefined
+function proposalTopUp(proposal: Proposal): number {
+  return topUpOf(proposal)
 }
 
 function autoSignedProposal(summary: TradeSummary, proposal: Proposal, now: number, live?: LiveLimits): boolean {
@@ -99,27 +94,13 @@ function autoSignedProposal(summary: TradeSummary, proposal: Proposal, now: numb
   })
 }
 
-function v03Messages(summary: TradeSummary): TradeMessage[] {
-  const sent: TradeMessage[] = []
-  for (const item of summary.record.sent ?? []) {
-    try {
-      const message = messageOf(item)
-      if (message) sent.push(message)
-    } catch {
-      // A rumor this device cannot parse is not a re-offer step.
-    }
+function pendingReoffer(summary: TradeSummary, now: number): { ask: boolean; agreed: boolean } {
+  try {
+    const state = reofferState(summary, now)
+    return { ask: Boolean(state.pending), agreed: Boolean(state.agreed) }
+  } catch {
+    return { ask: false, agreed: false }
   }
-  return [...sent, ...(summary.record.received ?? [])]
-}
-
-function pendingReoffer(summary: TradeSummary): { ask: boolean; agreed: boolean } {
-  const messages = v03Messages(summary)
-  const asks = messages.filter((item) => item.type === REOFFER_ASK).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1))
-  const ask = asks.at(-1)
-  if (!ask) return { ask: false, agreed: false }
-  const answer = messages.find((item) => item.re === ask.id && (item.type === REOFFER_AGREE || item.type === REOFFER_DECLINE))
-  if (!answer) return { ask: true, agreed: false }
-  return { ask: false, agreed: answer.type === REOFFER_AGREE }
 }
 
 function v03DeadlineSoon(summary: TradeSummary, now: number): boolean {
@@ -139,7 +120,7 @@ function v03ProposalNeedsUser(summary: TradeSummary, now: number, live?: LiveLim
   for (const proposal of summary.trade.proposals ?? []) {
     if (proposal.rejected) continue
     const topUp = proposalTopUp(proposal)
-    if (topUp && role === 'buyer' && (proposal.approved || proposal.from === 'buyer') && summary.trade.state === 'locked') {
+    if (topUp && role === 'buyer' && summary.trade.state === 'locked' && sellerSignedTopUp(summary, proposal)) {
       return true
     }
     if (proposal.approved) continue
@@ -171,7 +152,7 @@ export function v03TradeNeedsAction(summary: TradeSummary, now = wallNow(), live
   if (isV03TradeCompleted(summary)) return false
   if (v03DeadlineSoon(summary, now)) return true
   if (v03ProposalNeedsUser(summary, now, live)) return true
-  const reoffer = pendingReoffer(summary)
+  const reoffer = pendingReoffer(summary, now)
   if (reoffer.ask && summary.record.role === 'buyer') return true
   if (reoffer.agreed && summary.trade.state === 'locked' && summary.record.role === 'buyer') return true
   if (summary.trade.state === 'offered' && summary.record.role === 'seller') return true

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { readDeliveryListing } from '../../protocol/v03/delivery'
@@ -13,6 +13,7 @@ import { MoneyRow } from './parts'
 import { termsView } from './offerTerms'
 import { errorWords } from './words'
 import { useV03 } from './runtime'
+import { buyerReofferPrefill } from './reofferView'
 import { BOND_ESCROW_1, EXPIRY_MARGIN_SEC } from '../../ark/bondEscrow1/terms'
 import { earliestExpiry, longestCoinLifetimeSec, offerDeadlineError, type TimedCoin } from '../../ark/bondEscrow1/coinLifetime'
 import { activeRelays } from '../../nostr/relayList'
@@ -64,7 +65,9 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [price, setPrice] = useState(listing.priceSats)
+  const prefill = buyerReofferPrefill(runtime.trades, listing)
+  const agreed = prefill?.price
+  const [price, setPrice] = useState(agreed ?? listing.priceSats)
   const [zone, setZone] = useState('')
   const [terms, setTerms] = useState<Awaited<ReturnType<typeof buildOfferTerms>> | null>(null)
   const now = Math.floor(Date.now() / 1000)
@@ -73,6 +76,10 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const listingBond = bond ? readListingBond(bond.params) : null
   const asked = listingPriceSats(listing.event)
   const ship = readDeliveryListing(listing.event).method === 'ship'
+
+  useEffect(() => {
+    if (agreed) setPrice(agreed)
+  }, [agreed])
 
   async function prepare() {
     if (!arkWallet || !session?.pubkey) {
@@ -119,7 +126,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
         setError(expiry)
         return
       }
-      const id = await runtime.desk.offer(listing.event, terms)
+      const id = await runtime.desk.offer(listing.event, terms, prefill && terms.price === prefill.price ? prefill.fromTrade : undefined)
       navigate(`/v03/${id}`)
     } catch (caught) {
       setError(errorWords(caught instanceof Error ? caught.message : 'The offer could not be sent'))
@@ -146,7 +153,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
           <MoneyRow label="You need" sats={needed} total both />
           <MoneyRow label="In your wallet now" sats={balance} both />
         </dl>
-        <Link className="primary tap" to="/wallet">Add <PriceAmount sats={needed - balance} /></Link>
+        <Link className="primary tap" to="/wallet"><span>Add <PriceAmount sats={needed - balance} /></span></Link>
         <p className="muted">Then come back to this item and send your offer.</p>
         <button type="button" className="quiet-link tap" onClick={() => { setReview(false); setTerms(null) }}>Change the offer</button>
       </div>
@@ -157,8 +164,9 @@ function OfferFlow({ listing }: { listing: Listing }) {
     <div className="stack" data-v03-offer="true">
       {!review ? (
         <>
+          {agreed ? <p className="notice" data-v03-reoffer-prefill="true">You and the seller agreed on <PriceAmount sats={agreed} both />. Nothing is locked until this new offer locks.</p> : null}
           <PriceField sats={price} onChange={setPrice} />
-          {asked && price !== asked ? <p className="notice">The seller asks <PriceAmount sats={asked} />.</p> : null}
+          {!agreed && asked && price !== asked ? <p className="notice">The seller asks <PriceAmount sats={asked} />.</p> : null}
           {ship ? (
             <label>
               Where does it go?

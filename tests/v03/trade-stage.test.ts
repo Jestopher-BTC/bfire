@@ -69,7 +69,7 @@ describe('v0.3 alerts', () => {
     },
     trade: {
       state: over.state ?? 'offered', reason: null, conflict: false, proposals: [], offer: { ext: {}, buyer: { key: 'b' } },
-      agreement: over.state === 'locked' ? { ext: {} } : null,
+      agreement: over.state === 'locked' ? { ext: {}, seller: { key: 's' } } : null,
       profile: { deadline: () => over.deadline ?? now + 10 * 86_400, release: () => release, refund: () => refund },
     },
   }) as unknown as TradeSummary

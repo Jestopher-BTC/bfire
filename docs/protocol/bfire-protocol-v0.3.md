@@ -1,6 +1,6 @@
 # BFire Protocol v0.3
 
-**Status:** Draft 7, 2026-12-29. Beta software. The protocol can change, and it can lose funds. Trade only amounts that you can afford to lose.
+**Status:** Draft 8, 2027-01-01. Beta software. The protocol can change, and it can lose funds. Trade only amounts that you can afford to lose.
 **Replaces:** protocol version 0.2 (see [Appendix A](#appendix-a-migration-from-v02))
 **License:** MIT
 
@@ -233,6 +233,8 @@ After the lock, the parties can change the terms by mutual agreement. Two common
 {"amend": {"price": 105000, "params": {"buyerDeposit": 45000}}}
 ```
 
+A profile MAY allow an optional `topUp` field. That field is the sats that the buyer adds. An app that does not know `topUp` MUST reject the amendment, because `amend` is a closed set of the fields that the app supports.
+
 2. The other party sends `approve` with its signature.
 3. The proposer completes the amendment. The contract moves the locked funds to a new contract instance with the new terms.
 
@@ -245,6 +247,7 @@ An amendment can change `price` and the params that the profile allows. It can d
 | Adjust the payout | A later release pays the new amounts. Nobody gets funds now. |
 | Extend the deadline | The parties get more time. Nobody gets funds now. |
 | Make an early payout | The seller gets a stated part of the price now, for example to buy shipping. The remainder stays locked. |
+| Add funds | If the profile allows it, the buyer adds `topUp` sats. The locked total rises by that amount. |
 
 Rules:
 
@@ -277,7 +280,7 @@ These rules protect funds. Every app MUST follow them.
    - the deadline and what happens to the funds at the deadline
    - each third party that the contract depends on
 2. **Before the user approves a settlement,** show both amounts and state that the settlement ends the trade.
-3. **Before the user approves an amendment,** show each changed term, the new release amounts, and the amount of any early payout. State that the trade continues.
+3. **Before the user approves an amendment,** show each changed term, the new release amounts, and the amount of any early payout. State that the trade continues. For a top-up, also show the amount added, the new price, the new locked total, and the fee and change.
 4. **Sign only a proposal that the user approved.** An app MAY sign without a new approval in these cases only:
    - The user made exactly this proposal, and has not withdrawn it.
    - It is a settlement, the user is the seller, and the seller amount is at least the release amount.
@@ -285,6 +288,7 @@ These rules protect funds. Every app MUST follow them.
    - It is an amendment that changes only the deadline, and the user approved a limit in advance that covers it.
 
    An app MUST NOT sign an amendment without a new check of the clock and of the expiry of the funds, also in these cases.
+   An app MUST NOT sign an amendment that carries `topUp` without a new approval.
 5. **Verify before each signature.** Build the expected transaction from the agreement and the proposal. Sign only if the received transaction matches.
 
 ## 8. Contract profiles
@@ -342,6 +346,7 @@ These extensions come from features of the current app. Each one needs its own s
 | [`chat/1`](chat-1.md) | Text messages in a trade. |
 | [`delivery/1`](delivery-1.md) | Method, coarse zone before the lock, address after the lock, tracking and photos. |
 | [`reputation/1`](reputation-1.md) | Matched receipts and reviews, linked to identity keys. |
+| [`reoffer/1`](reoffer-1.md) | Optional handshake before a refund that is followed by a new offer at a new price. |
 | `lightning/1` | Fund by invoice and withdraw to a Lightning Address. |
 
 ## 10. Security and privacy
@@ -360,7 +365,7 @@ An app conforms to BFire v0.3 if it follows sections 3 to 8 and supports at leas
 ## 12. Open questions
 
 1. **Arbiters.** v0.3 defines no arbiter and takes no position on profiles that include one. A decision is necessary before such a profile enters the repository.
-2. **Late deadlines and new funds.** In `bond-escrow-arkade/1`, the expiry of the Arkade coins limits a later deadline, and an amendment cannot add funds. A trade that needs more time needs a coin renewal that both traders sign. No v0.3 profile defines this yet.
+2. **Late deadlines and new funds.** In `bond-escrow-arkade/1`, the expiry of the Arkade coins limits a later deadline. A buyer top-up can add funds when both apps support it. A trade that needs more time still needs a coin renewal that both traders sign. No v0.3 profile defines that renewal yet.
 3. **Buyer-first listings.** v0.3 listings come from sellers. "Wanted" listings need a role field.
 4. **Several items or units.** One trade covers one agreement. Quantity needs an extension.
 5. **Event kind.** `kind 3402` is not in the public registry of Nostr kinds. Register it before release.

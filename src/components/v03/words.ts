@@ -1,6 +1,11 @@
 import type { Role } from '../../protocol/v03/types'
 import type { Trade } from '../../protocol/v03/trade'
 import type { TradeRecord } from '../../state/v03/record'
+import { maySignWithoutAsking } from '../../protocol/v03/consent'
+import { isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
+import type { Proposal } from '../../protocol/v03/trade'
+import { reofferState } from './reofferView'
+import { sellerSignedTopUp, topUpOf } from './topUpView'
 import { deliveryOf, handOverOf, otherRole, stageOf, type Stage, type ViewerState } from './stage'
 
 export type { ViewerState } from './stage'
@@ -68,13 +73,28 @@ export interface ViewerCopy {
   terms: TermsLabels
 }
 
-export function viewerStateOf(input: {
-  trade: Pick<Trade, 'state' | 'reason' | 'conflict' | 'proposals' | 'agreement' | 'profile' | 'offer'>
-  record: TradeRecord
-}): ViewerState {
+/** Settlement signing does not read live limits, but the consent rule asks for them. */
+const ANY_TIME = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
+
+/** True when this buyer's app signs the seller's refund without a tap. The amounts come from the consent rule of the protocol. */
+export function buyerAutoFullRefund(input: { trade: Trade; record: TradeRecord }, proposal: Proposal): boolean {
   const { trade, record } = input
+  if (record.role !== 'buyer' || proposal.from === 'buyer' || proposal.rejected || proposal.action.kind !== 'settle') return false
+  const { deadlineLimit } = record
+  if (!maySignWithoutAsking({ trade, proposal, role: 'buyer', live: ANY_TIME, ...(deadlineLimit !== undefined ? { deadlineLimit } : {}) })) return false
+  if (!isReofferRefund(proposal)) return true
+  // A refund for a re-offer waits for the answer that this buyer gave on this device.
+  const price = reofferTagPrice(proposal.message.body)
+  return price !== null && reofferState(input, 0).agreed === price
+}
+
+export function viewerStateOf(input: { trade: Trade; record: TradeRecord }): ViewerState {
+  const { trade, record } = input
+  const open = trade.state === 'locked' ? trade.proposals.filter((item) => !item.rejected) : []
+  const refunded = open.find((item) => buyerAutoFullRefund(input, item))
+  const reoffer = trade.state === 'locked' ? reofferState(input, 0) : null
   const agreement = trade.agreement
-  const delivery = deliveryOf(record, trade as Trade)
+  const delivery = deliveryOf(record, trade)
   return {
     state: trade.state,
     reason: trade.reason,
@@ -88,6 +108,9 @@ export function viewerStateOf(input: {
     proposals: trade.proposals,
     refund: agreement ? trade.profile.refund(agreement) : null,
     release: agreement ? trade.profile.release(agreement) : null,
+    autoRefund: refunded ? refunded.approved ? 'approved' : 'waiting' : null,
+    reoffer: { asked: Boolean(reoffer?.pending), agreed: Boolean(reoffer?.agreed) },
+    topUpReady: open.some((item) => topUpOf(item) > 0 && (item.approved || item.from === 'buyer') && sellerSignedTopUp(input, item)),
     handOver: handOverOf(trade),
     hasPlace: delivery.details.length > 0,
     sent: Boolean(delivery.handoff),

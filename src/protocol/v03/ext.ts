@@ -7,6 +7,7 @@ export const fail = (error: string): { ok: false; error: string } => ({ ok: fals
 export const CHAT_EXT = 'chat/1'
 export const DELIVERY_EXT = 'delivery/1'
 export const REPUTATION_EXT = 'reputation/1'
+export const REOFFER_EXT = 'reoffer/1'
 
 export const PACKAGE2_EXTENSIONS: ReadonlySet<string> = new Set([CHAT_EXT, DELIVERY_EXT, REPUTATION_EXT])
 

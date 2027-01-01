@@ -332,25 +332,87 @@ describe('trades that need the user', () => {
   })
 
   it('counts a re-offer ask for the buyer and an agree that still needs the buyer', () => {
-    const ask = message({ id: 'ask-1', type: 'reoffer/1/ask', createdAt: now - 30, body: { price: 4000 } })
-    const waiting = summary({ role: 'buyer', state: 'locked', received: [ask] })
+    const place = message({
+      id: 'aa'.repeat(32),
+      type: 'delivery/1/details',
+      trade: TRADE,
+      re: TRADE,
+      author: BUYER,
+      recipient: SELLER,
+      createdAt: now - 60,
+      body: { method: 'ship', details: 'Leave at the desk' },
+    })
+    const ask = message({
+      id: 'a1'.repeat(32),
+      type: 'reoffer/1/ask',
+      trade: TRADE,
+      re: TRADE,
+      author: SELLER,
+      recipient: BUYER,
+      createdAt: now - 30,
+      body: { price: 4000 },
+    })
+    const waiting = summary({ role: 'buyer', state: 'locked', received: [place, ask] })
+    waiting.trade.agreement!.ext = { 'delivery/1': { method: 'ship' } }
     expect(v03TradeNeedsAction(waiting, now)).toBe(true)
 
     const agreed = summary({
       role: 'buyer',
       state: 'locked',
-      received: [ask, message({ id: 'agree-1', type: 'reoffer/1/agree', re: 'ask-1', createdAt: now - 10, body: { price: 4000 } })],
+      received: [
+        place,
+        ask,
+        message({
+          id: 'a2'.repeat(32),
+          type: 'reoffer/1/agree',
+          trade: TRADE,
+          re: ask.id,
+          author: BUYER,
+          recipient: SELLER,
+          createdAt: now - 10,
+          body: { price: 4000 },
+        }),
+      ],
     })
+    agreed.trade.agreement!.ext = { 'delivery/1': { method: 'ship' } }
     expect(v03TradeNeedsAction(agreed, now)).toBe(true)
   })
 
   it('counts a top-up waiting on the buyer tap', () => {
     const incoming = proposal({
+      id: 'b1'.repeat(32),
       from: 'seller',
-      action: { kind: 'amend', next: summary({ state: 'locked' }).trade.agreement!, nextHash: 'ee'.repeat(32), topUp: 1500 } as Proposal['action'],
+      action: { kind: 'amend', next: summary({ state: 'locked' }).trade.agreement!, nextHash: 'ee'.repeat(32), topUp: 1500 },
       approved: true,
     })
-    const trade = summary({ role: 'buyer', state: 'locked', proposals: [incoming] })
+    const trade = summary({
+      role: 'buyer',
+      state: 'locked',
+      proposals: [incoming],
+      received: [
+        message({
+          id: 'aa'.repeat(32),
+          type: 'delivery/1/details',
+          trade: TRADE,
+          re: TRADE,
+          author: BUYER,
+          recipient: SELLER,
+          createdAt: now - 60,
+          body: { method: 'ship', details: 'Leave at the desk' },
+        }),
+        message({
+          id: 'b2'.repeat(32),
+          type: 'approve',
+          trade: TRADE,
+          re: incoming.id,
+          author: SELLER,
+          recipient: BUYER,
+          createdAt: now - 20,
+          body: { contract: { tx: 'cc'.repeat(32) } },
+        }),
+      ],
+    })
+    trade.trade.agreement!.ext = { 'delivery/1': { method: 'ship' } }
     expect(v03TradeNeedsAction(trade, now)).toBe(true)
   })
 

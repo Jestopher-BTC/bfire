@@ -132,7 +132,21 @@ describe('amendments', () => {
     ['an early payout below dust', { params: { advance: 329 } }],
     ['an early payout equal to the seller deposit', { params: { advance: 100_000 } }],
     ['a negative early payout', { params: { advance: -1 } }],
+    ['new funds without a top-up', { price: 120_000 }],
+    ['a top-up that does not match the terms', { price: 120_000, topUp: 10_000 }],
+    ['a top-up below dust', { price: 100_329, topUp: 329 }],
   ])('refuses to change %s', (_, value) => expect(amend(value).ok).toBe(false))
+
+  it('adds funds when the buyer tops up, and keeps the prior hash', () => {
+    const result = amend({ price: 120_000, topUp: 20_000 })
+    if (!result.ok) throw new Error(result.error)
+    expect(lockedTotal(result.value)).toBe(270_000)
+    expect(result.value.prior).toBe(agreementHash(first))
+    expect(bondEscrow1.release(result.value)).toEqual({ buyer: 50_000, seller: 220_000 })
+    const split = amend({ price: 110_000, params: { buyerDeposit: 60_000 }, topUp: 20_000 })
+    if (!split.ok) throw new Error(split.error)
+    expect(lockedTotal(split.value)).toBe(270_000)
+  })
 
   it('gives new terms a new hash even when the values return to an earlier set', () => {
     const up = amend({ price: 105_000, params: { buyerDeposit: 45_000 } })

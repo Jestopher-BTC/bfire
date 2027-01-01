@@ -8,21 +8,26 @@ import {
 } from '../../protocol/v03/delivery'
 import type { HandOver } from './stage'
 
+/** The send buttons are in the action bar of the page, so that they stay in reach. */
+export const PLACE_FORM = 'v03-place'
+export const HAND_OFF_FORM = 'v03-hand-off'
+
 type Send = (type: string, body: Record<string, unknown>) => void
 
 /** The buyer says where the item goes. Only the seller can read it. */
-export function PlaceForm({ handOver, busy, offline, first, onSend }: { handOver: HandOver; busy: boolean; offline: boolean; first: boolean; onSend: Send }) {
+export function PlaceForm({ handOver, onSend }: { handOver: HandOver; onSend: Send }) {
   const [details, setDetails] = useState('')
   const [error, setError] = useState('')
   const ship = handOver === 'ship'
   return (
     <form
+      id={PLACE_FORM}
       className="stack"
       data-v03-place-form="true"
       onSubmit={(event) => {
         event.preventDefault()
         const body = { method: ship ? 'ship' : 'meetup', details }
-        const problem = detailsError(body)
+        const problem = details.trim() ? detailsError(body) : ship ? 'Type your address first.' : 'Type a place and a time first.'
         setError(problem ?? '')
         if (!problem) onSend(DELIVERY_DETAILS_TYPE, body)
       }}
@@ -32,24 +37,20 @@ export function PlaceForm({ handOver, busy, offline, first, onSend }: { handOver
         <textarea rows={ship ? 4 : 3} autoComplete={ship ? 'street-address' : 'off'} value={details} onChange={(event) => setDetails(event.target.value)} />
       </label>
       <p className="muted">{ship ? 'Only this seller can read it. It is never public.' : 'Pick a busy place. Only this seller can read it.'}</p>
-      {error ? <p className="error">{error}</p> : null}
-      <div className={first ? 'v03-actions' : undefined}>
-        <button type="submit" className={first ? 'primary tap' : 'ghost tap'} disabled={busy || offline || !details.trim()}>
-          {offline ? 'Needs internet' : busy ? 'Sending…' : ship ? 'Send my address' : 'Send the place'}
-        </button>
-      </div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
     </form>
   )
 }
 
 /** The seller says that the item left. A tracking number is optional. */
-export function HandOffForm({ handOver, busy, offline, onSend, onChange }: { handOver: HandOver; busy: boolean; offline: boolean; onSend: Send; onChange: () => void }) {
+export function HandOffForm({ handOver, onSend }: { handOver: HandOver; onSend: Send }) {
   const [note, setNote] = useState('')
   const [tracking, setTracking] = useState('')
   const [error, setError] = useState('')
   const ship = handOver === 'ship'
   return (
     <form
+      id={HAND_OFF_FORM}
       className="stack"
       data-v03-handoff-form="true"
       onSubmit={(event) => {
@@ -70,13 +71,7 @@ export function HandOffForm({ handOver, busy, offline, onSend, onChange }: { han
       {handOver === 'meet' ? null : (
         <label>A note, if you want<textarea rows={2} value={note} onChange={(event) => setNote(event.target.value)} /></label>
       )}
-      {error ? <p className="error">{error}</p> : null}
-      <div className="v03-actions">
-        <button type="submit" className="primary tap" disabled={busy || offline}>
-          {offline ? 'Needs internet' : busy ? 'Sending…' : handOver === 'meet' ? 'I handed it over' : 'I sent it'}
-        </button>
-        <button type="button" className="quiet-link tap" onClick={onChange}>I need something changed</button>
-      </div>
+      {error ? <p className="error" role="alert">{error}</p> : null}
     </form>
   )
 }

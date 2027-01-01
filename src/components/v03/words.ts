@@ -1,7 +1,14 @@
 import { formatWhen } from '../../lib/format'
+import { AMEND_LOCKED_FUNDS } from '../../ark/bondEscrow1/terms'
+import { maySignWithoutAsking } from '../../protocol/v03/consent'
 import type { Allocation, Role } from '../../protocol/v03/types'
 import type { Proposal, Trade } from '../../protocol/v03/trade'
 import type { Place } from '../../state/v03/record'
+
+export { AMEND_LOCKED_FUNDS }
+
+/** Settlement signing does not read live limits. The consent predicate still requires them. */
+const UI_LIVE = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
 
 export function whenWords(unix: number): string {
   return formatWhen(unix)
@@ -41,6 +48,9 @@ export interface ViewerState {
   proposals?: readonly Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>[]
   refund?: Allocation | null
   release?: Allocation | null
+  /** Full trade, so copy can reuse `maySignWithoutAsking` on the same proposal objects. */
+  trade?: Trade
+  deadlineLimit?: number
 }
 
 export interface TermsLabels {
@@ -65,13 +75,14 @@ export interface ViewerCopy {
 }
 
 export function viewerStateOf(input: {
-  trade: Pick<Trade, 'state' | 'reason' | 'conflict' | 'proposals' | 'agreement' | 'profile'>
+  trade: Trade
   record: {
     lockApproved: boolean
     place: Place
     leaving?: { operatorGone: boolean }
     operatorAway?: number
     signedPayout?: { output: string; buyer: number; seller: number }
+    deadlineLimit?: number
   }
 }): ViewerState {
   const agreement = input.trade.agreement
@@ -87,7 +98,38 @@ export function viewerStateOf(input: {
     proposals: input.trade.proposals,
     refund: agreement ? input.trade.profile.refund(agreement) : null,
     release: agreement ? input.trade.profile.release(agreement) : null,
+    trade: input.trade,
+    deadlineLimit: input.record.deadlineLimit,
   }
+}
+
+function proposalOnTrade(state: ViewerState, proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>): Proposal | null {
+  const trade = state.trade
+  if (!trade) return null
+  return trade.proposals.find((item) => item === proposal) ?? null
+}
+
+/**
+ * True when this buyer device will co-sign the incoming settlement without a tap.
+ * Amount checks stay in `maySignWithoutAsking`.
+ */
+export function buyerAutoFullRefund(
+  role: Role,
+  state: ViewerState,
+  proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>,
+): boolean {
+  if (role !== 'buyer' || proposal.from === role || proposal.rejected) return false
+  if (proposal.action.kind !== 'settle') return false
+  const trade = state.trade
+  const full = proposalOnTrade(state, proposal)
+  if (!trade || !full) return false
+  return maySignWithoutAsking({
+    trade,
+    proposal: full,
+    role,
+    live: UI_LIVE,
+    ...(state.deadlineLimit !== undefined ? { deadlineLimit: state.deadlineLimit } : {}),
+  })
 }
 
 function sameAllocation(a: Allocation | null | undefined, b: Allocation | null | undefined): boolean {
@@ -103,6 +145,9 @@ function proposalStatus(role: Role, state: ViewerState): string | null {
   if (open.length === 0) return null
   const incoming = open.find((item) => item.from !== role && !item.approved)
   if (incoming) {
+    if (buyerAutoFullRefund(role, state, incoming)) {
+      return 'The seller refunded you in full. No action needed.'
+    }
     if (incoming.action.kind === 'settle') {
       const refund = sameAllocation(incoming.action.allocation, state.refund)
       return refund
@@ -117,6 +162,9 @@ function proposalStatus(role: Role, state: ViewerState): string | null {
       return `Waiting for the ${them(role)} to answer your refund request.`
     }
     return `Waiting for the ${them(role)} to answer your proposal.`
+  }
+  if (open.some((item) => item.approved && buyerAutoFullRefund(role, state, item))) {
+    return 'Full refund on its way. No action needed.'
   }
   if (open.some((item) => item.approved)) return 'The proposal is approved. Waiting for the contract.'
   return null
@@ -257,6 +305,26 @@ export function earlyPayoutHelpWords(role: Role, dust: number): string {
   const deposit = role === 'seller' ? 'your deposit' : 'the seller deposit'
   const paid = role === 'seller' ? 'already paid to you' : 'already paid to the seller'
   return `The trade continues. An early payout must be at least ${dust} sats and less than ${deposit}. Enter the new total ${paid}.`
+}
+
+export function amendPriceHelpWords(role: Role): string {
+  return role === 'buyer'
+    ? 'To add shipping, raise the price. Your deposit falls by the same amount. To lower the price, your deposit rises.'
+    : 'To add shipping, raise the price. The buyer deposit falls by the same amount. To lower the price, the buyer deposit rises.'
+}
+
+export function amendPreviewWords(role: Role, price: number, buyerDeposit: number): string {
+  return role === 'buyer'
+    ? `Price ${price} · your remaining deposit ${buyerDeposit}`
+    : `Price ${price} · buyer deposit ${buyerDeposit}`
+}
+
+export function amendOverCapWords(maxMove: number): string {
+  return `That's more than the deposit can cover. The buyer will need to add funds to the trade, which isn't available yet. The most you can move from the buyer deposit is ${maxMove} sats.`
+}
+
+export function amendLockedFundsWords(): string {
+  return AMEND_LOCKED_FUNDS
 }
 
 export function amendChangeWords(input: {

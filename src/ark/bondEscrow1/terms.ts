@@ -8,6 +8,9 @@ import { OPERATOR_PINS } from './pins'
 
 export const BOND_ESCROW_1 = 'bond-escrow-arkade/1'
 export const DUST_SATS = 330
+/** Shown when an amendment would change `price + buyerDeposit`. The rule is unchanged. */
+export const AMEND_LOCKED_FUNDS =
+  "The locked funds can't grow or shrink after the lock. To add shipping, raise the price and lower the buyer deposit by the same amount; to lower the price, raise the buyer deposit."
 export const DAY_SEC = 24 * 60 * 60
 export const EXPIRY_MARGIN_SEC = 2 * DAY_SEC
 const MAX_SATS = 21_000_000 * 100_000_000
@@ -135,7 +138,7 @@ export const bondEscrow1: ContractProfile = {
     const after = bondParams(next)
     const added = topUpAmount(current, next)
     if (topUp === undefined) {
-      if (added !== 0) return 'An amendment cannot add or remove funds'
+      if (added !== 0) return AMEND_LOCKED_FUNDS
     } else {
       if (!isUint(topUp) || topUp < DUST_SATS) return `A top-up must be at least ${DUST_SATS} sats`
       if (added !== topUp) return 'The top-up does not match the new terms'

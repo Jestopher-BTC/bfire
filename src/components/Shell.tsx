@@ -21,7 +21,7 @@ import { listingShareIdFromPath } from '../lib/lightning'
 import { findListingByShareId } from '../protocol/listing'
 import { Inspector } from './Inspector'
 import { ModePill } from './ModeBanner'
-import { RelayStatusPill } from './RelayStatusPill'
+import { ConnectionLight } from './ConnectionLight'
 import { NavIcon } from './NavIcon'
 import { SettledBalanceBanner } from './SettledBalanceBanner'
 import { TimerWatcher } from './TimerWatcher'
@@ -137,7 +137,7 @@ export function Shell() {
           <header className="topbar">
             <BrandLink to={brandTo} />
             <ModePill />
-            <RelayStatusPill />
+            <ConnectionLight />
             {showTabs ? <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
             {focused ? null : (
               <Link to={sellAction.to} className="topbar-sell tap">

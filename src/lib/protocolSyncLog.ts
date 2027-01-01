@@ -1,3 +1,4 @@
+import { appCommit, appVersion } from './appBuild'
 import { sanitizeDiagValue } from './diagLog'
 import { loadPendingSwaps } from '../ark/recoveryStore'
 import { loadPayoutSweep } from '../ark/payoutSweep'
@@ -17,6 +18,8 @@ import type { StoredTrade } from '../types'
 
 export interface ProtocolSyncLog {
   tradeId: string
+  appVersion: string
+  appCommit: string
   stage: string
   relays: Array<{ url: string; connected: boolean; lastError: string }>
   deliveries: Array<{
@@ -115,6 +118,8 @@ export function buildProtocolSyncLog(input: {
   const sweep = loadPayoutSweep()
   const log: ProtocolSyncLog = {
     tradeId: input.stored.id,
+    appVersion: appVersion(),
+    appCommit: appCommit(),
     stage: input.stored.trade.stage,
     relays: relayConnectionSnapshot(input.customRelays),
     deliveries: tradeDeliveriesFor(input.stored.id).map((record) => ({

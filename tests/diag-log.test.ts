@@ -175,6 +175,21 @@ describe('diagLog privacy and buffering', () => {
     expect(exported.entries).toHaveLength(DIAG_MAX_ENTRIES)
     expect(exported.entries[0]?.data?.i).toBe(12)
     expect(exported.deviceId).toMatch(/^dev-[0-9a-f]{6}$/)
+    expect(exported.appCommit).toBeTruthy()
+    expect(exported.appVersion).toBeTruthy()
+  })
+
+  it('puts the app commit on a remote diagnostic upload', async () => {
+    setDiagEnabled(true)
+    setDiagRemoteEnabled(true)
+    diagLog('trade', 'publish', { tradeId: 't-commit' })
+    await flushDiagnosticLog()
+    const body = JSON.parse(String(fetchMock.mock.calls.at(-1)?.[1]?.body ?? '{}')) as {
+      appCommit?: string
+      appVersion?: string
+    }
+    expect(body.appCommit).toBeTruthy()
+    expect(body.appVersion).toBeTruthy()
   })
 
   it('streams remotely only when both local and remote logging are enabled', async () => {

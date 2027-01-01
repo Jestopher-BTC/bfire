@@ -10,7 +10,11 @@ import { NOW, makeWorld, rng, type World } from './world'
 const subscribeEvents = vi.fn(() => ({ close: () => {} }))
 vi.mock('../../src/nostr/relays', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/nostr/relays')>()
-  return { ...actual, subscribeEvents: (...args: unknown[]) => subscribeEvents(...args) }
+  return {
+    ...actual,
+    subscribeEvents: (...args: unknown[]) => subscribeEvents(...args),
+    queryEvents: async () => [],
+  }
 })
 
 let w: World

@@ -32,6 +32,7 @@ import { agreementFromOffer, agreementHash, applyAmend, parseAccept, parseOfferB
 import { isObject, type JsonObject } from '../../protocol/v03/canonical'
 import { lockBlocker, maySignWithoutAsking } from '../../protocol/v03/consent'
 import { readV03Listing } from '../../protocol/v03/listing'
+import { listingAcceptedOnNetwork } from '../../protocol/networkIsolation'
 import type { ProfileRegistry } from '../../protocol/v03/profile'
 import { readTrade, type Proposal, type Trade } from '../../protocol/v03/trade'
 import { createTradeRumor, openTradeRumor, parseRumor, wrapTradeRumor, type Rumor } from '../../protocol/v03/transport'
@@ -352,6 +353,7 @@ export class Desk {
     const rumor = createTradeRumor({
       secret: this.parts.keys.secret(record.tradeKeyName), recipient: record.peer, createdAt: Math.max(at, last + 1), type,
       ...(re ? { trade: record.id, re } : {}), body: JSON.parse(JSON.stringify(body)) as Record<string, unknown>,
+      network: this.parts.network,
     })
     const sent = { rumor, tries: 0, sentAt: 0, nextAt: 0 }
     record.sent.push(sent)
@@ -511,6 +513,7 @@ export class Desk {
     const now = this.clock()
     const listing = readV03Listing(event, now)
     if (!listing || !verifyEvent(event)) throw new Error('This listing is not available')
+    if (!listingAcceptedOnNetwork(event, this.parts.network)) throw new Error('This listing is on a different network')
     const d = event.tags.find((tag) => tag[0] === 'd')?.[1] ?? ''
     const tradeKeyName = newTradeKeyName()
     const contractKeyName = newContractKeyName()
@@ -712,7 +715,7 @@ export class Desk {
     const names = listing ? [listing.tradeKeyName] : (await store.trades()).filter(({ role }) => role === 'buyer').map(({ tradeKeyName }) => tradeKeyName)
     const name = names.find((item) => this.publicKey(item) === key)
     const rumor = name ? openTradeRumor(wrap, keys.secret(name), key) : null
-    const message = rumor ? parseRumor(rumor) : null
+    const message = rumor ? parseRumor(rumor, this.parts.network) : null
     if (!name || !message || !rumor) return null
     const known = await store.trade(message.trade)
     if (!known) {

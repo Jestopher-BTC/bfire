@@ -8,6 +8,8 @@ const calls = vi.hoisted(() => ({ opened: [] as { filter: { since?: number; '#p'
 vi.mock('../../src/nostr/relays', () => ({
   publishEvent: vi.fn(),
   subscribeEvents: (filter: { since?: number }) => { calls.opened.push({ filter }); return { close: () => { calls.closed++ } } },
+  queryEvents: async () => [],
+  onRelayReconnect: () => () => undefined,
 }))
 
 let w: World

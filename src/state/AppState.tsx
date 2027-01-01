@@ -20,6 +20,11 @@ import {
 import { activeRelays, migrateStoredRelays } from '../nostr/relayList'
 import { fetchListings, onRelayReconnect } from '../nostr/relays'
 import { listingFromEvent, listingPublishedStatus } from '../protocol/listing'
+import {
+  listingAcceptedOnNetwork,
+  listingNetworkBlockMessage,
+  tradeEnvelopeAcceptedOnNetwork,
+} from '../protocol/networkIsolation'
 import { sampleListingsForMode } from '../sandbox/samples'
 import { listingPublisherRole, takerRoleForListing } from '../lib/btcOffers'
 import { createActors, createLiveActors, type SandboxActors } from '../sandbox/engine'
@@ -236,9 +241,15 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
   const [advanced, setAdvancedState] = useState(() => loadJson(STORAGE_KEYS.advanced, false))
   const [inspectorOpen, setInspectorOpen] = useState(false)
   const [session, setSessionState] = useState<Session | null>(() => readStoredSession())
-  const [localListings, setLocalListings] = useState<Listing[]>(() => loadLocalListings())
+  const [localListings, setLocalListings] = useState<Listing[]>(() =>
+    loadLocalListings().filter((item) => listingAcceptedOnNetwork(item)),
+  )
   const [listings, setListings] = useState<Listing[]>(() =>
-    mergeListings([], loadLocalListings(), sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, false))),
+    mergeListings(
+      [],
+      loadLocalListings().filter((item) => listingAcceptedOnNetwork(item)),
+      sampleListingsForMode(loadJson(STORAGE_KEYS.sandbox, false)),
+    ),
   )
   const [trade, setTrade] = useState<TradeState | null>(null)
   const [trades, setTrades] = useState<StoredTrade[]>(() => {
@@ -527,7 +538,8 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
     const parsed = remote
       .map((event) => listingFromEvent(event, false))
       .filter((item): item is Listing => Boolean(item))
-    const local = loadLocalListings()
+      .filter((item) => listingAcceptedOnNetwork(item))
+    const local = loadLocalListings().filter((item) => listingAcceptedOnNetwork(item))
     setLocalListings(local)
     const merged = mergeListings(parsed, local, sampleListingsForMode(sandboxRef.current))
     listingsRef.current = merged
@@ -1091,6 +1103,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'missing listing' })
           return null
         }
+        if (!existing && cachedListing && !tradeEnvelopeAcceptedOnNetwork(read.payload, cachedListing)) {
+          rememberWrapId(wrap.id)
+          diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'listing is on a different network' })
+          return null
+        }
         if (!existing && !offerTargetsSession(read.payload.body, cachedListing, currentSession)) {
           rememberWrapId(wrap.id)
           diagLog('trade', 'merge-rejected', { tradeId: read.payload.tradeId, reason: 'offer is not for this seller' })
@@ -1476,6 +1493,9 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
       }
       if (!demo && !listing.pubkey) throw new Error('This listing is missing the seller Nostr key.')
       if (!demo) assertSafeLiveTerms(listing)
+      if (!demo && !listingAcceptedOnNetwork(listing)) {
+        throw new Error(listingNetworkBlockMessage(listing) ?? 'This listing is on a different network')
+      }
       const actors: SandboxActors = demo || !session ? createActors(listing) : createLiveActors(listing, session, userRole)
       if (demo) {
         actors.buyerTradePubkey = actors.buyerTradePubkey || actors.buyerPubkey
@@ -1617,7 +1637,11 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
         setSandboxState(value)
         setListings((prev) => {
           const real = prev.filter((item) => !item.sample)
-          const merged = mergeListings(real, loadLocalListings(), sampleListingsForMode(value))
+          const merged = mergeListings(
+            real,
+            loadLocalListings().filter((item) => listingAcceptedOnNetwork(item)),
+            sampleListingsForMode(value),
+          )
           listingsRef.current = merged
           return merged
         })

@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
+import { bfireDefine } from './vite.shared.ts'
 
 export default defineConfig({
   plugins: [
@@ -33,9 +34,7 @@ export default defineConfig({
       },
     }),
   ],
-  define: {
-    global: 'globalThis',
-  },
+  define: bfireDefine(),
   resolve: {
     alias: {
       buffer: 'buffer',

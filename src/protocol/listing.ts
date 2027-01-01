@@ -30,7 +30,10 @@ import {
   UNSTATED_TIMEOUT_SEC,
   LISTING_KIND,
   MAX_LISTING_EVENT_BYTES,
+  type ArkadeNetworkName,
 } from './constants'
+import { stampListingNetworkTags } from './networkIsolation'
+import { arkadeNetwork } from '../ark/config'
 
 /** Canonical public origin for listing links published to Nostr. Never localhost. */
 export const BFIRE_PUBLIC_ORIGIN = 'https://bfire.org'
@@ -322,7 +325,7 @@ export function unsignedListingStatusEvent(
     kind: LISTING_KIND,
     created_at,
     content: withListingTradeFooter(listing.event?.content || listing.description, itemUrl),
-    tags: listingReferenceTags(withoutRestock, itemUrl),
+    tags: stampListingNetworkTags(listingReferenceTags(withoutRestock, itemUrl), arkadeNetwork()),
   }
 }
 
@@ -341,7 +344,11 @@ export function unsignedListingRestockEvent(
   return next
 }
 
-export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string): EventTemplate {
+export function unsignedListingEvent(
+  draft: ListingDraft,
+  authorPubkey: string,
+  network: ArkadeNetworkName = arkadeNetwork(),
+): EventTemplate {
   if (!/^[0-9a-f]{64}$/i.test(authorPubkey)) {
     throw new Error('Listing events need the author pubkey so the BFire listing link can be computed before signing.')
   }
@@ -358,7 +365,7 @@ export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string):
     kind: LISTING_KIND,
     created_at: now,
     content: withListingTradeFooter(draft.description, itemUrl),
-    tags: [
+    tags: stampListingNetworkTags([
       ['d', d],
       ['title', draft.title],
       ['summary', stripListingTradeFooter(draft.summary)],
@@ -401,7 +408,7 @@ export function unsignedListingEvent(draft: ListingDraft, authorPubkey: string):
         ? ([['tp', draft.tradePubkey.toLowerCase(), 'v1']] as string[][])
         : []),
       ['r', itemUrl],
-    ],
+    ], network),
   }
 }
 

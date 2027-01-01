@@ -87,7 +87,7 @@ async function fetchListingEvent(runtime: Runtime, id: string): Promise<NostrEve
   const lookup = parseListingShareId(listingShareId(id))
   const filter: Filter = lookup.pubkey
     ? { kinds: [LISTING_KIND], authors: [lookup.pubkey], '#d': [lookup.identifier] }
-    : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': ['bfire'] }
+    : { kinds: [LISTING_KIND], '#d': [lookup.identifier], '#t': ['bfire', 'bfire-mutinynet'] }
   const events = await runtime.relays.query(filter)
   return events.sort((a, b) => b.created_at - a.created_at)[0] ?? null
 }

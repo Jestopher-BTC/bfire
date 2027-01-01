@@ -82,6 +82,7 @@ describe('settings logs page', () => {
     expect(screen.queryByRole('heading', { name: 'Trade log' })).toBeNull()
     expect(document.querySelector('pre')).toBeNull()
     expect(screen.getByText(/Local debug logging is on by default/)).toBeTruthy()
+    expect(screen.queryByText('Send redacted protocol and sync logs to the test.bfire.org collector')).toBeNull()
   })
 
   it('renders the full log viewer with copy and clear controls on /settings/logs', async () => {

@@ -12,4 +12,9 @@ interface ImportMetaEnv {
   readonly VITE_OPENSATS_FORFEIT_ARK?: string
   readonly VITE_BRINK_FORFEIT_ARK?: string
   readonly VITE_V03_WATCHER_URL?: string
+  readonly VITE_TESTER_LOG_ENDPOINT?: string
 }
+
+declare const __BFIRE_APP_VERSION__: string
+declare const __BFIRE_APP_COMMIT__: string
+

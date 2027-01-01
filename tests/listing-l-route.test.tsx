@@ -125,4 +125,34 @@ describe('listing /l/:pubkey/:dTag route', () => {
     expect(await screen.findByRole('heading', { name: 'Listing not found' })).toBeTruthy()
     expect(fetchListingByShareId).not.toHaveBeenCalled()
   })
+
+  it('blocks a Mutinynet listing share link on mainnet and hides the Buy button', async () => {
+    const event = buildListingEvent(
+      {
+        d: 'test-mug',
+        title: 'Test mug',
+        summary: 'Mutinynet only',
+        description: 'Mutinynet only',
+        priceSats: 12000,
+        geohash: '9q8yy',
+        location: 'San Francisco',
+        bondRatio: 1,
+        timeoutSec: 3600,
+        forfeit: 'tark1qqcpq7yq3e8hhsx6ml3fud93m7827qggaurtzu3zwsr4a0qs0gf84xdxpw4k03qml3p32fca0yygnwkz662dx8gendqdwmxy5j8qx38fzlwvls',
+        expirationHours: 24,
+        image: '/listings/camera.svg',
+        category: 'goods',
+        arkServer: 'https://mutinynet.arkade.sh',
+      },
+      sellerSecretHex,
+    )
+    const listing = listingFromEvent(event, false)
+    if (!listing) throw new Error('mutinynet listing failed to parse')
+    fetchListingByShareId.mockImplementation(async () => listing)
+    renderListing(`/l/${sellerPubkey}/test-mug`)
+
+    expect(await screen.findByRole('heading', { name: 'This is a test-network listing' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Make an offer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Buy/ })).toBeNull()
+  })
 })

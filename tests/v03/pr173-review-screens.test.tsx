@@ -24,6 +24,13 @@ const runtime = {
   saveBackup: vi.fn(async () => '{}'), restoreBackup: vi.fn(async () => {}), restoreFromSeed: vi.fn(async () => {}),
   finishRestore: vi.fn(async () => {}), cancelRestore: vi.fn(async () => {}),
 }
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
+
 vi.mock('../../src/components/v03/runtime', () => ({ useV03: () => runtime }))
 vi.mock('../../src/nostr/relays', async (original) => ({
   ...(await original<typeof import('../../src/nostr/relays')>()),

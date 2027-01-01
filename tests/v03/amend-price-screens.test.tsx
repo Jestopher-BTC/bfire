@@ -49,6 +49,13 @@ const runtime = {
   cancelRestore: vi.fn(async () => {}),
 }
 
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
+
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => runtime,
 }))

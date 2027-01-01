@@ -12,6 +12,13 @@ import { bondParams } from '../../src/ark/bondEscrow1/terms'
 import { Table } from './desks'
 import { makeWorld, type World } from './world'
 
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
+
 vi.setConfig({ testTimeout: 120_000 })
 
 let w: World

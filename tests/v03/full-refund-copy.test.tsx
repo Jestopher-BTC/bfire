@@ -50,6 +50,13 @@ const runtime = {
   cancelRestore: vi.fn(async () => {}),
 }
 
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
+
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => runtime,
 }))
@@ -233,12 +240,11 @@ describe('v0.3 buyer copy for an auto full refund', () => {
     runtime.trades = [next]
     const copy = viewerCopy('buyer', viewerStateOf(next))
     expect(copy.status).toBe('The seller refunded you in full. No action needed.')
-    expect(copy.list).toBe('The seller refunded you in full. No action needed.')
-    expect(copy.status).not.toMatch(/Review and approve/)
+    expect(copy.stage.turn).toBe('none')
     renderTrade()
     expect((await screen.findAllByText('The seller refunded you in full. No action needed.')).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Review and approve' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /agree/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Say no' })).toBeNull()
     expect(screen.queryByText(/Review and approve/)).toBeNull()
     cleanup()
     render(
@@ -248,7 +254,7 @@ describe('v0.3 buyer copy for an auto full refund', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText('The seller refunded you in full. No action needed.')).toBeTruthy()
+    expect(await screen.findByText(/The seller refunded you in full. No action needed./)).toBeTruthy()
     expect(screen.queryByText(/Review and approve/)).toBeNull()
   })
 
@@ -261,24 +267,24 @@ describe('v0.3 buyer copy for an auto full refund', () => {
     renderTrade()
     expect((await screen.findAllByText('Full refund on its way. No action needed.')).length).toBeGreaterThan(0)
     expect(screen.queryByText('Approved. Waiting for the contract.')).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Review and approve' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /agree/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Say no' })).toBeNull()
   })
 
   it('keeps the approve or reject prompt for a partial split', async () => {
     const next = summary({ role: 'buyer', from: 'seller', allocation: split })
     desk.get.mockResolvedValue(next)
     const copy = viewerCopy('buyer', viewerStateOf(next))
-    expect(copy.status).toBe('The seller proposed a payout. Review and approve or reject.')
+    expect(copy.status).toBe('The seller asks to split the money')
     renderTrade()
-    expect(await screen.findByText('The seller proposed a payout. Review and approve or reject.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Review and approve' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy()
+    expect(await screen.findByText('The seller asks to split the money')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /agree/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Say no' })).toBeTruthy()
   })
 
   it('leaves seller copy unchanged when the buyer asks for a refund', () => {
     const next = summary({ role: 'seller', from: 'buyer', allocation: refund })
     const copy = viewerCopy('seller', viewerStateOf(next))
-    expect(copy.status).toBe('The buyer asked for a refund. Review and approve or reject.')
+    expect(copy.status).toBe('The buyer asks to cancel')
   })
 })

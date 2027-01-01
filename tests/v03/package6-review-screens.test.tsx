@@ -169,8 +169,8 @@ describe('package 6 review screens', () => {
     }
     bindV03RuntimeForTests(runtimeFor(desk, summary, mark))
     renderTrade(summary.record.id)
-    expect(await screen.findByText('The funds are locked.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release' })).toBeTruthy()
+    expect(await screen.findByText('The money is locked. Get the item and check it')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it' })).toBeTruthy()
     // The effect can run after the text shows.
     await waitFor(() => expect(publishes).toBe(1))
     expect(screen.queryByText(/Maximum update depth/)).toBeNull()
@@ -186,7 +186,7 @@ describe('package 6 review screens', () => {
       marks += 1
     }))
     renderTrade(summary.record.id)
-    expect(await screen.findByText('The funds are locked.')).toBeTruthy()
+    expect(await screen.findByText('The money is locked. Get the item and check it')).toBeTruthy()
     // The backup effect runs after this text. Flush it before checking that a saved txid stays quiet.
     await act(async () => {})
     expect(marks).toBe(0)
@@ -197,11 +197,11 @@ describe('package 6 review screens', () => {
     const desk = { get: async () => summary, open: async () => {} } as unknown as V03RuntimeValue['desk']
     bindV03RuntimeForTests(runtimeFor(desk, summary, () => {}))
     renderTrade(summary.record.id)
-    expect(await screen.findByText(/This build has no watcher/)).toBeTruthy()
-    expect(screen.queryByText(/This trade has a problem/)).toBeNull()
+    expect(await screen.findByText(/has no extra guard on a server/)).toBeTruthy()
+    expect(screen.queryByText(/did not finish/)).toBeNull()
   })
 
-  it('S7 says all locked funds go to the fallback and the release button says Release the funds', async () => {
+  it('S7 says all locked funds go to the fallback and the buyer pays only after they have the item', async () => {
     const user = userEvent.setup()
     render(
       <BtcPriceProvider>
@@ -213,8 +213,11 @@ describe('package 6 review screens', () => {
     const desk = { get: async () => summary, open: async () => {}, release: async () => {} } as unknown as V03RuntimeValue['desk']
     bindV03RuntimeForTests(runtimeFor(desk, summary, () => {}))
     renderTrade(summary.record.id)
-    await user.click(await screen.findByRole('button', { name: 'Release' }))
-    expect(screen.getByRole('button', { name: 'Release the funds' })).toBeTruthy()
+    // The pay button waits until the buyer has the item.
+    expect(screen.queryByRole('button', { name: /pay the seller/ })).toBeNull()
+    await user.click(await screen.findByRole('button', { name: 'I have it' }))
+    await user.click(screen.getByRole('button', { name: 'It is good, pay the seller' }))
+    expect(screen.getByRole('button', { name: 'Pay the seller' })).toBeTruthy()
   })
 
   it('runs the trade screen with a real Desk after a lock', async () => {
@@ -228,7 +231,7 @@ describe('package 6 review screens', () => {
       trades: [summary],
     })
     renderTrade(id)
-    expect(await screen.findByText('The funds are locked.')).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Release' })).toBeTruthy()
+    expect(await screen.findByText('The money is locked. Get the item and check it')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'I have it' })).toBeTruthy()
   })
 })

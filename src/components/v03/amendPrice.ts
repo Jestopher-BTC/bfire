@@ -1,6 +1,5 @@
 import { DUST_SATS, bondParams } from '../../ark/bondEscrow1/terms'
 import type { TradeSummary } from '../../state/v03/desk'
-import { amendOverCapWords } from './words'
 
 /** Remaining buyer deposit must stay at least this share of the new price. */
 export const AMEND_DEPOSIT_PRICE_SHARE = 0.25
@@ -57,17 +56,4 @@ export function maxPriceIncreaseSats(input: {
     else hi = mid - 1
   }
   return lo
-}
-
-export function priceIncreaseCapError(input: {
-  originalBuyerDeposit: number
-  buyerDeposit: number
-  price: number
-  newPrice: number
-}): string | null {
-  const increase = input.newPrice - input.price
-  if (increase <= 0) return null
-  const maxIncrease = maxPriceIncreaseSats(input)
-  if (increase <= maxIncrease) return null
-  return amendOverCapWords({ role: 'seller', maxMove: maxIncrease, canAddFunds: true })
 }

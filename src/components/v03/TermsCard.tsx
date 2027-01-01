@@ -1,4 +1,4 @@
-import { PriceAmount } from '../PriceAmount'
+import { Amount } from './Amount'
 import { deadlineWords, lastSafeLockWords, termsLabels } from './words'
 import { termsView } from './offerTerms'
 import type { Agreement } from '../../protocol/v03/types'
@@ -27,40 +27,40 @@ export function TermsCard({
       <dl className="money-lines">
         <div className="total">
           <dt>{labels.youLock}</dt>
-          <dd><PriceAmount sats={mine} both /></dd>
+          <dd><Amount sats={mine} /></dd>
         </div>
         <div>
           <dt>{labels.price}</dt>
-          <dd><PriceAmount sats={view.price} both /></dd>
+          <dd><Amount sats={view.price} /></dd>
         </div>
         <div>
           <dt>{labels.buyerDeposit}</dt>
-          <dd><PriceAmount sats={view.params.buyerDeposit} both /></dd>
+          <dd><Amount sats={view.params.buyerDeposit} /></dd>
         </div>
         <div>
           <dt>{labels.sellerDeposit}</dt>
-          <dd><PriceAmount sats={view.params.sellerDeposit} both /></dd>
+          <dd><Amount sats={view.params.sellerDeposit} /></dd>
         </div>
         <div>
           <dt>{labels.completeYou}</dt>
-          <dd><PriceAmount sats={completeMine} both /></dd>
+          <dd><Amount sats={completeMine} /></dd>
         </div>
         <div>
           <dt>{labels.completeThem}</dt>
-          <dd><PriceAmount sats={completeTheirs} both /></dd>
+          <dd><Amount sats={completeTheirs} /></dd>
         </div>
         <div>
           <dt>{labels.cancelYou}</dt>
-          <dd><PriceAmount sats={cancelMine} both /></dd>
+          <dd><Amount sats={cancelMine} /></dd>
         </div>
         <div>
           <dt>{labels.cancelThem}</dt>
-          <dd><PriceAmount sats={cancelTheirs} both /></dd>
+          <dd><Amount sats={cancelTheirs} /></dd>
         </div>
         {view.params.advance > 0 ? (
           <div>
             <dt>{labels.advance}</dt>
-            <dd><PriceAmount sats={view.params.advance} both /></dd>
+            <dd><Amount sats={view.params.advance} /></dd>
           </div>
         ) : null}
       </dl>

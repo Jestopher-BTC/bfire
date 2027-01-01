@@ -70,14 +70,14 @@ describe('v0.3 restore picker', () => {
     render(<BackupPanel />)
     const input = document.querySelector('[data-v03-backup] input[type=file]') as HTMLInputElement
     fireEvent(input, new Event('cancel', { bubbles: true }))
-    await user.click(screen.getByRole('button', { name: 'Restore from this seed' }))
+    await user.click(screen.getByRole('button', { name: 'Find my trades online' }))
     expect(runtime.restoreFromSeed).not.toHaveBeenCalled()
   })
 
   it('starts a seed restore when the picker was not just dismissed', async () => {
     const user = userEvent.setup()
     render(<BackupPanel />)
-    await user.click(screen.getByRole('button', { name: 'Restore from this seed' }))
+    await user.click(screen.getByRole('button', { name: 'Find my trades online' }))
     expect(runtime.restoreFromSeed).toHaveBeenCalledOnce()
   })
 

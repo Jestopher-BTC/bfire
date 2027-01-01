@@ -10,7 +10,6 @@ import { V03TradeScreen } from '../../src/components/v03/TradeScreen'
 import { setV03TradesEnabled } from '../../src/lib/v03Trades'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
-import { amendOverCapWords, amendPreviewWords, TOP_UP_UPDATE_REQUIRED } from '../../src/components/v03/words'
 import type { TradeSummary } from '../../src/state/v03/desk'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import type { Agreement } from '../../src/protocol/v03/types'
@@ -23,6 +22,7 @@ const desk = {
   reject: vi.fn(),
   release: vi.fn(),
   propose: vi.fn(),
+  askReoffer: vi.fn(),
   approve: vi.fn(),
   send: vi.fn(),
   open: vi.fn(async () => {}),
@@ -48,6 +48,13 @@ const runtime = {
   finishRestore: vi.fn(async () => {}),
   cancelRestore: vi.fn(async () => {}),
 }
+
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
 
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => runtime,
@@ -196,10 +203,10 @@ function summary(role: 'buyer' | 'seller', extra: { incoming?: boolean; price?: 
   }
 }
 
-function renderTrade() {
+function renderTrade(query = '') {
   return render(
     <BtcPriceProvider>
-      <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32)]}>
+      <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32) + query]}>
         <Routes>
           <Route path="/v03/:id" element={<V03TradeScreen />} />
         </Routes>
@@ -220,62 +227,81 @@ afterEach(() => {
   localStorage.clear()
 })
 
-describe('locked price amendment form', () => {
-  it('fills the deposit from the price and shows the buyer preview', async () => {
-    const user = userEvent.setup()
+const openForm = async () => {
+  const user = userEvent.setup()
+  renderTrade('?view=change')
+  await user.click(await screen.findByRole('button', { name: /A different price/ }))
+  return { user, box: screen.getByLabelText('Price in sats'), ask: () => screen.getByRole('button', { name: /^Ask the/ }) as HTMLButtonElement }
+}
+const typePrice = async (user: ReturnType<typeof userEvent.setup>, box: HTMLElement, value: number) => {
+  await user.clear(box)
+  await user.type(box, String(value))
+}
+
+describe('a different price on a locked trade', () => {
+  it('takes the extra from the deposit and keeps the total the same', async () => {
     desk.get.mockResolvedValue(summary('buyer'))
-    renderTrade()
-    expect(await screen.findByRole('heading', { name: 'Change the terms' })).toBeTruthy()
-    await user.type(screen.getByLabelText('New price in sats'), '45694')
-    expect((screen.getByLabelText('New deposit in sats') as HTMLInputElement).value).toBe('35694')
-    expect(screen.getByText(amendPreviewWords('buyer', 45_694, 35_694))).toBeTruthy()
-    expect(screen.getByText(/To add shipping, raise the price/)).toBeTruthy()
+    const { user, box, ask } = await openForm()
+    await typePrice(user, box, 45_694)
+    expect(screen.getByText('The trade continues. Nobody adds money.')).toBeTruthy()
+    await user.click(ask())
+    expect(desk.propose).toHaveBeenCalledWith('aa'.repeat(32), { amend: { price: 45_694, params: { buyerDeposit: 35_694 } } }, undefined)
   })
 
-  it('shows the seller preview and the incoming proposal values', async () => {
-    const user = userEvent.setup()
+  it('shows the old and the new price of a request', async () => {
     desk.get.mockResolvedValue(summary('seller', { incoming: true }))
     renderTrade()
-    expect(await screen.findByText(new RegExp(amendPreviewWords('seller', 45_694, 35_694)))).toBeTruthy()
-    await user.type(screen.getByLabelText('New price in sats'), '35694')
-    expect((screen.getByLabelText('New buyer deposit in sats') as HTMLInputElement).value).toBe('45694')
-    expect(screen.getByText(amendPreviewWords('seller', 35_694, 45_694))).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Agree to the change' })).toBeTruthy()
+    const rows = document.querySelector('[data-v03-change-rows]')!.textContent
+    expect(rows).toMatch(/40,694/)
+    expect(rows).toMatch(/45,694/)
   })
 
-  it('shows the over-cap error and does not propose', async () => {
-    const user = userEvent.setup()
+  it('asks for the largest price that the deposit can cover', async () => {
     desk.get.mockResolvedValue(summary('buyer'))
-    renderTrade()
-    expect(await screen.findByLabelText('New price in sats')).toBeTruthy()
-    await user.type(screen.getByLabelText('New price in sats'), '61042')
-    await user.click(screen.getByRole('button', { name: 'Review this change' }))
-    expect(screen.getAllByText(TOP_UP_UPDATE_REQUIRED).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Add funds' })).toBeNull()
+    const { user, box, ask } = await openForm()
+    await typePrice(user, box, 61_041)
+    expect(ask().disabled).toBe(false)
+    await user.click(ask())
+    expect(desk.propose.mock.calls[0]![1]).toEqual({ amend: { price: 61_041, params: { buyerDeposit: 20_347 } } })
+  })
+
+  it('stops a buyer one sat above it when the other app cannot add money', async () => {
+    desk.get.mockResolvedValue(summary('buyer'))
+    const { user, box, ask } = await openForm()
+    await typePrice(user, box, 61_042)
+    expect(document.querySelector('[data-v03-over-limit]')!.textContent).toMatch(/20,347/)
+    expect(ask().disabled).toBe(true)
+  })
+
+  it('offers the seller to start again above it', async () => {
+    desk.get.mockResolvedValue(summary('seller'))
+    const { user, box } = await openForm()
+    await typePrice(user, box, 61_042)
+    expect(screen.getByText(/Until a new offer locks, nothing is held/)).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Ask to start again' }))
+    expect(desk.askReoffer).toHaveBeenCalledWith('aa'.repeat(32), 61_042)
     expect(desk.propose).not.toHaveBeenCalled()
   })
 
-  it('offers Add funds from the over-cap line when both apps support a top-up', async () => {
-    const user = userEvent.setup()
+  it('adds new money above it when both apps can', async () => {
     desk.get.mockResolvedValue({ ...summary('buyer'), topUpSupported: true })
-    renderTrade()
-    expect(await screen.findByLabelText('New price in sats')).toBeTruthy()
-    await user.type(screen.getByLabelText('New price in sats'), '61042')
-    await user.click(screen.getByRole('button', { name: 'Review this change' }))
-    expect(screen.getByText(amendOverCapWords({ role: 'buyer', maxMove: 20_347, canAddFunds: true }))).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Add funds' })).toBeTruthy()
-    expect(desk.propose).not.toHaveBeenCalled()
+    const { user, box, ask } = await openForm()
+    await typePrice(user, box, 61_042)
+    expect(screen.getByText(/We ask you one more time before your money moves/)).toBeTruthy()
+    await user.click(ask())
+    expect(desk.propose.mock.calls[0]![1]).toEqual({ amend: { price: 61_042, topUp: 20_348 } })
   })
 
-  it('lets a matched raise at the cap open the confirm dialog', async () => {
-    const user = userEvent.setup()
-    desk.get.mockResolvedValue(summary('buyer'))
-    renderTrade()
-    expect(await screen.findByLabelText('New price in sats')).toBeTruthy()
-    await user.type(screen.getByLabelText('New price in sats'), '61041')
-    expect(screen.getByText(amendPreviewWords('buyer', 61_041, 20_347))).toBeTruthy()
-    await user.click(screen.getByRole('button', { name: 'Review this change' }))
-    expect(screen.getByText('Propose this change')).toBeTruthy()
-    expect(screen.queryByText(amendOverCapWords({ role: 'buyer', maxMove: 20_347, canAddFunds: true }))).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Add funds' })).toBeNull()
+  it('lets a person choose new money for a small change, and drops that choice with the price', async () => {
+    desk.get.mockResolvedValue({ ...summary('buyer'), topUpSupported: true })
+    const { user, box, ask } = await openForm()
+    await typePrice(user, box, 45_694)
+    await user.click(screen.getByRole('button', { name: 'I add money' }))
+    await typePrice(user, box, 40_694)
+    expect(ask().disabled).toBe(true)
+    await typePrice(user, box, 45_694)
+    await user.click(ask())
+    expect(desk.propose.mock.calls[0]![1]).toEqual({ amend: { price: 45_694, topUp: 5_000 } })
   })
 })

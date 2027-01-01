@@ -4,8 +4,7 @@ import { maySignWithoutAsking } from '../../src/protocol/v03/consent'
 import { readTrade, type Trade } from '../../src/protocol/v03/trade'
 import type { Agreement, ContractView, TradeMessage } from '../../src/protocol/v03/types'
 import { AMEND_LOCKED_FUNDS, DUST_SATS, bondEscrow1, bondParams, lockedTotal } from '../../src/ark/bondEscrow1/terms'
-import { amendLockedFundsWords, amendOverCapWords } from '../../src/components/v03/words'
-import { matchedBuyerDeposit, maxPriceIncreaseSats, priceIncreaseCapError } from '../../src/components/v03/amendPrice'
+import { matchedBuyerDeposit, maxPriceIncreaseSats } from '../../src/components/v03/amendPrice'
 import { COIN_EXPIRY, DEADLINE, NOW, PROFILES, makeWorld, type Person, type World } from './world'
 
 const stub = (price: number, buyerDeposit: number, sellerDeposit = 100_000): Agreement => ({
@@ -33,7 +32,6 @@ describe('matched price amendments', () => {
     const current = stub(40_694, 40_694)
     const raised = stub(45_694, 40_694)
     expect(bondEscrow1.amendError(current, raised)).toBe(AMEND_LOCKED_FUNDS)
-    expect(amendLockedFundsWords()).toBe(AMEND_LOCKED_FUNDS)
   })
 
   it('lowers the price with a matching deposit raise and keeps the release and refund splits', () => {
@@ -55,18 +53,10 @@ describe('price increase cap', () => {
   it('allows the sanity-check increase of 20,347 to 61,041 with 20,347 left', () => {
     expect(maxPriceIncreaseSats({ originalBuyerDeposit: deposit, buyerDeposit: deposit, price })).toBe(20_347)
     expect(matchedBuyerDeposit(price, deposit, 61_041)).toBe(20_347)
-    expect(priceIncreaseCapError({
-      originalBuyerDeposit: deposit, buyerDeposit: deposit, price, newPrice: 61_041,
-    })).toBeNull()
     expect(bondEscrow1.amendError(stub(price, deposit), stub(61_041, 20_347))).toBeNull()
   })
 
-  it('rejects one sat over the cap in the form, and still lets amendError accept a matched pair', () => {
-    const over = priceIncreaseCapError({
-      originalBuyerDeposit: deposit, buyerDeposit: deposit, price, newPrice: 61_042,
-    })
-    expect(over).toBe(amendOverCapWords({ role: 'seller', maxMove: 20_347, canAddFunds: true }))
-    expect(over).toMatch(/The most you can move from the buyer deposit without adding funds is 20347 sats/)
+  it('still lets amendError accept a matched pair above the limit of the form', () => {
     expect(bondEscrow1.amendError(stub(price, deposit), stub(61_042, 20_346))).toBeNull()
   })
 

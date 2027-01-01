@@ -1,20 +1,35 @@
-import { formatWhen } from '../../lib/format'
-import { AMEND_LOCKED_FUNDS } from '../../ark/bondEscrow1/terms'
-import { TOP_UP_UPDATE_REQUIRED } from '../../protocol/v03/caps'
+import type { Role } from '../../protocol/v03/types'
+import type { Trade } from '../../protocol/v03/trade'
+import type { TradeRecord } from '../../state/v03/record'
 import { maySignWithoutAsking } from '../../protocol/v03/consent'
-import { acceptedReofferPrice, isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
-import type { Allocation, Role, TradeMessage } from '../../protocol/v03/types'
-import type { Proposal, Trade } from '../../protocol/v03/trade'
-import { messageOf } from '../../state/v03/outbox'
-import type { Place, Sent } from '../../state/v03/record'
+import { isReofferRefund, reofferTagPrice } from '../../protocol/v03/reoffer'
+import type { Proposal } from '../../protocol/v03/trade'
+import { reofferState } from './reofferView'
+import { sellerSignedTopUp, topUpOf } from './topUpView'
+import { deliveryOf, handOverOf, otherRole, stageOf, type Stage, type ViewerState } from './stage'
 
-export { AMEND_LOCKED_FUNDS }
+export type { ViewerState } from './stage'
 
-/** Settlement signing does not read live limits. The consent predicate still requires them. */
-const UI_LIVE = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
-
+/** A day and a time that a person can put in a calendar. */
 export function whenWords(unix: number): string {
-  return formatWhen(unix)
+  return new Date(unix * 1000).toLocaleString(undefined, { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
+
+export function leftWords(until: number, now: number): string {
+  const left = until - now
+  if (left <= 0) return 'The time is up.'
+  const hours = Math.floor(left / 3600)
+  if (hours < 1) return 'Less than 1 hour left.'
+  if (hours < 48) return `${hours} ${hours === 1 ? 'hour' : 'hours'} left.`
+  return `${Math.floor(hours / 24)} days left.`
+}
+
+/** A failed step in plain words. The first line never says that money moved, because only the contract can show that. */
+export function errorWords(message: string): string {
+  if (/fetch|network|timeout|timed out|socket|did not answer|unavailable|relay/i.test(message)) {
+    return 'BFire could not finish that step. Check your connection, then try again.'
+  }
+  return message
 }
 
 export function lastSafeLockWords(lastLockTime: number, now: number): string {
@@ -29,35 +44,14 @@ export function deadlineWords(deadline: number, now: number): string {
   return `Settle before ${whenWords(deadline)}. After that, all locked funds go to the fallback and neither trader gets them.`
 }
 
+/** A fault of the automatic part. It tries again by itself, so the user needs the meaning and not the internal text. */
 export function faultWords(fault: string | undefined): string | null {
-  if (!fault) return null
-  return `This trade has a problem: ${fault}`
-}
-
-export function otherRole(role: Role): Role {
-  return role === 'buyer' ? 'seller' : 'buyer'
-}
-
-/** Snapshot the copy helper reads. Screens pass trade + record facts; they do not invent strings. */
-export interface ViewerState {
-  state: string
-  reason: string | null
-  lockApproved?: boolean
-  conflict?: boolean
-  placeKind?: Place['kind']
-  leaving?: { operatorGone: boolean }
-  operatorAway?: boolean
-  signedPayout?: boolean
-  proposals?: readonly Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>[]
-  refund?: Allocation | null
-  release?: Allocation | null
-  /** Full trade, so copy can reuse `maySignWithoutAsking` on the same proposal objects. */
-  trade?: Trade
-  deadlineLimit?: number
-  /** Agreed re-offer price from this device's handshake, if any. */
-  reofferAgreedPrice?: number | null
-  /** Seller signature for an approved top-up is on this device. */
-  topUpSellerSigned?: boolean
+  // The page shows an unsent step by itself (see unsentSince).
+  if (!fault || /message was not sent/i.test(fault)) return null
+  if (/fee wallet/i.test(fault)) return 'BFire needs a little Bitcoin for fees before it can finish this step.'
+  if (/more than one lock|cannot explain/i.test(fault)) return 'BFire found something that it cannot explain, so it stopped. Save a copy of this trade and ask for help.'
+  if (/copy/i.test(fault)) return 'The backup of this trade is not complete. Save a copy of it now.'
+  return 'The last step did not finish. BFire tries again by itself.'
 }
 
 export interface TermsLabels {
@@ -73,248 +67,59 @@ export interface TermsLabels {
 }
 
 export interface ViewerCopy {
+  stage: Stage
+  /** One line for the trade page and the trades list. */
   status: string
-  list: string
-  lockWait: string | null
-  lateLock: string | null
-  notification: { title: string; body: string }
   terms: TermsLabels
 }
 
-export function viewerStateOf(input: {
-  trade: Trade
-  record: {
-    id?: string
-    role?: Role
-    peer?: string
-    lockApproved: boolean
-    place: Place
-    leaving?: { operatorGone: boolean }
-    operatorAway?: number
-    signedPayout?: { output: string; buyer: number; seller: number }
-    deadlineLimit?: number
-    sent?: Sent[]
-    received?: TradeMessage[]
-  }
-}): ViewerState {
-  const agreement = input.trade.agreement
+/** Settlement signing does not read live limits, but the consent rule asks for them. */
+const ANY_TIME = { now: 0, fundsExpireAt: Number.MAX_SAFE_INTEGER }
+
+/** True when this buyer's app signs the seller's refund without a tap. The amounts come from the consent rule of the protocol. */
+export function buyerAutoFullRefund(input: { trade: Trade; record: TradeRecord }, proposal: Proposal): boolean {
+  const { trade, record } = input
+  if (record.role !== 'buyer' || proposal.from === 'buyer' || proposal.rejected || proposal.action.kind !== 'settle') return false
+  const { deadlineLimit } = record
+  if (!maySignWithoutAsking({ trade, proposal, role: 'buyer', live: ANY_TIME, ...(deadlineLimit !== undefined ? { deadlineLimit } : {}) })) return false
+  if (!isReofferRefund(proposal)) return true
+  // A refund for a re-offer waits for the answer that this buyer gave on this device.
+  const price = reofferTagPrice(proposal.message.body)
+  return price !== null && reofferState(input, 0).agreed === price
+}
+
+export function viewerStateOf(input: { trade: Trade; record: TradeRecord }): ViewerState {
+  const { trade, record } = input
+  const open = trade.state === 'locked' ? trade.proposals.filter((item) => !item.rejected) : []
+  const refunded = open.find((item) => buyerAutoFullRefund(input, item))
+  const reoffer = trade.state === 'locked' ? reofferState(input, 0) : null
+  const agreement = trade.agreement
+  const delivery = deliveryOf(record, trade)
   return {
-    state: input.trade.state,
-    reason: input.trade.reason,
-    lockApproved: input.record.lockApproved,
-    conflict: input.trade.conflict,
-    placeKind: input.record.place.kind,
-    leaving: input.record.leaving,
-    operatorAway: input.record.operatorAway !== undefined,
-    signedPayout: Boolean(input.record.signedPayout),
-    proposals: input.trade.proposals,
-    refund: agreement ? input.trade.profile.refund(agreement) : null,
-    release: agreement ? input.trade.profile.release(agreement) : null,
-    trade: input.trade,
-    deadlineLimit: input.record.deadlineLimit,
-    reofferAgreedPrice: agreedReofferPrice(input),
-    topUpSellerSigned: topUpSellerSigned(input),
+    state: trade.state,
+    reason: trade.reason,
+    lockApproved: record.lockApproved,
+    conflict: trade.conflict,
+    restored: record.restored,
+    placeKind: record.place.kind,
+    leaving: record.leaving,
+    signedPayout: Boolean(record.signedPayout),
+    paid: record.place.kind === 'settled' ? record.place.allocation : null,
+    proposals: trade.proposals,
+    refund: agreement ? trade.profile.refund(agreement) : null,
+    release: agreement ? trade.profile.release(agreement) : null,
+    autoRefund: refunded ? refunded.approved ? 'approved' : 'waiting' : null,
+    reoffer: { asked: Boolean(reoffer?.pending), agreed: Boolean(reoffer?.agreed) },
+    topUpReady: open.some((item) => topUpOf(item) > 0 && (item.approved || item.from === 'buyer') && sellerSignedTopUp(input, item)),
+    handOver: handOverOf(trade),
+    hasPlace: delivery.details.length > 0,
+    sent: Boolean(delivery.handoff),
+    arrived: Boolean(delivery.arrived),
   }
-}
-
-function tradeMessages(record: { sent?: Sent[]; received?: TradeMessage[] }): TradeMessage[] {
-  return [...(record.received ?? []), ...(record.sent ?? []).map(messageOf)]
-}
-
-function topUpSellerSigned(input: {
-  trade: Trade
-  record: { sent?: Sent[]; received?: TradeMessage[] }
-}): boolean {
-  const proposal = input.trade.proposals.find((item) => !item.rejected && item.action.kind === 'amend' && item.action.topUp)
-  if (!proposal) return false
-  return tradeMessages(input.record).some((message) => {
-    const contract = message.body.contract as { tx?: unknown; step?: unknown; proposal?: unknown } | undefined
-    if (!contract || typeof contract.tx !== 'string') return false
-    if (message.type === 'approve' && message.re === proposal.id) return true
-    return message.type === 'lock' && contract.step === 'topup-sign' && contract.proposal === proposal.id
-  })
-}
-
-export function pendingTopUp(trade: Pick<Trade, 'proposals'>): Proposal | undefined {
-  return trade.proposals.find((item) => !item.rejected && item.action.kind === 'amend' && Boolean(item.action.topUp))
-}
-
-export const PENDING_TOP_UP = 'Finish or cancel the pending top-up first'
-
-function agreedReofferPrice(input: {
-  trade: Trade
-  record: { id?: string; role?: Role; peer?: string; sent?: Sent[]; received?: TradeMessage[] }
-}): number | null {
-  const { record, trade } = input
-  if (!record.id || !record.peer || !record.sent || !record.received) return null
-  const buyer = trade.offer.buyer.key
-  const seller = record.role === 'buyer' ? record.peer : (trade.agreement?.seller.key ?? '')
-  if (!seller) return null
-  return acceptedReofferPrice([...record.sent.map(messageOf), ...record.received], record.id, buyer, seller)
-}
-
-function proposalOnTrade(state: ViewerState, proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>): Proposal | null {
-  const trade = state.trade
-  if (!trade) return null
-  return trade.proposals.find((item) => item === proposal) ?? null
-}
-
-/**
- * True when this buyer device will co-sign the incoming settlement without a tap.
- * Amount checks stay in `maySignWithoutAsking`.
- */
-export function buyerAutoFullRefund(
-  role: Role,
-  state: ViewerState,
-  proposal: Pick<Proposal, 'from' | 'approved' | 'rejected' | 'action'>,
-): boolean {
-  if (role !== 'buyer' || proposal.from === role || proposal.rejected) return false
-  if (proposal.action.kind !== 'settle') return false
-  const trade = state.trade
-  const full = proposalOnTrade(state, proposal)
-  if (!trade || !full) return false
-  if (!maySignWithoutAsking({
-    trade,
-    proposal: full,
-    role,
-    live: UI_LIVE,
-    ...(state.deadlineLimit !== undefined ? { deadlineLimit: state.deadlineLimit } : {}),
-  })) return false
-  // A refund tagged as a re-offer is a full refund, so the consent predicate is true.
-  // The desk still waits for this buyer's recorded agreement before it co-signs.
-  if (isReofferRefund(full)) {
-    const price = reofferTagPrice(full.message.body)
-    return price !== null && state.reofferAgreedPrice === price
-  }
-  return true
-}
-
-function sameAllocation(a: Allocation | null | undefined, b: Allocation | null | undefined): boolean {
-  return Boolean(a && b && a.buyer === b.buyer && a.seller === b.seller)
-}
-
-function them(role: Role): string {
-  return otherRole(role)
-}
-
-function proposalStatus(role: Role, state: ViewerState): string | null {
-  const open = (state.proposals ?? []).filter((item) => !item.rejected)
-  if (open.length === 0) return null
-  const incoming = open.find((item) => item.from !== role && !item.approved)
-  if (incoming) {
-    if (buyerAutoFullRefund(role, state, incoming)) {
-      return 'The seller refunded you in full. No action needed.'
-    }
-    if (incoming.action.kind === 'settle') {
-      const refund = sameAllocation(incoming.action.allocation, state.refund)
-      return refund
-        ? `The ${incoming.from} asked for a refund. Review and approve or reject.`
-        : `The ${incoming.from} proposed a payout. Review and approve or reject.`
-    }
-    return `The ${incoming.from} proposed a change. Review and approve or reject.`
-  }
-  const mine = open.find((item) => item.from === role && !item.approved)
-  if (mine) {
-    if (mine.action.kind === 'settle' && sameAllocation(mine.action.allocation, state.refund)) {
-      return `Waiting for the ${them(role)} to answer your refund request.`
-    }
-    return `Waiting for the ${them(role)} to answer your proposal.`
-  }
-  if (open.some((item) => item.approved && buyerAutoFullRefund(role, state, item))) {
-    return 'Full refund on its way. No action needed.'
-  }
-  const approvedTopUp = open.find((item) => item.approved && item.action.kind === 'amend' && item.action.topUp)
-  if (approvedTopUp && approvedTopUp.action.kind === 'amend' && approvedTopUp.action.topUp) {
-    if (role === 'buyer') {
-      return state.topUpSellerSigned
-        ? `Tap Complete the top-up to add ${approvedTopUp.action.topUp} sats`
-        : 'Waiting for the seller to sign the top-up.'
-    }
-    return 'Waiting for the buyer to complete the top-up'
-  }
-  if (open.some((item) => item.approved)) return 'The proposal is approved. Waiting for the contract.'
-  return null
-}
-
-function lockWaitWords(role: Role, state: ViewerState): string | null {
-  if (state.state === 'offered') {
-    return role === 'seller'
-      ? 'The funds stay unlocked until you accept.'
-      : 'The funds stay unlocked until the seller accepts.'
-  }
-  if (state.state !== 'accepted') return null
-  if (state.conflict) {
-    return role === 'seller'
-      ? 'You sent two different agreements. Start a new trade.'
-      : 'The seller sent two different agreements. Start a new trade.'
-  }
-  if (state.lockApproved === false) {
-    return role === 'buyer'
-      ? 'Waiting for your approval before the lock.'
-      : 'Waiting for the buyer to confirm the terms before the lock.'
-  }
-  return 'The funds lock after both sides are ready. Keep this app open.'
-}
-
-function statusWords(role: Role, state: ViewerState): string {
-  if (state.state === 'offered') {
-    return role === 'seller'
-      ? 'The buyer sent an offer. Accept or reject it.'
-      : 'Waiting for the seller to answer your offer.'
-  }
-  if (state.state === 'accepted') {
-    if (state.lockApproved === false) {
-      return role === 'buyer'
-        ? 'Check the terms again before the funds lock.'
-        : 'You accepted. Waiting for the buyer to confirm the terms before the funds lock.'
-    }
-    return role === 'seller'
-      ? 'You accepted the terms. The funds are not locked yet.'
-      : 'The seller accepted the terms. The funds are not locked yet.'
-  }
-  if (state.state === 'locked') {
-    const proposal = proposalStatus(role, state)
-    if (proposal) return proposal
-    if (state.leaving?.operatorGone) return 'The operator is gone. This trade is publishing on Bitcoin.'
-    if (state.leaving) return 'This trade is publishing on Bitcoin.'
-    if (state.placeKind === 'published' || state.placeKind === 'swept') {
-      return state.signedPayout
-        ? 'You signed the payout. The funds are on Bitcoin.'
-        : 'The funds are on Bitcoin.'
-    }
-    if (state.operatorAway) return 'The operator is not answering. The funds are still locked.'
-    return 'The funds are locked.'
-  }
-  if (state.state === 'settled') return 'The funds are paid out. This trade is finished.'
-  if (state.state === 'expired') return 'The deadline passed. The fallback took the funds.'
-  if (state.state === 'ended' && state.reason === 'rejected') {
-    return role === 'seller'
-      ? 'This trade ended because you declined the offer, or the buyer withdrew it.'
-      : 'This trade ended because the seller declined the offer, or you withdrew it.'
-  }
-  if (state.state === 'ended' && state.reason === 'lapsed') return 'This trade ended because time ran out before the funds locked.'
-  if (state.state === 'ended') return 'This trade has ended.'
-  return 'This trade is open.'
-}
-
-function notificationWords(role: Role, state: ViewerState, status: string): { title: string; body: string } {
-  if (state.state === 'offered' && role === 'seller') {
-    return { title: 'New offer', body: 'A buyer sent an offer. Review and accept or reject.' }
-  }
-  if (state.state === 'offered' && role === 'buyer') {
-    return { title: 'Offer sent', body: 'Waiting for the seller to answer your offer.' }
-  }
-  if (state.state === 'locked') {
-    const incoming = (state.proposals ?? []).find((item) => !item.rejected && item.from !== role && !item.approved)
-    if (incoming) {
-      return { title: 'Trade update', body: status }
-    }
-  }
-  return { title: 'Trade update', body: status }
 }
 
 export function termsLabels(role: Role): TermsLabels {
-  const counterpart = them(role)
+  const counterpart = otherRole(role)
   return {
     youLock: 'You lock',
     price: 'Price',
@@ -328,117 +133,15 @@ export function termsLabels(role: Role): TermsLabels {
   }
 }
 
-/** Role-aware copy for every v0.3 trade surface: status, list, lock wait, terms, notifications. */
+/** Role-aware copy for every v0.3 trade surface. */
 export function viewerCopy(role: Role, state: ViewerState): ViewerCopy {
-  const status = statusWords(role, state)
-  return {
-    status,
-    list: status,
-    lockWait: lockWaitWords(role, state),
-    lateLock: role === 'buyer' && state.state === 'accepted' && state.lockApproved === false
-      ? 'The seller answered after the offer expired. Check the terms again before the funds lock.'
-      : null,
-    notification: notificationWords(role, state, status),
-    terms: termsLabels(role),
-  }
-}
-
-/** Status line for a viewer. Kept so list rows and the trade screen share one helper. */
-export function stateWords(role: Role, state: ViewerState): string {
-  return viewerCopy(role, state).status
-}
-
-export function allocationWords(role: Role, allocation: Allocation): string {
-  const mine = role === 'buyer' ? allocation.buyer : allocation.seller
-  const theirs = role === 'buyer' ? allocation.seller : allocation.buyer
-  return `You get ${mine} sats. The ${them(role)} gets ${theirs} sats.`
-}
-
-export function releasePreviewWords(role: Role, allocation: Allocation): string {
-  return `New release: ${allocationWords(role, allocation)}`
+  const stage = stageOf(role, state)
+  return { stage, status: stage.headline, terms: termsLabels(role) }
 }
 
 export function listingDepositDiffWords(role: Role, side: Role, offered: number, listed: number): string {
   const label = side === role ? 'Your deposit' : `The ${side} deposit`
   return `${label} is ${offered} sats. The listing asks ${listed} sats.`
-}
-
-export function arrivedWords(role: Role): string {
-  return role === 'buyer' ? 'You marked the item as received.' : 'The buyer marked the item as received.'
-}
-
-export function earlyPayoutHelpWords(role: Role, dust: number): string {
-  const deposit = role === 'seller' ? 'your deposit' : 'the seller deposit'
-  const paid = role === 'seller' ? 'already paid to you' : 'already paid to the seller'
-  return `The trade continues. An early payout must be at least ${dust} sats and less than ${deposit}. Enter the new total ${paid}.`
-}
-
-export function amendPriceHelpWords(role: Role): string {
-  return role === 'buyer'
-    ? 'To add shipping, raise the price. Your deposit falls by the same amount. To lower the price, your deposit rises.'
-    : 'To add shipping, raise the price. The buyer deposit falls by the same amount. To lower the price, the buyer deposit rises.'
-}
-
-export function amendPreviewWords(role: Role, price: number, buyerDeposit: number): string {
-  return role === 'buyer'
-    ? `Price ${price} · your remaining deposit ${buyerDeposit}`
-    : `Price ${price} · buyer deposit ${buyerDeposit}`
-}
-
-export { TOP_UP_UPDATE_REQUIRED }
-
-/** Over-cap copy. When both apps support a top-up, the screen offers Add funds. */
-export function amendOverCapWords(input: { role: Role; maxMove: number; canAddFunds: boolean }): string {
-  if (!input.canAddFunds) return TOP_UP_UPDATE_REQUIRED
-  const deposit = input.role === 'buyer' ? 'your deposit' : 'the buyer deposit'
-  return `That's more than the deposit can cover. Add funds to raise the price. The most you can move from ${deposit} without adding funds is ${input.maxMove} sats.`
-}
-
-export function amendLockedFundsWords(): string {
-  return AMEND_LOCKED_FUNDS
-}
-
-export function addFundsHelpWords(role: Role): string {
-  return role === 'buyer'
-    ? 'You add sats to this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
-    : 'Ask for more funds on this trade. The price rises by that amount. The trade continues. The operator fee is 0 sats.'
-}
-
-export function topUpPreviewWords(input: {
-  role: Role
-  topUp: number
-  newPrice: number
-  newTotal: number
-  fee: number
-  change: number | null
-}): string {
-  const change = input.change === null
-    ? 'Change is known after the coins are listed.'
-    : `Change: ${input.change} sats.`
-  const who = input.role === 'buyer' ? 'You add' : 'The buyer adds'
-  return `${who} ${input.topUp} sats. New price: ${input.newPrice} sats. New total locked: ${input.newTotal} sats. Fee: ${input.fee} sats. ${change}`
-}
-
-export function amendChangeWords(input: {
-  role: Role
-  priceFrom?: number
-  priceTo?: number
-  depositFrom?: number
-  depositTo?: number
-  paidNow: number
-  deadlineMoved: boolean
-}): string[] {
-  const depositLabel = input.role === 'buyer' ? 'Your deposit' : 'Buyer deposit'
-  return [
-    input.priceFrom !== undefined && input.priceTo !== undefined && input.priceFrom !== input.priceTo
-      ? `Price ${input.priceFrom} → ${input.priceTo} sats.`
-      : '',
-    input.depositFrom !== undefined && input.depositTo !== undefined && input.depositFrom !== input.depositTo
-      ? `${depositLabel} ${input.depositFrom} → ${input.depositTo} sats.`
-      : '',
-    input.paidNow ? `Early payout now: ${input.paidNow} sats. A later refund does not return that payout.` : '',
-    input.deadlineMoved ? 'Deadline moves later.' : '',
-  ].filter(Boolean)
 }
 
 /** True when a string talks about the viewer's own role as if they were someone else. */

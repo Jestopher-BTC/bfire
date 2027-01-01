@@ -119,7 +119,7 @@ export async function setListingStatus(
   onStatus?: (message: string) => void,
 ): Promise<Listing> {
   if (listing.sample) {
-    throw new Error('Sample listings stay on this phone and cannot change status on relays.')
+    throw new Error('Sample listings stay on this device and cannot change status on relays.')
   }
   if (!session.pubkey || listing.pubkey !== session.pubkey) {
     throw new Error('Only the seller can update this listing.')
@@ -144,7 +144,7 @@ export async function setListingRestock(
   onStatus?: (message: string) => void,
 ): Promise<Listing> {
   if (listing.sample) {
-    throw new Error('Sample listings stay on this phone and cannot change status on relays.')
+    throw new Error('Sample listings stay on this device and cannot change status on relays.')
   }
   if (!session.pubkey || listing.pubkey !== session.pubkey) {
     throw new Error('Only the seller can update this listing.')

@@ -8,11 +8,13 @@ import {
 import { messageOf } from '../../state/v03/outbox'
 import type { TradeSummary } from '../../state/v03/desk'
 
-function messagesOf(summary: TradeSummary) {
+type Seen = Pick<TradeSummary, 'record' | 'trade'>
+
+function messagesOf(summary: Seen) {
   return [...summary.record.sent.map(messageOf), ...summary.record.received]
 }
 
-function partiesOf(summary: TradeSummary) {
+function partiesOf(summary: Seen) {
   return summary.record.role === 'buyer'
     ? { buyer: summary.trade.offer.buyer.key, seller: summary.record.peer }
     : { buyer: summary.record.peer, seller: summary.trade.agreement?.seller.key ?? '' }
@@ -24,7 +26,7 @@ export function listingAddressOf(summary: TradeSummary): string | null {
   return event?.pubkey && d ? `30402:${event.pubkey}:${d}` : summary.trade.offer.listing.address
 }
 
-export function reofferState(summary: TradeSummary, now: number) {
+export function reofferState(summary: Seen, now: number) {
   const parties = partiesOf(summary)
   const messages = messagesOf(summary)
   const pending = pendingReofferAsk(messages, summary.record.id, parties.buyer, parties.seller)

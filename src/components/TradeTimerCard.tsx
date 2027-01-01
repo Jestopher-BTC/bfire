@@ -1,7 +1,7 @@
 import { downloadDeadlineIcs } from '../lib/calendar'
 import type { TradeTimer } from '../lib/timers'
 import { flakeWindowPhrase } from '../protocol/constants'
-import { TimerAlertToggle } from './TimerAlertToggle'
+import { NotifySwitch } from './NotifySwitch'
 
 export function TradeTimerCard({
   timer,
@@ -46,7 +46,7 @@ export function TradeTimerCard({
           Add Deadline Reminder to Calendar
         </button>
       ) : null}
-      <TimerAlertToggle compact />
+      <NotifySwitch />
     </article>
   )
 }

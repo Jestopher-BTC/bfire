@@ -651,8 +651,8 @@ export function TradePage() {
           </h2>
           <p className="muted">
             {desiredStatus === 'active'
-              ? 'This listing is available on this phone again. Publish the active status so it returns to the market on relays.'
-              : 'This listing is hidden on this phone. Publish the new status so it comes down on relays.'}
+              ? 'This listing is available on this device again. Publish the active status so it returns to the market on relays.'
+              : 'This listing is hidden on this device. Publish the new status so it comes down on relays.'}
           </p>
           <button
             type="button"

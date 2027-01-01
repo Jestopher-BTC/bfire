@@ -41,6 +41,12 @@ export function listingTitle(event: unknown): string {
   return tags?.find((tag) => tag[0] === 'title')?.[1] || 'Trade'
 }
 
+/** The first photo of the listing, if it is a web address. */
+export function listingImage(event: unknown): string {
+  const tags = (event as NostrEvent | undefined)?.tags
+  return tags?.find((tag) => tag[0] === 'image' && /^https:\/\//.test(tag[1] ?? ''))?.[1] ?? ''
+}
+
 function offerRelays(relays: string[]): string[] {
   return relays.filter((url) => /^wss:\/\/[^\s]+$/.test(url)).slice(0, 3)
 }

@@ -11,7 +11,7 @@ import { V03ItemOffer } from '../../src/components/v03/ItemOffer'
 import { setV03TradesEnabled } from '../../src/lib/v03Trades'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1 } from '../../src/ark/bondEscrow1/terms'
-import { REOFFER_ASK, REOFFER_WARNING } from '../../src/protocol/v03/reoffer'
+import { REOFFER_ASK, } from '../../src/protocol/v03/reoffer'
 import type { TradeSummary } from '../../src/state/v03/desk'
 import type { Listing } from '../../src/types'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
@@ -51,6 +51,13 @@ const runtime = {
   finishRestore: vi.fn(async () => {}),
   cancelRestore: vi.fn(async () => {}),
 }
+
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
 
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => runtime,
@@ -170,23 +177,23 @@ afterEach(() => {
 })
 
 describe('re-offer screens', () => {
-  it('warns the seller before the request is sent', async () => {
+  it('tells the seller what starting again means before the request is sent', async () => {
     const user = userEvent.setup()
     desk.get.mockResolvedValue(lockedSummary('seller'))
     render(
       <BtcPriceProvider>
-        <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32)]}>
+        <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32) + '?view=change']}>
           <Routes><Route path="/v03/:id" element={<V03TradeScreen />} /></Routes>
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByRole('button', { name: 'Refund and re-offer at a new price' })).toBeTruthy()
-    expect(screen.getByText(REOFFER_WARNING)).toBeTruthy()
-    await user.type(screen.getByLabelText('Re-offer price in sats'), '8000')
-    await user.click(screen.getByRole('button', { name: 'Refund and re-offer at a new price' }))
-    expect(screen.getAllByText(REOFFER_WARNING).length).toBeGreaterThan(0)
+    await user.click(await screen.findByRole('button', { name: /A different price/ }))
+    await user.clear(screen.getByLabelText('Price in sats'))
+    await user.type(screen.getByLabelText('Price in sats'), '8000')
+    expect(screen.getByText(/The buyer gets all their money back/)).toBeTruthy()
+    expect(screen.getByText(/Either of you can stop, so keep the item/)).toBeTruthy()
     expect(desk.askReoffer).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Send the request' }))
+    await user.click(screen.getByRole('button', { name: 'Ask to start again' }))
     expect(desk.askReoffer).toHaveBeenCalledWith('aa'.repeat(32), 8000)
   })
 
@@ -209,11 +216,12 @@ describe('re-offer screens', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByText(/re-offer at 8000 sats/)).toBeTruthy()
-    expect(screen.getByText(REOFFER_WARNING)).toBeTruthy()
+    expect(await screen.findByText('The seller asks for a higher price')).toBeTruthy()
+    expect(document.querySelector('[data-v03-reoffer]')!.textContent).toMatch(/8,000/)
+    expect(screen.getByText(/you get all your money back/)).toBeTruthy()
+    expect(screen.getByText(/Until a new offer locks, nothing is held, and the seller sends nothing. Either of you can stop/)).toBeTruthy()
     expect(desk.agreeReoffer).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: 'Agree to refund and re-offer' }))
-    await user.click(screen.getByRole('button', { name: 'I agree' }))
+    await user.click(screen.getByRole('button', { name: 'End and get my money back' }))
     expect(desk.agreeReoffer).toHaveBeenCalledOnce()
   })
 
@@ -239,7 +247,7 @@ describe('re-offer screens', () => {
       </BtcPriceProvider>,
     )
     expect(await screen.findByDisplayValue('8000')).toBeTruthy()
-    expect(screen.getByText(/agreed re-offer at 8000 sats/)).toBeTruthy()
+    expect(screen.getByText(/The seller now asks/)).toBeTruthy()
   })
 
   it('does not treat a tagged re-offer refund as auto-approved without recorded agreement', async () => {
@@ -264,8 +272,8 @@ describe('re-offer screens', () => {
         </MemoryRouter>
       </BtcPriceProvider>,
     )
-    expect(await screen.findByRole('button', { name: 'Review and approve' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: /agree/i })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Say no' })).toBeTruthy()
     expect(screen.queryByText('The seller refunded you in full. No action needed.')).toBeNull()
   })
 
@@ -308,7 +316,7 @@ describe('re-offer screens', () => {
       </BtcPriceProvider>,
     )
     expect((await screen.findAllByText('The seller refunded you in full. No action needed.')).length).toBeGreaterThan(0)
-    expect(screen.queryByRole('button', { name: 'Review and approve' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /agree/i })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Say no' })).toBeNull()
   })
 })

@@ -1589,15 +1589,15 @@ export class Desk {
       if (!proposal || proposal.action.kind !== 'amend' || !proposal.action.topUp) throw new Error('This proposal is not open')
       const share = this.topUpShare(record, proposal)
       if (!share) throw new Error('This top-up has no buyer coins')
-      const plan = await this.topUpPlan(record, proposal, contract, coin)
-      const live = await this.live(contract.agreement)
-      for (const listed of share.coins.map(deserializeFundingCoin)) {
-        if (await this.limit(this.service(contract.agreement).spender(listed))) continue
-        const tx = buildTopUpWithdraw(plan, listed, await this.parts.wallet.address(), live)
-        await this.limit(this.service(contract.agreement).submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
-        return
+      const coins = share.coins.map(deserializeFundingCoin)
+      // The contract output is still there, and a top-up needs all of its coins. So one spent coin is sufficient:
+      // an earlier cancel already worked, and this call has nothing more to do.
+      for (const listed of coins) {
+        if (await this.limit(this.service(contract.agreement).spender(listed))) return
       }
-      throw new Error('The top-up coins are already spent')
+      const plan = await this.topUpPlan(record, proposal, contract, coin)
+      const tx = buildTopUpWithdraw(plan, coins[0]!, await this.parts.wallet.address(), await this.live(contract.agreement))
+      await this.limit(this.service(contract.agreement).submit(combineSignatures(tx, [await signFor(tx, this.parts.wallet.identity, [0])])))
     })
   }
 

@@ -1,12 +1,16 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { readV03Listing } from '../../protocol/v03/listing'
 import { readDeliveryListing } from '../../protocol/v03/delivery'
 import { v03TradesEnabled } from '../../lib/v03Trades'
 import type { Listing } from '../../types'
 import { useAppState } from '../../state/AppState'
+import { Amount, AmountField } from './Amount'
 import { buildOfferTerms, listingPriceSats, readListingBond } from './offerTerms'
-import { TermsCard } from './TermsCard'
+import { ConsentCard } from './ConsentCard'
+import { MoneyRow } from './parts'
+import { termsView } from './offerTerms'
+import { errorWords } from './words'
 import { useV03 } from './runtime'
 import { buyerReofferPrefill } from './reofferView'
 import { BOND_ESCROW_1, EXPIRY_MARGIN_SEC } from '../../ark/bondEscrow1/terms'
@@ -54,14 +58,15 @@ export function V03ItemOffer({ listing, fallback }: { listing: Listing; fallback
 }
 
 function OfferFlow({ listing }: { listing: Listing }) {
-  const { session, customRelays, arkWallet } = useAppState()
+  const { session, customRelays, arkWallet, arkStatus } = useAppState()
   const runtime = useV03()
   const navigate = useNavigate()
   const [review, setReview] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const prefill = buyerReofferPrefill(runtime.trades, listing)
-  const [price, setPrice] = useState(String(prefill?.price ?? listing.priceSats))
+  const agreed = prefill?.price
+  const [price, setPrice] = useState(agreed ?? listing.priceSats)
   const [zone, setZone] = useState('')
   const [terms, setTerms] = useState<Awaited<ReturnType<typeof buildOfferTerms>> | null>(null)
   const now = Math.floor(Date.now() / 1000)
@@ -70,13 +75,14 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const listingBond = bond ? readListingBond(bond.params) : null
   const asked = listingPriceSats(listing.event)
   const ship = readDeliveryListing(listing.event).method === 'ship'
+
   useEffect(() => {
-    if (prefill) setPrice(String(prefill.price))
-  }, [prefill?.price])
+    if (agreed) setPrice(agreed)
+  }, [agreed])
 
   async function prepare() {
     if (!arkWallet || !session?.pubkey) {
-      setError('Open the live wallet before you make a v0.3 offer.')
+      setError('BFire is still opening your wallet. Try again in a moment.')
       return
     }
     setBusy(true)
@@ -87,7 +93,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
         network: arkWallet.network === 'mutinynet' ? 'mutinynet' : 'bitcoin',
         userRelays: activeRelays(customRelays),
         buyerIdentity: session.pubkey,
-        price: Number(price),
+        price,
         zone: ship && zone.trim() ? zone.trim() : undefined,
       })
       const deadline = Number(next.params.deadline)
@@ -99,7 +105,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
       setTerms(next)
       setReview(true)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The terms could not be read')
+      setError(errorWords(caught instanceof Error ? caught.message : 'The offer could not be prepared'))
     } finally {
       setBusy(false)
     }
@@ -107,7 +113,7 @@ function OfferFlow({ listing }: { listing: Listing }) {
 
   async function send() {
     if (!runtime.desk || !terms) {
-      setError('Open the live wallet before you make a v0.3 offer.')
+      setError('BFire is still opening your wallet. Try again in a moment.')
       return
     }
     setBusy(true)
@@ -119,53 +125,69 @@ function OfferFlow({ listing }: { listing: Listing }) {
         setError(expiry)
         return
       }
-      const id = await runtime.desk.offer(
-        listing.event,
-        terms,
-        prefill && Number(price) === prefill.price ? prefill.fromTrade : undefined,
-      )
+      const id = await runtime.desk.offer(listing.event, terms, prefill && terms.price === prefill.price ? prefill.fromTrade : undefined)
       navigate(`/v03/${id}`)
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'The offer could not be sent')
+      setError(errorWords(caught instanceof Error ? caught.message : 'The offer could not be sent'))
     } finally {
       setBusy(false)
     }
   }
 
   if (!listingBond) {
-    return <p className="error">This listing does not have valid v0.3 terms.</p>
+    return <p className="error">This item cannot be bought here now. Ask the seller to list it again.</p>
+  }
+
+  // The lock takes the money without a question, so it must be there before the offer. An unknown balance does not block.
+  const needed = terms ? termsView(terms).buyerLocks : 0
+  const balance = arkStatus?.balanceSats
+  const short = balance !== undefined && balance < needed
+
+  if (review && terms && short) {
+    return (
+      <div className="stack" data-v03-offer="true" data-v03-add-money="true">
+        <h2>Add money to make this offer</h2>
+        <p>You need the money in BFire before you send the offer. It stays yours until the seller says yes.</p>
+        <dl className="panel money-lines">
+          <MoneyRow label="You need" sats={needed} total />
+          <MoneyRow label="In your wallet now" sats={balance} />
+        </dl>
+        <Link className="primary tap" to="/wallet"><span>Add <Amount sats={needed - balance} /></span></Link>
+        <p className="muted">Then come back to this item and send your offer.</p>
+        <button type="button" className="quiet-link tap" onClick={() => { setReview(false); setTerms(null) }}>Change the offer</button>
+      </div>
+    )
   }
 
   return (
     <div className="stack" data-v03-offer="true">
       {!review ? (
         <>
-          {prefill ? <p className="notice" data-v03-reoffer-prefill="true">This listing has an agreed re-offer at {prefill.price} sats. Deposits follow the usual listing rules. Nothing is held until this offer locks.</p> : null}
-          <label>
-            Offer price in sats
-            <input inputMode="numeric" value={price} onChange={(event) => setPrice(event.target.value)} />
-          </label>
-          {asked && Number(price) !== asked ? <p className="notice">The listing asks {asked} sats.</p> : null}
+          {agreed ? <p className="notice" data-v03-reoffer-prefill="true">The seller now asks <Amount sats={agreed} />. Nothing is held until this new offer locks.</p> : null}
+          <AmountField sats={price} onChange={setPrice} />
+          {!agreed && asked && price !== asked ? <p className="notice">The seller asks <Amount sats={asked} />.</p> : null}
           {ship ? (
             <label>
-              Delivery zone
-              <input value={zone} onChange={(event) => setZone(event.target.value)} placeholder="Region or postal prefix" />
+              Where does it go?
+              <input value={zone} onChange={(event) => setZone(event.target.value)} placeholder="State or ZIP code" />
+              <span className="muted">You send the full address after the money is locked.</span>
             </label>
           ) : null}
-          <button type="button" className="primary tap" disabled={busy} onClick={() => void prepare()}>
-            {busy ? 'Reading the terms…' : 'Review the terms'}
+          <button type="button" className="primary tap" disabled={busy || !price} onClick={() => void prepare()}>
+            {busy ? 'One moment…' : 'Review my offer'}
           </button>
         </>
       ) : terms ? (
         <>
-          <TermsCard terms={terms} role="buyer" now={now} title="Check these terms before you offer" />
+          <h2>Offer <Amount sats={terms.price} />?</h2>
+          <ConsentCard terms={terms} role="buyer" now={now} />
           <button type="button" className="primary tap" data-v03-offer-confirm="true" disabled={busy} onClick={() => void send()}>
-            {busy ? 'Sending…' : 'Send this offer'}
+            {busy ? 'Sending…' : 'Send offer'}
           </button>
-          <button type="button" className="ghost tap" onClick={() => { setReview(false); setTerms(null) }}>Go back</button>
+          <button type="button" className="quiet-link tap" onClick={() => { setReview(false); setTerms(null) }}>Change the offer</button>
         </>
       ) : null}
-      {error ? <p className="error">{error}</p> : null}
+      {error ? <p className="error" role="alert">{error}</p> : null}
     </div>
   )
 }

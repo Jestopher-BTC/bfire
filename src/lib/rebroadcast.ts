@@ -58,7 +58,7 @@ export async function rebroadcastListingEvent(
       reasons: {},
       live: false,
       oversized: false,
-      message: 'Sample listings stay on this phone and are not sent to relays.',
+      message: 'Sample listings stay on this device and are not sent to relays.',
     }
   }
   if (!listingFitsRelays(listing.event)) {

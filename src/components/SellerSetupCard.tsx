@@ -51,7 +51,7 @@ export function SellerSetupCard({ onDismiss }: { onDismiss?: () => void }) {
       }
       setTimerAlertsEnabled(true)
       setAlertsReady(true)
-      setStatus('Notifications are on for this phone.')
+      setStatus('Notifications are on for this device.')
     } finally {
       setBusy(false)
     }

@@ -199,35 +199,34 @@ describe('seller pending offer', () => {
   it('keeps a received offer on the seller role and offered state', async () => {
     desk.get.mockResolvedValue(summary('seller'))
     renderTrade()
-    expect(await screen.findByText('v0.3 trade · seller')).toBeTruthy()
+    expect(await screen.findByText('Someone wants to buy this')).toBeTruthy()
     expect(desk.get).toHaveBeenCalled()
   })
 
-  it('shows Accept and Reject before the terms, without a review step', async () => {
+  it('shows the terms before Accept and Decline, without a review step', async () => {
     desk.get.mockResolvedValue(summary('seller'))
     renderTrade()
-    const accept = await screen.findByRole('button', { name: 'Accept' })
-    const reject = screen.getByRole('button', { name: 'Reject' })
-    const terms = screen.getByRole('heading', { name: 'Terms' })
-    expect(accept.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(reject.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    const accept = await screen.findByRole('button', { name: 'Accept the offer' })
+    const reject = screen.getByRole('button', { name: 'Decline' })
+    const terms = screen.getByText('You put in')
+    expect(accept.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    expect(reject.compareDocumentPosition(terms) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Review the terms' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull()
   })
 
   it('does not tell the seller they are waiting for the seller', async () => {
     desk.get.mockResolvedValue(summary('seller'))
     renderTrade()
-    expect(await screen.findByRole('button', { name: 'Accept' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Accept the offer' })).toBeTruthy()
     expect(screen.queryByText(/Waiting for the seller/)).toBeNull()
-    expect(screen.getByText(/Accept or reject/)).toBeTruthy()
+    expect(screen.getByText(/Answer by/)).toBeTruthy()
   })
 
   it('does not show seller Accept or Reject on the buyer offer screen', async () => {
     desk.get.mockResolvedValue(summary('buyer'))
     renderTrade()
-    expect(await screen.findByRole('button', { name: 'Withdraw this offer' })).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Accept' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull()
+    expect(await screen.findByRole('button', { name: 'Withdraw offer' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Accept the offer' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull()
   })
 })

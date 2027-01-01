@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { BtcPriceProvider } from '../../src/state/BtcPrice'
 import { TermsCard } from '../../src/components/v03/TermsCard'
 import { V03TradeScreen } from '../../src/components/v03/TradeScreen'
-import { PENDING_TOP_UP, viewerCopy, viewerStateOf } from '../../src/components/v03/words'
+import userEvent from '@testing-library/user-event'
 import { setV03TradesEnabled } from '../../src/lib/v03Trades'
 import { OPERATOR_PINS } from '../../src/ark/bondEscrow1/pins'
 import { BOND_ESCROW_1, bondEscrow1 } from '../../src/ark/bondEscrow1/terms'
@@ -38,6 +38,13 @@ const runtime = {
   refresh: vi.fn(async () => {}),
   markBackupNeeded: vi.fn(),
 }
+
+/** The live price decides between dollars and sats. Fix it, so that the result does not depend on the network. */
+vi.mock('../../src/state/BtcPrice', async (original) => ({
+  ...(await original<typeof import('../../src/state/BtcPrice')>()),
+  useBtcPrice: () => ({ usdPerBtc: null }),
+  BtcPriceProvider: ({ children }: { children: unknown }) => children,
+}))
 
 vi.mock('../../src/components/v03/runtime', () => ({
   useV03: () => runtime,
@@ -229,10 +236,10 @@ function tradeSummary(input: {
   }
 }
 
-function renderTrade() {
+function renderTrade(query = '') {
   return render(
     <BtcPriceProvider>
-      <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32)]}>
+      <MemoryRouter initialEntries={['/v03/' + 'aa'.repeat(32) + query]}>
         <Routes>
           <Route path="/v03/:id" element={<V03TradeScreen />} />
         </Routes>
@@ -255,55 +262,49 @@ afterEach(() => {
 })
 
 describe('top-up status and actions', () => {
-  it('tells the buyer to complete an approved top-up and puts the button near the top', async () => {
-    const summary = tradeSummary({ role: 'buyer', state: 'locked', agreedPrice: 60_000, buyerDeposit: 21_694, topUp: { approved: true, sellerSigned: true, amount: 20_000 } })
+  it('gives the buyer one button for an approved top-up, and no second top-up', async () => {
+    const user = userEvent.setup()
+    const summary = { ...tradeSummary({ role: 'buyer', state: 'locked', agreedPrice: 60_000, buyerDeposit: 21_694, topUp: { approved: true, sellerSigned: true, amount: 20_000 } }), topUpSupported: true }
     desk.get.mockResolvedValue(summary)
     renderTrade()
-    expect(await screen.findByText('Tap Complete the top-up to add 20000 sats')).toBeTruthy()
-    expect(screen.queryByText('The proposal is approved. Waiting for the contract.')).toBeNull()
-    const action = document.querySelector('[data-v03-topup-action="true"]')
-    const terms = document.querySelector('[data-v03-terms="true"]')
-    expect(action).toBeTruthy()
-    expect(action!.compareDocumentPosition(terms!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(screen.getAllByRole('button', { name: 'Complete the top-up' }).length).toBeGreaterThan(1)
-    expect(screen.getByText(PENDING_TOP_UP)).toBeTruthy()
-    expect(screen.queryByLabelText('Amount to add in sats')).toBeNull()
-    expect(viewerCopy('buyer', viewerStateOf(summary)).status).toBe('Tap Complete the top-up to add 20000 sats')
+    expect(await screen.findByText('The seller agreed. Add the money now')).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: /^Add / })).toHaveLength(1)
+    cleanup()
+    renderTrade('?view=change')
+    await user.click(await screen.findByRole('button', { name: /A different price/ }))
+    await user.clear(screen.getByLabelText('Price in sats'))
+    await user.type(screen.getByLabelText('Price in sats'), '200000')
+    expect(screen.getByText(/already a question about adding money/)).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Ask the seller' }) as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('tells the seller to wait for the buyer to complete the top-up', async () => {
+  it('tells the seller that the buyer adds the money next', async () => {
     const summary = tradeSummary({ role: 'seller', state: 'locked', agreedPrice: 60_000, buyerDeposit: 21_694, topUp: { approved: true, sellerSigned: true, amount: 20_000 } })
     desk.get.mockResolvedValue(summary)
     renderTrade()
-    expect(await screen.findByText('Waiting for the buyer to complete the top-up')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Complete the top-up' })).toBeNull()
-    expect(screen.getByText(PENDING_TOP_UP)).toBeTruthy()
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.querySelector('[data-v03-topup-waiting]')!.textContent).toMatch(/The buyer adds 20,000 sats/)
+    expect(screen.queryByRole('button', { name: /^Add / })).toBeNull()
   })
 })
 
 describe('listing notice and terms', () => {
-  it('shows the listing mismatch while the offer is open and hides it after lock or amend', async () => {
-    desk.get.mockResolvedValue(tradeSummary({ role: 'buyer', state: 'offered', offerPrice: 41_000 }))
+  it('shows the seller a different price in an offer, and not after the lock', async () => {
+    desk.get.mockResolvedValue(tradeSummary({ role: 'seller', state: 'offered', offerPrice: 41_000 }))
     renderTrade()
-    expect(await screen.findByText('The offer price is 41000 sats. The listing asks 40694 sats.')).toBeTruthy()
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.querySelector('[data-v03-listing-diff]')).toBeTruthy()
     cleanup()
-    desk.get.mockResolvedValue(tradeSummary({ role: 'buyer', state: 'locked', offerPrice: 41_000, agreedPrice: 60_000, buyerDeposit: 21_694 }))
+    desk.get.mockResolvedValue(tradeSummary({ role: 'seller', state: 'locked', offerPrice: 41_000, agreedPrice: 60_000, buyerDeposit: 21_694 }))
     renderTrade()
-    expect(await screen.findByText('The funds are locked.')).toBeTruthy()
-    expect(screen.queryByText(/The offer price is/)).toBeNull()
-    expect(screen.queryByText(/The listing asks/)).toBeNull()
+    await screen.findByRole('heading', { level: 1 })
+    expect(document.querySelector('[data-v03-listing-diff]')).toBeNull()
   })
 
-  it('shows a sats subline on the deposit rows', () => {
-    render(
-      <BtcPriceProvider>
-        <TermsCard terms={{ price: 60_000, params: { ...params, buyerDeposit: 21_694 } }} role="buyer" now={now} />
-      </BtcPriceProvider>,
-    )
+  it('shows sats on the deposit rows', () => {
+    render(<TermsCard terms={{ price: 60_000, params: { ...params, buyerDeposit: 21_694 } }} role="buyer" now={now} />)
     const deposits = [...document.querySelectorAll('.money-lines > div')].filter((row) => /deposit/i.test(row.textContent ?? ''))
     expect(deposits).toHaveLength(2)
-    for (const row of deposits) {
-      expect(row.querySelector('.price-sats')?.textContent).toMatch(/sats/)
-    }
+    for (const row of deposits) expect(row.textContent).toMatch(/sats/)
   })
 })

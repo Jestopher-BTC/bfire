@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation } from 'react-router-dom'
 import { useAppState } from '../state/AppState'
 import {
@@ -15,6 +15,9 @@ import {
   viewTitleForPath,
 } from '../lib/nav'
 import { withdrawableWalletSats } from '../lib/withdrawNow'
+import { countTradesNeedYou, subscribeTradeLastSeen, syncAppBadge, tradeLastSeenTick, tradesNeedYouLabel } from '../lib/tradePending'
+import { getV03TradeSnapshot, subscribeV03TradeSnapshot } from '../lib/v03TradeSnapshot'
+import { useNow } from '../hooks/useNow'
 import { formatSats } from '../lib/format'
 import { isBtcListing } from '../lib/btcOffers'
 import { listingShareIdFromPath } from '../lib/lightning'
@@ -46,17 +49,24 @@ function BrandLink({ to }: { to: string }) {
 }
 
 /** The four tabs. They sit in the header on a computer and at the bottom on a phone. */
-function Tabs({ place, unreadTradeCount, balanceSats, refundReadyCount }: { place: 'top' | 'bottom'; unreadTradeCount: number; balanceSats: number | null; refundReadyCount: number }) {
+function Tabs({ place, tradesNeedYou, balanceSats, refundReadyCount }: { place: 'top' | 'bottom'; tradesNeedYou: number; balanceSats: number | null; refundReadyCount: number }) {
   const active = tabForPath(useLocation().pathname)
+  const tradesLabel = tradesNeedYouLabel(tradesNeedYou)
   return (
     <nav className={`tabs tabs-${place}`} aria-label={place === 'top' ? 'Main' : 'Main, bottom'}>
       {APP_TABS.map((tab) => (
-        <Link key={tab.id} to={tab.to} className={active === tab.id ? 'tab on' : 'tab'} aria-current={active === tab.id ? 'page' : undefined}>
+        <Link
+          key={tab.id}
+          to={tab.to}
+          className={active === tab.id ? 'tab on' : 'tab'}
+          aria-current={active === tab.id ? 'page' : undefined}
+          aria-label={tab.id === 'trades' ? tradesLabel : undefined}
+        >
           {place === 'bottom' ? <NavIcon name={tab.id} /> : null}
           <span>{tab.label}</span>
-          {tab.id === 'trades' && unreadTradeCount > 0 ? (
-            <span className="nav-badge" aria-label={`${unreadTradeCount} unread trade updates`}>
-              {unreadTradeCount}
+          {tab.id === 'trades' && tradesNeedYou > 0 ? (
+            <span className="nav-badge" aria-hidden="true">
+              {tradesNeedYou}
             </span>
           ) : null}
           {tab.id === 'wallet' && refundReadyCount > 0 ? (
@@ -76,7 +86,6 @@ export function Shell() {
   const {
     inspectorOpen,
     theme,
-    unreadTradeCount,
     onboardingNeeded,
     setupToast,
     dismissSetupToast,
@@ -91,6 +100,10 @@ export function Shell() {
   const balanceSats = !sandbox && freeSats > 0 ? freeSats : null
   useSwapRefundClock()
   const refundReadyCount = refundReadySwaps().length
+  const now = useNow()
+  const v03Trades = useSyncExternalStore(subscribeV03TradeSnapshot, getV03TradeSnapshot, getV03TradeSnapshot)
+  useSyncExternalStore(subscribeTradeLastSeen, tradeLastSeenTick, tradeLastSeenTick)
+  const tradesNeedYou = countTradesNeedYou({ v02: trades ?? [], v03: v03Trades, session, now })
   const { pathname } = useLocation()
   const signedIn = hasLiveAccount(session)
   const onWelcome = pathname === '/welcome'
@@ -122,6 +135,10 @@ export function Shell() {
   }, [pathname])
 
   useEffect(() => {
+    syncAppBadge(tradesNeedYou)
+  }, [tradesNeedYou])
+
+  useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
     if (meta) meta.setAttribute('content', theme === 'light' ? '#FAF7F2' : '#141210')
   }, [theme])
@@ -138,7 +155,7 @@ export function Shell() {
             <BrandLink to={brandTo} />
             <ModePill />
             <RelayStatusPill />
-            {showTabs ? <Tabs place="top" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
+            {showTabs ? <Tabs place="top" tradesNeedYou={tradesNeedYou} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
             {focused ? null : (
               <Link to={sellAction.to} className="topbar-sell tap">
                 {sellAction.label}
@@ -174,7 +191,7 @@ export function Shell() {
         <ActionToast />
       </main>
 
-      {showTabs ? <Tabs place="bottom" unreadTradeCount={unreadTradeCount} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
+      {showTabs ? <Tabs place="bottom" tradesNeedYou={tradesNeedYou} balanceSats={balanceSats} refundReadyCount={refundReadyCount} /> : null}
 
       <TimerWatcher />
       {inspectorOpen ? <Inspector /> : null}

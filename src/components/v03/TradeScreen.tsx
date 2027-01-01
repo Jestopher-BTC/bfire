@@ -25,6 +25,8 @@ import { PayoutRows, ProposalBody } from './ProposalCard'
 import { useV03 } from './runtime'
 import { SaveCopyCard } from './SaveCopyCard'
 import { deliveryOf, handOverOf, incomingProposal, otherRole, type HandOver, type Stage } from './stage'
+import { markTradeSeen } from '../../lib/tradePending'
+import { v03TradeActivityAt } from '../../lib/tradesList'
 import { TermsCard } from './TermsCard'
 import { useConnection, type Connection } from './useConnection'
 import { errorWords, faultWords, leftWords, viewerCopy, viewerStateOf, whenWords } from './words'
@@ -63,6 +65,10 @@ export function V03TradeScreen() {
   }, [id, runtime.desk, runtime.trades])
 
   const summary = loaded?.id === id ? loaded.summary : runtime.trades.find(({ record }) => record.id === id)
+  useEffect(() => {
+    if (!summary) return
+    markTradeSeen(summary.record.id, v03TradeActivityAt(summary))
+  }, [summary])
   if (summary) {
     return (
       <TradeBody

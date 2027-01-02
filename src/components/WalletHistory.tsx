@@ -14,10 +14,15 @@ import type { TradeRecord } from '../state/v03/record'
 import {
   escrowFromRecords,
   groupHistoryByDay,
+  groupHistoryByTrade,
   historyFromCacheOrLive,
   loadCachedWalletHistory,
+  loadHistoryView,
   mergeWalletHistory,
+  saveHistoryView,
+  type HistoryView,
   type HistoryRow,
+  type TradeHistoryCard,
   type WalletHistoryTx,
 } from '../lib/walletHistory'
 import { loadPendingSwaps } from '../ark/recoveryStore'
@@ -64,6 +69,59 @@ function HistoryDetail({ row, onCopy }: { row: HistoryRow; onCopy: (value: strin
         </p>
       ) : null}
     </div>
+  )
+}
+
+function tradeDate(at: number): string {
+  if (!at) return ''
+  return new Date(at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+}
+
+function TradeCard({
+  card,
+  expanded,
+  onToggle,
+  onCopy,
+}: {
+  card: TradeHistoryCard
+  expanded: boolean
+  onToggle: () => void
+  onCopy: (value: string) => void
+}) {
+  const when = tradeDate(card.at)
+  return (
+    <article className="history-trade" data-history-trade={card.tradeId} data-history-trade-status={card.status}>
+      <div className="history-trade-head">
+        <Link className="history-trade-link" to={card.path}>
+          <span className="history-trade-title">{card.title}</span>
+          <span className="history-meta">
+            {card.roleLabel ? <span>{card.roleLabel}</span> : null}
+            <span className={`history-pill history-pill-${card.status === 'Open' ? 'escrow' : 'confirmed'}`}>{card.status}</span>
+            {when ? <time dateTime={new Date(card.at).toISOString()}>{when}</time> : null}
+          </span>
+        </Link>
+        <span className="history-trade-net">
+          <SignedAmount sats={card.netSats} />
+          <span className="muted">net</span>
+        </span>
+        <button
+          type="button"
+          className="ghost tap history-trade-toggle"
+          aria-expanded={expanded}
+          aria-label={expanded ? `Hide ${card.title} transactions` : `Show ${card.title} transactions`}
+          onClick={onToggle}
+        >
+          {expanded ? 'Hide' : 'Show'}
+        </button>
+      </div>
+      {expanded ? (
+        <div className="history-trade-rows">
+          {card.rows.map((row) => (
+            <HistoryItem key={row.id} row={row} onCopy={onCopy} />
+          ))}
+        </div>
+      ) : null}
+    </article>
   )
 }
 
@@ -125,6 +183,8 @@ export function WalletHistory() {
   const [records, setRecords] = useState<TradeRecord[]>(() => getV03TradeSnapshot().map((item) => item.record))
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [view, setView] = useState<HistoryView>(() => loadHistoryView())
 
   async function load(fromRefresh: boolean) {
     if (sandbox) return
@@ -176,7 +236,14 @@ export function WalletHistory() {
     }),
     [walletTxs, records, trades, session, tradeLabels, network],
   )
-  const days = useMemo(() => groupHistoryByDay(rows), [rows])
+  const grouped = useMemo(
+    () => groupHistoryByTrade({ rows, records, v02Trades: trades ?? [], session }),
+    [rows, records, trades, session],
+  )
+  const days = useMemo(
+    () => groupHistoryByDay(view === 'chrono' ? rows.filter((row) => !row.refresh) : grouped.other.filter((row) => !row.refresh)),
+    [grouped, rows, view],
+  )
   const escrow = useMemo(
     () => escrowFromRecords({ records, v02Trades: trades ?? [], session }),
     [records, trades, session],
@@ -191,8 +258,13 @@ export function WalletHistory() {
 
   if (sandbox) return null
 
-  const refreshes = rows.filter((row) => row.refresh)
-  const visibleDays = days.map((day) => ({ ...day, rows: day.rows.filter((row) => !row.refresh) }))
+  const refreshes = (view === 'chrono' ? rows : grouped.other).filter((row) => row.refresh)
+  const visibleDays = days
+
+  function chooseView(next: HistoryView) {
+    setView(next)
+    saveHistoryView(next)
+  }
 
   return (
     <section className="stack wallet-history" data-wallet-history="true">
@@ -219,17 +291,57 @@ export function WalletHistory() {
       {error ? <p className="error" role="alert">{error}</p> : null}
       {loading && rows.length === 0 ? <EmptyNote>Loading transaction history…</EmptyNote> : null}
       {!loading && !error && rows.length === 0 ? <EmptyNote>No transactions yet. Funding, trades, and withdrawals will show here.</EmptyNote> : null}
-      {visibleDays.map((day) => (
+      {rows.length ? (
+        <div className="history-view" role="group" aria-label="History layout">
+          <button type="button" className={view === 'trade' ? 'on' : ''} aria-pressed={view === 'trade'} onClick={() => chooseView('trade')}>By trade</button>
+          <button type="button" className={view === 'chrono' ? 'on' : ''} aria-pressed={view === 'chrono'} onClick={() => chooseView('chrono')}>Chronological</button>
+        </div>
+      ) : null}
+      {view === 'trade' ? grouped.trades.map((card) => {
+        const open = expanded[card.tradeId] ?? card.open
+        return (
+          <TradeCard
+            key={card.tradeId}
+            card={card}
+            expanded={open}
+            onToggle={() => setExpanded((current) => ({ ...current, [card.tradeId]: !open }))}
+            onCopy={(value) => void copy(value)}
+          />
+        )
+      }) : null}
+      {view === 'trade' && (visibleDays.some((day) => day.rows.length) || refreshes.length) ? (
+        <div className="history-other" data-history-other="true">
+          <SectionHeading as="h3">Other wallet activity</SectionHeading>
+          {visibleDays.map((day) => (
+            day.rows.length ? (
+              <div key={day.day} className="history-day">
+                <SectionHeading as="h3">{day.label}</SectionHeading>
+                {day.rows.map((row) => (
+                  <HistoryItem key={row.id} row={row} onCopy={(value) => void copy(value)} />
+                ))}
+              </div>
+            ) : null
+          ))}
+          {refreshes.length ? (
+            <Disclosure title="Arkade refreshes" count={refreshes.length} startOpen={false}>
+              {refreshes.map((row) => (
+                <HistoryItem key={row.id} row={{ ...row, signedSats: 0 }} onCopy={(value) => void copy(value)} />
+              ))}
+            </Disclosure>
+          ) : null}
+        </div>
+      ) : null}
+      {view === 'chrono' ? visibleDays.map((day) => (
         day.rows.length ? (
-          <div key={day.day} className="history-day">
+          <div key={day.day} className="history-day" data-history-chrono="true">
             <SectionHeading as="h3">{day.label}</SectionHeading>
             {day.rows.map((row) => (
               <HistoryItem key={row.id} row={row} onCopy={(value) => void copy(value)} />
             ))}
           </div>
         ) : null
-      ))}
-      {refreshes.length ? (
+      )) : null}
+      {view === 'chrono' && refreshes.length ? (
         <Disclosure title="Arkade refreshes" count={refreshes.length} startOpen={false}>
           {refreshes.map((row) => (
             <HistoryItem key={row.id} row={{ ...row, signedSats: 0 }} onCopy={(value) => void copy(value)} />

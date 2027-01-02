@@ -66,6 +66,25 @@ export interface HistoryDay {
   rows: HistoryRow[]
 }
 
+export type TradeCardStatus = 'Open' | 'Settled' | 'Refunded' | 'Split'
+
+export interface TradeHistoryCard {
+  tradeId: string
+  title: string
+  roleLabel: 'Bought' | 'Sold' | ''
+  status: TradeCardStatus
+  at: number
+  netSats: number
+  path: string
+  open: boolean
+  rows: HistoryRow[]
+}
+
+export interface GroupedHistory {
+  trades: TradeHistoryCard[]
+  other: HistoryRow[]
+}
+
 export interface EscrowShare {
   tradeId: string
   title: string
@@ -75,6 +94,17 @@ export interface EscrowShare {
 }
 
 const CACHE_PREFIX = 'walletHistory:'
+const VIEW_KEY = 'walletHistoryView'
+
+export type HistoryView = 'trade' | 'chrono'
+
+export function loadHistoryView(): HistoryView {
+  return loadJson<unknown>(VIEW_KEY, 'trade') === 'chrono' ? 'chrono' : 'trade'
+}
+
+export function saveHistoryView(view: HistoryView): void {
+  saveJson(VIEW_KEY, view === 'chrono' ? 'chrono' : 'trade')
+}
 
 function listingTitle(event: unknown): string {
   const tags = (event as { tags?: unknown } | undefined)?.tags
@@ -493,7 +523,8 @@ export function mergeWalletHistory(input: {
     const txid = primaryTxid(tx)
     if (txid) seen.add(txid)
     const refresh = refreshIds.has(id)
-    const record = matchRecord(tx, input.records)
+    // Attach a wallet row only when a txid or outpoint is already on the trade record.
+    const record = refresh ? undefined : matchRecord(tx, input.records)
     const labeled = record
       ? tradeLabelForTx(tx, record, input.tradeLabels)
       : { ...genericLabel(tx), inEscrow: false as boolean, split: undefined as HistorySplit | undefined }
@@ -532,6 +563,99 @@ export function mergeWalletHistory(input: {
   void walletTimes
 
   return rows.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id))
+}
+
+export function tradeNetSats(rows: HistoryRow[]): number {
+  return rows.reduce((sum, row) => sum + row.signedSats, 0)
+}
+
+function roleLabelOf(role: string | undefined): TradeHistoryCard['roleLabel'] {
+  if (role === 'buyer') return 'Bought'
+  if (role === 'seller') return 'Sold'
+  return ''
+}
+
+function statusFromRows(rows: HistoryRow[]): TradeCardStatus {
+  if (rows.some((row) => row.status === 'In escrow')) return 'Open'
+  if (rows.some((row) => row.kind === 'split')) return 'Split'
+  if (rows.some((row) => row.kind === 'refund')) return 'Refunded'
+  return 'Settled'
+}
+
+function statusFromRecord(record: TradeRecord): TradeCardStatus {
+  if (record.place.kind === 'settled') {
+    const kind = classifySettle(record, record.place.allocation)
+    if (kind === 'refund') return 'Refunded'
+    if (kind === 'split') return 'Split'
+    return 'Settled'
+  }
+  if (record.place.kind === 'locked' || record.place.kind === 'published') return 'Open'
+  if (record.closed) return 'Settled'
+  return 'Open'
+}
+
+function chronological(rows: HistoryRow[]): HistoryRow[] {
+  return [...rows].sort((a, b) => {
+    const left = a.at || Number.POSITIVE_INFINITY
+    const right = b.at || Number.POSITIVE_INFINITY
+    return left - right || a.id.localeCompare(b.id)
+  })
+}
+
+/** Group matched trade rows by trade id. Unmatched rows stay in Other and are never guessed onto a trade. */
+export function groupHistoryByTrade(input: {
+  rows: HistoryRow[]
+  records: TradeRecord[]
+  v02Trades?: StoredTrade[]
+  session?: { pubkey?: string | null } | null
+}): GroupedHistory {
+  const records = new Map(input.records.map((record) => [record.id, record]))
+  const v02 = new Map((input.v02Trades ?? []).map((item) => [item.id, item]))
+  const buckets = new Map<string, HistoryRow[]>()
+  const other: HistoryRow[] = []
+  const placed = new Set<string>()
+
+  for (const row of input.rows) {
+    if (placed.has(row.id)) continue
+    placed.add(row.id)
+    if (!row.tradeId || row.refresh) {
+      other.push(row)
+      continue
+    }
+    const list = buckets.get(row.tradeId) ?? []
+    list.push(row)
+    buckets.set(row.tradeId, list)
+  }
+
+  const trades: TradeHistoryCard[] = []
+  for (const [tradeId, list] of buckets) {
+    const rows = chronological(list)
+    const record = records.get(tradeId)
+    const stored = v02.get(tradeId)
+    const status = record ? statusFromRecord(record) : statusFromRows(rows)
+    const role = record?.role ?? (stored ? roleForStoredTrade(stored, itemSession(input.session)) : undefined)
+    const title = record ? listingTitle(record.listing) : stored?.trade.listing.title || rows[0]?.label || 'Trade'
+    const path = rows.find((row) => row.tradePath)?.tradePath || (record ? `/v03/${tradeId}` : `/trades/${tradeId}`)
+    const dated = rows.map((row) => row.at).filter((at) => at > 0)
+    trades.push({
+      tradeId,
+      title,
+      roleLabel: roleLabelOf(role),
+      status,
+      at: dated.length ? Math.max(...dated) : 0,
+      netSats: tradeNetSats(rows),
+      path,
+      open: status === 'Open',
+      rows,
+    })
+  }
+
+  trades.sort((a, b) => {
+    if (a.open !== b.open) return a.open ? -1 : 1
+    return b.at - a.at || a.tradeId.localeCompare(b.tradeId)
+  })
+
+  return { trades, other: other.sort((a, b) => b.at - a.at || a.id.localeCompare(b.id)) }
 }
 
 export function groupHistoryByDay(rows: HistoryRow[], now = Date.now()): HistoryDay[] {

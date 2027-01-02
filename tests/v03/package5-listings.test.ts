@@ -185,7 +185,7 @@ describe('package 5 listings', () => {
     const now = 1_800_000_000
     const deadline = now + 14 * 24 * 60 * 60
     const coinsLiveUntil = now + SEVEN_DAY_LIFE
-    expect(offerDeadlineError(deadline, coinsLiveUntil)).toMatch(/expire too soon/)
+    expect(offerDeadlineError(deadline, coinsLiveUntil)).toMatch(/Latest possible deadline/)
     expect(offerDeadlineError(now + SEVEN_DAY_LIFE - EXPIRY_MARGIN_SEC, coinsLiveUntil)).toBeNull()
     expect(offerDeadlineError(deadline, null)).toMatch(/does not show when these coins expire/)
   })

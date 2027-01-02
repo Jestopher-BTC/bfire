@@ -69,6 +69,8 @@ function OfferFlow({ listing }: { listing: Listing }) {
   const [price, setPrice] = useState(agreed ?? listing.priceSats)
   const [zone, setZone] = useState('')
   const [terms, setTerms] = useState<Awaited<ReturnType<typeof buildOfferTerms>> | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
   const now = Math.floor(Date.now() / 1000)
   const v03 = readV03Listing(listing.event, now)
   const bond = v03?.contracts.find((item) => item.id === BOND_ESCROW_1)
@@ -79,6 +81,19 @@ function OfferFlow({ listing }: { listing: Listing }) {
   useEffect(() => {
     if (agreed) setPrice(agreed)
   }, [agreed])
+
+  useEffect(() => {
+    const desk = runtime.desk
+    if (!desk?.startOwnCoinRefresh) return
+    desk.startOwnCoinRefresh()
+    const tick = () => {
+      setRefreshing(desk.refreshingCoins())
+      setRefreshFailed(desk.coinRefreshFailed())
+    }
+    tick()
+    const timer = window.setInterval(tick, 400)
+    return () => window.clearInterval(timer)
+  }, [runtime.desk])
 
   async function prepare() {
     if (!arkWallet || !session?.pubkey) {
@@ -163,6 +178,8 @@ function OfferFlow({ listing }: { listing: Listing }) {
     <div className="stack" data-v03-offer="true">
       {!review ? (
         <>
+          {refreshing ? <p className="notice" data-v03-refreshing-coins="true">Refreshing your coins…</p> : null}
+          {refreshFailed && !refreshing ? <p className="muted" data-v03-refresh-fallback="true">Your coins were not refreshed. Deadline extensions may be shorter.</p> : null}
           {agreed ? <p className="notice" data-v03-reoffer-prefill="true">The seller now asks <Amount sats={agreed} />. Nothing is held until this new offer locks.</p> : null}
           <AmountField sats={price} onChange={setPrice} />
           {!agreed && asked && price !== asked ? <p className="notice">The seller asks <Amount sats={asked} />.</p> : null}
@@ -179,6 +196,8 @@ function OfferFlow({ listing }: { listing: Listing }) {
         </>
       ) : terms ? (
         <>
+          {refreshing ? <p className="notice" data-v03-refreshing-coins="true">Refreshing your coins…</p> : null}
+          {refreshFailed && !refreshing ? <p className="muted" data-v03-refresh-fallback="true">Your coins were not refreshed. Deadline extensions may be shorter.</p> : null}
           <h2>Offer <Amount sats={terms.price} />?</h2>
           <ConsentCard terms={terms} role="buyer" now={now} />
           <button type="button" className="primary tap" data-v03-offer-confirm="true" disabled={busy} onClick={() => void send()}>

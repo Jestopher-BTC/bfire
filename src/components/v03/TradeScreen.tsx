@@ -7,6 +7,7 @@ import { readV03Listing } from '../../protocol/v03/listing'
 import type { Proposal } from '../../protocol/v03/trade'
 import type { Role } from '../../protocol/v03/types'
 import { bondEscrow1, BOND_ESCROW_1, bondParams, lockedTotal } from '../../ark/bondEscrow1/terms'
+import { deadlineWhenWords, extensionHeadroomWords, latestDeadlineSec } from '../../ark/bondEscrow1/deadlineCap'
 import { v03BackupSaved } from '../../lib/v03Backup'
 import { v03WatcherUrl } from '../../lib/v03Watcher'
 import { messageOf } from '../../state/v03/outbox'
@@ -105,6 +106,8 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
   const [hasItem, setHasItem] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
 
   const { record, trade } = summary
   const { desk, refresh, markBackupNeeded } = runtime
@@ -129,6 +132,18 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
       void desk?.open(record.id).then(() => refresh()).catch(() => {})
     }
   }, [record.id, role, record.opened, trade.state, desk, refresh])
+
+  useEffect(() => {
+    if (role !== 'seller' || trade.state !== 'offered' || !desk?.startOwnCoinRefresh) return
+    desk.startOwnCoinRefresh()
+    const tick = () => {
+      setRefreshing(desk.refreshingCoins())
+      setRefreshFailed(desk.coinRefreshFailed())
+    }
+    tick()
+    const timer = window.setInterval(tick, 400)
+    return () => window.clearInterval(timer)
+  }, [role, trade.state, desk])
 
   useEffect(() => {
     if ((record.place.kind === 'locked' || record.place.kind === 'published') && placeTxid && !v03BackupSaved(placeTxid)) markBackupNeeded()
@@ -240,6 +255,8 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
           {sellerAgreedReoffer(runtime.trades, summary, now) ? <p className="notice" data-v03-agreed-price="true">This is the new price that you asked for.</p> : null}
           {differences(summary).map((line) => <p key={line} className="notice" data-v03-listing-diff="true">{line}</p>)}
           <ConsentCard terms={terms} role={role} now={now} />
+          {refreshing ? <p className="notice" data-v03-refreshing-coins="true">Refreshing your coins…</p> : null}
+          {refreshFailed && !refreshing ? <p className="muted" data-v03-refresh-fallback="true">Your coins were not refreshed. Deadline extensions may be shorter.</p> : null}
         </>
       )
       actions = <>{act('Accept the offer', () => void run(() => desk!.accept(record.id)))}{act('Decline', () => void run(() => desk!.reject(record.id)), false)}</>
@@ -442,6 +459,12 @@ function TradeBody({ summary, now, onReload }: { summary: TradeSummary; now: num
         <div className="v03-facts">
           <Fact icon="lock">You have <Amount sats={role === 'buyer' ? money.buyerLocks : money.sellerLocks} /> in this trade. No one can move it alone.</Fact>
           {money.deadline - now <= 2 * DAY ? null : <Fact icon="clock"><strong>Finish by {whenWords(money.deadline)}.</strong> {leftWords(money.deadline, now)} After that, you both lose what you put in.</Fact>}
+          {record.fundsExpireAt && Number.isSafeInteger(record.fundsExpireAt) ? (
+            <>
+              <p className="muted" data-v03-escrow-expiry="true">Locked coins expire {deadlineWhenWords(record.fundsExpireAt)}.</p>
+              <p className="muted" data-v03-extend-headroom="true">{extensionHeadroomWords(latestDeadlineSec(record.fundsExpireAt), money.deadline)}</p>
+            </>
+          ) : null}
         </div>
       ) : null}
       {backup ? <SaveCopyCard /> : null}

@@ -25,6 +25,12 @@ export class TestOperator {
   readonly created = new Map<string, number>()
   /** When false, renew leaves the short expiry in place. */
   renewWorks = true
+  /** Free-renewal threshold from the operator fee rule. Mutinynet default. */
+  feeThresholdSec: number | null = 518_656
+  refreshCalls = 0
+  refreshHold: Promise<void> | null = null
+  batchLifetimeSec: number | null = null
+  readonly refreshed = new Set<string>()
   online = true
   /** Transactions that the operator accepted but does not show yet. */
   readonly hidden = new Set<string>()
@@ -37,7 +43,17 @@ export class TestOperator {
     this.ledger = new LedgerOperator(w.operatorKey)
   }
   private remember() {
-    for (const [key, coin] of this.ledger.coins) this.seen.set(key, coin)
+    for (const [key, coin] of this.ledger.coins) {
+      this.seen.set(key, coin)
+      if (this.expiry.has(key)) continue
+      // An offchain spend keeps the batch. The new output expires with the earliest input.
+      const txid = key.slice(0, key.lastIndexOf(':'))
+      const inherited = [...this.ledger.spends]
+        .filter(([, spend]) => spend.txid === txid)
+        .map(([spent]) => this.expiry.get(spent))
+        .filter((value): value is number => value != null)
+      if (inherited.length) this.expiry.set(key, Math.min(...inherited))
+    }
   }
   service(): BondService {
     const up = () => { if (!this.online) throw new TypeError('fetch failed') }
@@ -150,6 +166,22 @@ export class Phone {
             if (expires < until) {
               t.operator.expiry.set(key, COIN_EXPIRY)
               t.operator.created.set(key, t.now)
+            }
+          }
+        },
+        feeThresholdSec: async () => t.operator.feeThresholdSec,
+        refreshOlderCoins: async (remainingSec: number, skip: ReadonlySet<string>) => {
+          t.operator.refreshCalls += 1
+          if (t.operator.refreshHold) await t.operator.refreshHold
+          if (!t.operator.renewWorks) throw new Error('The batch was missed')
+          const script = bytesToHex(ArkAddress.decode(this.me.payout).pkScript)
+          for (const [key, coin] of t.operator.ledger.coins) {
+            if (coin.script !== script || skip.has(key)) continue
+            const expires = t.operator.expiry.get(key) ?? COIN_EXPIRY
+            if (expires - t.now <= remainingSec) {
+              t.operator.expiry.set(key, t.now + (t.operator.batchLifetimeSec ?? (COIN_EXPIRY - t.now)))
+              t.operator.created.set(key, t.now)
+              t.operator.refreshed.add(key)
             }
           }
         },

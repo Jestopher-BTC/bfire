@@ -20,7 +20,7 @@ import { classifySpend } from '../../ark/bondEscrow1/status'
 import { FEE_DAY, FEE_RETRY, defendWithRaise, defenseMaxFee, raiseStep } from '../../ark/bondEscrow1/feeRaise'
 import type { BondService, ContractStatus } from '../../ark/bondEscrow1/service'
 import { OPERATOR_PINS } from '../../ark/bondEscrow1/pins'
-import { earliestExpiry, offerDeadlineError, OFFER_COINS_EXPIRE_TOO_SOON } from '../../ark/bondEscrow1/coinLifetime'
+import { earliestExpiry, offerDeadlineError } from '../../ark/bondEscrow1/coinLifetime'
 import { DUST_SATS, EXPIRY_MARGIN_SEC, bondParams, lockedTotal, type BondNetwork } from '../../ark/bondEscrow1/terms'
 import {
   assertPeerFallback, assertPeerSignature, buildAmend, buildFallback, buildLock, buildSelfSpend, buildSettleTx, buildTopUpWithdraw,
@@ -62,6 +62,13 @@ export interface DeskWallet {
   coins(until: number): Promise<FundingCoin[]>
   /** Settle coins that expire before `until` into a new batch. */
   renew?(until: number): Promise<void>
+  /** Seconds of remaining life at or under which a renewal stays free. From the operator fee rule. */
+  feeThresholdSec?(): Promise<number | null>
+  /**
+   * Renew this wallet's own coins whose remaining life is at most `remainingSec`.
+   * Skip every outpoint in `skip`. Single-signer batch; no counterparty.
+   */
+  refreshOlderCoins?(remainingSec: number, skip: ReadonlySet<string>): Promise<void>
 }
 export type DeskService = Pick<BondService, 'live' | 'liveCoins' | 'status' | 'submit' | 'spender' | 'lockTxids' | 'spendsBothTraders'>
 export interface DeskParts {
@@ -149,6 +156,11 @@ export class Desk {
   private readonly heldWraps: { trade: string; wrap: NostrEvent }[] = []
   /** Ask `runDesk` for every wrap still on the relays, with no start time. */
   private fullCatchUp = false
+  /** Background refresh of this wallet's own older coins, before a lock. */
+  private coinRefresh: 'idle' | 'running' | 'done' | 'failed' = 'idle'
+  private coinRefreshTask: Promise<void> | null = null
+  /** True while this desk already holds the coins lock, so a nested call does not wait on itself. */
+  private holdingCoins = false
 
   constructor(parts: DeskParts) {
     this.parts = parts
@@ -189,6 +201,51 @@ export class Desk {
     const record = await this.parts.store.trade(id)
     const trade = record && this.read(record)
     return trade ? { record, trade, topUpSupported: this.topUpSupported(record, trade) } : null
+  }
+
+  /** True while this wallet is renewing its own older coins into a fresh batch. */
+  refreshingCoins(): boolean {
+    return this.coinRefresh === 'running'
+  }
+
+  /** True when the last own-coin refresh missed the batch or failed. Lock still proceeds. */
+  coinRefreshFailed(): boolean {
+    return this.coinRefresh === 'failed'
+  }
+
+  /**
+   * Start a background refresh of this wallet's own older coins.
+   * Does not wait. A miss or failure leaves the current coins in place.
+   */
+  startOwnCoinRefresh(): void {
+    if (this.coinRefreshTask || this.coinRefresh === 'running') return
+    this.coinRefresh = 'running'
+    this.coinRefreshTask = this.runOwnCoinRefresh().finally(() => {
+      this.coinRefreshTask = null
+    })
+  }
+
+  /** Wait for a refresh that is already running. Tests use this. Lock does not. */
+  async waitForOwnCoinRefresh(): Promise<void> {
+    await this.coinRefreshTask
+  }
+
+  private async runOwnCoinRefresh(): Promise<void> {
+    const { wallet, store } = this.parts
+    try {
+      const threshold = await wallet.feeThresholdSec?.()
+      if (threshold == null || !wallet.refreshOlderCoins) {
+        this.coinRefresh = 'failed'
+        return
+      }
+      await this.withCoins(async () => {
+        const skip = reservedCoins(await store.trades())
+        await wallet.refreshOlderCoins!(threshold, skip)
+      })
+      this.coinRefresh = 'done'
+    } catch {
+      this.coinRefresh = 'failed'
+    }
   }
 
   /** Coins that the wallet must not spend. */
@@ -1264,7 +1321,11 @@ export class Desk {
       record.operatorAway ??= this.clock()
       this.setFault(record, text(error), call, error)
     }
-    return this.decide(record, operator)
+    const status = await this.decide(record, operator)
+    if ((status.kind === 'locked' || status.kind === 'published') && Number.isSafeInteger(status.coin.expiresAt) && status.coin.expiresAt > 0) {
+      record.fundsExpireAt = status.coin.expiresAt
+    }
+    return status
   }
 
   /** The agreement of the place this device follows. After a change of the terms, that is not the first agreement. */
@@ -2012,8 +2073,25 @@ export class Desk {
     return false
   }
 
+  /** One coins task at a time, including a nested call from a lock that already holds the lock. */
+  private async withCoins<T>(task: () => Promise<T>): Promise<T> {
+    if (this.holdingCoins) return task()
+    return this.parts.store.exclusive('coins', async () => {
+      this.holdingCoins = true
+      try {
+        return await task()
+      } finally {
+        this.holdingCoins = false
+      }
+    })
+  }
+
   /** Renew coins that would expire before the fallback is safe, or refuse before any lock. */
   private async readyCoins(deadline: number, amount: number, requireFunds = true): Promise<void> {
+    return this.withCoins(() => this.readyCoinsUnlocked(deadline, amount, requireFunds))
+  }
+
+  private async readyCoinsUnlocked(deadline: number, amount: number, requireFunds = true): Promise<void> {
     const until = deadline + EXPIRY_MARGIN_SEC
     const operator = OPERATOR_PINS[this.parts.network][0]!.operator
     // An offer can be made before the coins are in the wallet. Lock still requires them.
@@ -2029,7 +2107,15 @@ export class Desk {
     const refusePick = async (error: unknown) => {
       const all = await this.parts.wallet.coins(0).catch(() => [])
       const total = all.reduce((sum, coin) => sum + coin.value, 0)
-      if (total >= amount) throw new Error(OFFER_COINS_EXPIRE_TOO_SOON)
+      if (total >= amount) {
+        try {
+          const live = await this.limit(this.parts.service(operator).liveCoins(all))
+          throw new Error(offerDeadlineError(deadline, earliestExpiry(live)) ?? 'The operator does not show when these coins expire')
+        } catch (caught) {
+          if (caught instanceof Error && /Latest possible deadline|does not show when these coins expire/.test(caught.message)) throw caught
+          throw new Error(offerDeadlineError(deadline, null) ?? 'The operator does not show when these coins expire')
+        }
+      }
       throw error
     }
     let error: string | null
@@ -2066,11 +2152,11 @@ export class Desk {
   private async startAttempt(record: TradeRecord, terms: Agreement, n: number, base: string): Promise<Attempt> {
     const { store, wallet } = this.parts
     // One name for all trades, so that two trades never choose the same coin.
-    return store.exclusive('coins', async () => {
+    return this.withCoins(async () => {
       if (await store.flag('refresh')) throw new Error('The coins of this wallet must move first, because this wallet comes from a backup')
       // This record is newer than the one in the store.
       const taken = reservedCoins([...(await store.trades()).filter(({ id }) => id !== record.id), record])
-      await this.readyCoins(bondParams(terms).deadline, lockAmounts(terms)[record.role])
+      await this.readyCoinsUnlocked(bondParams(terms).deadline, lockAmounts(terms)[record.role])
       const until = bondParams(terms).deadline + EXPIRY_MARGIN_SEC
       const pick = async () => {
         const free = (await this.limit(wallet.coins(until), 4 * CALL_LIMIT_MS)).filter((coin) => !taken.has(coinKey(coin)))

@@ -33,8 +33,18 @@ function decodeTransaction(encoded: string): Transaction {
   }
 }
 
-/** Not a number if the operator shows no time. Every expiry check then fails. */
-const seconds = (date: Date | undefined) => (date ? Math.floor(date.getTime() / 1000) : Number.NaN)
+/**
+ * Unix seconds of a batch expiry. Not a number if the operator shows no time, a block height,
+ * or a Date that cannot be a current batch. Every expiry check then fails closed.
+ */
+const seconds = (date: Date | undefined) => {
+  if (!date) return Number.NaN
+  const ms = date.getTime()
+  // SDK `parseWireExpiry` turns a pre-2025 timestamp into a block height and leaves `expiresAt` empty.
+  // A Date before 2025 is therefore a height, seconds passed as milliseconds, or another unusable value.
+  if (!Number.isFinite(ms) || ms < Date.UTC(2025, 0, 1)) return Number.NaN
+  return Math.floor(ms / 1000)
+}
 
 /** The only v0.3 code that talks to the Arkade operator. It reads facts and submits. It holds no keys. */
 export class BondService {

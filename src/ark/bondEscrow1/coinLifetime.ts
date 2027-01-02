@@ -1,12 +1,10 @@
 import { DEFAULT_TIMEOUT_SEC } from '../../protocol/constants'
+import { expiryDeadlineMessage } from './deadlineCap'
 import { EXPIRY_MARGIN_SEC } from './terms'
 
 /** Plain refusal when the wallet has no coin whose expiry can be read. */
 export const COIN_LIFETIME_UNAVAILABLE =
   'This wallet has no coin with an expiry. This v0.3 listing was not published.'
-
-export const OFFER_COINS_EXPIRE_TOO_SOON =
-  'These coins expire too soon for this deadline. Refresh the coins, or use a shorter deadline.'
 
 export const OFFER_COIN_EXPIRY_UNKNOWN = 'The operator does not show when these coins expire.'
 
@@ -20,7 +18,10 @@ function unixSeconds(value: Date | number | null | undefined): number | null {
     const seconds = Math.floor(value.getTime() / 1000)
     return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null
   }
-  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) return value
+  if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0) {
+    // Values this large are milliseconds. Unix seconds for a current batch stay well below 1e12.
+    return value > 1_000_000_000_000 ? Math.floor(value / 1000) : value
+  }
   return null
 }
 
@@ -81,7 +82,7 @@ export function offerDeadlineError(deadline: number, coinExpiresAt: number | nul
     return OFFER_COIN_EXPIRY_UNKNOWN
   }
   if (!Number.isSafeInteger(deadline) || deadline <= 0) return 'The deadline is not valid'
-  return coinExpiresAt >= deadline + EXPIRY_MARGIN_SEC ? null : OFFER_COINS_EXPIRE_TOO_SOON
+  return coinExpiresAt >= deadline + EXPIRY_MARGIN_SEC ? null : expiryDeadlineMessage(coinExpiresAt)
 }
 
 export function earliestExpiry(coins: { expiresAt: number }[]): number | null {

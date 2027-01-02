@@ -333,7 +333,7 @@ describe('amendment', () => {
     const build = (deadline: number, over: object = {}, at = NOW) => () =>
       buildAmend(contract, amended({ params: { deadline } }), { ...coin, ...over }, { operator: w.info, now: at })
     expect(build(late)).not.toThrow()
-    expect(build(late + 1)).toThrow('expire too soon')
+    expect(build(late + 1)).toThrow('Latest possible deadline')
     expect(build(DEADLINE + 1, { expiresAt: undefined })).toThrow('does not show')
     expect(build(DEADLINE + 1, {}, DEADLINE)).toThrow('deadline has passed')
     expect(() => buildAmend(contract, amended({ params: { deadline: DEADLINE + 1 } }), coin, { operator: { ...w.info, signerPubkey: `02${w.buyer.contractKey}` }, now: NOW })).toThrow('changed its key')

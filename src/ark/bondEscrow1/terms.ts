@@ -5,6 +5,7 @@ import { bytesToHex, hexToBytes } from '../../lib/bytes'
 import { closedSetError, isHex32, isUint, type JsonObject } from '../../protocol/v03/canonical'
 import type { ContractProfile, LiveLimits, Terms } from '../../protocol/v03/profile'
 import type { Agreement, Allocation } from '../../protocol/v03/types'
+import { expiryDeadlineMessage } from './deadlineCap'
 import { OPERATOR_PINS } from './pins'
 
 export const BOND_ESCROW_1 = 'bond-escrow-arkade/1'
@@ -182,7 +183,7 @@ export function liveOperatorError(agreement: Pick<Agreement, 'params'>, live: Li
 /** `expiry` is the earliest expiry of the coins or the contract output, in Unix seconds. */
 export function expiryError(deadline: number, expiry: LiveLimits['fundsExpireAt'] | undefined): string | null {
   if (!isUint(expiry)) return 'The operator does not show when these coins expire'
-  return expiry >= deadline + EXPIRY_MARGIN_SEC ? null : 'These coins expire too soon for this deadline'
+  return expiry >= deadline + EXPIRY_MARGIN_SEC ? null : expiryDeadlineMessage(expiry)
 }
 
 export const addressScript = (address: string): Uint8Array => ArkAddress.decode(address).pkScript

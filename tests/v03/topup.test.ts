@@ -128,7 +128,7 @@ describe('top-up transaction', () => {
     const build = (coins: LockShare['coins']) => () => buildAmend(contract, next, locked, w.live(), { coins, change: w.buyer.payout })
     expect(build([w.coin(w.buyer, 19_999, 'a1')])).toThrow('do not cover')
     expect(build([w.coin(w.buyer, 20_100, 'a2')])).toThrow('too small')
-    expect(build([w.coin(w.buyer, 20_000, 'a3', DEADLINE + 172_799)])).toThrow('expire too soon')
+    expect(build([w.coin(w.buyer, 20_000, 'a3', DEADLINE + 172_799)])).toThrow('Latest possible deadline')
     expect(build([])).toThrow('no coins')
     expect(() => buildAmend(contract, next, locked, w.live())).toThrow('needs the buyer coins')
   })

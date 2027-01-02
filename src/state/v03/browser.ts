@@ -2,6 +2,8 @@
 import { EsploraProvider, RestIndexerProvider } from '@arkade-os/sdk'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { fundingCoinFromVtxo } from '../../ark/funding'
+import { freeRenewalRemainingSec } from '../../ark/bondEscrow1/feeRule'
+import { coinsFreeForWallet, ensureReservedCoinsReady, reservedV03Coins } from '../../ark/v03Reserved'
 import type { ManagedArkWallet } from '../../ark/wallet'
 import { currentV02TradesAwaitingLock } from '../../lib/v02AwaitingLock'
 import type { BondContract } from '../../ark/bondEscrow1/contract'
@@ -48,6 +50,36 @@ function walletFor(wallet: ManagedArkWallet): DeskWallet {
       return coins.map(fundingCoinFromVtxo)
     },
     renew: (until) => wallet.renewCoinsExpiringBefore(until).then(() => undefined),
+    async feeThresholdSec() {
+      const info = await wallet.wallet.getOperatorInfo()
+      return freeRenewalRemainingSec(info.fees?.intentFee?.offchainInput)
+    },
+    async refreshOlderCoins(remainingSec, skip) {
+      if (currentV02TradesAwaitingLock()) {
+        throw new Error('Finish the v0.2 funding that is in progress before a v0.3 lock or coin move.')
+      }
+      await ensureReservedCoinsReady()
+      const held = new Set([...skip, ...reservedV03Coins()])
+      const now = Math.floor(Date.now() / 1000)
+      const chosen = coinsFreeForWallet(await wallet.wallet.getVtxos()).filter((vtxo) => {
+        if (held.has(`${vtxo.txid}:${vtxo.vout}`)) return false
+        const expires = vtxo.expiresAt ? Math.floor(vtxo.expiresAt.getTime() / 1000) : 0
+        return expires > now && expires - now <= remainingSec
+      })
+      if (chosen.length === 0) return
+      // Single-signer batch: settle only these inputs back to this wallet. Docs: wallet.settle / VtxoManager.renewVtxos.
+      // The SDK settles at most 50 virtual outputs in one call.
+      const address = await wallet.getAddress()
+      for (let start = 0; start < chosen.length; start += 50) {
+        const batch = chosen.slice(start, start + 50)
+        const amount = batch.reduce((sum, vtxo) => sum + BigInt(vtxo.value), 0n)
+        const txid = await wallet.wallet.settle({
+          inputs: batch,
+          outputs: [{ address, amount }],
+        })
+        diagLog('arkade', 'vtxo-refresh-older', { txid, remainingSec, count: batch.length })
+      }
+    },
   }
 }
 

@@ -3,6 +3,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { WalletPage } from '../src/pages/Wallet'
 import { ActionFeedbackProvider } from '../src/state/ActionFeedback'
@@ -115,7 +116,17 @@ describe('wallet history UI', () => {
     expect(screen.getAllByText('In escrow').length).toBeGreaterThan(0)
     expect(screen.getByText('Total')).toBeTruthy()
     expect(await screen.findByText('Locked in trade: Ox')).toBeTruthy()
+    expect(screen.getByText('Ox')).toBeTruthy()
+    expect(screen.getByText('Bought')).toBeTruthy()
+    expect(screen.getByText('Open')).toBeTruthy()
+    expect(screen.getByText('net')).toBeTruthy()
     expect(screen.getByText('In escrow', { selector: '.history-pill' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Refresh' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'By trade' }).getAttribute('aria-pressed')).toBe('true')
+    await userEvent.click(screen.getByRole('button', { name: 'Chronological' }))
+    expect(screen.getByRole('button', { name: 'Chronological' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByText('Bought')).toBeNull()
+    expect(screen.getByText('Locked in trade: Ox')).toBeTruthy()
+    expect(localStorage.getItem('bfire:walletHistoryView')).toBe('"chrono"')
   })
 })

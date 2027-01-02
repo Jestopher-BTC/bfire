@@ -3,7 +3,11 @@ import { lockAmounts } from '../src/ark/bondEscrow1/transactions'
 import {
   contributionOf,
   escrowFromRecords,
+  groupHistoryByTrade,
+  loadHistoryView,
+  saveHistoryView,
   mergeWalletHistory,
+  tradeNetSats,
   type WalletHistoryTx,
 } from '../src/lib/walletHistory'
 import type { TradeRecord } from '../src/state/v03/record'
@@ -156,6 +160,85 @@ describe('wallet history merge', () => {
     })
     expect(rows).toHaveLength(2)
     expect(rows.every((row) => row.refresh && row.signedSats === 0 && row.label === 'Arkade refresh')).toBe(true)
+  })
+
+  it('groups matched rows by trade id and leaves a same-amount receive in other activity', () => {
+    const first = record({ id: 'a1'.repeat(32), listing: { tags: [['title', '8bit Keyboard']] } })
+    const secondLock = '55'.repeat(32)
+    const second = record({
+      id: 'b2'.repeat(32),
+      role: 'seller',
+      listing: { tags: [['title', '8bit Keyboard']] },
+      attempts: [{ n: 1, coins: [], txid: secondLock, signedAt: 1_700_000_400 }],
+      place: { kind: 'settled', agreementHash: '00'.repeat(32), txid: SETTLE, allocation: { buyer: 10_000, seller: 10_000 } },
+    })
+    const rows = mergeWalletHistory({
+      walletTxs: [
+        tx({ type: 'SENT', amount: 20_000, createdAt: 1_700_000_000_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: LOCK } }),
+        tx({ type: 'SENT', amount: 10_000, createdAt: 1_700_000_400_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: secondLock } }),
+        tx({ type: 'RECEIVED', amount: 10_000, createdAt: 1_700_000_500_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: SETTLE } }),
+        tx({ type: 'RECEIVED', amount: 20_000, createdAt: 1_700_000_600_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: OTHER } }),
+      ],
+      records: [first, second],
+      tradeLabels: true,
+      network: 'mutinynet',
+      swaps: [],
+    })
+    const grouped = groupHistoryByTrade({ rows, records: [first, second] })
+    expect(grouped.trades.map((card) => card.tradeId)).toEqual([first.id, second.id])
+    expect(grouped.trades[0]?.status).toBe('Open')
+    expect(grouped.trades[0]?.open).toBe(true)
+    expect(grouped.trades[0]?.roleLabel).toBe('Bought')
+    expect(grouped.trades[1]?.status).toBe('Split')
+    expect(grouped.trades[1]?.open).toBe(false)
+    expect(grouped.trades[1]?.roleLabel).toBe('Sold')
+    expect(grouped.trades[1]?.rows.map((row) => row.kind)).toEqual(['lock', 'split'])
+    expect(grouped.trades[1]?.netSats).toBe(tradeNetSats(grouped.trades[1]!.rows))
+    expect(grouped.other).toHaveLength(1)
+    expect(grouped.other[0]?.txid).toBe(OTHER)
+    expect(grouped.other[0]?.tradeId).toBeUndefined()
+    expect(grouped.other[0]?.label).toBe('Received')
+    const ids = [...grouped.trades.flatMap((card) => card.rows), ...grouped.other].map((row) => row.id)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+
+  it('puts open trades before newer settled trades', () => {
+    const open = record({ id: 'c3'.repeat(32) })
+    const settledLock = '66'.repeat(32)
+    const settled = record({
+      id: 'd4'.repeat(32),
+      listing: { tags: [['title', 'Lamp']] },
+      attempts: [{ n: 1, coins: [], txid: settledLock, signedAt: 1_700_000_100 }],
+      place: { kind: 'settled', agreementHash: '00'.repeat(32), txid: SETTLE, allocation: { buyer: 20_000, seller: 0 } },
+    })
+    const rows = mergeWalletHistory({
+      walletTxs: [
+        tx({ type: 'SENT', amount: 20_000, createdAt: 1_700_000_000_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: LOCK } }),
+        tx({ type: 'SENT', amount: 20_000, createdAt: 1_700_000_100_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: settledLock } }),
+        tx({ type: 'RECEIVED', amount: 20_000, createdAt: 1_800_000_000_000, key: { boardingTxid: '', commitmentTxid: '', arkTxid: SETTLE } }),
+      ],
+      records: [open, settled],
+      tradeLabels: true,
+      network: 'mutinynet',
+      swaps: [],
+    })
+    const grouped = groupHistoryByTrade({ rows, records: [open, settled] })
+    expect(grouped.trades.map((card) => card.status)).toEqual(['Open', 'Refunded'])
+    expect(grouped.trades[1]?.netSats).toBe(0)
+  })
+
+  it('defaults the history layout to by trade and remembers chronological', () => {
+    const memory = new Map<string, string>()
+    const storage = {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => void memory.set(key, value),
+      removeItem: (key: string) => void memory.delete(key),
+    }
+    Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true })
+    expect(loadHistoryView()).toBe('trade')
+    saveHistoryView('chrono')
+    expect(loadHistoryView()).toBe('chrono')
+    expect(storage.getItem('bfire:walletHistoryView')).toBe('"chrono"')
   })
 
   it('counts in-escrow from this device contribution on open locked records', () => {
